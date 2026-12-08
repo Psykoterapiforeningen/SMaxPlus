@@ -12,8 +12,8 @@ SMaxPlus is a desktop-first mathematical notebook application built with **KDE K
 - **Ordered notebook worksheets** with three cell types: **Math (Maxima)**, **Plot (Gnuplot)**, and **Markdown notes**.
 - **Persistent per-notebook Maxima CAS sessions** retaining variables, user functions, assumptions, and `%` history across evaluations.
 - **Native Qt/C++ 2D mathematical typesetting** rendered directly from Maxima's `tex1()` output using `Kirigami.Theme` Breeze colors, with automatic fallback to Maxima's 2D Unicode pretty-print.
-- **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls, and a live interactive Plot Workbench.
-- **Symmetric dockable side panels** (Left and Right) that can be resized, hidden, and freely reconfigured by moving tool views (`Palette`, `Outline`, `Plot`, `Symbols`) between panels.
+- **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls (with extraction into Maxima-bound or independent Plot cells), separate Editor/Export styling (**Breeze (System)**, **Breeze Light**, **Breeze Dark**, **Classic Gnuplot**), and a live configurable Plot Workbench.
+- **Symmetric dockable side panels** (Left and Right) that can be resized, hidden, and freely reconfigured by moving and reordering tool views (`Palette`, `Outline`, `Plot`, `Symbols`, `Reference`) within and between panels.
 - **Native persistence & multi-format export**: `.smax` JSON notebooks, plus export to PDF, LaTeX (`.tex`), Markdown (`.md`), and Maxima script (`.mac`).
 
 ---
@@ -99,7 +99,8 @@ SMaxPlusAI/
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
 │   ├── engine/
 │   │   ├── MaximaSession.h / .cpp       # Persistent Maxima QProcess session & protocol framing
-│   │   └── GnuplotEngine.h / .cpp       # Gnuplot script builder, Breeze restyler, async/sync runner
+│   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, and Maxima manual lookup
+│   │   └── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
@@ -107,22 +108,24 @@ SMaxPlusAI/
 │   └── qml/
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
-│       ├── MathCellCard.qml             # Syntax-highlighted Maxima input, 2D/text/linear/LaTeX output
-│       ├── PlotCellCard.qml             # Structured/script Gnuplot controls, SVG view, zoom/pan/export
-│       ├── MarkdownCellCard.qml         # Toggleable rendered Markdown / syntax-highlighted editor
-│       ├── DockPanel.qml                # Symmetric Left/Right dock panel with draggable tabs
+│       ├── MathCellCard.qml             # Collapsible Maxima cell, completions/calltips, 2D/text/linear/LaTeX output, inline plot
+│       ├── PlotCellCard.qml             # Collapsible Gnuplot cell, Maxima-bound controls, separate plot-image collapse, SVG view
+│       ├── MarkdownCellCard.qml         # Collapsible rendered Markdown / syntax-highlighted editor
+│       ├── DockPanel.qml                # Symmetric Left/Right dock panel with draggable/reorderable tabs
 │       ├── PaletteView.qml              # Greek symbols, calculus, algebra & matrix quick-insert
 │       ├── OutlineView.qml              # Live cell navigation outline
-│       ├── PlotWorkbenchView.qml        # Large interactive plot inspector & Gnuplot script view
+│       ├── PlotWorkbenchView.qml        # Interactive plot inspector, full plot configuration, style/size controls, SVG/PNG export
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
+│       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
 │       └── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
 └── tests/
     ├── CMakeLists.txt                   # QtTest target definitions
     ├── tst_latexparser.cpp              # LaTeX AST & Maxima matrix parsing tests
-    ├── tst_gnuplotengine.cpp            # Gnuplot script generation & Maxima .gp restyling tests
-    ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, & dock layout state tests
-    └── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
+    ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
+    ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
+    ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
+    └── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
 ```
 
 ---
@@ -137,18 +140,19 @@ SMaxPlusAI/
 - Registers `MathFormulaItem` under `dk.insanitysmp.smaxplus 1.0` and exposes `AppSettings`, `Workspace`, and `AboutData` as QML root context properties.
 
 ### 4.2 Settings & Dock Layout Persistence (`AppSettings`)
-Persists all user preferences in `KSharedConfig::openConfig()` across four groups:
+Persists all user preferences in `KSharedConfig::openConfig()` across five groups:
 - **`Engines`**: `MaximaPath`, `GnuplotPath`, `NumericPrecision` (4–64), `PreferFloatOutput` (`numer`).
 - **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`).
-- **`Plotting`**: `PlotWidth`, `PlotHeight`, `SyncPlotThemeWithBreeze`.
+- **`Plotting`**: `PlotWidth`, `PlotHeight`, `DefaultPlotStyle` (`breeze` [default], `breeze_light`, `breeze_dark`, `gnuplot`), `DefaultExportPlotStyle` (`gnuplot` [default], `breeze`, `breeze_light`, `breeze_dark`), `PlotConfigAutoUpdate` (default `true`), and legacy `SyncPlotThemeWithBreeze`.
+- **`EditorAssistance`**: `InlineCompletionEnabled`, `ParameterHintsEnabled`, `CompletionMinPrefixLength`, `CompletionInsertMode`.
 - **`PanelLayout`**: `LeftPanelViews`, `RightPanelViews`, `HiddenViews`, `LeftPanelVisible`, `RightPanelVisible`, `LeftPanelWidth`, `RightPanelWidth`, `ActiveLeftView`, `ActiveRightView`.
 
 Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecutable`, exposing `maximaAvailable` / `gnuplotAvailable` so the UI displays non-blocking `Kirigami.InlineMessage` guidance when a binary is missing. Also centralizes dock-layout transitions (`toggleView`, `showAndFocusView`, `moveViewToPanel`, `resetPanelLayout`) with invariant validation (`ensureValidLayout`) so every known tool view always belongs to exactly one panel.
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
-- **`NotebookDocument`** owns one `CellModel`, one dedicated `MaximaSession`, one `GnuplotEngine`, and a per-document `QTemporaryDir` for rendered SVG plots. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, high-DPI SVG/PNG export, and session interrupt/restart.
-- **`CellModel`** is a `QAbstractListModel` exposing 40+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`), and `CellType::Markdown`, plus cell add/remove/reorder and summary generation for the Document Outline.
+- **`NotebookDocument`** owns one `CellModel`, one dedicated `MaximaSession`, one `GnuplotEngine`, and a per-document `QTemporaryDir` for rendered SVG plots. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart.
+- **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), and `CellType::Markdown`, plus cell add/remove/reorder and summary generation for the Document Outline and collapsed cell headers.
 
 ### 4.4 Persistent Maxima Engine (`MaximaSession`)
 - Maintains a long-lived `QProcess` running `maxima --very-quiet` per notebook tab.
@@ -163,15 +167,17 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 - **Interrupt & Recovery**: Sends `SIGINT` on Unix (`#ifdef Q_OS_UNIX`) and cleanly restarts the session, plus enforces a 30-second per-evaluation watchdog timer.
 
 ### 4.5 Gnuplot Rendering Engine (`GnuplotEngine`)
+- **Styling (`resolvePlotStyle`, `resolveThemeForStyle`, `breezeLightTheme`, `breezeDarkTheme`)**: Supports four explicit plot styles—**Breeze (System)** (`breeze`), **Breeze Light** (`breeze_light`), **Breeze Dark** (`breeze_dark`), and **Classic Gnuplot** (`gnuplot`, preserving Gnuplot's native colors/linetypes/palette on a white canvas)—plus per-plot `auto` following the app-wide Editor or Export default.
 - **`buildScript()`** generates complete Gnuplot scripts for five modes:
-  1. `plot2d`: multi-curve Cartesian `plot` with KDE Breeze palette line colors (`#3daee9`, `#27ae60`, `#f67400`, `#9b59b6`, `#da4453`, `#1abc9c`, `#fdbc4b`).
-  2. `plot3d`: `splot` with `pm3d depthorder`, `hidden3d`, Breeze gradient palette, and configurable `set view rotX, rotZ`.
+  1. `plot2d`: multi-curve Cartesian `plot` with KDE Breeze palette or native Gnuplot line colors.
+  2. `plot3d`: `splot` with `pm3d depthorder`, `hidden3d`, Breeze or native Gnuplot palette, and configurable `set view rotX, rotZ`.
   3. `parametric`: `set parametric`, `set trange`, equal aspect ratio, paired `(x(t), y(t))` curves.
   4. `polar`: `set polar`, polar grid, `r = f(t)` curves.
-  5. `script`: raw user Gnuplot script wrapped with Breeze terminal/output preamble.
+  5. `script`: raw user Gnuplot script wrapped with the resolved terminal/output preamble.
 - **`convertPowersToGnuplot()`** translates `^` → `**` (outside quotes) and Maxima constants `%pi` → `pi`, `%e` → `exp(1)` in structured modes.
-- **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, injecting Breeze Light/Dark terminal colors and accent curves while preserving Maxima's sampled inline data.
-- Runs `gnuplot` asynchronously (`renderScriptAsync`, cancelling any superseded render for the same cell) for non-blocking UI updates, and synchronously (`renderScriptSync`) for SVG/PNG file export.
+- **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.
+- **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, applies the resolved Breeze or Classic Gnuplot theme, and optionally injects `PlotSpec` overrides (size, title, axis labels, ranges, grid, legend, 3D view angles) while preserving Maxima's sampled inline data.
+- Runs `gnuplot` asynchronously (`renderScriptAsync`, cancelling any superseded render for the same cell) for non-blocking UI updates, and synchronously (`renderScriptSync`) for SVG/PNG/PDF export.
 
 ### 4.6 Native 2D Math Renderer (`src/math/`)
 - **`LatexParser`**:
@@ -183,12 +189,12 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
-- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, cell order, inputs, cached math outputs, view modes, captured Maxima plot scripts, and full `PlotSpec` configurations.
+- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, cell order, inputs, cached math outputs, view modes, captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
 - **Exporters (`NotebookExporter`)**:
   - **Markdown (`.md`)**: Fenced `maxima`/`gnuplot` blocks and `$$...$$` display math.
   - **LaTeX (`.tex`)**: Standalone `article` document using `amsmath`/`amssymb` with escaped prose and `\[ ... \]` equations.
   - **Maxima Script (`.mac`)**: Runnable Maxima batch file with Markdown notes as `/* ... */` comments and plot cells converted to `plot2d`/`plot3d` calls.
-  - **PDF (`.pdf`)**: High-resolution A4 PDF generated via `QPrinter` + `QTextDocument` with styled HTML cells and embedded SVG plot previews.
+  - **PDF (`.pdf`)**: High-resolution A4 PDF generated via `QPrinter` + `QTextDocument` with styled HTML cells and plot SVGs freshly rendered using each plot's **Export style**.
 
 ---
 
@@ -200,14 +206,14 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
-  - Four standalone tool views—`PaletteView`, `OutlineView`, `PlotWorkbenchView`, and `SymbolsView`—can be docked in either panel, toggled on/off from `View`, and moved between panels via:
-    1. **Drag-and-drop** of tab headers (with a floating Breeze ghost chip in `dragOverlay`, target panel drop highlight, and edge drop strips when the opposite panel is hidden).
-    2. **One-click arrow button** (`go-next` / `go-previous`) in the panel tab strip.
-    3. **Tab context menu** or **View → Move View to Panel**.
+  - Five standalone tool views—`PaletteView`, `OutlineView`, `PlotWorkbenchView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**.
+- **Plot Workbench & Inspector (`PlotWorkbenchView.qml`)**:
+  - Top **Export SVG / Export PNG** buttons, contextual Maxima link controls (**Extract to Plot Cell**, **Open Linked Plot Cell**, **Focus Math Cell**, **Auto-update**, **Make Independent**), live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** (Editor style, Export style, per-plot size with default toggle, title, X/Y/Z axis titles, ranges + Auto Y, Grid/Legend, Samples, 3D Elevation/Azimuth, and **Auto-update** toggle hiding **Apply & Plot** when enabled), and a collapsed-by-default **Gnuplot Script** viewer.
 - **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`)**:
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, and `"Markdown"` definitions.
-  - `Shift+Enter` evaluates the active Math/Plot cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Esc` interrupts Maxima.
-  - `MathCellCard` lets users switch between **2D Math**, **2D Text**, **Linear**, and **LaTeX** views, copy LaTeX/Maxima to clipboard, and inspect captured Maxima plots inline or in the Plot Workbench.
+  - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
+  - `Shift+Enter` evaluates the active Math/Plot cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N` inserts Math/Plot/Markdown cells; `Esc` interrupts Maxima.
+  - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, or **Gnuplot Guide** tabs, featuring clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima, Gnuplot, and KDE HIG documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
 
@@ -227,14 +233,15 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ## 7. Automated Testing (`tests/`)
 
-Four QtTest suites run via `ctest --test-dir build --output-on-failure`:
+Five QtTest suites run via `ctest --test-dir build --output-on-failure`:
 
 | Suite | File | What It Verifies |
 | --- | --- | --- |
 | `tst_latexparser` | `tests/tst_latexparser.cpp` | `\over` & `\frac`, `\sqrt`, Maxima conditional `\ifx\endpmatrix` matrices, `\int`/Greek bounds, unknown macro detection |
-| `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion (preserving quoted strings), top-level expression splitting, 2D/3D Breeze-themed scripts, Maxima `.gp` restyling |
-| `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip, Markdown/LaTeX/Maxima exporters, and `AppSettings` dock panel layout operations (`moveViewToPanel`, `toggleView`, `showAndFocusView`, `resetPanelLayout`) |
+| `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion, expression splitting, Breeze (System/Light/Dark) vs Classic Gnuplot styling, Maxima `plot2d`/`plot3d`/parametric/discrete parsing, override injection, and live Gnuplot SVG rendering |
+| `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, and collapse states), exporters, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
+| `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 
 ---
 
