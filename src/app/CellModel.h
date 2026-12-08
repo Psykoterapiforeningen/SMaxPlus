@@ -33,7 +33,8 @@ struct PlotSpec {
     double viewRotZ = 30.0;
     int width = 0;  // 0 = use AppSettings default plotWidth
     int height = 0; // 0 = use AppSettings default plotHeight
-    QString style = QStringLiteral("auto"); // "auto", "breeze", "gnuplot"
+    QString style = QStringLiteral("auto");       // editor style: "auto", "breeze", "breeze_light", "breeze_dark", "gnuplot"
+    QString exportStyle = QStringLiteral("auto"); // export style: "auto", "gnuplot", "breeze", "breeze_light", "breeze_dark"
     QString rawScript;
 };
 
@@ -121,6 +122,7 @@ public:
         PlotWidthRole,
         PlotHeightRole,
         PlotStyleRole,
+        PlotExportStyleRole,
         PlotRawScriptRole,
         PlotSvgPathRole,
         PlotGeneratedScriptRole,

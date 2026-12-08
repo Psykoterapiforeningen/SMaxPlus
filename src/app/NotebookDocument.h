@@ -99,6 +99,7 @@ private:
                                const QString &script,
                                const QString &errorMessage);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
+    GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
     QSize resolvedSizeForPlot(const PlotSpec &spec) const;
     static void applyMaximaMetadataToCell(NotebookCell *cell,
                                           const QString &maximaInput,

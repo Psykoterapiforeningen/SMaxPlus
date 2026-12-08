@@ -74,6 +74,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case PlotWidthRole: return c.plot.width;
     case PlotHeightRole: return c.plot.height;
     case PlotStyleRole: return c.plot.style;
+    case PlotExportStyleRole: return c.plot.exportStyle;
     case PlotRawScriptRole: return c.plot.rawScript;
     case PlotSvgPathRole: return c.plotSvgPath;
     case PlotGeneratedScriptRole: return c.plotGeneratedScript;
@@ -186,6 +187,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {PlotWidthRole, "plotWidth"},
         {PlotHeightRole, "plotHeight"},
         {PlotStyleRole, "plotStyle"},
+        {PlotExportStyleRole, "plotExportStyle"},
         {PlotRawScriptRole, "plotRawScript"},
         {PlotSvgPathRole, "plotSvgPath"},
         {PlotGeneratedScriptRole, "plotGeneratedScript"},
@@ -512,6 +514,17 @@ void CellModel::updatePlotField(int row, const QString &field, const QVariant &v
             || s == QStringLiteral("auto")) {
             c.plot.style = s;
             roles << PlotStyleRole;
+            markCustom(field);
+        }
+    } else if (field == QStringLiteral("exportStyle")) {
+        const QString s = value.toString();
+        if (s == QStringLiteral("breeze_light")
+            || s == QStringLiteral("breeze_dark")
+            || s == QStringLiteral("breeze")
+            || s == QStringLiteral("gnuplot")
+            || s == QStringLiteral("auto")) {
+            c.plot.exportStyle = s;
+            roles << PlotExportStyleRole;
             markCustom(field);
         }
     } else if (field == QStringLiteral("rawScript")) {

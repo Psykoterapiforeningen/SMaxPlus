@@ -50,6 +50,7 @@ QJsonObject plotSpecToJson(const PlotSpec &plot)
     p.insert(QStringLiteral("width"), plot.width);
     p.insert(QStringLiteral("height"), plot.height);
     p.insert(QStringLiteral("style"), plot.style);
+    p.insert(QStringLiteral("exportStyle"), plot.exportStyle);
     p.insert(QStringLiteral("rawScript"), plot.rawScript);
     return p;
 }
@@ -85,6 +86,13 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
                   || style == QStringLiteral("gnuplot"))
                      ? style
                      : QStringLiteral("auto");
+    const QString exportStyle = p.value(QStringLiteral("exportStyle")).toString(QStringLiteral("auto"));
+    plot.exportStyle = (exportStyle == QStringLiteral("breeze_light")
+                        || exportStyle == QStringLiteral("breeze_dark")
+                        || exportStyle == QStringLiteral("breeze")
+                        || exportStyle == QStringLiteral("gnuplot"))
+                           ? exportStyle
+                           : QStringLiteral("auto");
     plot.rawScript = p.value(QStringLiteral("rawScript")).toString();
     return plot;
 }

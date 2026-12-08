@@ -110,6 +110,14 @@ private Q_SLOTS:
         const GnuplotTheme gpT = GnuplotEngine::resolveThemeForStyle(QStringLiteral("gnuplot"), darkT);
         QVERIFY(!gpT.useBreezeStyle);
 
+        GnuplotTheme customSys;
+        customSys.background = QColor(QStringLiteral("#1a1c1e"));
+        customSys.foreground = QColor(QStringLiteral("#e2e4e6"));
+        const GnuplotTheme sysT = GnuplotEngine::resolveThemeForStyle(QStringLiteral("breeze"), customSys);
+        QVERIFY(sysT.useBreezeStyle);
+        QCOMPARE(sysT.background.name(), QStringLiteral("#1a1c1e"));
+        QCOMPARE(sysT.foreground.name(), QStringLiteral("#e2e4e6"));
+
         PlotSpec spec;
         spec.mode = QStringLiteral("plot2d");
         spec.expressions = QStringLiteral("sin(x)");

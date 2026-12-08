@@ -85,6 +85,13 @@ Controls.ScrollView {
                                                : AppSettings.plotHeight
     readonly property bool usingDefaultSize: targetCell ? (targetCell.plotWidth <= 0 && targetCell.plotHeight <= 0) : true
 
+    function plotStyleDisplayName(styleId) {
+        if (styleId === "breeze") return i18n("Breeze (System)")
+        if (styleId === "breeze_light") return i18n("Breeze Light")
+        if (styleId === "breeze_dark") return i18n("Breeze Dark")
+        return i18n("Classic Gnuplot")
+    }
+
     function formatRangeNumber(val) {
         if (val === undefined || val === null || isNaN(Number(val))) return "0"
         return Number(Number(val).toFixed(4)).toString()
@@ -544,22 +551,19 @@ Controls.ScrollView {
                     rowSpacing: Kirigami.Units.smallSpacing
 
                     Controls.Label {
-                        text: i18n("Style:")
+                        text: i18n("Editor style:")
                         font: Kirigami.Theme.smallFont
                     }
                     Controls.ComboBox {
                         id: styleCombo
                         Layout.fillWidth: true
-                        readonly property var styleIds: ["auto", "gnuplot", "breeze_light", "breeze_dark"]
+                        readonly property var styleIds: ["auto", "breeze", "breeze_light", "breeze_dark", "gnuplot"]
                         model: [
-                            AppSettings.defaultPlotStyle === "breeze_light"
-                                ? i18n("Follow Default (Breeze Light)")
-                                : (AppSettings.defaultPlotStyle === "breeze_dark"
-                                   ? i18n("Follow Default (Breeze Dark)")
-                                   : i18n("Follow Default (Classic Gnuplot)")),
-                            i18n("Classic Gnuplot"),
+                            i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultPlotStyle)),
+                            i18n("Breeze (System)"),
                             i18n("Breeze Light"),
-                            i18n("Breeze Dark")
+                            i18n("Breeze Dark"),
+                            i18n("Classic Gnuplot")
                         ]
                         currentIndex: {
                             const s = root.targetCell ? (root.targetCell.plotStyle || "auto") : "auto"
@@ -570,6 +574,33 @@ Controls.ScrollView {
                             if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "style", styleIds[idx])
                                 root.triggerAutoRenderNow()
+                            }
+                        }
+                    }
+
+                    Controls.Label {
+                        text: i18n("Export style:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.ComboBox {
+                        id: exportStyleCombo
+                        Layout.fillWidth: true
+                        readonly property var styleIds: ["auto", "gnuplot", "breeze", "breeze_light", "breeze_dark"]
+                        model: [
+                            i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultExportPlotStyle)),
+                            i18n("Classic Gnuplot"),
+                            i18n("Breeze (System)"),
+                            i18n("Breeze Light"),
+                            i18n("Breeze Dark")
+                        ]
+                        currentIndex: {
+                            const s = root.targetCell ? (root.targetCell.plotExportStyle || "auto") : "auto"
+                            const idx = styleIds.indexOf(s)
+                            return idx >= 0 ? idx : 0
+                        }
+                        onActivated: (idx) => {
+                            if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "exportStyle", styleIds[idx])
                             }
                         }
                     }

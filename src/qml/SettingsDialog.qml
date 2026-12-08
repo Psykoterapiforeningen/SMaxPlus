@@ -103,15 +103,29 @@ Kirigami.Dialog {
         }
 
         Controls.ComboBox {
-            Kirigami.FormData.label: i18n("Default plot styling:")
-            readonly property var styleIds: ["gnuplot", "breeze_light", "breeze_dark"]
+            Kirigami.FormData.label: i18n("Editor plot styling:")
+            readonly property var styleIds: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]
             model: [
-                i18n("Classic Gnuplot"),
+                i18n("Breeze (System)"),
                 i18n("Breeze Light"),
-                i18n("Breeze Dark")
+                i18n("Breeze Dark"),
+                i18n("Classic Gnuplot")
             ]
             currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultPlotStyle))
             onActivated: (idx) => AppSettings.defaultPlotStyle = styleIds[idx]
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Export plot styling:")
+            readonly property var styleIds: ["gnuplot", "breeze", "breeze_light", "breeze_dark"]
+            model: [
+                i18n("Classic Gnuplot"),
+                i18n("Breeze (System)"),
+                i18n("Breeze Light"),
+                i18n("Breeze Dark")
+            ]
+            currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultExportPlotStyle))
+            onActivated: (idx) => AppSettings.defaultExportPlotStyle = styleIds[idx]
         }
 
         Controls.CheckBox {

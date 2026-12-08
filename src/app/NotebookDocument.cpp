@@ -197,8 +197,15 @@ void NotebookDocument::evaluateAll()
 
 GnuplotTheme NotebookDocument::resolvedThemeForPlot(const PlotSpec &spec) const
 {
-    const QString appDefault = m_settings ? m_settings->defaultPlotStyle() : QStringLiteral("gnuplot");
+    const QString appDefault = m_settings ? m_settings->defaultPlotStyle() : QStringLiteral("breeze");
     const QString effectiveStyle = GnuplotEngine::resolvePlotStyle(spec.style, appDefault);
+    return GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
+}
+
+GnuplotTheme NotebookDocument::resolvedThemeForPlotExport(const PlotSpec &spec) const
+{
+    const QString appDefault = m_settings ? m_settings->defaultExportPlotStyle() : QStringLiteral("gnuplot");
+    const QString effectiveStyle = GnuplotEngine::resolvePlotStyle(spec.exportStyle, appDefault);
     return GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
 }
 
@@ -552,7 +559,7 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
     const int scale = (format == QStringLiteral("png")) ? 2 : 1;
     const int w = baseSz.width() * scale;
     const int h = baseSz.height() * scale;
-    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
+    const GnuplotTheme effectiveTheme = resolvedThemeForPlotExport(cell->plot);
 
     QString script;
     if (cell->type == CellType::Plot) {

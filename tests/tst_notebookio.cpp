@@ -39,7 +39,8 @@ private Q_SLOTS:
         plot.plot.showGrid = true;
         plot.plot.width = 960;
         plot.plot.height = 540;
-        plot.plot.style = QStringLiteral("gnuplot");
+        plot.plot.style = QStringLiteral("breeze_dark");
+        plot.plot.exportStyle = QStringLiteral("gnuplot");
         plot.boundMathCellId = QStringLiteral("c2");
         plot.boundAutoUpdate = false;
         plot.boundPlotScript = QStringLiteral("plot '-' notitle\n0 0\ne");
@@ -57,7 +58,8 @@ private Q_SLOTS:
         QCOMPARE(loaded.cells.at(2).plot.title, QStringLiteral("Unit Circle"));
         QCOMPARE(loaded.cells.at(2).plot.width, 960);
         QCOMPARE(loaded.cells.at(2).plot.height, 540);
-        QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("gnuplot"));
+        QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("breeze_dark"));
+        QCOMPARE(loaded.cells.at(2).plot.exportStyle, QStringLiteral("gnuplot"));
         QCOMPARE(loaded.cells.at(2).boundMathCellId, QStringLiteral("c2"));
         QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
         QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
@@ -225,13 +227,20 @@ private Q_SLOTS:
 
         // Editor Assistance & Plotting defaults & validation
         settings.resetToDefaults();
-        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
         settings.setDefaultPlotStyle(QStringLiteral("breeze_light"));
         QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_light"));
         settings.setDefaultPlotStyle(QStringLiteral("breeze_dark"));
         QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_dark"));
-        settings.setDefaultPlotStyle(QStringLiteral("invalid_style"));
+        settings.setDefaultPlotStyle(QStringLiteral("gnuplot"));
         QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
+        settings.setDefaultPlotStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        settings.setDefaultExportPlotStyle(QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("breeze"));
+        settings.setDefaultExportPlotStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
         QVERIFY(settings.plotConfigAutoUpdate());
         settings.setPlotConfigAutoUpdate(false);
         QVERIFY(!settings.plotConfigAutoUpdate());
