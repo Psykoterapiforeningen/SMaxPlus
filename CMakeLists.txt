@@ -64,6 +64,8 @@ add_library(smaxplus_core STATIC
     src/app/NotebookDocument.cpp
     src/app/NotebookSerializer.h
     src/app/NotebookSerializer.cpp
+    src/app/UndoCommands.h
+    src/app/UndoCommands.cpp
     src/app/NotebookExporter.h
     src/app/NotebookExporter.cpp
     src/app/WorkspaceManager.h

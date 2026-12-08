@@ -69,6 +69,7 @@ Kirigami.ScrollablePage {
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
                     "- Reorder tool views (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
+                    "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
                     "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` — Insert Math cell / Gnuplot cell / Markdown note\n" +

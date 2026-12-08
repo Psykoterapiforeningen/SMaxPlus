@@ -26,6 +26,17 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    Connections {
+        target: card
+        function onCellInputChanged() {
+            if (mdEditor.text !== card.cellInput) {
+                const pos = Math.min(mdEditor.cursorPosition, card.cellInput.length)
+                mdEditor.text = card.cellInput
+                mdEditor.cursorPosition = pos
+            }
+        }
+    }
+
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
@@ -143,6 +154,20 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (event.matches(StandardKey.Undo)) {
+                        event.accepted = true
+                        if (card.document && card.document.canUndo) {
+                            card.document.undo()
+                        }
+                        return
+                    }
+                    if (event.matches(StandardKey.Redo)) {
+                        event.accepted = true
+                        if (card.document && card.document.canRedo) {
+                            card.document.redo()
+                        }
+                        return
+                    }
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.ShiftModifier)) {
                         event.accepted = true

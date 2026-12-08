@@ -1,0 +1,272 @@
+#include "app/AppSettings.h"
+#include "app/NotebookDocument.h"
+#include "app/WorkspaceManager.h"
+
+#include <QStandardPaths>
+#include <QtTest>
+
+class TestUndo : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testAddRemoveMoveCellUndoRedo()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        QVERIFY(!doc.canUndo());
+        QVERIFY(!doc.canRedo());
+
+        const QString mathId = doc.addMathCell();
+        const QString plotId = doc.addPlotCell();
+        const QString mdId = doc.addMarkdownCell();
+        QCOMPARE(doc.cellModel()->rowCount(), 3);
+        QVERIFY(doc.canUndo());
+
+        // Move markdown cell up from row 2 to row 1
+        doc.moveCellUp(2);
+        QCOMPARE(doc.cellModel()->cellAt(1)->id, mdId);
+        QCOMPARE(doc.cellModel()->cellAt(2)->id, plotId);
+
+        // Undo move
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(1)->id, plotId);
+        QCOMPARE(doc.cellModel()->cellAt(2)->id, mdId);
+        QVERIFY(doc.canRedo());
+
+        // Redo move
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(1)->id, mdId);
+
+        // Edit math cell input, then delete it, then undo delete
+        doc.cellModel()->updateInput(0, QStringLiteral("integrate(sin(x), x)"));
+        doc.removeCell(0);
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+        QCOMPARE(doc.cellModel()->indexOfId(mathId), -1);
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->rowCount(), 3);
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, mathId);
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("integrate(sin(x), x)"));
+
+        // Redo delete
+        doc.redo();
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+        QCOMPARE(doc.cellModel()->indexOfId(mathId), -1);
+    }
+
+    void testTextEditAndCoalescing()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addMathCell();
+        doc.clearUndoStack();
+        QVERIFY(!doc.canUndo());
+
+        // Rapid single-character typing should coalesce into one undo step
+        doc.cellModel()->updateInput(0, QStringLiteral("x"));
+        doc.cellModel()->updateInput(0, QStringLiteral("x^"));
+        doc.cellModel()->updateInput(0, QStringLiteral("x^2"));
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2"));
+
+        // Newline should start a separate undo step
+        doc.cellModel()->updateInput(0, QStringLiteral("x^2\n"));
+        doc.cellModel()->updateInput(0, QStringLiteral("x^2\ny"));
+
+        // Multi-character paste should be its own undo step
+        doc.cellModel()->updateInput(0, QStringLiteral("x^2\ny + integrate(x, x)"));
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2\ny"));
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2\n"));
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2"));
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QString());
+        QVERIFY(!doc.canUndo());
+
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2"));
+    }
+
+    void testPlotFieldAndViewUndoRedo()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addPlotCell();
+        doc.clearUndoStack();
+
+        const QString origTitle = doc.cellModel()->cellAt(0)->plot.title;
+        const double origXMin = doc.cellModel()->cellAt(0)->plot.xMin;
+        const double origXMax = doc.cellModel()->cellAt(0)->plot.xMax;
+
+        // UI-only plot collapse toggle should NOT push onto undo stack
+        doc.cellModel()->updatePlotField(0, QStringLiteral("collapsed"), true);
+        QVERIFY(doc.cellModel()->cellAt(0)->plotCollapsed);
+        QVERIFY(!doc.canUndo());
+
+        // Plot title edit
+        doc.cellModel()->updatePlotField(0, QStringLiteral("title"), QStringLiteral("My Wave"));
+        QCOMPARE(doc.cellModel()->cellAt(0)->plot.title, QStringLiteral("My Wave"));
+        QVERIFY(doc.cellModel()->cellAt(0)->plotCustomFields.contains(QStringLiteral("title")));
+
+        // Zoom plot
+        doc.zoomPlotCell(0, 0.5);
+        QVERIFY(doc.cellModel()->cellAt(0)->plot.xMin > origXMin);
+        QVERIFY(doc.cellModel()->cellAt(0)->plot.xMax < origXMax);
+
+        // Undo zoom
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->plot.xMin, origXMin);
+        QCOMPARE(doc.cellModel()->cellAt(0)->plot.xMax, origXMax);
+
+        // Undo title edit
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->plot.title, origTitle);
+        QVERIFY(!doc.cellModel()->cellAt(0)->plotCustomFields.contains(QStringLiteral("title")));
+
+        // Redo both
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->plot.title, QStringLiteral("My Wave"));
+        doc.redo();
+        QVERIFY(doc.cellModel()->cellAt(0)->plot.xMin > origXMin);
+    }
+
+    void testBoundPlotExtractUnbindAndDeleteUndoRedo()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+
+        NotebookCell mathCell;
+        mathCell.id = QStringLiteral("math-plot-src");
+        mathCell.type = CellType::Math;
+        mathCell.input = QStringLiteral("plot2d(sin(x), [x, -3, 3])");
+        mathCell.capturedPlotScript = QStringLiteral(
+            "set term GNUTERM\n"
+            "plot [-3.0:3.0] '-' notitle with lines\n"
+            "0 0\n"
+            "e\n");
+        doc.cellModel()->setCells({mathCell});
+        doc.clearUndoStack();
+
+        // Extract to bound Plot cell
+        const QString plotId = doc.extractMaximaPlotToCell(0);
+        QVERIFY(!plotId.isEmpty());
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundMathCellId, mathCell.id);
+        QCOMPARE(doc.cellModel()->data(doc.cellModel()->index(0), CellModel::LinkedPlotCellIdRole).toString(), plotId);
+
+        // Undo extract removes the plot cell
+        doc.undo();
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        QCOMPARE(doc.cellModel()->data(doc.cellModel()->index(0), CellModel::LinkedPlotCellIdRole).toString(), QString());
+
+        // Redo extract restores the bound plot cell
+        doc.redo();
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundMathCellId, mathCell.id);
+
+        // Unbind plot cell, then undo unbind
+        doc.unbindPlotCell(1);
+        QVERIFY(doc.cellModel()->cellAt(1)->boundMathCellId.isEmpty());
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundMathCellId, mathCell.id);
+        QVERIFY(!doc.cellModel()->cellAt(1)->boundPlotScript.isEmpty());
+
+        // Delete the source Math cell (auto-detaches bound plot cell), then undo delete
+        doc.removeCell(0);
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        QVERIFY(doc.cellModel()->cellAt(0)->boundMathCellId.isEmpty());
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, mathCell.id);
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundMathCellId, mathCell.id);
+        QCOMPARE(doc.cellModel()->data(doc.cellModel()->index(0), CellModel::LinkedPlotCellIdRole).toString(), plotId);
+    }
+
+    void testClearOutputsUndoRedo()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+
+        NotebookCell mathCell;
+        mathCell.id = QStringLiteral("math-out-1");
+        mathCell.type = CellType::Math;
+        mathCell.input = QStringLiteral("2+2");
+        mathCell.executionCount = 1;
+        mathCell.outputLatex = QStringLiteral("4");
+        mathCell.outputLinear = QStringLiteral("4");
+        mathCell.output2D = QStringLiteral("4");
+        doc.cellModel()->setCells({mathCell});
+        doc.clearUndoStack();
+
+        doc.clearOutputs();
+        QCOMPARE(doc.cellModel()->cellAt(0)->executionCount, 0);
+        QVERIFY(doc.cellModel()->cellAt(0)->outputLatex.isEmpty());
+        QVERIFY(doc.canUndo());
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->executionCount, 1);
+        QCOMPARE(doc.cellModel()->cellAt(0)->outputLatex, QStringLiteral("4"));
+        QCOMPARE(doc.cellModel()->cellAt(0)->outputLinear, QStringLiteral("4"));
+
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->executionCount, 0);
+        QVERIFY(doc.cellModel()->cellAt(0)->outputLatex.isEmpty());
+    }
+
+    void testCleanDirtySyncAndMacros()
+    {
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        ws.newNotebook();
+
+        NotebookDocument *doc = ws.currentDocument();
+        QVERIFY(doc != nullptr);
+        QVERIFY(!doc->canUndo());
+        QVERIFY(!doc->isDirty());
+
+        // Macro groups add + edit into a single undo step
+        doc->beginUndoMacro(QStringLiteral("Insert Example"));
+        doc->addMathCell();
+        doc->cellModel()->updateInput(1, QStringLiteral("diff(sin(x), x)"));
+        doc->endUndoMacro();
+
+        QCOMPARE(doc->cellModel()->rowCount(), 2);
+        QVERIFY(doc->isDirty());
+        QVERIFY(doc->canUndo());
+
+        // Undoing back to clean state clears dirty flag
+        doc->undo();
+        QCOMPARE(doc->cellModel()->rowCount(), 1);
+        QVERIFY(!doc->isDirty());
+        QVERIFY(!doc->canUndo());
+        QVERIFY(doc->canRedo());
+
+        // Redoing marks dirty again; saving marks clean
+        doc->redo();
+        QCOMPARE(doc->cellModel()->rowCount(), 2);
+        QVERIFY(doc->isDirty());
+        doc->setDirty(false);
+        QVERIFY(!doc->isDirty());
+
+        // Undoing past the saved state marks dirty again
+        doc->undo();
+        QVERIFY(doc->isDirty());
+        doc->redo();
+        QVERIFY(!doc->isDirty());
+    }
+};
+
+QTEST_MAIN(TestUndo)
+#include "tst_undo.moc"

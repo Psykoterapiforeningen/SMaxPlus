@@ -93,7 +93,8 @@ SMaxPlusAI/
 │   ├── app/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, and Markdown cells
-│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + Maxima + Gnuplot)
+│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
+│   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v1 read/write
 │   │   ├── NotebookExporter.h / .cpp    # Export to Markdown, LaTeX, Maxima script, and PDF
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
@@ -125,7 +126,8 @@ SMaxPlusAI/
     ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
     ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
     ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
-    └── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
+    ├── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
+    └── tst_undo.cpp                     # Per-notebook undo/redo, text coalescing, plot/binding & clean-state tests
 ```
 
 ---
@@ -151,7 +153,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
-- **`NotebookDocument`** owns one `CellModel`, one dedicated `MaximaSession`, one `GnuplotEngine`, and a per-document `QTemporaryDir` for rendered SVG plots. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart.
+- **`NotebookDocument`** owns one `CellModel`, one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, coalesced text edits, plot configuration/view edits, Maxima plot extract/unbind, and clear outputs), one dedicated `MaximaSession`, one `GnuplotEngine`, and a per-document `QTemporaryDir` for rendered SVG plots. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart.
 - **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), and `CellType::Markdown`, plus cell add/remove/reorder and summary generation for the Document Outline and collapsed cell headers.
 
 ### 4.4 Persistent Maxima Engine (`MaximaSession`)
@@ -202,7 +204,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 - **Unified Non-Overlapping Window Header (`Main.qml`)**:
   - Stacked inside `Kirigami.ApplicationWindow.header` (avoiding `Kirigami.ApplicationWindow.menuBar` overlay collisions):
-    - **Row 1 (Slim 28px Breeze MenuBar)**: Standard `Controls.MenuBar` (`File`, `Cell`, `Maxima`, `View`, `Help`), relying on the desktop's native window titlebar and controls.
+    - **Row 1 (Slim 28px Breeze MenuBar)**: Standard `Controls.MenuBar` (`File`, `Edit`, `Cell`, `Maxima`, `View`, `Help`), relying on the desktop's native window titlebar and controls.
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
@@ -233,7 +235,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ## 7. Automated Testing (`tests/`)
 
-Five QtTest suites run via `ctest --test-dir build --output-on-failure`:
+Six QtTest suites run via `ctest --test-dir build --output-on-failure`:
 
 | Suite | File | What It Verifies |
 | --- | --- | --- |
@@ -242,6 +244,7 @@ Five QtTest suites run via `ctest --test-dir build --output-on-failure`:
 | `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, and collapse states), exporters, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
+| `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, clear outputs, macros, and clean/dirty state sync |
 
 ---
 

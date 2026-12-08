@@ -87,9 +87,11 @@ Kirigami.ScrollablePage {
                 return
             }
         }
+        document.beginUndoMacro(i18n("Insert Math Cell"))
         document.addMathCell()
         const newRow = model.count - 1
         model.updateInput(newRow, snippet)
+        document.endUndoMacro()
         activeCellRow = newRow
     }
 
@@ -101,6 +103,30 @@ Kirigami.ScrollablePage {
     }
 
     actions: [
+        Kirigami.Action {
+            text: page.document && page.document.undoText.length > 0
+                  ? i18n("Undo %1", page.document.undoText)
+                  : i18n("Undo")
+            icon.name: "edit-undo"
+            displayHint: Kirigami.DisplayHint.IconOnly
+            enabled: page.document !== null && page.document.canUndo
+            tooltip: page.document && page.document.undoText.length > 0
+                     ? i18n("Undo %1 (Ctrl+Z)", page.document.undoText)
+                     : i18n("Undo (Ctrl+Z)")
+            onTriggered: page.document.undo()
+        },
+        Kirigami.Action {
+            text: page.document && page.document.redoText.length > 0
+                  ? i18n("Redo %1", page.document.redoText)
+                  : i18n("Redo")
+            icon.name: "edit-redo"
+            displayHint: Kirigami.DisplayHint.IconOnly
+            enabled: page.document !== null && page.document.canRedo
+            tooltip: page.document && page.document.redoText.length > 0
+                     ? i18n("Redo %1 (Ctrl+Shift+Z)", page.document.redoText)
+                     : i18n("Redo (Ctrl+Shift+Z)")
+            onTriggered: page.document.redo()
+        },
         Kirigami.Action {
             text: i18n("Evaluate All")
             icon.name: "media-playback-start"

@@ -89,9 +89,11 @@ Kirigami.ApplicationWindow {
     function runExampleInNotebook(expr) {
         const doc = Workspace.currentDocument
         if (!doc) return
+        doc.beginUndoMacro(i18n("Insert Example"))
         doc.addMathCell()
         const row = doc.cells.count - 1
         doc.cells.updateInput(row, expr)
+        doc.endUndoMacro()
         doc.evaluateCell(row)
         root.requestScrollToCell(row)
     }
@@ -99,11 +101,13 @@ Kirigami.ApplicationWindow {
     function runPlotExampleInNotebook(mode, title, expr) {
         const doc = Workspace.currentDocument
         if (!doc) return
+        doc.beginUndoMacro(i18n("Insert Plot Example"))
         const id = doc.addPlotCell()
         const row = doc.cells.count - 1
         doc.cells.updatePlotField(row, "mode", mode)
         doc.cells.updatePlotField(row, "title", title)
         doc.cells.updatePlotField(row, "expressions", expr)
+        doc.endUndoMacro()
         Workspace.setInspectorCellId(id)
         doc.renderPlotCell(row)
         root.requestScrollToCell(row)
@@ -247,6 +251,35 @@ Kirigami.ApplicationWindow {
                             icon.name: "application-exit"
                             shortcut: "Ctrl+Q"
                             onTriggered: Qt.quit()
+                        }
+                    }
+
+                    Controls.Menu {
+                        title: i18n("&Edit")
+
+                        Controls.Action {
+                            text: Workspace.currentDocument && Workspace.currentDocument.undoText.length > 0
+                                  ? i18n("&Undo %1", Workspace.currentDocument.undoText)
+                                  : i18n("&Undo")
+                            icon.name: "edit-undo"
+                            shortcut: "Ctrl+Z"
+                            enabled: Workspace.currentDocument !== null
+                                     && Workspace.currentDocument.canUndo
+                                     && root.pageStack.layers.depth === 1
+                                     && !settingsDialog.opened
+                            onTriggered: Workspace.currentDocument.undo()
+                        }
+                        Controls.Action {
+                            text: Workspace.currentDocument && Workspace.currentDocument.redoText.length > 0
+                                  ? i18n("&Redo %1", Workspace.currentDocument.redoText)
+                                  : i18n("&Redo")
+                            icon.name: "edit-redo"
+                            shortcut: "Ctrl+Shift+Z"
+                            enabled: Workspace.currentDocument !== null
+                                     && Workspace.currentDocument.canRedo
+                                     && root.pageStack.layers.depth === 1
+                                     && !settingsDialog.opened
+                            onTriggered: Workspace.currentDocument.redo()
                         }
                     }
 

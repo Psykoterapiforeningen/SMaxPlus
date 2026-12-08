@@ -127,12 +127,17 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
     }
     NotebookCell &c = m_cells[index.row()];
     switch (role) {
-    case InputRole:
-        if (c.input == value.toString()) return false;
-        c.input = value.toString();
-        Q_EMIT dataChanged(index, index, {InputRole, SummaryRole});
-        Q_EMIT cellsModified();
+    case InputRole: {
+        const QString newText = value.toString();
+        if (c.input == newText) return false;
+        if (m_inputEditHandler) {
+            const QString oldText = c.input;
+            m_inputEditHandler(index.row(), oldText, newText);
+            return true;
+        }
+        applyInputDirect(index.row(), newText);
         return true;
+    }
     case OutputViewModeRole:
         if (c.outputViewMode == value.toString()) return false;
         c.outputViewMode = value.toString();
@@ -271,11 +276,8 @@ NotebookCell *CellModel::mutableCellAt(int row)
     return &m_cells[row];
 }
 
-QString CellModel::addCell(CellType type, int insertRow, const QString &defaultOutputView)
+NotebookCell CellModel::createDefaultCell(CellType type, const QString &defaultOutputView)
 {
-    if (insertRow < 0 || insertRow > m_cells.size()) {
-        insertRow = m_cells.size();
-    }
     NotebookCell cell;
     cell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     cell.type = type;
@@ -289,13 +291,12 @@ QString CellModel::addCell(CellType type, int insertRow, const QString &defaultO
         cell.plot.title = QStringLiteral("Trigonometric Waves");
         cell.plot.rawScript = QStringLiteral("set title \"Custom Gnuplot\"\nset grid\nplot [-10:10] sin(x)/x with lines lw 2 title \"sinc(x)\"");
     }
+    return cell;
+}
 
-    beginInsertRows(QModelIndex(), insertRow, insertRow);
-    m_cells.insert(insertRow, std::move(cell));
-    endInsertRows();
-    Q_EMIT countChanged();
-    Q_EMIT cellsModified();
-    return m_cells.at(insertRow).id;
+QString CellModel::addCell(CellType type, int insertRow, const QString &defaultOutputView)
+{
+    return insertCell(createDefaultCell(type, defaultOutputView), insertRow);
 }
 
 QString CellModel::insertCell(NotebookCell cell, int insertRow)
@@ -419,12 +420,70 @@ void CellModel::setCollapsed(int row, bool collapsed)
     setData(index(row), collapsed, CollapsedRole);
 }
 
-void CellModel::updatePlotField(int row, const QString &field, const QVariant &value)
+void CellModel::setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit)
+{
+    m_inputEditHandler = std::move(onInputEdit);
+    m_plotFieldEditHandler = std::move(onPlotFieldEdit);
+}
+
+void CellModel::applyInputDirect(int row, const QString &text)
 {
     if (row < 0 || row >= m_cells.size()) {
         return;
     }
     NotebookCell &c = m_cells[row];
+    if (c.input == text) {
+        return;
+    }
+    c.input = text;
+    const QModelIndex idx = index(row);
+    Q_EMIT dataChanged(idx, idx, {InputRole, SummaryRole});
+    Q_EMIT cellsModified();
+}
+
+void CellModel::restorePlotState(int row, const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return;
+    }
+    NotebookCell &c = m_cells[row];
+    c.plot = spec;
+    c.plotCustomFields = customFields;
+    c.boundAutoUpdate = boundAutoUpdate;
+    notifyCellChanged(row, {
+        PlotModeRole, PlotExpressionsRole, PlotTitleRole,
+        PlotXLabelRole, PlotYLabelRole, PlotZLabelRole,
+        PlotXMinRole, PlotXMaxRole, PlotYMinRole, PlotYMaxRole,
+        PlotTMinRole, PlotTMaxRole, PlotAutoXRole, PlotAutoYRole,
+        PlotShowGridRole, PlotShowLegendRole, PlotSamplesRole,
+        PlotViewRotXRole, PlotViewRotZRole, PlotWidthRole, PlotHeightRole,
+        PlotStyleRole, PlotExportStyleRole, PlotRawScriptRole,
+        BoundAutoUpdateRole, SummaryRole,
+    });
+    Q_EMIT cellsModified();
+}
+
+void CellModel::updatePlotField(int row, const QString &field, const QVariant &value)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return;
+    }
+    if (field != QStringLiteral("collapsed") && m_plotFieldEditHandler) {
+        m_plotFieldEditHandler(row, field, value);
+        return;
+    }
+    applyPlotFieldDirect(row, field, value);
+}
+
+bool CellModel::applyPlotFieldToCell(NotebookCell &c,
+                                     const QString &field,
+                                     const QVariant &value,
+                                     QVector<int> *rolesOut)
+{
+    const PlotSpec prevPlot = c.plot;
+    const QStringList prevCustom = c.plotCustomFields;
+    const bool prevAutoUpdate = c.boundAutoUpdate;
+    const bool prevCollapsed = c.plotCollapsed;
     QVector<int> roles;
     auto markCustom = [&](const QString &name) {
         if (!c.plotCustomFields.contains(name)) {
@@ -551,8 +610,30 @@ void CellModel::updatePlotField(int row, const QString &field, const QVariant &v
         c.plotCollapsed = value.toBool();
         roles << PlotCollapsedRole;
     }
+    if (rolesOut) {
+        *rolesOut = roles;
+    }
+    if (roles.isEmpty()) {
+        return false;
+    }
+    return (c.plot != prevPlot)
+        || (c.plotCustomFields != prevCustom)
+        || (c.boundAutoUpdate != prevAutoUpdate)
+        || (c.plotCollapsed != prevCollapsed);
+}
+
+bool CellModel::applyPlotFieldDirect(int row, const QString &field, const QVariant &value)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return false;
+    }
+    QVector<int> roles;
+    const bool changed = applyPlotFieldToCell(m_cells[row], field, value, &roles);
     if (!roles.isEmpty()) {
         notifyCellChanged(row, roles);
-        Q_EMIT cellsModified();
+        if (field != QStringLiteral("collapsed") && changed) {
+            Q_EMIT cellsModified();
+        }
     }
+    return changed;
 }

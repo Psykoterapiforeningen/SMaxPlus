@@ -85,6 +85,24 @@ Controls.ScrollView {
                                                : AppSettings.plotHeight
     readonly property bool usingDefaultSize: targetCell ? (targetCell.plotWidth <= 0 && targetCell.plotHeight <= 0) : true
 
+    function handleUndoRedoKey(event) {
+        if (event.matches(StandardKey.Undo)) {
+            event.accepted = true
+            if (root.document && root.document.canUndo) {
+                root.document.undo()
+            }
+            return true
+        }
+        if (event.matches(StandardKey.Redo)) {
+            event.accepted = true
+            if (root.document && root.document.canRedo) {
+                root.document.redo()
+            }
+            return true
+        }
+        return false
+    }
+
     function plotStyleDisplayName(styleId) {
         if (styleId === "breeze") return i18n("System Theme")
         if (styleId === "breeze_light") return i18n("Light")
@@ -198,6 +216,10 @@ Controls.ScrollView {
 
     Connections {
         target: root.document
+        function onUndoRedoPerformed() {
+            autoRenderTimer.stop()
+            root.syncFieldsFromModel(true)
+        }
         function onPlotUpdated() { root.refreshTick++ }
         function onDirtyChanged() { root.refreshTick++ }
     }
@@ -634,6 +656,7 @@ Controls.ScrollView {
                         checked: root.usingDefaultSize
                         onToggled: {
                             if (!root.document || root.targetRow < 0) return
+                            root.document.beginUndoMacro(i18n("Change Plot Size"))
                             if (checked) {
                                 root.document.cells.updatePlotField(root.targetRow, "width", 0)
                                 root.document.cells.updatePlotField(root.targetRow, "height", 0)
@@ -641,6 +664,7 @@ Controls.ScrollView {
                                 root.document.cells.updatePlotField(root.targetRow, "width", AppSettings.plotWidth)
                                 root.document.cells.updatePlotField(root.targetRow, "height", AppSettings.plotHeight)
                             }
+                            root.document.endUndoMacro()
                             root.triggerAutoRenderNow()
                         }
                     }
@@ -719,6 +743,7 @@ Controls.ScrollView {
                             root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
+                        Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                     }
 
                     Controls.Label {
@@ -735,6 +760,7 @@ Controls.ScrollView {
                             root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
+                        Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                     }
 
                     Controls.Label {
@@ -751,6 +777,7 @@ Controls.ScrollView {
                             root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
+                        Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                     }
 
                     Controls.Label {
@@ -769,6 +796,7 @@ Controls.ScrollView {
                             root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
+                        Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                     }
 
                     // Parameter t Range for parametric / polar
