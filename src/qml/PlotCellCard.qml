@@ -428,6 +428,14 @@ Kirigami.AbstractCard {
             spacing: Kirigami.Units.smallSpacing
 
             Controls.ToolButton {
+                icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+            }
+
+            Controls.ToolButton {
                 icon.name: "zoom-in"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -479,15 +487,6 @@ Kirigami.AbstractCard {
 
             Item { Layout.fillWidth: true }
 
-            Controls.ToolButton {
-                icon.name: card.plotCollapsed ? "go-next" : "go-down"
-                text: card.plotCollapsed ? i18n("Show Plot") : i18n("Hide Plot")
-                display: Controls.AbstractButton.TextBesideIcon
-                font: Kirigami.Theme.smallFont
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot image") : i18n("Collapse plot image")
-                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
-            }
             Controls.ToolButton {
                 icon.name: "code-context"
                 checkable: true
