@@ -129,7 +129,7 @@ void WorkspaceManager::createWelcomeNotebook()
     intro.editing = false;
     intro.input = QStringLiteral(
         "## Welcome to SMaxPlus\n"
-        "A **KDE Kirigami** mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
+        "A mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
         "- Press **Shift+Enter** inside any cell to evaluate it.\n"
         "- Use the **Math Palette** on the left to insert Greek symbols, calculus templates, and matrices.\n"
         "- Open the **Plot & Variables Inspector** on the right to interactively zoom, pan, or inspect live Maxima symbols.");

@@ -466,12 +466,6 @@ Kirigami.ApplicationWindow {
                                 icon.name: "globe"
                                 onTriggered: Qt.openUrlExternally("http://www.gnuplot.info/documentation.html")
                             }
-                            Controls.MenuSeparator {}
-                            Controls.Action {
-                                text: i18n("KDE Human Interface Guidelines")
-                                icon.name: "globe"
-                                onTriggered: Qt.openUrlExternally("https://develop.kde.org/hig/")
-                            }
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {

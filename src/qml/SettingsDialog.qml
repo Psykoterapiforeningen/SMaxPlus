@@ -97,7 +97,7 @@ Kirigami.Dialog {
         Controls.ComboBox {
             Kirigami.FormData.label: i18n("Default math output:")
             readonly property var ids: ["math2d", "unicode2d", "linear", "latex"]
-            model: [i18n("Native 2D Math"), i18n("Maxima 2D Pretty-Print"), i18n("Linear Expression"), i18n("Raw LaTeX")]
+            model: [i18n("2D Math"), i18n("2D Text"), i18n("Linear"), i18n("LaTeX")]
             currentIndex: Math.max(0, ids.indexOf(AppSettings.defaultOutputView))
             onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
         }
@@ -106,9 +106,9 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Editor plot styling:")
             readonly property var styleIds: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]
             model: [
-                i18n("Breeze (System)"),
-                i18n("Breeze Light"),
-                i18n("Breeze Dark"),
+                i18n("System Theme"),
+                i18n("Light"),
+                i18n("Dark"),
                 i18n("Classic Gnuplot")
             ]
             currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultPlotStyle))
@@ -120,9 +120,9 @@ Kirigami.Dialog {
             readonly property var styleIds: ["gnuplot", "breeze", "breeze_light", "breeze_dark"]
             model: [
                 i18n("Classic Gnuplot"),
-                i18n("Breeze (System)"),
-                i18n("Breeze Light"),
-                i18n("Breeze Dark")
+                i18n("System Theme"),
+                i18n("Light"),
+                i18n("Dark")
             ]
             currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultExportPlotStyle))
             onActivated: (idx) => AppSettings.defaultExportPlotStyle = styleIds[idx]
@@ -169,7 +169,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Parameter hints:")
-            text: i18n("Show function signature calltips inside parentheses")
+            text: i18n("Show function parameter hints inside parentheses")
             checked: AppSettings.parameterHintsEnabled
             onToggled: AppSettings.parameterHintsEnabled = checked
         }
