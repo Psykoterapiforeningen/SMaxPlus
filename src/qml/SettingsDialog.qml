@@ -106,7 +106,7 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Default plot styling:")
             readonly property var styleIds: ["gnuplot", "breeze_light", "breeze_dark"]
             model: [
-                i18n("Default Gnuplot"),
+                i18n("Classic Gnuplot"),
                 i18n("Breeze Light"),
                 i18n("Breeze Dark")
             ]

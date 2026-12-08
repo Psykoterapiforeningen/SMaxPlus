@@ -1040,7 +1040,7 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
     QString out = buildTerminalHeader(theme, outputPath, format, width, height);
     out += breeze
                ? QStringLiteral("\n# Restyled Maxima Gnuplot output (Breeze)\n")
-               : QStringLiteral("\n# Maxima Gnuplot output (Default Gnuplot style)\n");
+               : QStringLiteral("\n# Maxima Gnuplot output (Classic Gnuplot style)\n");
 
     bool pastPlotCmd = false;
     const QStringList lines = rawMaximaGp.split(QLatin1Char('\n'));

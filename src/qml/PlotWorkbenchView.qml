@@ -556,8 +556,8 @@ Controls.ScrollView {
                                 ? i18n("Follow Default (Breeze Light)")
                                 : (AppSettings.defaultPlotStyle === "breeze_dark"
                                    ? i18n("Follow Default (Breeze Dark)")
-                                   : i18n("Follow Default (Gnuplot)")),
-                            i18n("Default Gnuplot"),
+                                   : i18n("Follow Default (Classic Gnuplot)")),
+                            i18n("Classic Gnuplot"),
                             i18n("Breeze Light"),
                             i18n("Breeze Dark")
                         ]
