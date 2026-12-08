@@ -2,6 +2,7 @@ build/
 build-*/
 dist/
 artifacts/
+.ccache/
 CMakeUserPresets.json
 *.autosave
 *.swp

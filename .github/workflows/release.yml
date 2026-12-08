@@ -15,6 +15,7 @@ permissions:
 
 env:
   GIT_DEFAULT_HASH: sha256
+  CCACHE_MAXSIZE: 500M
 
 jobs:
   test-linux:
@@ -28,14 +29,40 @@ jobs:
       LC_ALL: C.UTF-8
       QT_QPA_PLATFORM: offscreen
       XDG_RUNTIME_DIR: /tmp/xdg-runtime
+      CCACHE_DIR: /tmp/smax-ccache
 
     steps:
-      - name: Install Qt6, KF6, Maxima, and Gnuplot dependencies
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Cache APT package archives
+        uses: actions/cache@v6
+        with:
+          path: /var/cache/apt/archives
+          key: apt-ubuntu-26.04-test-${{ hashFiles('.github/workflows/release.yml') }}
+          restore-keys: |
+            apt-ubuntu-26.04-test-
+            apt-ubuntu-26.04-
+
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: /tmp/smax-ccache
+          key: ccache-ubuntu-test-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-ubuntu-test-${{ github.ref_name }}-
+            ccache-ubuntu-test-
+
+      - name: Install Qt6, KF6, Maxima, Gnuplot, and ccache
         run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
           apt-get update
           apt-get install -y --no-install-recommends \
+            breeze-icon-theme \
             build-essential \
             ca-certificates \
+            ccache \
             cmake \
             gettext \
             git \
@@ -45,14 +72,13 @@ jobs:
             libkf6coreaddons-dev \
             libkf6i18n-dev \
             libkf6iconthemes-dev \
-            libkirigami-dev \
             libkf6qqc2desktopstyle-dev \
             libkf6syntaxhighlighting-dev \
+            libkirigami-dev \
             maxima \
             maxima-share \
             ninja-build \
             pkg-config \
-            breeze-icon-theme \
             qml6-module-org-kde-breeze \
             qml6-module-org-kde-config \
             qml6-module-org-kde-coreaddons \
@@ -74,13 +100,15 @@ jobs:
             qt6-svg-plugins \
             qt6-tools-dev
 
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
       - name: Configure & Build with tests
         run: |
-          cmake -B build-test -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+          ccache -z
+          cmake -B build-test -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBUILD_TESTING=ON
           cmake --build build-test -j"$(nproc)"
+          ccache -s
 
       - name: Run CTest suite
         run: |
@@ -112,18 +140,30 @@ jobs:
 
     env:
       QT_QPA_PLATFORM: offscreen
+      CCACHE_DIR: ${{ runner.temp }}/smax-ccache
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup MSYS2 UCRT64 with Qt6 & KF6
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/smax-ccache
+          key: ccache-windows-test-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-windows-test-${{ github.ref_name }}-
+            ccache-windows-test-
+
+      - name: Setup MSYS2 UCRT64 with Qt6, KF6, and ccache
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
+          cache: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ccache
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
@@ -142,8 +182,13 @@ jobs:
 
       - name: Configure, Build & Test
         run: |
-          cmake -B build-test -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+          ccache -z
+          cmake -B build-test -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBUILD_TESTING=ON
           cmake --build build-test -j"$(nproc)"
+          ccache -s
           ctest --test-dir build-test --output-on-failure
 
   build-linux:
@@ -155,14 +200,41 @@ jobs:
 
     env:
       DEBIAN_FRONTEND: noninteractive
+      LC_ALL: C.UTF-8
+      CCACHE_DIR: /tmp/smax-ccache
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Cache APT package archives
+        uses: actions/cache@v6
+        with:
+          path: /var/cache/apt/archives
+          key: apt-ubuntu-26.04-release-${{ hashFiles('.github/workflows/release.yml') }}
+          restore-keys: |
+            apt-ubuntu-26.04-release-
+            apt-ubuntu-26.04-test-
+            apt-ubuntu-26.04-
+
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: /tmp/smax-ccache
+          key: ccache-ubuntu-release-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-ubuntu-release-${{ github.ref_name }}-
+            ccache-ubuntu-release-
+
       - name: Install build dependencies
         run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential \
             ca-certificates \
+            ccache \
             cmake \
             gettext \
             git \
@@ -172,9 +244,9 @@ jobs:
             libkf6coreaddons-dev \
             libkf6i18n-dev \
             libkf6iconthemes-dev \
-            libkirigami-dev \
             libkf6qqc2desktopstyle-dev \
             libkf6syntaxhighlighting-dev \
+            libkirigami-dev \
             ninja-build \
             pkg-config \
             qt6-base-dev \
@@ -182,9 +254,6 @@ jobs:
             qt6-svg-dev \
             qt6-tools-dev \
             tar
-
-      - name: Checkout repository
-        uses: actions/checkout@v5
 
       - name: Resolve release version
         id: meta
@@ -198,11 +267,14 @@ jobs:
 
       - name: Configure & Build Release binary
         run: |
+          ccache -z
           cmake -B build-release -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=OFF
           cmake --build build-release -j"$(nproc)"
+          ccache -s
 
       - name: Stage installation & create tarball
         run: |
@@ -218,7 +290,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Linux release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64
           path: artifacts/*
@@ -238,17 +310,31 @@ jobs:
       run:
         shell: msys2 {0}
 
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/smax-ccache
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup MSYS2 UCRT64 with Qt6 & KF6
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/smax-ccache
+          key: ccache-windows-release-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-windows-release-${{ github.ref_name }}-
+            ccache-windows-release-
+
+      - name: Setup MSYS2 UCRT64 with Qt6, KF6, and ccache
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
+          cache: true
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ccache
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
@@ -277,10 +363,13 @@ jobs:
 
       - name: Configure & Build Release binary
         run: |
+          ccache -z
           cmake -B build-release -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=OFF
           cmake --build build-release -j"$(nproc)"
+          ccache -s
 
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
@@ -317,7 +406,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Windows release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64
           path: artifacts/*
