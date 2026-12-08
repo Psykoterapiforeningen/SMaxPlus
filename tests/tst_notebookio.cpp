@@ -3,7 +3,9 @@
 #include "app/NotebookExporter.h"
 #include "app/NotebookSerializer.h"
 
+#include <QFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestNotebookIO : public QObject
@@ -141,6 +143,36 @@ private Q_SLOTS:
         const int survivingRow = doc.cellModel()->indexOfId(boundAgainId);
         QVERIFY(survivingRow >= 0);
         QVERIFY(doc.cellModel()->cellAt(survivingRow)->boundMathCellId.isEmpty());
+    }
+
+    void testExportPlotUsesExportStyle()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
+
+        NotebookDocument doc(&settings);
+        doc.applyTheme(GnuplotEngine::breezeDarkTheme());
+        doc.addPlotCell();
+        doc.cellModel()->updatePlotField(0, QStringLiteral("style"), QStringLiteral("breeze_dark"));
+        doc.cellModel()->updatePlotField(0, QStringLiteral("exportStyle"), QStringLiteral("auto"));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString outSvg = dir.filePath(QStringLiteral("exported.svg"));
+        QVERIFY2(doc.exportPlotImage(0, outSvg, QStringLiteral("svg")), qPrintable(doc.lastError()));
+
+        QFile f(outSvg);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString svg = QString::fromUtf8(f.readAll());
+        // Export must use Classic Gnuplot (white background), not Breeze Dark (#232629)
+        QVERIFY(svg.contains(QStringLiteral("rgb(255,255,255)")) || svg.contains(QStringLiteral("#ffffff")));
+        QVERIFY(!svg.contains(QStringLiteral("rgb( 35, 38, 41)")) && !svg.contains(QStringLiteral("#232629")));
     }
 
     void testExports()

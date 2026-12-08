@@ -163,7 +163,7 @@ Controls.ScrollView {
                 commitFieldIfChanged("viewRotZ", rotZSpin.value, c.plotViewRotZ)
             }
         }
-        if (!defaultSizeCheck.checked) {
+        if (!root.usingDefaultSize) {
             commitFieldIfChanged("width", widthSpin.value, c.plotWidth)
             commitFieldIfChanged("height", heightSpin.value, c.plotHeight)
         }
@@ -557,6 +557,7 @@ Controls.ScrollView {
                     Controls.ComboBox {
                         id: styleCombo
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         readonly property var styleIds: ["auto", "breeze", "breeze_light", "breeze_dark", "gnuplot"]
                         model: [
                             i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultPlotStyle)),
@@ -585,6 +586,7 @@ Controls.ScrollView {
                     Controls.ComboBox {
                         id: exportStyleCombo
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         readonly property var styleIds: ["auto", "gnuplot", "breeze", "breeze_light", "breeze_dark"]
                         model: [
                             i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultExportPlotStyle)),
@@ -611,6 +613,8 @@ Controls.ScrollView {
                     }
                     Controls.CheckBox {
                         id: defaultSizeCheck
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: i18n("Use default (%1 × %2)", AppSettings.plotWidth, AppSettings.plotHeight)
                         font: Kirigami.Theme.smallFont
                         checked: root.usingDefaultSize
@@ -627,41 +631,48 @@ Controls.ScrollView {
                         }
                     }
 
-                    Item { visible: !defaultSizeCheck.checked }
-                    RowLayout {
+                    Controls.Label {
+                        visible: !root.usingDefaultSize
+                        text: i18n("Width (px):")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.SpinBox {
+                        id: widthSpin
+                        visible: !root.usingDefaultSize
                         Layout.fillWidth: true
-                        visible: !defaultSizeCheck.checked
-                        spacing: Kirigami.Units.smallSpacing
-
-                        Controls.SpinBox {
-                            id: widthSpin
-                            Layout.fillWidth: true
-                            from: 200
-                            to: 3000
-                            stepSize: 20
-                            editable: true
-                            value: root.effectivePlotWidth
-                            onValueModified: {
-                                if (root.document && root.targetRow >= 0) {
-                                    root.document.cells.updatePlotField(root.targetRow, "width", value)
-                                    root.scheduleAutoRender()
-                                }
+                        Layout.minimumWidth: 0
+                        from: 200
+                        to: 3000
+                        stepSize: 20
+                        editable: true
+                        value: root.effectivePlotWidth
+                        onValueModified: {
+                            if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "width", value)
+                                root.scheduleAutoRender()
                             }
                         }
-                        Controls.Label { text: "×" }
-                        Controls.SpinBox {
-                            id: heightSpin
-                            Layout.fillWidth: true
-                            from: 160
-                            to: 2400
-                            stepSize: 20
-                            editable: true
-                            value: root.effectivePlotHeight
-                            onValueModified: {
-                                if (root.document && root.targetRow >= 0) {
-                                    root.document.cells.updatePlotField(root.targetRow, "height", value)
-                                    root.scheduleAutoRender()
-                                }
+                    }
+
+                    Controls.Label {
+                        visible: !root.usingDefaultSize
+                        text: i18n("Height (px):")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.SpinBox {
+                        id: heightSpin
+                        visible: !root.usingDefaultSize
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        from: 160
+                        to: 2400
+                        stepSize: 20
+                        editable: true
+                        value: root.effectivePlotHeight
+                        onValueModified: {
+                            if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "height", value)
+                                root.scheduleAutoRender()
                             }
                         }
                     }
@@ -687,6 +698,7 @@ Controls.ScrollView {
                     Controls.TextField {
                         id: titleField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         placeholderText: i18n("Optional plot title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "title", text)
@@ -702,6 +714,7 @@ Controls.ScrollView {
                     Controls.TextField {
                         id: xLabelField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         placeholderText: i18n("X axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "xLabel", text)
@@ -717,6 +730,7 @@ Controls.ScrollView {
                     Controls.TextField {
                         id: yLabelField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         placeholderText: i18n("Y axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "yLabel", text)
@@ -734,6 +748,7 @@ Controls.ScrollView {
                         id: zLabelField
                         visible: root.is3DPlot
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         placeholderText: i18n("Z axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "zLabel", text)
@@ -751,10 +766,12 @@ Controls.ScrollView {
                     RowLayout {
                         visible: root.isParametricOrPolar
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: Kirigami.Units.smallSpacing
                         Controls.TextField {
                             id: tMinField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("tMin", text, root.targetCell.plotTMin)
@@ -766,6 +783,7 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: tMaxField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("tMax", text, root.targetCell.plotTMax)
@@ -784,10 +802,12 @@ Controls.ScrollView {
                     RowLayout {
                         visible: !root.isParametricOrPolar || (root.targetCell !== null && !root.targetCell.plotAutoY)
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: Kirigami.Units.smallSpacing
                         Controls.TextField {
                             id: xMinField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("xMin", text, root.targetCell.plotXMin)
@@ -799,6 +819,7 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: xMaxField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("xMax", text, root.targetCell.plotXMax)
@@ -824,14 +845,16 @@ Controls.ScrollView {
                         }
                     }
 
-                    Item { visible: !autoYCheck.checked }
+                    Item { visible: root.targetCell !== null && !root.targetCell.plotAutoY }
                     RowLayout {
-                        visible: !autoYCheck.checked
+                        visible: root.targetCell !== null && !root.targetCell.plotAutoY
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: Kirigami.Units.smallSpacing
                         Controls.TextField {
                             id: yMinField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("yMin", text, root.targetCell.plotYMin)
@@ -843,6 +866,7 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: yMaxField
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
                                 root.commitNumericField("yMax", text, root.targetCell.plotYMax)
@@ -890,6 +914,7 @@ Controls.ScrollView {
                         id: samplesSpin
                         visible: root.isPlotCell && !root.isBoundToMaxima
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         from: 30
                         to: 5000
                         stepSize: 50
@@ -904,42 +929,47 @@ Controls.ScrollView {
                     // 3D View Angles
                     Controls.Label {
                         visible: root.is3DPlot
-                        text: i18n("3D Angles:")
+                        text: i18n("Elevation (X):")
                         font: Kirigami.Theme.smallFont
                     }
-                    RowLayout {
+                    Controls.SpinBox {
+                        id: rotXSpin
                         visible: root.is3DPlot
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-                        Controls.SpinBox {
-                            id: rotXSpin
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 180
-                            stepSize: 5
-                            editable: true
-                            value: root.targetCell ? Math.round(root.targetCell.plotViewRotX || 60) : 60
-                            Controls.ToolTip.visible: hovered
-                            Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
-                            onValueModified: if (root.document && root.targetRow >= 0) {
-                                root.document.cells.updatePlotField(root.targetRow, "viewRotX", value)
-                                root.scheduleAutoRender()
-                            }
+                        Layout.minimumWidth: 0
+                        from: 0
+                        to: 180
+                        stepSize: 5
+                        editable: true
+                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotX || 60) : 60
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
+                        onValueModified: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "viewRotX", value)
+                            root.scheduleAutoRender()
                         }
-                        Controls.SpinBox {
-                            id: rotZSpin
-                            Layout.fillWidth: true
-                            from: 0
-                            to: 360
-                            stepSize: 10
-                            editable: true
-                            value: root.targetCell ? Math.round(root.targetCell.plotViewRotZ || 30) : 30
-                            Controls.ToolTip.visible: hovered
-                            Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
-                            onValueModified: if (root.document && root.targetRow >= 0) {
-                                root.document.cells.updatePlotField(root.targetRow, "viewRotZ", value)
-                                root.scheduleAutoRender()
-                            }
+                    }
+
+                    Controls.Label {
+                        visible: root.is3DPlot
+                        text: i18n("Azimuth (Z):")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.SpinBox {
+                        id: rotZSpin
+                        visible: root.is3DPlot
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        from: 0
+                        to: 360
+                        stepSize: 10
+                        editable: true
+                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotZ || 30) : 30
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
+                        onValueModified: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "viewRotZ", value)
+                            root.scheduleAutoRender()
                         }
                     }
                 }
