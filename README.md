@@ -31,6 +31,26 @@ ctest --test-dir build --output-on-failure
 
 ## Install
 
+### Quick Install (Latest GitHub Release)
+
+**Linux (x86_64):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.sh | bash
+```
+
+Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--version <tag>` for a specific release, or `--uninstall` to remove).
+
+**Windows (x86_64, PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.ps1 | iex
+```
+
+Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates a Start Menu shortcut (run `.\scripts\install.ps1 -Uninstall` to remove).
+
+### From Source
+
 ```bash
 cmake --install build --prefix /usr/local
 ```
