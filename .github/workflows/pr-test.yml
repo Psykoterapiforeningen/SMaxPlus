@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: pr-test-${{ github.ref }}
   cancel-in-progress: true
@@ -39,14 +42,19 @@ jobs:
             libkf6coreaddons-dev \
             libkf6i18n-dev \
             libkf6iconthemes-dev \
-            libkf6kirigami-dev \
+            libkirigami-dev \
             libkf6qqc2desktopstyle-dev \
             libkf6syntaxhighlighting-dev \
             maxima \
             ninja-build \
             pkg-config \
             breeze-icon-theme \
+            qml6-module-org-kde-breeze \
+            qml6-module-org-kde-config \
+            qml6-module-org-kde-coreaddons \
             qml6-module-org-kde-desktop \
+            qml6-module-org-kde-iconthemes \
+            qml6-module-org-kde-ki18n \
             qml6-module-org-kde-kirigami \
             qml6-module-org-kde-syntaxhighlighting \
             qml6-module-qtqml-workerscript \
@@ -59,10 +67,11 @@ jobs:
             qt6-base-dev \
             qt6-declarative-dev \
             qt6-svg-dev \
+            qt6-svg-plugins \
             qt6-tools-dev
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configure with CMake
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
@@ -103,7 +112,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup MSYS2 UCRT64 with Qt6 & KF6
         uses: msys2/setup-msys2@v2
