@@ -830,7 +830,7 @@ Kirigami.AbstractCard {
                 Layout.fillWidth: true
                 visible: card.outputViewMode === "math2d" && formulaItem.fallbackRecommended && card.output2D.length > 0
                 type: Kirigami.MessageType.Information
-                text: i18n("Showing Maxima 2D pretty-print fallback alongside rendered math for extended TeX macros.")
+                text: i18n("Showing 2D text output alongside rendered math because this expression uses unsupported formatting.")
             }
 
             Flickable {

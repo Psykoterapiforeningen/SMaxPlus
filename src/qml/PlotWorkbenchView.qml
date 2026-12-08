@@ -86,9 +86,9 @@ Controls.ScrollView {
     readonly property bool usingDefaultSize: targetCell ? (targetCell.plotWidth <= 0 && targetCell.plotHeight <= 0) : true
 
     function plotStyleDisplayName(styleId) {
-        if (styleId === "breeze") return i18n("Breeze (System)")
-        if (styleId === "breeze_light") return i18n("Breeze Light")
-        if (styleId === "breeze_dark") return i18n("Breeze Dark")
+        if (styleId === "breeze") return i18n("System Theme")
+        if (styleId === "breeze_light") return i18n("Light")
+        if (styleId === "breeze_dark") return i18n("Dark")
         return i18n("Classic Gnuplot")
     }
 
@@ -575,9 +575,9 @@ Controls.ScrollView {
                         readonly property var styleIds: ["auto", "breeze", "breeze_light", "breeze_dark", "gnuplot"]
                         model: [
                             i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultPlotStyle)),
-                            i18n("Breeze (System)"),
-                            i18n("Breeze Light"),
-                            i18n("Breeze Dark"),
+                            i18n("System Theme"),
+                            i18n("Light"),
+                            i18n("Dark"),
                             i18n("Classic Gnuplot")
                         ]
                         currentIndex: {
@@ -605,9 +605,9 @@ Controls.ScrollView {
                         model: [
                             i18n("Follow Default (%1)", root.plotStyleDisplayName(AppSettings.defaultExportPlotStyle)),
                             i18n("Classic Gnuplot"),
-                            i18n("Breeze (System)"),
-                            i18n("Breeze Light"),
-                            i18n("Breeze Dark")
+                            i18n("System Theme"),
+                            i18n("Light"),
+                            i18n("Dark")
                         ]
                         currentIndex: {
                             const s = root.targetCell ? (root.targetCell.plotExportStyle || "auto") : "auto"

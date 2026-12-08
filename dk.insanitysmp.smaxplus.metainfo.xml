@@ -7,7 +7,7 @@
   <summary>Mathematical notebook powered by Maxima and Gnuplot</summary>
   <description>
     <p>
-      SMaxPlus is a Kirigami-based mathematical notebook application. It pairs persistent
+      SMaxPlus is a mathematical notebook application. It pairs persistent
       Maxima computer algebra sessions with native 2D mathematical typesetting and
       integrated Gnuplot 2D/3D plotting.
     </p>
