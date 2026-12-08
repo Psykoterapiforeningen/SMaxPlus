@@ -225,6 +225,27 @@ Controls.ScrollView {
                 }
             }
 
+            // Export buttons
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "document-export"
+                    text: i18n("Export SVG")
+                    enabled: AppSettings.gnuplotAvailable
+                    onClicked: root.requestExportPlot(root.targetRow, "svg")
+                }
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "image-x-generic"
+                    text: i18n("Export PNG")
+                    enabled: AppSettings.gnuplotAvailable
+                    onClicked: root.requestExportPlot(root.targetRow, "png")
+                }
+            }
+
             // Contextual Maxima extract / bound banner
             Rectangle {
                 Layout.fillWidth: true
@@ -805,28 +826,6 @@ Controls.ScrollView {
                     highlighted: true
                     enabled: AppSettings.gnuplotAvailable
                     onClicked: root.applyAndRender()
-                }
-            }
-
-            // Export buttons
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.smallSpacing
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Button {
-                    Layout.fillWidth: true
-                    icon.name: "document-export"
-                    text: i18n("Export SVG")
-                    enabled: AppSettings.gnuplotAvailable
-                    onClicked: root.requestExportPlot(root.targetRow, "svg")
-                }
-                Controls.Button {
-                    Layout.fillWidth: true
-                    icon.name: "image-x-generic"
-                    text: i18n("Export PNG")
-                    enabled: AppSettings.gnuplotAvailable
-                    onClicked: root.requestExportPlot(root.targetRow, "png")
                 }
             }
 
