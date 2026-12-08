@@ -54,6 +54,10 @@ public:
     QString gnuplotExecutable() const;
 
     static bool resolveUseBreezeStyle(const QString &plotStyle, bool appDefaultBreeze);
+    static QString resolvePlotStyle(const QString &plotStyle, const QString &appDefaultStyle);
+    static GnuplotTheme breezeLightTheme(const QColor &accentColor = QColor(QStringLiteral("#3daee9")));
+    static GnuplotTheme breezeDarkTheme(const QColor &accentColor = QColor(QStringLiteral("#3daee9")));
+    static GnuplotTheme resolveThemeForStyle(const QString &effectiveStyle, const GnuplotTheme &desktopBreezeTheme);
     static QString convertPowersToGnuplot(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);
     static QString escapeGnuplotString(const QString &text);

@@ -363,13 +363,78 @@ QString GnuplotEngine::gnuplotExecutable() const
 
 bool GnuplotEngine::resolveUseBreezeStyle(const QString &plotStyle, bool appDefaultBreeze)
 {
-    if (plotStyle == QStringLiteral("breeze")) {
+    if (plotStyle == QStringLiteral("breeze")
+        || plotStyle == QStringLiteral("breeze_light")
+        || plotStyle == QStringLiteral("breeze_dark")) {
         return true;
     }
     if (plotStyle == QStringLiteral("gnuplot")) {
         return false;
     }
     return appDefaultBreeze;
+}
+
+QString GnuplotEngine::resolvePlotStyle(const QString &plotStyle, const QString &appDefaultStyle)
+{
+    if (plotStyle == QStringLiteral("gnuplot")
+        || plotStyle == QStringLiteral("breeze_light")
+        || plotStyle == QStringLiteral("breeze_dark")
+        || plotStyle == QStringLiteral("breeze")) {
+        return plotStyle;
+    }
+    if (appDefaultStyle == QStringLiteral("breeze_light")
+        || appDefaultStyle == QStringLiteral("breeze_dark")
+        || appDefaultStyle == QStringLiteral("breeze")) {
+        return appDefaultStyle;
+    }
+    return QStringLiteral("gnuplot");
+}
+
+GnuplotTheme GnuplotEngine::breezeLightTheme(const QColor &accentColor)
+{
+    GnuplotTheme t;
+    t.background = QColor(QStringLiteral("#fcfcfc"));
+    t.foreground = QColor(QStringLiteral("#232629"));
+    t.gridColor = QColor(QStringLiteral("#bdc3c7"));
+    t.accentColor = accentColor.isValid() ? accentColor : QColor(QStringLiteral("#3daee9"));
+    t.useBreezeStyle = true;
+    return t;
+}
+
+GnuplotTheme GnuplotEngine::breezeDarkTheme(const QColor &accentColor)
+{
+    GnuplotTheme t;
+    t.background = QColor(QStringLiteral("#232629"));
+    t.foreground = QColor(QStringLiteral("#eff0f1"));
+    t.gridColor = QColor(QStringLiteral("#4d5257"));
+    t.accentColor = accentColor.isValid() ? accentColor : QColor(QStringLiteral("#3daee9"));
+    t.useBreezeStyle = true;
+    return t;
+}
+
+GnuplotTheme GnuplotEngine::resolveThemeForStyle(const QString &effectiveStyle,
+                                                 const GnuplotTheme &desktopBreezeTheme)
+{
+    if (effectiveStyle == QStringLiteral("breeze_light")) {
+        GnuplotTheme t = breezeLightTheme(desktopBreezeTheme.accentColor);
+        t.fontFamily = desktopBreezeTheme.fontFamily;
+        t.fontSize = desktopBreezeTheme.fontSize;
+        return t;
+    }
+    if (effectiveStyle == QStringLiteral("breeze_dark")) {
+        GnuplotTheme t = breezeDarkTheme(desktopBreezeTheme.accentColor);
+        t.fontFamily = desktopBreezeTheme.fontFamily;
+        t.fontSize = desktopBreezeTheme.fontSize;
+        return t;
+    }
+    if (effectiveStyle == QStringLiteral("breeze")) {
+        GnuplotTheme t = desktopBreezeTheme;
+        t.useBreezeStyle = true;
+        return t;
+    }
+    GnuplotTheme t = desktopBreezeTheme;
+    t.useBreezeStyle = false;
+    return t;
 }
 
 MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, const QString &rawMaximaGp)

@@ -223,8 +223,15 @@ private Q_SLOTS:
         QVERIFY(settings.isViewShown(QStringLiteral("reference")));
         QCOMPARE(settings.activeRightView(), QStringLiteral("reference"));
 
-        // Editor Assistance defaults & insertion mode validation
+        // Editor Assistance & Plotting defaults & validation
         settings.resetToDefaults();
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
+        settings.setDefaultPlotStyle(QStringLiteral("breeze_light"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_light"));
+        settings.setDefaultPlotStyle(QStringLiteral("breeze_dark"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_dark"));
+        settings.setDefaultPlotStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
         QVERIFY(settings.plotConfigAutoUpdate());
         settings.setPlotConfigAutoUpdate(false);
         QVERIFY(!settings.plotConfigAutoUpdate());

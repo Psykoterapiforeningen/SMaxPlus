@@ -46,8 +46,15 @@ Kirigami.AbstractCard {
     property bool showGeneratedScript: false
 
     readonly property bool isBoundToMaxima: card.boundMathCellId.length > 0
-    readonly property bool effectiveUseBreeze: card.plotStyle === "breeze"
-                                               || (card.plotStyle !== "gnuplot" && AppSettings.syncPlotThemeWithBreeze)
+    readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
+                                                 ? AppSettings.defaultPlotStyle
+                                                 : card.plotStyle
+    readonly property color plotCanvasColor: {
+        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
+        if (effectivePlotStyle === "breeze_dark") return "#232629"
+        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
+        return "#ffffff"
+    }
     readonly property int effectivePlotWidth: card.plotWidth > 0 ? card.plotWidth : AppSettings.plotWidth
     readonly property int effectivePlotHeight: card.plotHeight > 0 ? card.plotHeight : AppSettings.plotHeight
 
@@ -485,7 +492,7 @@ Kirigami.AbstractCard {
                 )
             )
             radius: Kirigami.Units.cornerRadius
-            color: card.effectiveUseBreeze ? Kirigami.Theme.backgroundColor : "#ffffff"
+            color: card.plotCanvasColor
             border.width: 1
             border.color: Kirigami.Theme.disabledTextColor
 

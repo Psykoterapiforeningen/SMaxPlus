@@ -21,6 +21,7 @@ class AppSettings : public QObject
     Q_PROPERTY(int plotWidth READ plotWidth WRITE setPlotWidth NOTIFY plotWidthChanged)
     Q_PROPERTY(int plotHeight READ plotHeight WRITE setPlotHeight NOTIFY plotHeightChanged)
     Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
+    Q_PROPERTY(QString defaultPlotStyle READ defaultPlotStyle WRITE setDefaultPlotStyle NOTIFY defaultPlotStyleChanged)
     Q_PROPERTY(bool plotConfigAutoUpdate READ plotConfigAutoUpdate WRITE setPlotConfigAutoUpdate NOTIFY plotConfigAutoUpdateChanged)
     Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
 
@@ -74,6 +75,9 @@ public:
 
     bool syncPlotThemeWithBreeze() const;
     void setSyncPlotThemeWithBreeze(bool sync);
+
+    QString defaultPlotStyle() const;
+    void setDefaultPlotStyle(const QString &style);
 
     bool plotConfigAutoUpdate() const;
     void setPlotConfigAutoUpdate(bool autoUpdate);
@@ -138,6 +142,7 @@ Q_SIGNALS:
     void plotWidthChanged();
     void plotHeightChanged();
     void syncPlotThemeWithBreezeChanged();
+    void defaultPlotStyleChanged();
     void plotConfigAutoUpdateChanged();
     void defaultOutputViewChanged();
     void editorAssistanceChanged();
@@ -159,7 +164,8 @@ private:
     int m_editorFontSize = 11;
     int m_plotWidth = 760;
     int m_plotHeight = 440;
-    bool m_syncPlotThemeWithBreeze = true;
+    bool m_syncPlotThemeWithBreeze = false;
+    QString m_defaultPlotStyle = QStringLiteral("gnuplot"); // "gnuplot", "breeze_light", "breeze_dark"
     bool m_plotConfigAutoUpdate = true;
     QString m_defaultOutputView = QStringLiteral("math2d");
 

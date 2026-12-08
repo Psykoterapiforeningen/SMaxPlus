@@ -79,7 +79,10 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
     plot.width = p.value(QStringLiteral("width")).toInt(0);
     plot.height = p.value(QStringLiteral("height")).toInt(0);
     const QString style = p.value(QStringLiteral("style")).toString(QStringLiteral("auto"));
-    plot.style = (style == QStringLiteral("breeze") || style == QStringLiteral("gnuplot"))
+    plot.style = (style == QStringLiteral("breeze_light")
+                  || style == QStringLiteral("breeze_dark")
+                  || style == QStringLiteral("breeze")
+                  || style == QStringLiteral("gnuplot"))
                      ? style
                      : QStringLiteral("auto");
     plot.rawScript = p.value(QStringLiteral("rawScript")).toString();

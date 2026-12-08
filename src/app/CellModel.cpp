@@ -505,7 +505,11 @@ void CellModel::updatePlotField(int row, const QString &field, const QVariant &v
         markCustom(QStringLiteral("size"));
     } else if (field == QStringLiteral("style")) {
         const QString s = value.toString();
-        if (s == QStringLiteral("breeze") || s == QStringLiteral("gnuplot") || s == QStringLiteral("auto")) {
+        if (s == QStringLiteral("breeze_light")
+            || s == QStringLiteral("breeze_dark")
+            || s == QStringLiteral("breeze")
+            || s == QStringLiteral("gnuplot")
+            || s == QStringLiteral("auto")) {
             c.plot.style = s;
             roles << PlotStyleRole;
             markCustom(field);

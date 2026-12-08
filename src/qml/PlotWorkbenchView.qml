@@ -61,12 +61,21 @@ Controls.ScrollView {
     readonly property bool is3DPlot: targetCell !== null && targetCell.plotMode === "plot3d"
     readonly property bool isParametricOrPolar: targetCell !== null
                                                 && (targetCell.plotMode === "parametric" || targetCell.plotMode === "polar")
-    readonly property bool effectiveUseBreeze: {
-        if (!targetCell) return AppSettings.syncPlotThemeWithBreeze
+    readonly property string effectivePlotStyle: {
+        if (!targetCell) return AppSettings.defaultPlotStyle
         const st = targetCell.plotStyle || "auto"
-        if (st === "breeze") return true
-        if (st === "gnuplot") return false
-        return AppSettings.syncPlotThemeWithBreeze
+        return (st === "auto" || st.length === 0) ? AppSettings.defaultPlotStyle : st
+    }
+    readonly property color plotCanvasColor: {
+        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
+        if (effectivePlotStyle === "breeze_dark") return "#232629"
+        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
+        return "#ffffff"
+    }
+    readonly property color plotCanvasPlaceholderColor: {
+        if (effectivePlotStyle === "breeze_dark") return "#bdc3c7"
+        if (effectivePlotStyle === "breeze") return Kirigami.Theme.disabledTextColor
+        return "#555555"
     }
     readonly property int effectivePlotWidth: (targetCell && targetCell.plotWidth > 0)
                                               ? targetCell.plotWidth
@@ -383,7 +392,7 @@ Controls.ScrollView {
                     )
                 )
                 radius: Kirigami.Units.cornerRadius
-                color: root.effectiveUseBreeze ? Kirigami.Theme.backgroundColor : "#ffffff"
+                color: root.plotCanvasColor
                 border.width: 1
                 border.color: Kirigami.Theme.disabledTextColor
 
@@ -419,7 +428,7 @@ Controls.ScrollView {
                     visible: parent.svgPath.length === 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    color: root.effectiveUseBreeze ? Kirigami.Theme.disabledTextColor : "#555555"
+                    color: root.plotCanvasPlaceholderColor
                     text: AppSettings.gnuplotAvailable
                           ? (AppSettings.plotConfigAutoUpdate
                              ? i18n("Click Re-render to display the chart.")
@@ -541,13 +550,16 @@ Controls.ScrollView {
                     Controls.ComboBox {
                         id: styleCombo
                         Layout.fillWidth: true
-                        readonly property var styleIds: ["auto", "breeze", "gnuplot"]
+                        readonly property var styleIds: ["auto", "gnuplot", "breeze_light", "breeze_dark"]
                         model: [
-                            AppSettings.syncPlotThemeWithBreeze
-                                ? i18n("Follow Default (Breeze)")
-                                : i18n("Follow Default (Gnuplot)"),
-                            i18n("Breeze"),
-                            i18n("Default Gnuplot")
+                            AppSettings.defaultPlotStyle === "breeze_light"
+                                ? i18n("Follow Default (Breeze Light)")
+                                : (AppSettings.defaultPlotStyle === "breeze_dark"
+                                   ? i18n("Follow Default (Breeze Dark)")
+                                   : i18n("Follow Default (Gnuplot)")),
+                            i18n("Default Gnuplot"),
+                            i18n("Breeze Light"),
+                            i18n("Breeze Dark")
                         ]
                         currentIndex: {
                             const s = root.targetCell ? (root.targetCell.plotStyle || "auto") : "auto"

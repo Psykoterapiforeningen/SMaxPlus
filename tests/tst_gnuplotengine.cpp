@@ -84,9 +84,31 @@ private Q_SLOTS:
     void testDefaultGnuplotVsBreezeStyling()
     {
         QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("breeze"), false), true);
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("breeze_light"), false), true);
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("breeze_dark"), false), true);
         QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("gnuplot"), true), false);
         QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("auto"), true), true);
         QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("auto"), false), false);
+
+        QCOMPARE(GnuplotEngine::resolvePlotStyle(QStringLiteral("auto"), QStringLiteral("gnuplot")),
+                 QStringLiteral("gnuplot"));
+        QCOMPARE(GnuplotEngine::resolvePlotStyle(QStringLiteral("auto"), QStringLiteral("breeze_dark")),
+                 QStringLiteral("breeze_dark"));
+        QCOMPARE(GnuplotEngine::resolvePlotStyle(QStringLiteral("breeze_light"), QStringLiteral("gnuplot")),
+                 QStringLiteral("breeze_light"));
+
+        const GnuplotTheme lightT = GnuplotEngine::resolveThemeForStyle(QStringLiteral("breeze_light"), GnuplotTheme{});
+        QVERIFY(lightT.useBreezeStyle);
+        QCOMPARE(lightT.background.name(), QStringLiteral("#fcfcfc"));
+        QCOMPARE(lightT.foreground.name(), QStringLiteral("#232629"));
+
+        const GnuplotTheme darkT = GnuplotEngine::resolveThemeForStyle(QStringLiteral("breeze_dark"), GnuplotTheme{});
+        QVERIFY(darkT.useBreezeStyle);
+        QCOMPARE(darkT.background.name(), QStringLiteral("#232629"));
+        QCOMPARE(darkT.foreground.name(), QStringLiteral("#eff0f1"));
+
+        const GnuplotTheme gpT = GnuplotEngine::resolveThemeForStyle(QStringLiteral("gnuplot"), darkT);
+        QVERIFY(!gpT.useBreezeStyle);
 
         PlotSpec spec;
         spec.mode = QStringLiteral("plot2d");

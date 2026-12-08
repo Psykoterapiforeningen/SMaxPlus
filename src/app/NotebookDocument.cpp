@@ -197,10 +197,9 @@ void NotebookDocument::evaluateAll()
 
 GnuplotTheme NotebookDocument::resolvedThemeForPlot(const PlotSpec &spec) const
 {
-    GnuplotTheme theme = m_theme;
-    const bool appDefaultBreeze = m_settings ? m_settings->syncPlotThemeWithBreeze() : true;
-    theme.useBreezeStyle = GnuplotEngine::resolveUseBreezeStyle(spec.style, appDefaultBreeze);
-    return theme;
+    const QString appDefault = m_settings ? m_settings->defaultPlotStyle() : QStringLiteral("gnuplot");
+    const QString effectiveStyle = GnuplotEngine::resolvePlotStyle(spec.style, appDefault);
+    return GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
 }
 
 QSize NotebookDocument::resolvedSizeForPlot(const PlotSpec &spec) const

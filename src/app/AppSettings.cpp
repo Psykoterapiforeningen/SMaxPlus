@@ -110,7 +110,15 @@ void AppSettings::load()
     const KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
     m_plotHeight = std::clamp(plotting.readEntry(QStringLiteral("PlotHeight"), 440), 200, 1600);
-    m_syncPlotThemeWithBreeze = plotting.readEntry(QStringLiteral("SyncPlotThemeWithBreeze"), true);
+    const QString rawPlotStyle = plotting.readEntry(QStringLiteral("DefaultPlotStyle"), QStringLiteral("gnuplot"));
+    if (rawPlotStyle == QStringLiteral("breeze_light")
+        || rawPlotStyle == QStringLiteral("breeze_dark")
+        || rawPlotStyle == QStringLiteral("gnuplot")) {
+        m_defaultPlotStyle = rawPlotStyle;
+    } else {
+        m_defaultPlotStyle = QStringLiteral("gnuplot");
+    }
+    m_syncPlotThemeWithBreeze = (m_defaultPlotStyle != QStringLiteral("gnuplot"));
     m_plotConfigAutoUpdate = plotting.readEntry(QStringLiteral("PlotConfigAutoUpdate"), true);
 
     const KConfigGroup assistance = cfg->group(QStringLiteral("EditorAssistance"));
@@ -156,6 +164,7 @@ void AppSettings::save()
     KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
     plotting.writeEntry(QStringLiteral("PlotHeight"), m_plotHeight);
+    plotting.writeEntry(QStringLiteral("DefaultPlotStyle"), m_defaultPlotStyle);
     plotting.writeEntry(QStringLiteral("SyncPlotThemeWithBreeze"), m_syncPlotThemeWithBreeze);
     plotting.writeEntry(QStringLiteral("PlotConfigAutoUpdate"), m_plotConfigAutoUpdate);
 
@@ -199,7 +208,7 @@ void AppSettings::resetToDefaults()
     setEditorFontSize(11);
     setPlotWidth(760);
     setPlotHeight(440);
-    setSyncPlotThemeWithBreeze(true);
+    setDefaultPlotStyle(QStringLiteral("gnuplot"));
     setPlotConfigAutoUpdate(true);
     setDefaultOutputView(QStringLiteral("math2d"));
     setInlineCompletionEnabled(true);
@@ -300,12 +309,29 @@ void AppSettings::setPlotHeight(int height)
 bool AppSettings::syncPlotThemeWithBreeze() const { return m_syncPlotThemeWithBreeze; }
 void AppSettings::setSyncPlotThemeWithBreeze(bool sync)
 {
-    if (m_syncPlotThemeWithBreeze == sync) {
+    setDefaultPlotStyle(sync ? QStringLiteral("breeze_light") : QStringLiteral("gnuplot"));
+}
+
+QString AppSettings::defaultPlotStyle() const { return m_defaultPlotStyle; }
+void AppSettings::setDefaultPlotStyle(const QString &style)
+{
+    const QString normalized = (style == QStringLiteral("breeze_light")
+                                || style == QStringLiteral("breeze_dark")
+                                || style == QStringLiteral("gnuplot"))
+                                   ? style
+                                   : QStringLiteral("gnuplot");
+    const bool newSync = (normalized != QStringLiteral("gnuplot"));
+    if (m_defaultPlotStyle == normalized && m_syncPlotThemeWithBreeze == newSync) {
         return;
     }
-    m_syncPlotThemeWithBreeze = sync;
+    const bool syncChanged = (m_syncPlotThemeWithBreeze != newSync);
+    m_defaultPlotStyle = normalized;
+    m_syncPlotThemeWithBreeze = newSync;
     save();
-    Q_EMIT syncPlotThemeWithBreezeChanged();
+    Q_EMIT defaultPlotStyleChanged();
+    if (syncChanged) {
+        Q_EMIT syncPlotThemeWithBreezeChanged();
+    }
 }
 
 bool AppSettings::plotConfigAutoUpdate() const { return m_plotConfigAutoUpdate; }
