@@ -474,6 +474,7 @@ Rectangle {
             document: panel.document
             cellId: panel.inspectorCellId
             onRequestExportPlot: (r, fmt) => panel.requestExportPlot(r, fmt)
+            onSelectCell: (r) => panel.selectCell(r)
         }
     }
 

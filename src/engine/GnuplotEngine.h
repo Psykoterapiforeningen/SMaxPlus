@@ -16,6 +16,30 @@ struct GnuplotTheme {
     QColor accentColor = QColor(QStringLiteral("#3daee9"));
     QString fontFamily = QStringLiteral("Noto Sans");
     int fontSize = 10;
+    bool useBreezeStyle = true;
+};
+
+struct MaximaPlotMetadata {
+    QString mode = QStringLiteral("plot2d"); // plot2d, plot3d, parametric, script
+    QString expressions;
+    bool hasStructuredExpressions = false;
+    QString title;
+    QString xLabel;
+    QString yLabel;
+    QString zLabel;
+    double xMin = -10.0;
+    double xMax = 10.0;
+    double yMin = -2.0;
+    double yMax = 2.0;
+    double tMin = 0.0;
+    double tMax = 6.28318530718;
+    bool hasXRange = false;
+    bool hasYRange = false;
+    bool hasTRange = false;
+    bool showGrid = false;
+    bool showLegend = false;
+    double viewRotX = 60.0;
+    double viewRotZ = 30.0;
 };
 
 class GnuplotEngine : public QObject
@@ -29,9 +53,12 @@ public:
     void setGnuplotExecutable(const QString &path);
     QString gnuplotExecutable() const;
 
+    static bool resolveUseBreezeStyle(const QString &plotStyle, bool appDefaultBreeze);
     static QString convertPowersToGnuplot(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);
     static QString escapeGnuplotString(const QString &text);
+    static MaximaPlotMetadata parseMaximaPlot(const QString &maximaInput, const QString &rawMaximaGp);
+    static QString cleanMaximaRawScript(const QString &rawMaximaGp);
 
     static QString buildScript(const PlotSpec &spec,
                                const GnuplotTheme &theme,
@@ -45,7 +72,8 @@ public:
                                            const QString &outputPath,
                                            const QString &format = QStringLiteral("svg"),
                                            int width = 760,
-                                           int height = 440);
+                                           int height = 440,
+                                           const PlotSpec *overrideSpec = nullptr);
 
     void renderScriptAsync(const QString &requestId,
                            const QString &script,

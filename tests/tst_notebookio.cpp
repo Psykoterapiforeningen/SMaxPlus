@@ -1,4 +1,5 @@
 #include "app/AppSettings.h"
+#include "app/NotebookDocument.h"
 #include "app/NotebookExporter.h"
 #include "app/NotebookSerializer.h"
 
@@ -36,6 +37,13 @@ private Q_SLOTS:
         plot.plot.expressions = QStringLiteral("cos(t), sin(t)");
         plot.plot.title = QStringLiteral("Unit Circle");
         plot.plot.showGrid = true;
+        plot.plot.width = 960;
+        plot.plot.height = 540;
+        plot.plot.style = QStringLiteral("gnuplot");
+        plot.boundMathCellId = QStringLiteral("c2");
+        plot.boundAutoUpdate = false;
+        plot.boundPlotScript = QStringLiteral("plot '-' notitle\n0 0\ne");
+        plot.plotCustomFields = {QStringLiteral("title"), QStringLiteral("size")};
         cells.append(plot);
 
         const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells);
@@ -47,6 +55,90 @@ private Q_SLOTS:
         QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
         QCOMPARE(loaded.cells.at(2).plot.mode, QStringLiteral("parametric"));
         QCOMPARE(loaded.cells.at(2).plot.title, QStringLiteral("Unit Circle"));
+        QCOMPARE(loaded.cells.at(2).plot.width, 960);
+        QCOMPARE(loaded.cells.at(2).plot.height, 540);
+        QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("gnuplot"));
+        QCOMPARE(loaded.cells.at(2).boundMathCellId, QStringLiteral("c2"));
+        QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
+        QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
+        QCOMPARE(loaded.cells.at(2).plotCustomFields, QStringList({QStringLiteral("title"), QStringLiteral("size")}));
+    }
+
+    void testMaximaPlotBindingLifecycle()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+
+        const QString mathId = doc.addMathCell();
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        NotebookCell *mathCell = doc.cellModel()->mutableCellAt(0);
+        QVERIFY(mathCell != nullptr);
+        mathCell->input = QStringLiteral("plot2d(sin(u), [u, -3, 3])");
+        mathCell->capturedPlotScript = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set xlabel \"u\"\n"
+            "set ylabel \"sin(u)\"\n"
+            "set xrange [-3 : 3]\n"
+            "plot [-3 : 3] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+
+        // Extract into a bound Plot cell right below the Math cell
+        const QString boundId = doc.extractMaximaPlotToCell(0);
+        QVERIFY(!boundId.isEmpty());
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+
+        const QVariantMap mathMap = doc.cellModel()->getCellMap(0);
+        QCOMPARE(mathMap.value(QStringLiteral("linkedPlotCellId")).toString(), boundId);
+
+        const NotebookCell *boundCell = doc.cellModel()->cellAt(1);
+        QVERIFY(boundCell != nullptr);
+        QCOMPARE(boundCell->type, CellType::Plot);
+        QCOMPARE(boundCell->boundMathCellId, mathId);
+        QCOMPARE(boundCell->boundAutoUpdate, true);
+        QCOMPARE(boundCell->plot.mode, QStringLiteral("plot2d"));
+        QCOMPARE(boundCell->plot.expressions, QStringLiteral("sin(x)"));
+        QCOMPARE(boundCell->plot.xMin, -3.0);
+        QCOMPARE(boundCell->plot.xMax, 3.0);
+
+        // Toggle auto-update off and customize styling/size
+        doc.cellModel()->updatePlotField(1, QStringLiteral("boundAutoUpdate"), false);
+        doc.cellModel()->updatePlotField(1, QStringLiteral("style"), QStringLiteral("gnuplot"));
+        doc.cellModel()->updatePlotField(1, QStringLiteral("width"), 920);
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundAutoUpdate, false);
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.style, QStringLiteral("gnuplot"));
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.width, 920);
+
+        // Make Independent -> clears binding and unlocks Expressions in structured mode
+        doc.unbindPlotCell(1);
+        QVERIFY(doc.cellModel()->cellAt(1)->boundMathCellId.isEmpty());
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.mode, QStringLiteral("plot2d"));
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.expressions, QStringLiteral("sin(x)"));
+        QVERIFY(doc.cellModel()->cellAt(1)->plot.rawScript.contains(QStringLiteral("plot [-3 : 3]")));
+        QVERIFY(doc.cellModel()->getCellMap(0).value(QStringLiteral("linkedPlotCellId")).toString().isEmpty());
+
+        // Discrete Maxima plot -> Make Independent falls back cleanly to raw script mode
+        const QString discMathId = doc.addMathCell();
+        const int discRow = doc.cellModel()->indexOfId(discMathId);
+        NotebookCell *discMath = doc.cellModel()->mutableCellAt(discRow);
+        discMath->input = QStringLiteral("plot2d([discrete, [1, 2], [3, 4]])");
+        discMath->capturedPlotScript = QStringLiteral("reset\nplot '-' notitle with lines\n1 3\n2 4\ne\n");
+        const QString discPlotId = doc.extractMaximaPlotToCell(discRow);
+        const int discPlotRow = doc.cellModel()->indexOfId(discPlotId);
+        QVERIFY(discPlotRow == discRow + 1);
+        doc.unbindPlotCell(discPlotRow);
+        QCOMPARE(doc.cellModel()->cellAt(discPlotRow)->plot.mode, QStringLiteral("script"));
+        QVERIFY(doc.cellModel()->cellAt(discPlotRow)->plot.rawScript.contains(QStringLiteral("1 3")));
+
+        // Deleting a source Math cell auto-detaches its bound Plot cell without deleting it
+        const QString boundAgainId = doc.extractMaximaPlotToCell(0);
+        QCOMPARE(doc.cellModel()->indexOfId(boundAgainId), 1);
+        doc.removeCell(0);
+        const int survivingRow = doc.cellModel()->indexOfId(boundAgainId);
+        QVERIFY(survivingRow >= 0);
+        QVERIFY(doc.cellModel()->cellAt(survivingRow)->boundMathCellId.isEmpty());
     }
 
     void testExports()

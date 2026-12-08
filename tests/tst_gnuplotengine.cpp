@@ -1,5 +1,8 @@
 #include "engine/GnuplotEngine.h"
 
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestGnuplotEngine : public QObject
@@ -76,6 +79,228 @@ private Q_SLOTS:
         QVERIFY(restyled.contains(QStringLiteral("set terminal svg size 700,420")));
         QVERIFY(restyled.contains(QStringLiteral("rgb \"#3daee9\"")));
         QVERIFY(restyled.contains(QStringLiteral("0 0")));
+    }
+
+    void testDefaultGnuplotVsBreezeStyling()
+    {
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("breeze"), false), true);
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("gnuplot"), true), false);
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("auto"), true), true);
+        QCOMPARE(GnuplotEngine::resolveUseBreezeStyle(QStringLiteral("auto"), false), false);
+
+        PlotSpec spec;
+        spec.mode = QStringLiteral("plot2d");
+        spec.expressions = QStringLiteral("sin(x)");
+        spec.title = QStringLiteral("Classic");
+        spec.xLabel = QStringLiteral("t");
+        spec.yLabel = QStringLiteral("y");
+        spec.showGrid = true;
+        spec.showLegend = true;
+
+        GnuplotTheme classic;
+        classic.useBreezeStyle = false;
+
+        const QString script = GnuplotEngine::buildScript(
+            spec, classic, QStringLiteral("/tmp/classic.svg"), QStringLiteral("svg"), 900, 500);
+        QVERIFY(script.contains(QStringLiteral("set terminal svg size 900,500 dynamic enhanced background rgb \"#ffffff\"")));
+        QVERIFY(!script.contains(QStringLiteral("set linetype 1 lc rgb")));
+        QVERIFY(!script.contains(QStringLiteral("tc rgb")));
+        QVERIFY(script.contains(QStringLiteral("set grid\n")));
+        QVERIFY(!script.contains(QStringLiteral("ls 101")));
+
+        spec.mode = QStringLiteral("plot3d");
+        spec.expressions = QStringLiteral("x^2 - y^2");
+        const QString script3d = GnuplotEngine::buildScript(
+            spec, classic, QStringLiteral("/tmp/classic3d.svg"), QStringLiteral("svg"), 900, 500);
+        QVERIFY(!script3d.contains(QStringLiteral("set palette defined")));
+    }
+
+    void testParseMaximaPlotMetadata()
+    {
+        const QString gp2d = QStringLiteral(
+            "reset\n"
+            "set xlabel \"u\"\n"
+            "set ylabel \"sin(u)\"\n"
+            "set grid front\n"
+            "unset grid\n"
+            "set xrange [-3. : 3.]\n"
+            "set yrange [-1.1 : 1.1]\n"
+            "plot [-3. : 3.] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+
+        const MaximaPlotMetadata m2d = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d(sin(u), [u, -3, 3])"), gp2d);
+        QCOMPARE(m2d.mode, QStringLiteral("plot2d"));
+        QVERIFY(m2d.hasStructuredExpressions);
+        QCOMPARE(m2d.expressions, QStringLiteral("sin(x)"));
+        QCOMPARE(m2d.xLabel, QStringLiteral("u"));
+        QCOMPARE(m2d.yLabel, QStringLiteral("sin(u)"));
+        QCOMPARE(m2d.xMin, -3.0);
+        QCOMPARE(m2d.xMax, 3.0);
+        QCOMPARE(m2d.showGrid, false);
+        QCOMPARE(m2d.showLegend, false);
+
+        const MaximaPlotMetadata mMulti = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d([sin(x), cos(2*x)], [x, -5, 5])"), gp2d);
+        QVERIFY(mMulti.hasStructuredExpressions);
+        QCOMPARE(mMulti.expressions, QStringLiteral("sin(x), cos(2*x)"));
+
+        const QString gp3d = QStringLiteral(
+            "reset\n"
+            "set xlabel \"u\"\n"
+            "set ylabel \"v\"\n"
+            "set zlabel \"z\"\n"
+            "set xrange [-2 : 2]\n"
+            "set yrange [-2 : 2]\n"
+            "splot \"-\" title \"u^2-v^2\" with pm3d\n"
+            "0 0 0\n"
+            "e\n");
+        const MaximaPlotMetadata m3d = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot3d(u^2 - v^2, [u, -2, 2], [v, -2, 2])"), gp3d);
+        QCOMPARE(m3d.mode, QStringLiteral("plot3d"));
+        QVERIFY(m3d.hasStructuredExpressions);
+        QCOMPARE(m3d.expressions, QStringLiteral("x^2 - y^2"));
+        QCOMPARE(m3d.showLegend, true);
+
+        const MaximaPlotMetadata mParam = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d([parametric, cos(s), sin(s), [s, 0, 2*%pi]])"), gp2d);
+        QCOMPARE(mParam.mode, QStringLiteral("parametric"));
+        QVERIFY(mParam.hasStructuredExpressions);
+        QCOMPARE(mParam.expressions, QStringLiteral("cos(t), sin(t)"));
+        QVERIFY(mParam.hasTRange);
+
+        const MaximaPlotMetadata mDisc = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d([discrete, [1, 2, 3], [1, 4, 9]])"), gp2d);
+        QVERIFY(!mDisc.hasStructuredExpressions);
+        QVERIFY(mDisc.expressions.isEmpty());
+    }
+
+    void testRestyleMaximaPlotWithOverrides()
+    {
+        const QString maximaGp = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set obj 1 rectangle behind from screen 0.0,0.0 to screen 1.0,1.0\n"
+            "set obj 1 fc rgb \"#ffffff\" fs solid 1.0 noborder\n"
+            "set xlabel \"x\"\n"
+            "set ylabel \"sin(x)\"\n"
+            "set size ratio 0.75\n"
+            "set xrange [-3. : 3.]\n"
+            "set yrange [-1.1 : 1.1]\n"
+            "plot [-3. : 3.] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+
+        PlotSpec overrides;
+        overrides.expressions = QStringLiteral("sin(x)");
+        overrides.title = QStringLiteral("Custom Sine");
+        overrides.xLabel = QStringLiteral("Time (s)");
+        overrides.yLabel = QStringLiteral("Signal");
+        overrides.xMin = -1.5;
+        overrides.xMax = 1.5;
+        overrides.autoX = false;
+        overrides.autoY = false;
+        overrides.yMin = -2.0;
+        overrides.yMax = 2.0;
+        overrides.showGrid = true;
+        overrides.showLegend = true;
+        overrides.width = 1000;
+        overrides.height = 400;
+
+        GnuplotTheme classic;
+        classic.useBreezeStyle = false;
+
+        const QString out = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, classic, QStringLiteral("/tmp/ov.svg"), QStringLiteral("svg"), 1000, 400, &overrides);
+        QVERIFY(out.contains(QStringLiteral("set terminal svg size 1000,400 dynamic enhanced background rgb \"#ffffff\"")));
+        QVERIFY(out.contains(QStringLiteral("set title \"Custom Sine\"")));
+        QVERIFY(out.contains(QStringLiteral("set xlabel \"Time (s)\"")));
+        QVERIFY(out.contains(QStringLiteral("set ylabel \"Signal\"")));
+        QVERIFY(out.contains(QStringLiteral("set xrange [-1.5:1.5]")));
+        QVERIFY(out.contains(QStringLiteral("set yrange [-2:2]")));
+        QVERIFY(out.contains(QStringLiteral("set grid\n")));
+        QVERIFY(!out.contains(QStringLiteral("set size ratio 0.75")));
+        // Inline [-3. : 3.] range stripped from plot command and notitle replaced for legend
+        QVERIFY(out.contains(QStringLiteral("plot '-' title \"sin(x)\" with lines lt rgb \"#0000ff\"")));
+        QVERIFY(out.contains(QStringLiteral("0 0")));
+    }
+
+    void testLiveGnuplotRenderStylesAndOverrides()
+    {
+        const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gpBin.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(gpBin);
+
+        // 1. Default Gnuplot styling 2D render
+        PlotSpec spec;
+        spec.mode = QStringLiteral("plot2d");
+        spec.expressions = QStringLiteral("sin(x), cos(x)");
+        spec.title = QStringLiteral("Classic Waves");
+        spec.xLabel = QStringLiteral("Angle");
+        spec.yLabel = QStringLiteral("Value");
+        spec.showGrid = true;
+        spec.showLegend = true;
+
+        GnuplotTheme classic;
+        classic.useBreezeStyle = false;
+        const QString svgClassic = dir.filePath(QStringLiteral("classic.svg"));
+        const QString classicScript = GnuplotEngine::buildScript(spec, classic, svgClassic, QStringLiteral("svg"), 840, 420);
+        QString err;
+        QVERIFY2(engine.renderScriptSync(classicScript, svgClassic, &err), qPrintable(err));
+        QVERIFY(QFileInfo(svgClassic).size() > 100);
+
+        // 2. Maxima captured script with overrides in Default Gnuplot and Breeze styles
+        const QString maximaGp = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set obj 1 rectangle behind from screen 0.0,0.0 to screen 1.0,1.0\n"
+            "set obj 1 fc rgb \"#ffffff\" fs solid 1.0 noborder\n"
+            "set xlabel \"x\"\n"
+            "set ylabel \"sin(x)\"\n"
+            "set size ratio 0.75\n"
+            "set xrange [-3. : 3.]\n"
+            "set yrange [-1.1 : 1.1]\n"
+            "plot [-3. : 3.] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "-2.0 -0.909\n"
+            "0.0 0.0\n"
+            "2.0 0.909\n"
+            "e\n");
+
+        PlotSpec overrides;
+        overrides.expressions = QStringLiteral("sin(x)");
+        overrides.title = QStringLiteral("Overridden Maxima Plot");
+        overrides.xLabel = QStringLiteral("t");
+        overrides.yLabel = QStringLiteral("f(t)");
+        overrides.xMin = -2.0;
+        overrides.xMax = 2.0;
+        overrides.autoX = false;
+        overrides.autoY = true;
+        overrides.showGrid = true;
+        overrides.showLegend = true;
+        overrides.width = 900;
+        overrides.height = 450;
+
+        const QString svgMaxClassic = dir.filePath(QStringLiteral("max_classic.svg"));
+        const QString maxClassicScript = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, classic, svgMaxClassic, QStringLiteral("svg"), 900, 450, &overrides);
+        QVERIFY2(engine.renderScriptSync(maxClassicScript, svgMaxClassic, &err), qPrintable(err));
+        QVERIFY(QFileInfo(svgMaxClassic).size() > 100);
+
+        GnuplotTheme breeze;
+        breeze.useBreezeStyle = true;
+        const QString svgMaxBreeze = dir.filePath(QStringLiteral("max_breeze.svg"));
+        const QString maxBreezeScript = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, breeze, svgMaxBreeze, QStringLiteral("svg"), 900, 450, &overrides);
+        QVERIFY2(engine.renderScriptSync(maxBreezeScript, svgMaxBreeze, &err), qPrintable(err));
+        QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
     }
 };
 

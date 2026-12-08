@@ -10,9 +10,12 @@ Controls.ScrollView {
     property NotebookDocument document: null
     property string cellId: ""
     property int refreshTick: 0
+    property bool configExpanded: true
     property bool scriptExpanded: false
+    property string lastSyncedCellId: ""
 
     signal requestExportPlot(int row, string format)
+    signal selectCell(int row)
 
     clip: true
     contentWidth: availableWidth
@@ -26,13 +29,22 @@ Controls.ScrollView {
             if (idx >= 0) return idx
         }
         const n = document.cells.count
+        let fallbackMathRow = -1
         for (let i = 0; i < n; ++i) {
             const m = document.cells.getCellMap(i)
-            if (m.cellType === 1 || (m.capturedPlotScript && m.capturedPlotScript.length > 0)) {
+            if (m.cellType === 1) {
                 return i
             }
+            if (m.capturedPlotScript && m.capturedPlotScript.length > 0) {
+                if (!m.linkedPlotCellId || m.linkedPlotCellId.length === 0) {
+                    return i
+                }
+                if (fallbackMathRow < 0) {
+                    fallbackMathRow = i
+                }
+            }
         }
-        return -1
+        return fallbackMathRow
     }
 
     readonly property var targetCell: {
@@ -40,6 +52,111 @@ Controls.ScrollView {
         if (!document || targetRow < 0) return null
         return document.cells.getCellMap(targetRow)
     }
+
+    readonly property bool isPlotCell: targetCell !== null && targetCell.cellType === 1
+    readonly property bool isCapturedMaximaPlot: targetCell !== null && targetCell.cellType === 0
+                                                 && Boolean(targetCell.capturedPlotScript && targetCell.capturedPlotScript.length > 0)
+    readonly property bool isBoundToMaxima: isPlotCell && Boolean(targetCell.boundMathCellId && targetCell.boundMathCellId.length > 0)
+    readonly property bool isRawScriptMode: isPlotCell && !isBoundToMaxima && targetCell.plotMode === "script"
+    readonly property bool is3DPlot: targetCell !== null && targetCell.plotMode === "plot3d"
+    readonly property bool isParametricOrPolar: targetCell !== null
+                                                && (targetCell.plotMode === "parametric" || targetCell.plotMode === "polar")
+    readonly property bool effectiveUseBreeze: {
+        if (!targetCell) return AppSettings.syncPlotThemeWithBreeze
+        const st = targetCell.plotStyle || "auto"
+        if (st === "breeze") return true
+        if (st === "gnuplot") return false
+        return AppSettings.syncPlotThemeWithBreeze
+    }
+    readonly property int effectivePlotWidth: (targetCell && targetCell.plotWidth > 0)
+                                              ? targetCell.plotWidth
+                                              : AppSettings.plotWidth
+    readonly property int effectivePlotHeight: (targetCell && targetCell.plotHeight > 0)
+                                               ? targetCell.plotHeight
+                                               : AppSettings.plotHeight
+    readonly property bool usingDefaultSize: targetCell ? (targetCell.plotWidth <= 0 && targetCell.plotHeight <= 0) : true
+
+    function formatRangeNumber(val) {
+        if (val === undefined || val === null || isNaN(Number(val))) return "0"
+        return Number(Number(val).toFixed(4)).toString()
+    }
+
+    function syncFieldsFromModel(forceAll) {
+        const c = root.targetCell
+        if (!c) {
+            lastSyncedCellId = ""
+            return
+        }
+        const cellChanged = forceAll || (lastSyncedCellId !== c.cellId)
+        lastSyncedCellId = c.cellId
+
+        if (cellChanged || !titleField.activeFocus) titleField.text = c.plotTitle || ""
+        if (cellChanged || !xLabelField.activeFocus) xLabelField.text = c.plotXLabel || ""
+        if (cellChanged || !yLabelField.activeFocus) yLabelField.text = c.plotYLabel || ""
+        if (cellChanged || !zLabelField.activeFocus) zLabelField.text = c.plotZLabel || ""
+        if (cellChanged || !xMinField.activeFocus) xMinField.text = formatRangeNumber(c.plotXMin)
+        if (cellChanged || !xMaxField.activeFocus) xMaxField.text = formatRangeNumber(c.plotXMax)
+        if (cellChanged || !yMinField.activeFocus) yMinField.text = formatRangeNumber(c.plotYMin)
+        if (cellChanged || !yMaxField.activeFocus) yMaxField.text = formatRangeNumber(c.plotYMax)
+        if (cellChanged || !tMinField.activeFocus) tMinField.text = formatRangeNumber(c.plotTMin)
+        if (cellChanged || !tMaxField.activeFocus) tMaxField.text = formatRangeNumber(c.plotTMax)
+    }
+
+    function commitFieldIfChanged(fieldName, newVal, currentVal) {
+        if (!root.document || root.targetRow < 0) return
+        if (newVal !== currentVal) {
+            root.document.cells.updatePlotField(root.targetRow, fieldName, newVal)
+        }
+    }
+
+    function commitNumericField(fieldName, textVal, currentVal) {
+        const parsed = parseFloat(textVal)
+        if (!isNaN(parsed) && Math.abs(parsed - Number(currentVal)) > 1e-9) {
+            root.document.cells.updatePlotField(root.targetRow, fieldName, parsed)
+        }
+    }
+
+    function applyAndRender() {
+        if (!root.document || root.targetRow < 0 || !root.targetCell) return
+        const c = root.targetCell
+
+        if (!root.isRawScriptMode) {
+            commitFieldIfChanged("title", titleField.text, c.plotTitle || "")
+            commitFieldIfChanged("xLabel", xLabelField.text, c.plotXLabel || "")
+            commitFieldIfChanged("yLabel", yLabelField.text, c.plotYLabel || "")
+            if (root.is3DPlot) {
+                commitFieldIfChanged("zLabel", zLabelField.text, c.plotZLabel || "")
+            }
+            if (root.isParametricOrPolar) {
+                commitNumericField("tMin", tMinField.text, c.plotTMin)
+                commitNumericField("tMax", tMaxField.text, c.plotTMax)
+            }
+            if (!root.isParametricOrPolar || !c.plotAutoY) {
+                commitNumericField("xMin", xMinField.text, c.plotXMin)
+                commitNumericField("xMax", xMaxField.text, c.plotXMax)
+            }
+            if (!c.plotAutoY) {
+                commitNumericField("yMin", yMinField.text, c.plotYMin)
+                commitNumericField("yMax", yMaxField.text, c.plotYMax)
+            }
+            if (root.isPlotCell && !root.isBoundToMaxima) {
+                commitFieldIfChanged("samples", samplesSpin.value, c.plotSamples)
+            }
+            if (root.is3DPlot) {
+                commitFieldIfChanged("viewRotX", rotXSpin.value, c.plotViewRotX)
+                commitFieldIfChanged("viewRotZ", rotZSpin.value, c.plotViewRotZ)
+            }
+        }
+        if (!defaultSizeCheck.checked) {
+            commitFieldIfChanged("width", widthSpin.value, c.plotWidth)
+            commitFieldIfChanged("height", heightSpin.value, c.plotHeight)
+        }
+
+        root.document.renderPlotCell(root.targetRow)
+    }
+
+    onTargetCellChanged: syncFieldsFromModel(false)
+    Component.onCompleted: syncFieldsFromModel(true)
 
     Connections {
         target: root.document
@@ -63,7 +180,7 @@ Controls.ScrollView {
             visible: root.targetCell === null
             icon.name: "office-chart-line"
             text: i18n("No Plot Selected")
-            explanation: i18n("Add a Gnuplot cell or run plot2d/plot3d in a Math cell to inspect and control it here.")
+            explanation: i18n("Add a Gnuplot cell or run plot2d/plot3d in a Math cell to inspect and configure it here.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Gnuplot Cell")
                 icon.name: "list-add"
@@ -82,6 +199,7 @@ Controls.ScrollView {
             visible: root.targetCell !== null
             spacing: Kirigami.Units.smallSpacing
 
+            // Header bar
             RowLayout {
                 Layout.fillWidth: true
                 Kirigami.Heading {
@@ -90,10 +208,11 @@ Controls.ScrollView {
                     elide: Text.ElideRight
                     text: {
                         if (!root.targetCell) return ""
+                        if (root.targetCell.plotTitle && root.targetCell.plotTitle.length > 0) {
+                            return root.targetCell.plotTitle
+                        }
                         if (root.targetCell.cellType === 1) {
-                            return root.targetCell.plotTitle && root.targetCell.plotTitle.length > 0
-                                   ? root.targetCell.plotTitle
-                                   : (root.targetCell.plotExpressions || i18n("Gnuplot Cell"))
+                            return root.targetCell.plotExpressions || i18n("Gnuplot Cell")
                         }
                         return i18n("Maxima Plot [%i%1]", root.targetCell.executionCount || 0)
                     }
@@ -101,16 +220,127 @@ Controls.ScrollView {
                 Controls.ToolButton {
                     icon.name: "view-refresh"
                     Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Re-render plot")
-                    onClicked: if (root.document && root.targetRow >= 0) root.document.renderPlotCell(root.targetRow)
+                    Controls.ToolTip.text: i18n("Apply changes and re-render plot")
+                    onClicked: root.applyAndRender()
                 }
             }
 
+            // Contextual Maxima extract / bound banner
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: Kirigami.Units.gridUnit * 16
+                visible: root.isCapturedMaximaPlot || root.isBoundToMaxima
+                implicitHeight: linkBannerCol.implicitHeight + Kirigami.Units.smallSpacing * 2
                 radius: Kirigami.Units.cornerRadius
-                color: Kirigami.Theme.backgroundColor
+                color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.08)
+                border.width: 1
+                border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
+
+                ColumnLayout {
+                    id: linkBannerCol
+                    anchors.fill: parent
+                    anchors.margins: Kirigami.Units.smallSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            source: root.isBoundToMaxima ? "link" : "office-chart-line"
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: Kirigami.Units.iconSizes.small
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            font: Kirigami.Theme.smallFont
+                            wrapMode: Text.WordWrap
+                            text: {
+                                if (root.isBoundToMaxima) {
+                                    return i18n("Bound to Maxima evaluation")
+                                }
+                                if (root.targetCell && root.targetCell.linkedPlotCellId && root.targetCell.linkedPlotCellId.length > 0) {
+                                    return i18n("Extracted to linked Gnuplot cell")
+                                }
+                                return i18n("Inline Maxima plot")
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.isCapturedMaximaPlot
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Controls.Button {
+                            Layout.fillWidth: true
+                            visible: !(root.targetCell && root.targetCell.linkedPlotCellId && root.targetCell.linkedPlotCellId.length > 0)
+                            icon.name: "window-duplicate"
+                            text: i18n("Extract to Plot Cell")
+                            font: Kirigami.Theme.smallFont
+                            onClicked: {
+                                if (!root.document || root.targetRow < 0) return
+                                const newId = root.document.extractMaximaPlotToCell(root.targetRow)
+                                if (newId.length > 0) {
+                                    Workspace.setInspectorCellId(newId)
+                                    const r = root.document.cells.rowOfId(newId)
+                                    if (r >= 0) root.selectCell(r)
+                                }
+                            }
+                        }
+                        Controls.Button {
+                            Layout.fillWidth: true
+                            visible: Boolean(root.targetCell && root.targetCell.linkedPlotCellId && root.targetCell.linkedPlotCellId.length > 0)
+                            icon.name: "go-down"
+                            text: i18n("Open Linked Plot Cell")
+                            font: Kirigami.Theme.smallFont
+                            onClicked: {
+                                if (!root.document || !root.targetCell) return
+                                const lid = root.targetCell.linkedPlotCellId
+                                Workspace.setInspectorCellId(lid)
+                                const r = root.document.cells.rowOfId(lid)
+                                if (r >= 0) root.selectCell(r)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.isBoundToMaxima
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Controls.CheckBox {
+                            text: i18n("Auto-update")
+                            font: Kirigami.Theme.smallFont
+                            checked: root.targetCell ? Boolean(root.targetCell.boundAutoUpdate) : true
+                            onToggled: if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "boundAutoUpdate", checked)
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            icon.name: "unlock"
+                            text: i18n("Make Independent")
+                            font: Kirigami.Theme.smallFont
+                            onClicked: if (root.document && root.targetRow >= 0) {
+                                root.document.unbindPlotCell(root.targetRow)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Plot preview canvas
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(
+                    Kirigami.Units.gridUnit * 10,
+                    Math.min(
+                        Kirigami.Units.gridUnit * 22,
+                        Math.round((width > 0 ? width : 320) * (root.effectivePlotHeight / Math.max(1, root.effectivePlotWidth)))
+                    )
+                )
+                radius: Kirigami.Units.cornerRadius
+                color: root.effectiveUseBreeze ? Kirigami.Theme.backgroundColor : "#ffffff"
                 border.width: 1
                 border.color: Kirigami.Theme.disabledTextColor
 
@@ -134,7 +364,7 @@ Controls.ScrollView {
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     smooth: true
-                    sourceSize.width: Math.max(760, Math.round(width * Screen.devicePixelRatio))
+                    sourceSize.width: Math.max(root.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
                     source: parent.svgPath.length > 0
                             ? ((parent.svgPath.startsWith("/") ? "file://" : "file:///") + parent.svgPath + "?v=" + parent.svgRev)
                             : ""
@@ -146,16 +376,17 @@ Controls.ScrollView {
                     visible: parent.svgPath.length === 0
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    color: Kirigami.Theme.disabledTextColor
+                    color: root.effectiveUseBreeze ? Kirigami.Theme.disabledTextColor : "#555555"
                     text: AppSettings.gnuplotAvailable
-                          ? i18n("Click Plot / Re-render to display the chart.")
+                          ? i18n("Click Apply & Plot to display the chart.")
                           : i18n("Gnuplot is not installed. Configure Gnuplot in Settings to render graphics.")
                 }
             }
 
+            // Interactive zoom / pan / reset controls
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.targetCell !== null && root.targetCell.cellType === 1 && root.targetCell.plotMode !== "script"
+                visible: root.targetCell !== null && !root.isRawScriptMode
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Button {
@@ -190,9 +421,10 @@ Controls.ScrollView {
                 }
             }
 
+            // 3D view rotation buttons
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.targetCell !== null && root.targetCell.cellType === 1 && root.targetCell.plotMode === "plot3d"
+                visible: root.targetCell !== null && !root.isRawScriptMode && root.is3DPlot
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label { text: i18n("3D View:") }
@@ -202,8 +434,384 @@ Controls.ScrollView {
                 Controls.Button { text: "↓"; onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0) }
             }
 
+            // Collapsible Plot Configuration section
+            Controls.ToolButton {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                flat: true
+                onClicked: root.configExpanded = !root.configExpanded
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.Icon {
+                        source: root.configExpanded ? "go-down" : "go-next"
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: Kirigami.Units.iconSizes.small
+                    }
+                    Kirigami.Heading {
+                        Layout.fillWidth: true
+                        level: 5
+                        text: i18n("Plot Configuration")
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: root.configExpanded && root.targetCell !== null
+                spacing: Kirigami.Units.smallSpacing
+
+                // Styling & Size
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: Kirigami.Units.smallSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
+
+                    Controls.Label {
+                        text: i18n("Style:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.ComboBox {
+                        id: styleCombo
+                        Layout.fillWidth: true
+                        readonly property var styleIds: ["auto", "breeze", "gnuplot"]
+                        model: [
+                            AppSettings.syncPlotThemeWithBreeze
+                                ? i18n("Follow Default (Breeze)")
+                                : i18n("Follow Default (Gnuplot)"),
+                            i18n("Breeze"),
+                            i18n("Default Gnuplot")
+                        ]
+                        currentIndex: {
+                            const s = root.targetCell ? (root.targetCell.plotStyle || "auto") : "auto"
+                            const idx = styleIds.indexOf(s)
+                            return idx >= 0 ? idx : 0
+                        }
+                        onActivated: (idx) => {
+                            if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "style", styleIds[idx])
+                            }
+                        }
+                    }
+
+                    Controls.Label {
+                        text: i18n("Size:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.CheckBox {
+                        id: defaultSizeCheck
+                        text: i18n("Use default (%1 × %2)", AppSettings.plotWidth, AppSettings.plotHeight)
+                        font: Kirigami.Theme.smallFont
+                        checked: root.usingDefaultSize
+                        onToggled: {
+                            if (!root.document || root.targetRow < 0) return
+                            if (checked) {
+                                root.document.cells.updatePlotField(root.targetRow, "width", 0)
+                                root.document.cells.updatePlotField(root.targetRow, "height", 0)
+                            } else {
+                                root.document.cells.updatePlotField(root.targetRow, "width", AppSettings.plotWidth)
+                                root.document.cells.updatePlotField(root.targetRow, "height", AppSettings.plotHeight)
+                            }
+                        }
+                    }
+
+                    Item { visible: !defaultSizeCheck.checked }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !defaultSizeCheck.checked
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Controls.SpinBox {
+                            id: widthSpin
+                            Layout.fillWidth: true
+                            from: 200
+                            to: 3000
+                            stepSize: 20
+                            editable: true
+                            value: root.effectivePlotWidth
+                            onValueModified: {
+                                if (root.document && root.targetRow >= 0) {
+                                    root.document.cells.updatePlotField(root.targetRow, "width", value)
+                                }
+                            }
+                        }
+                        Controls.Label { text: "×" }
+                        Controls.SpinBox {
+                            id: heightSpin
+                            Layout.fillWidth: true
+                            from: 160
+                            to: 2400
+                            stepSize: 20
+                            editable: true
+                            value: root.effectivePlotHeight
+                            onValueModified: {
+                                if (root.document && root.targetRow >= 0) {
+                                    root.document.cells.updatePlotField(root.targetRow, "height", value)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Labels & Ranges (hidden in raw script mode)
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    visible: !root.isRawScriptMode
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    visible: !root.isRawScriptMode
+                    columns: 2
+                    columnSpacing: Kirigami.Units.smallSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
+
+                    Controls.Label {
+                        text: i18n("Title:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.TextField {
+                        id: titleField
+                        Layout.fillWidth: true
+                        placeholderText: i18n("Optional plot title")
+                        onTextEdited: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "title", text)
+                        }
+                        onAccepted: root.applyAndRender()
+                    }
+
+                    Controls.Label {
+                        text: i18n("X Axis:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.TextField {
+                        id: xLabelField
+                        Layout.fillWidth: true
+                        placeholderText: i18n("X axis title")
+                        onTextEdited: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "xLabel", text)
+                        }
+                        onAccepted: root.applyAndRender()
+                    }
+
+                    Controls.Label {
+                        text: i18n("Y Axis:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.TextField {
+                        id: yLabelField
+                        Layout.fillWidth: true
+                        placeholderText: i18n("Y axis title")
+                        onTextEdited: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "yLabel", text)
+                        }
+                        onAccepted: root.applyAndRender()
+                    }
+
+                    Controls.Label {
+                        visible: root.is3DPlot
+                        text: i18n("Z Axis:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.TextField {
+                        id: zLabelField
+                        visible: root.is3DPlot
+                        Layout.fillWidth: true
+                        placeholderText: i18n("Z axis title")
+                        onTextEdited: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "zLabel", text)
+                        }
+                        onAccepted: root.applyAndRender()
+                    }
+
+                    // Parameter t Range for parametric / polar
+                    Controls.Label {
+                        visible: root.isParametricOrPolar
+                        text: i18n("t Range:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    RowLayout {
+                        visible: root.isParametricOrPolar
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.TextField {
+                            id: tMinField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("tMin", text, root.targetCell.plotTMin)
+                            onAccepted: root.applyAndRender()
+                        }
+                        Controls.Label { text: "…" }
+                        Controls.TextField {
+                            id: tMaxField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("tMax", text, root.targetCell.plotTMax)
+                            onAccepted: root.applyAndRender()
+                        }
+                    }
+
+                    // X Range
+                    Controls.Label {
+                        visible: !root.isParametricOrPolar || (root.targetCell !== null && !root.targetCell.plotAutoY)
+                        text: i18n("X Range:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    RowLayout {
+                        visible: !root.isParametricOrPolar || (root.targetCell !== null && !root.targetCell.plotAutoY)
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.TextField {
+                            id: xMinField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("xMin", text, root.targetCell.plotXMin)
+                            onAccepted: root.applyAndRender()
+                        }
+                        Controls.Label { text: "…" }
+                        Controls.TextField {
+                            id: xMaxField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("xMax", text, root.targetCell.plotXMax)
+                            onAccepted: root.applyAndRender()
+                        }
+                    }
+
+                    // Y Range & Auto Y
+                    Controls.Label {
+                        text: i18n("Y Range:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.CheckBox {
+                        id: autoYCheck
+                        text: i18n("Auto Y")
+                        font: Kirigami.Theme.smallFont
+                        checked: root.targetCell ? Boolean(root.targetCell.plotAutoY) : true
+                        onToggled: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "autoY", checked)
+                        }
+                    }
+
+                    Item { visible: !autoYCheck.checked }
+                    RowLayout {
+                        visible: !autoYCheck.checked
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.TextField {
+                            id: yMinField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("yMin", text, root.targetCell.plotYMin)
+                            onAccepted: root.applyAndRender()
+                        }
+                        Controls.Label { text: "…" }
+                        Controls.TextField {
+                            id: yMaxField
+                            Layout.fillWidth: true
+                            onEditingFinished: if (root.targetCell) root.commitNumericField("yMax", text, root.targetCell.plotYMax)
+                            onAccepted: root.applyAndRender()
+                        }
+                    }
+
+                    // Grid & Legend
+                    Controls.Label {
+                        text: i18n("Display:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.mediumSpacing
+                        Controls.CheckBox {
+                            text: i18n("Grid")
+                            font: Kirigami.Theme.smallFont
+                            checked: root.targetCell ? Boolean(root.targetCell.plotShowGrid) : true
+                            onToggled: if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "showGrid", checked)
+                            }
+                        }
+                        Controls.CheckBox {
+                            text: i18n("Legend")
+                            font: Kirigami.Theme.smallFont
+                            checked: root.targetCell ? Boolean(root.targetCell.plotShowLegend) : true
+                            onToggled: if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "showLegend", checked)
+                            }
+                        }
+                    }
+
+                    // Samples (standalone structured Gnuplot cells)
+                    Controls.Label {
+                        visible: root.isPlotCell && !root.isBoundToMaxima
+                        text: i18n("Samples:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.SpinBox {
+                        id: samplesSpin
+                        visible: root.isPlotCell && !root.isBoundToMaxima
+                        Layout.fillWidth: true
+                        from: 30
+                        to: 5000
+                        stepSize: 50
+                        editable: true
+                        value: root.targetCell ? (root.targetCell.plotSamples || 400) : 400
+                        onValueModified: if (root.document && root.targetRow >= 0) {
+                            root.document.cells.updatePlotField(root.targetRow, "samples", value)
+                        }
+                    }
+
+                    // 3D View Angles
+                    Controls.Label {
+                        visible: root.is3DPlot
+                        text: i18n("3D Angles:")
+                        font: Kirigami.Theme.smallFont
+                    }
+                    RowLayout {
+                        visible: root.is3DPlot
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.SpinBox {
+                            id: rotXSpin
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 180
+                            stepSize: 5
+                            editable: true
+                            value: root.targetCell ? Math.round(root.targetCell.plotViewRotX || 60) : 60
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
+                            onValueModified: if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "viewRotX", value)
+                            }
+                        }
+                        Controls.SpinBox {
+                            id: rotZSpin
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 360
+                            stepSize: 10
+                            editable: true
+                            value: root.targetCell ? Math.round(root.targetCell.plotViewRotZ || 30) : 30
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
+                            onValueModified: if (root.document && root.targetRow >= 0) {
+                                root.document.cells.updatePlotField(root.targetRow, "viewRotZ", value)
+                            }
+                        }
+                    }
+                }
+
+                // Explicit Apply & Plot button
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "media-playback-start"
+                    text: i18n("Apply & Plot")
+                    highlighted: true
+                    enabled: AppSettings.gnuplotAvailable
+                    onClicked: root.applyAndRender()
+                }
+            }
+
+            // Export buttons
             RowLayout {
                 Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Button {
@@ -222,6 +830,7 @@ Controls.ScrollView {
                 }
             }
 
+            // Collapsible Gnuplot Script viewer
             Controls.ToolButton {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
@@ -261,7 +870,7 @@ Controls.ScrollView {
                     if (!root.scriptExpanded || !root.targetCell) return ""
                     return root.targetCell.cellType === 1
                            ? (root.targetCell.plotGeneratedScript || root.targetCell.plotRawScript || "")
-                           : (root.targetCell.capturedPlotScript || "")
+                           : (root.targetCell.capturedPlotGeneratedScript || root.targetCell.capturedPlotScript || "")
                 }
                 background: Rectangle {
                     color: Kirigami.Theme.alternateBackgroundColor

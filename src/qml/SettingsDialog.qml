@@ -102,11 +102,14 @@ Kirigami.Dialog {
             onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
         }
 
-        Controls.CheckBox {
-            Kirigami.FormData.label: i18n("Plot styling:")
-            text: i18n("Sync Gnuplot colors with KDE Breeze Light/Dark theme")
-            checked: AppSettings.syncPlotThemeWithBreeze
-            onToggled: AppSettings.syncPlotThemeWithBreeze = checked
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Default plot styling:")
+            model: [
+                i18n("KDE Breeze (matches Light/Dark theme)"),
+                i18n("Default Gnuplot (classic styling)")
+            ]
+            currentIndex: AppSettings.syncPlotThemeWithBreeze ? 0 : 1
+            onActivated: (idx) => AppSettings.syncPlotThemeWithBreeze = (idx === 0)
         }
 
         RowLayout {

@@ -23,20 +23,33 @@ Kirigami.AbstractCard {
     required property real plotYMax
     required property real plotTMin
     required property real plotTMax
+    required property bool plotAutoX
     required property bool plotAutoY
     required property bool plotShowGrid
     required property bool plotShowLegend
     required property int plotSamples
     required property real plotViewRotX
     required property real plotViewRotZ
+    required property int plotWidth
+    required property int plotHeight
+    required property string plotStyle
     required property string plotRawScript
     required property string plotSvgPath
     required property string plotGeneratedScript
     required property string plotError
     required property bool plotBusy
     required property int plotRevision
+    required property string boundMathCellId
+    required property bool boundAutoUpdate
+    required property string boundPlotScript
     property bool isActive: false
     property bool showGeneratedScript: false
+
+    readonly property bool isBoundToMaxima: card.boundMathCellId.length > 0
+    readonly property bool effectiveUseBreeze: card.plotStyle === "breeze"
+                                               || (card.plotStyle !== "gnuplot" && AppSettings.syncPlotThemeWithBreeze)
+    readonly property int effectivePlotWidth: card.plotWidth > 0 ? card.plotWidth : AppSettings.plotWidth
+    readonly property int effectivePlotHeight: card.plotHeight > 0 ? card.plotHeight : AppSettings.plotHeight
 
     signal activated()
     signal requestExportPlot(int row, string format)
@@ -94,6 +107,7 @@ Kirigami.AbstractCard {
             Controls.ComboBox {
                 id: modeCombo
                 model: card.modeLabels
+                enabled: !card.isBoundToMaxima
                 currentIndex: Math.max(0, card.modeIds.indexOf(card.plotMode))
                 onActivated: (idx) => {
                     card.activated()
@@ -153,26 +167,81 @@ Kirigami.AbstractCard {
             }
         }
 
-        // Structured plot controls (hidden in raw script mode)
+        // Maxima-bound status bar (auto-update toggle + Make Independent button)
+        Rectangle {
+            Layout.fillWidth: true
+            visible: card.isBoundToMaxima
+            implicitHeight: boundBannerRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+            radius: Kirigami.Units.cornerRadius
+            color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.08)
+            border.width: 1
+            border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
+
+            RowLayout {
+                id: boundBannerRow
+                anchors.fill: parent
+                anchors.leftMargin: Kirigami.Units.smallSpacing
+                anchors.rightMargin: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Icon {
+                    source: "link"
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: i18n("Bound to Maxima evaluation")
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.textColor
+                    elide: Text.ElideRight
+                }
+                Controls.CheckBox {
+                    text: i18n("Auto-update")
+                    font: Kirigami.Theme.smallFont
+                    checked: card.boundAutoUpdate
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Automatically update this plot whenever the linked Maxima cell is re-evaluated")
+                    onToggled: card.document.cells.updatePlotField(card.cellRow, "boundAutoUpdate", checked)
+                }
+                Controls.Button {
+                    icon.name: "unlock"
+                    text: i18n("Make Independent")
+                    font: Kirigami.Theme.smallFont
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Detach from the Maxima cell and unlock Expressions for standalone Gnuplot editing")
+                    onClicked: {
+                        card.activated()
+                        card.document.unbindPlotCell(card.cellRow)
+                    }
+                }
+            }
+        }
+
+        // Structured plot controls (hidden in raw script mode unless bound to Maxima)
         GridLayout {
             Layout.fillWidth: true
-            visible: card.plotMode !== "script"
+            visible: card.plotMode !== "script" || card.isBoundToMaxima
             columns: 4
             columnSpacing: Kirigami.Units.smallSpacing
             rowSpacing: Kirigami.Units.smallSpacing
 
             Controls.Label {
                 text: card.plotMode === "parametric" ? i18n("x(t), y(t):") : i18n("Expressions:")
+                opacity: card.isBoundToMaxima ? 0.65 : 1.0
             }
             Controls.TextField {
                 id: exprField
                 Layout.fillWidth: true
                 Layout.columnSpan: 3
+                enabled: !card.isBoundToMaxima
                 text: card.plotExpressions
                 font.family: Kirigami.Theme.fixedWidthFont.family
-                placeholderText: card.plotMode === "plot3d"
-                                 ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
-                                 : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)")
+                placeholderText: card.isBoundToMaxima
+                                 ? i18n("Driven by linked Maxima evaluation (click Make Independent to edit)")
+                                 : (card.plotMode === "plot3d"
+                                    ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
+                                    : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)"))
                 onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
@@ -273,7 +342,7 @@ Kirigami.AbstractCard {
         // Raw Gnuplot script editor
         Rectangle {
             Layout.fillWidth: true
-            visible: card.plotMode === "script"
+            visible: card.plotMode === "script" && !card.isBoundToMaxima
             implicitHeight: Math.max(Kirigami.Units.gridUnit * 6, rawScriptEditor.implicitHeight + Kirigami.Units.smallSpacing)
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.alternateBackgroundColor
@@ -408,9 +477,15 @@ Kirigami.AbstractCard {
         Rectangle {
             Layout.fillWidth: true
             visible: card.plotSvgPath.length > 0
-            implicitHeight: Kirigami.Units.gridUnit * 20
+            implicitHeight: Math.max(
+                Kirigami.Units.gridUnit * 10,
+                Math.min(
+                    Kirigami.Units.gridUnit * 34,
+                    Math.round((width > 0 ? width : 640) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
+                )
+            )
             radius: Kirigami.Units.cornerRadius
-            color: Kirigami.Theme.backgroundColor
+            color: card.effectiveUseBreeze ? Kirigami.Theme.backgroundColor : "#ffffff"
             border.width: 1
             border.color: Kirigami.Theme.disabledTextColor
 
@@ -420,7 +495,7 @@ Kirigami.AbstractCard {
                 fillMode: Image.PreserveAspectFit
                 cache: false
                 smooth: true
-                sourceSize.width: Math.max(760, Math.round(width * Screen.devicePixelRatio))
+                sourceSize.width: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
                 source: card.plotSvgPath.length > 0
                         ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
                         : ""

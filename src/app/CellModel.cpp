@@ -1,6 +1,7 @@
 #include "CellModel.h"
 
 #include <QUuid>
+#include <algorithm>
 
 CellModel::CellModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -47,6 +48,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case ErrorMessageRole: return c.errorMessage;
     case OutputViewModeRole: return c.outputViewMode;
     case CapturedPlotScriptRole: return c.capturedPlotScript;
+    case CapturedPlotGeneratedScriptRole: return c.capturedPlotGeneratedScript;
     case CapturedPlotSvgPathRole: return c.capturedPlotSvgPath;
     case CapturedPlotErrorRole: return c.capturedPlotError;
     case CapturedPlotRevisionRole: return c.capturedPlotRevision;
@@ -62,18 +64,32 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case PlotYMaxRole: return c.plot.yMax;
     case PlotTMinRole: return c.plot.tMin;
     case PlotTMaxRole: return c.plot.tMax;
+    case PlotAutoXRole: return c.plot.autoX;
     case PlotAutoYRole: return c.plot.autoY;
     case PlotShowGridRole: return c.plot.showGrid;
     case PlotShowLegendRole: return c.plot.showLegend;
     case PlotSamplesRole: return c.plot.samples;
     case PlotViewRotXRole: return c.plot.viewRotX;
     case PlotViewRotZRole: return c.plot.viewRotZ;
+    case PlotWidthRole: return c.plot.width;
+    case PlotHeightRole: return c.plot.height;
+    case PlotStyleRole: return c.plot.style;
     case PlotRawScriptRole: return c.plot.rawScript;
     case PlotSvgPathRole: return c.plotSvgPath;
     case PlotGeneratedScriptRole: return c.plotGeneratedScript;
     case PlotErrorRole: return c.plotError;
     case PlotBusyRole: return c.plotBusy;
     case PlotRevisionRole: return c.plotRevision;
+    case BoundMathCellIdRole: return c.boundMathCellId;
+    case BoundAutoUpdateRole: return c.boundAutoUpdate;
+    case BoundPlotScriptRole: return c.boundPlotScript;
+    case LinkedPlotCellIdRole: {
+        if (c.type != CellType::Math) {
+            return QString();
+        }
+        const int boundRow = findBoundPlotRow(c.id);
+        return boundRow >= 0 ? m_cells.at(boundRow).id : QString();
+    }
     case EditingRole: return c.editing;
     case SummaryRole: {
         QString s;
@@ -144,6 +160,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {ErrorMessageRole, "errorMessage"},
         {OutputViewModeRole, "outputViewMode"},
         {CapturedPlotScriptRole, "capturedPlotScript"},
+        {CapturedPlotGeneratedScriptRole, "capturedPlotGeneratedScript"},
         {CapturedPlotSvgPathRole, "capturedPlotSvgPath"},
         {CapturedPlotErrorRole, "capturedPlotError"},
         {CapturedPlotRevisionRole, "capturedPlotRevision"},
@@ -159,18 +176,26 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {PlotYMaxRole, "plotYMax"},
         {PlotTMinRole, "plotTMin"},
         {PlotTMaxRole, "plotTMax"},
+        {PlotAutoXRole, "plotAutoX"},
         {PlotAutoYRole, "plotAutoY"},
         {PlotShowGridRole, "plotShowGrid"},
         {PlotShowLegendRole, "plotShowLegend"},
         {PlotSamplesRole, "plotSamples"},
         {PlotViewRotXRole, "plotViewRotX"},
         {PlotViewRotZRole, "plotViewRotZ"},
+        {PlotWidthRole, "plotWidth"},
+        {PlotHeightRole, "plotHeight"},
+        {PlotStyleRole, "plotStyle"},
         {PlotRawScriptRole, "plotRawScript"},
         {PlotSvgPathRole, "plotSvgPath"},
         {PlotGeneratedScriptRole, "plotGeneratedScript"},
         {PlotErrorRole, "plotError"},
         {PlotBusyRole, "plotBusy"},
         {PlotRevisionRole, "plotRevision"},
+        {BoundMathCellIdRole, "boundMathCellId"},
+        {BoundAutoUpdateRole, "boundAutoUpdate"},
+        {BoundPlotScriptRole, "boundPlotScript"},
+        {LinkedPlotCellIdRole, "linkedPlotCellId"},
         {EditingRole, "cellEditing"},
         {SummaryRole, "cellSummary"},
     };
@@ -195,6 +220,24 @@ int CellModel::indexOfId(const QString &id) const
 {
     for (int i = 0; i < m_cells.size(); ++i) {
         if (m_cells.at(i).id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int CellModel::rowOfId(const QString &id) const
+{
+    return indexOfId(id);
+}
+
+int CellModel::findBoundPlotRow(const QString &mathCellId) const
+{
+    if (mathCellId.isEmpty()) {
+        return -1;
+    }
+    for (int i = 0; i < m_cells.size(); ++i) {
+        if (m_cells.at(i).type == CellType::Plot && m_cells.at(i).boundMathCellId == mathCellId) {
             return i;
         }
     }
@@ -244,15 +287,65 @@ QString CellModel::addCell(CellType type, int insertRow, const QString &defaultO
     return m_cells.at(insertRow).id;
 }
 
+QString CellModel::insertCell(NotebookCell cell, int insertRow)
+{
+    if (insertRow < 0 || insertRow > m_cells.size()) {
+        insertRow = m_cells.size();
+    }
+    if (cell.id.isEmpty()) {
+        cell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    const QString boundMathId = cell.boundMathCellId;
+
+    beginInsertRows(QModelIndex(), insertRow, insertRow);
+    m_cells.insert(insertRow, std::move(cell));
+    endInsertRows();
+    Q_EMIT countChanged();
+    if (!boundMathId.isEmpty()) {
+        const int mathRow = indexOfId(boundMathId);
+        if (mathRow >= 0) {
+            notifyCellChanged(mathRow, {LinkedPlotCellIdRole});
+        }
+    }
+    Q_EMIT cellsModified();
+    return m_cells.at(insertRow).id;
+}
+
 bool CellModel::removeCell(int row)
 {
     if (row < 0 || row >= m_cells.size()) {
         return false;
     }
+    const QString removedId = m_cells.at(row).id;
+    const QString removedBoundMathId = m_cells.at(row).boundMathCellId;
+
     beginRemoveRows(QModelIndex(), row, row);
     m_cells.removeAt(row);
     endRemoveRows();
     Q_EMIT countChanged();
+
+    // If a bound plot cell was removed, notify its source Math cell
+    if (!removedBoundMathId.isEmpty()) {
+        const int mathRow = indexOfId(removedBoundMathId);
+        if (mathRow >= 0) {
+            notifyCellChanged(mathRow, {LinkedPlotCellIdRole});
+        }
+    }
+
+    // If a source Math cell was removed, auto-detach any plot cells bound to it
+    for (int i = 0; i < m_cells.size(); ++i) {
+        if (m_cells.at(i).type == CellType::Plot && m_cells.at(i).boundMathCellId == removedId) {
+            m_cells[i].boundMathCellId.clear();
+            if (!m_cells.at(i).boundPlotScript.isEmpty() && m_cells.at(i).plot.rawScript.trimmed().isEmpty()) {
+                m_cells[i].plot.rawScript = m_cells.at(i).boundPlotScript;
+            }
+            if (m_cells.at(i).plot.expressions.trimmed().isEmpty() && !m_cells.at(i).plot.rawScript.trimmed().isEmpty()) {
+                m_cells[i].plot.mode = QStringLiteral("script");
+            }
+            notifyCellChanged(i, {BoundMathCellIdRole, PlotModeRole, PlotRawScriptRole});
+        }
+    }
+
     Q_EMIT cellsModified();
     return true;
 }
@@ -317,63 +410,112 @@ void CellModel::updatePlotField(int row, const QString &field, const QVariant &v
     }
     NotebookCell &c = m_cells[row];
     QVector<int> roles;
+    auto markCustom = [&](const QString &name) {
+        if (!c.plotCustomFields.contains(name)) {
+            c.plotCustomFields.append(name);
+        }
+    };
     if (field == QStringLiteral("mode")) {
         c.plot.mode = value.toString();
         roles << PlotModeRole << SummaryRole;
+        markCustom(field);
     } else if (field == QStringLiteral("expressions")) {
         c.plot.expressions = value.toString();
         roles << PlotExpressionsRole << SummaryRole;
+        markCustom(field);
     } else if (field == QStringLiteral("title")) {
         c.plot.title = value.toString();
         roles << PlotTitleRole << SummaryRole;
+        markCustom(field);
     } else if (field == QStringLiteral("xLabel")) {
         c.plot.xLabel = value.toString();
         roles << PlotXLabelRole;
+        markCustom(field);
     } else if (field == QStringLiteral("yLabel")) {
         c.plot.yLabel = value.toString();
         roles << PlotYLabelRole;
+        markCustom(field);
     } else if (field == QStringLiteral("zLabel")) {
         c.plot.zLabel = value.toString();
         roles << PlotZLabelRole;
+        markCustom(field);
     } else if (field == QStringLiteral("xMin")) {
         c.plot.xMin = value.toDouble();
-        roles << PlotXMinRole;
+        c.plot.autoX = false;
+        roles << PlotXMinRole << PlotAutoXRole;
+        markCustom(QStringLiteral("xRange"));
     } else if (field == QStringLiteral("xMax")) {
         c.plot.xMax = value.toDouble();
-        roles << PlotXMaxRole;
+        c.plot.autoX = false;
+        roles << PlotXMaxRole << PlotAutoXRole;
+        markCustom(QStringLiteral("xRange"));
     } else if (field == QStringLiteral("yMin")) {
         c.plot.yMin = value.toDouble();
         roles << PlotYMinRole;
+        markCustom(QStringLiteral("yRange"));
     } else if (field == QStringLiteral("yMax")) {
         c.plot.yMax = value.toDouble();
         roles << PlotYMaxRole;
+        markCustom(QStringLiteral("yRange"));
     } else if (field == QStringLiteral("tMin")) {
         c.plot.tMin = value.toDouble();
         roles << PlotTMinRole;
+        markCustom(QStringLiteral("tRange"));
     } else if (field == QStringLiteral("tMax")) {
         c.plot.tMax = value.toDouble();
         roles << PlotTMaxRole;
+        markCustom(QStringLiteral("tRange"));
+    } else if (field == QStringLiteral("autoX")) {
+        c.plot.autoX = value.toBool();
+        roles << PlotAutoXRole;
+        markCustom(QStringLiteral("xRange"));
     } else if (field == QStringLiteral("autoY")) {
         c.plot.autoY = value.toBool();
         roles << PlotAutoYRole;
+        markCustom(QStringLiteral("yRange"));
     } else if (field == QStringLiteral("showGrid")) {
         c.plot.showGrid = value.toBool();
         roles << PlotShowGridRole;
+        markCustom(field);
     } else if (field == QStringLiteral("showLegend")) {
         c.plot.showLegend = value.toBool();
         roles << PlotShowLegendRole;
+        markCustom(field);
     } else if (field == QStringLiteral("samples")) {
         c.plot.samples = std::clamp(value.toInt(), 30, 5000);
         roles << PlotSamplesRole;
+        markCustom(field);
     } else if (field == QStringLiteral("viewRotX")) {
-        c.plot.viewRotX = value.toDouble();
+        c.plot.viewRotX = std::clamp(value.toDouble(), 0.0, 180.0);
         roles << PlotViewRotXRole;
+        markCustom(QStringLiteral("viewRot"));
     } else if (field == QStringLiteral("viewRotZ")) {
         c.plot.viewRotZ = value.toDouble();
         roles << PlotViewRotZRole;
+        markCustom(QStringLiteral("viewRot"));
+    } else if (field == QStringLiteral("width")) {
+        const int w = value.toInt();
+        c.plot.width = (w <= 0) ? 0 : std::clamp(w, 200, 3000);
+        roles << PlotWidthRole;
+        markCustom(QStringLiteral("size"));
+    } else if (field == QStringLiteral("height")) {
+        const int h = value.toInt();
+        c.plot.height = (h <= 0) ? 0 : std::clamp(h, 160, 2400);
+        roles << PlotHeightRole;
+        markCustom(QStringLiteral("size"));
+    } else if (field == QStringLiteral("style")) {
+        const QString s = value.toString();
+        if (s == QStringLiteral("breeze") || s == QStringLiteral("gnuplot") || s == QStringLiteral("auto")) {
+            c.plot.style = s;
+            roles << PlotStyleRole;
+            markCustom(field);
+        }
     } else if (field == QStringLiteral("rawScript")) {
         c.plot.rawScript = value.toString();
         roles << PlotRawScriptRole;
+    } else if (field == QStringLiteral("boundAutoUpdate")) {
+        c.boundAutoUpdate = value.toBool();
+        roles << BoundAutoUpdateRole;
     }
     if (!roles.isEmpty()) {
         notifyCellChanged(row, roles);

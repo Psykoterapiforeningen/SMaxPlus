@@ -24,12 +24,16 @@ struct PlotSpec {
     double yMax = 2.0;
     double tMin = 0.0;
     double tMax = 6.28318530718;
+    bool autoX = false;
     bool autoY = true;
     bool showGrid = true;
     bool showLegend = true;
     int samples = 400;
     double viewRotX = 60.0;
     double viewRotZ = 30.0;
+    int width = 0;  // 0 = use AppSettings default plotWidth
+    int height = 0; // 0 = use AppSettings default plotHeight
+    QString style = QStringLiteral("auto"); // "auto", "breeze", "gnuplot"
     QString rawScript;
 };
 
@@ -49,17 +53,24 @@ struct NotebookCell {
 
     // Captured Maxima plot2d/plot3d inside a Math cell
     QString capturedPlotScript;
+    QString capturedPlotGeneratedScript;
     QString capturedPlotSvgPath;
     QString capturedPlotError;
     int capturedPlotRevision = 0;
 
-    // Dedicated Plot cell state
+    // Dedicated Plot cell state (also holds overrides for captured Maxima plots)
     PlotSpec plot;
     QString plotSvgPath;
     QString plotGeneratedScript;
     QString plotError;
     bool plotBusy = false;
     int plotRevision = 0;
+
+    // Maxima-bound Plot cell state (non-empty boundMathCellId when linked to a Math cell)
+    QString boundMathCellId;
+    bool boundAutoUpdate = true;
+    QString boundPlotScript;
+    QStringList plotCustomFields;
 
     // Markdown cell state
     bool editing = false;
@@ -84,6 +95,7 @@ public:
         ErrorMessageRole,
         OutputViewModeRole,
         CapturedPlotScriptRole,
+        CapturedPlotGeneratedScriptRole,
         CapturedPlotSvgPathRole,
         CapturedPlotErrorRole,
         CapturedPlotRevisionRole,
@@ -99,18 +111,26 @@ public:
         PlotYMaxRole,
         PlotTMinRole,
         PlotTMaxRole,
+        PlotAutoXRole,
         PlotAutoYRole,
         PlotShowGridRole,
         PlotShowLegendRole,
         PlotSamplesRole,
         PlotViewRotXRole,
         PlotViewRotZRole,
+        PlotWidthRole,
+        PlotHeightRole,
+        PlotStyleRole,
         PlotRawScriptRole,
         PlotSvgPathRole,
         PlotGeneratedScriptRole,
         PlotErrorRole,
         PlotBusyRole,
         PlotRevisionRole,
+        BoundMathCellIdRole,
+        BoundAutoUpdateRole,
+        BoundPlotScriptRole,
+        LinkedPlotCellIdRole,
         EditingRole,
         SummaryRole,
     };
@@ -127,15 +147,18 @@ public:
     void setCells(QVector<NotebookCell> cells);
 
     int indexOfId(const QString &id) const;
+    int findBoundPlotRow(const QString &mathCellId) const;
     const NotebookCell *cellAt(int row) const;
     NotebookCell *mutableCellAt(int row);
 
     QString addCell(CellType type, int insertRow = -1, const QString &defaultOutputView = QStringLiteral("math2d"));
+    QString insertCell(NotebookCell cell, int insertRow = -1);
     bool removeCell(int row);
     bool moveCell(int fromRow, int toRow);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
 
     Q_INVOKABLE QVariantMap getCellMap(int row) const;
+    Q_INVOKABLE int rowOfId(const QString &id) const;
     Q_INVOKABLE void updateInput(int row, const QString &text);
     Q_INVOKABLE void updateOutputViewMode(int row, const QString &mode);
     Q_INVOKABLE void setEditing(int row, bool editing);

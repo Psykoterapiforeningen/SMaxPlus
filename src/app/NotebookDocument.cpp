@@ -115,7 +115,19 @@ QString NotebookDocument::addMarkdownCell(int insertRow)
 
 void NotebookDocument::removeCell(int row)
 {
+    QString linkedMathId;
+    if (const NotebookCell *c = m_cells.cellAt(row)) {
+        linkedMathId = c->boundMathCellId;
+    }
     m_cells.removeCell(row);
+    if (!linkedMathId.isEmpty()) {
+        const int mathRow = m_cells.indexOfId(linkedMathId);
+        if (const NotebookCell *mathCell = m_cells.cellAt(mathRow)) {
+            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
+                renderPlotCell(mathRow);
+            }
+        }
+    }
 }
 
 void NotebookDocument::moveCellUp(int row)
@@ -183,24 +195,102 @@ void NotebookDocument::evaluateAll()
     }
 }
 
+GnuplotTheme NotebookDocument::resolvedThemeForPlot(const PlotSpec &spec) const
+{
+    GnuplotTheme theme = m_theme;
+    const bool appDefaultBreeze = m_settings ? m_settings->syncPlotThemeWithBreeze() : true;
+    theme.useBreezeStyle = GnuplotEngine::resolveUseBreezeStyle(spec.style, appDefaultBreeze);
+    return theme;
+}
+
+QSize NotebookDocument::resolvedSizeForPlot(const PlotSpec &spec) const
+{
+    const int defaultW = m_settings ? m_settings->plotWidth() : 760;
+    const int defaultH = m_settings ? m_settings->plotHeight() : 440;
+    const int w = (spec.width > 0) ? spec.width : defaultW;
+    const int h = (spec.height > 0) ? spec.height : defaultH;
+    return {w, h};
+}
+
+void NotebookDocument::applyMaximaMetadataToCell(NotebookCell *cell,
+                                                 const QString &maximaInput,
+                                                 const QString &rawMaximaGp,
+                                                 bool preserveCustom)
+{
+    if (!cell || rawMaximaGp.trimmed().isEmpty()) {
+        return;
+    }
+    const MaximaPlotMetadata meta = GnuplotEngine::parseMaximaPlot(maximaInput, rawMaximaGp);
+    const QStringList &custom = cell->plotCustomFields;
+
+    cell->plot.mode = meta.mode;
+    cell->plot.expressions = meta.expressions;
+    cell->plot.rawScript = GnuplotEngine::cleanMaximaRawScript(rawMaximaGp);
+
+    if (!preserveCustom || !custom.contains(QStringLiteral("title"))) {
+        cell->plot.title = meta.title;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("xLabel"))) {
+        cell->plot.xLabel = meta.xLabel;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("yLabel"))) {
+        cell->plot.yLabel = meta.yLabel;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("zLabel"))) {
+        cell->plot.zLabel = meta.zLabel;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("xRange"))) {
+        if (meta.hasXRange) {
+            cell->plot.xMin = meta.xMin;
+            cell->plot.xMax = meta.xMax;
+            cell->plot.autoX = false;
+        } else {
+            cell->plot.autoX = true;
+        }
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("yRange"))) {
+        if (meta.hasYRange) {
+            cell->plot.yMin = meta.yMin;
+            cell->plot.yMax = meta.yMax;
+        }
+        cell->plot.autoY = true;
+    }
+    if (meta.hasTRange && (!preserveCustom || !custom.contains(QStringLiteral("tRange")))) {
+        cell->plot.tMin = meta.tMin;
+        cell->plot.tMax = meta.tMax;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("showGrid"))) {
+        cell->plot.showGrid = meta.showGrid;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("showLegend"))) {
+        cell->plot.showLegend = meta.showLegend;
+    }
+    if (!preserveCustom || !custom.contains(QStringLiteral("viewRot"))) {
+        cell->plot.viewRotX = meta.viewRotX;
+        cell->plot.viewRotZ = meta.viewRotZ;
+    }
+}
+
 void NotebookDocument::renderPlotCell(int row)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell) return;
 
     syncToolPaths();
-    const int w = m_settings ? m_settings->plotWidth() : 760;
-    const int h = m_settings ? m_settings->plotHeight() : 440;
-    const GnuplotTheme effectiveTheme = (m_settings && !m_settings->syncPlotThemeWithBreeze())
-                                            ? GnuplotTheme{}
-                                            : m_theme;
+    const QSize sz = resolvedSizeForPlot(cell->plot);
+    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
 
     if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
         const QString outPath = m_plotTempDir.filePath(QStringLiteral("cap_%1.svg").arg(cell->id));
         const QString script = GnuplotEngine::restyleMaximaPlotScript(
-            cell->capturedPlotScript, effectiveTheme, outPath, QStringLiteral("svg"), w, h);
+            cell->capturedPlotScript, effectiveTheme, outPath, QStringLiteral("svg"),
+            sz.width(), sz.height(), &cell->plot);
+        cell->capturedPlotGeneratedScript = script;
         cell->capturedPlotError.clear();
-        m_cells.notifyCellChanged(row, {CellModel::CapturedPlotErrorRole});
+        m_cells.notifyCellChanged(row, {
+            CellModel::CapturedPlotGeneratedScriptRole,
+            CellModel::CapturedPlotErrorRole,
+        });
         m_gnuplot.renderScriptAsync(QStringLiteral("cap:%1").arg(cell->id), script, outPath);
         return;
     }
@@ -209,9 +299,30 @@ void NotebookDocument::renderPlotCell(int row)
         return;
     }
 
+    // If bound to a Maxima Math cell, pull the latest captured script on manual Plot/render
+    if (!cell->boundMathCellId.isEmpty()) {
+        const int srcRow = m_cells.indexOfId(cell->boundMathCellId);
+        if (const NotebookCell *srcCell = m_cells.cellAt(srcRow)) {
+            if (!srcCell->capturedPlotScript.isEmpty() && srcCell->capturedPlotScript != cell->boundPlotScript) {
+                cell->boundPlotScript = srcCell->capturedPlotScript;
+                applyMaximaMetadataToCell(cell, srcCell->input, srcCell->capturedPlotScript, true);
+                m_cells.notifyCellChanged(row);
+            }
+        }
+    }
+
     const QString outPath = m_plotTempDir.filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
-    const QString script = GnuplotEngine::buildScript(
-        cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), w, h);
+    QString script;
+    if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
+        const QSize updatedSz = resolvedSizeForPlot(cell->plot);
+        const GnuplotTheme updatedTheme = resolvedThemeForPlot(cell->plot);
+        script = GnuplotEngine::restyleMaximaPlotScript(
+            cell->boundPlotScript, updatedTheme, outPath, QStringLiteral("svg"),
+            updatedSz.width(), updatedSz.height(), &cell->plot);
+    } else {
+        script = GnuplotEngine::buildScript(
+            cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), sz.width(), sz.height());
+    }
 
     cell->plotGeneratedScript = script;
     cell->plotBusy = true;
@@ -235,21 +346,30 @@ void NotebookDocument::renderPlotCellById(const QString &cellId)
 void NotebookDocument::zoomPlotCell(int row, double factor)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell || cell->type != CellType::Plot || factor <= 0.0) return;
+    const bool isPlotTarget = cell && (cell->type == CellType::Plot
+                                       || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
+    if (!isPlotTarget || factor <= 0.0) return;
 
     const double cx = 0.5 * (cell->plot.xMin + cell->plot.xMax);
     const double halfX = 0.5 * (cell->plot.xMax - cell->plot.xMin) * factor;
     cell->plot.xMin = cx - halfX;
     cell->plot.xMax = cx + halfX;
+    cell->plot.autoX = false;
+    if (!cell->plotCustomFields.contains(QStringLiteral("xRange"))) {
+        cell->plotCustomFields.append(QStringLiteral("xRange"));
+    }
 
     if (!cell->plot.autoY) {
         const double cy = 0.5 * (cell->plot.yMin + cell->plot.yMax);
         const double halfY = 0.5 * (cell->plot.yMax - cell->plot.yMin) * factor;
         cell->plot.yMin = cy - halfY;
         cell->plot.yMax = cy + halfY;
+        if (!cell->plotCustomFields.contains(QStringLiteral("yRange"))) {
+            cell->plotCustomFields.append(QStringLiteral("yRange"));
+        }
     }
     m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole,
+        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
         CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
     });
     setDirty(true);
@@ -259,19 +379,28 @@ void NotebookDocument::zoomPlotCell(int row, double factor)
 void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell || cell->type != CellType::Plot) return;
+    const bool isPlotTarget = cell && (cell->type == CellType::Plot
+                                       || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
+    if (!isPlotTarget) return;
 
     const double spanX = cell->plot.xMax - cell->plot.xMin;
     cell->plot.xMin += spanX * dxFraction;
     cell->plot.xMax += spanX * dxFraction;
+    cell->plot.autoX = false;
+    if (!cell->plotCustomFields.contains(QStringLiteral("xRange"))) {
+        cell->plotCustomFields.append(QStringLiteral("xRange"));
+    }
 
     if (!cell->plot.autoY) {
         const double spanY = cell->plot.yMax - cell->plot.yMin;
         cell->plot.yMin += spanY * dyFraction;
         cell->plot.yMax += spanY * dyFraction;
+        if (!cell->plotCustomFields.contains(QStringLiteral("yRange"))) {
+            cell->plotCustomFields.append(QStringLiteral("yRange"));
+        }
     }
     m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole,
+        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
         CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
     });
     setDirty(true);
@@ -281,17 +410,35 @@ void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction
 void NotebookDocument::resetPlotView(int row)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell || cell->type != CellType::Plot) return;
+    const bool isCaptured = cell && cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty();
+    const bool isBound = cell && cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty();
+    if (!cell || (cell->type != CellType::Plot && !isCaptured)) return;
 
-    cell->plot.xMin = -10.0;
-    cell->plot.xMax = 10.0;
-    cell->plot.yMin = -2.0;
-    cell->plot.yMax = 2.0;
-    cell->plot.autoY = true;
-    cell->plot.viewRotX = 60.0;
-    cell->plot.viewRotZ = 30.0;
+    if (isCaptured || isBound) {
+        cell->plotCustomFields.removeAll(QStringLiteral("xRange"));
+        cell->plotCustomFields.removeAll(QStringLiteral("yRange"));
+        cell->plotCustomFields.removeAll(QStringLiteral("viewRot"));
+        const QString &gp = isCaptured ? cell->capturedPlotScript : cell->boundPlotScript;
+        QString inputStr = isCaptured ? cell->input : QString();
+        if (isBound) {
+            if (const NotebookCell *src = m_cells.cellAt(m_cells.indexOfId(cell->boundMathCellId))) {
+                inputStr = src->input;
+            }
+        }
+        applyMaximaMetadataToCell(cell, inputStr, gp, true);
+    } else {
+        cell->plot.xMin = -10.0;
+        cell->plot.xMax = 10.0;
+        cell->plot.yMin = -2.0;
+        cell->plot.yMax = 2.0;
+        cell->plot.autoX = false;
+        cell->plot.autoY = true;
+        cell->plot.viewRotX = 60.0;
+        cell->plot.viewRotZ = 30.0;
+    }
+
     m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole,
+        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
         CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
         CellModel::PlotAutoYRole, CellModel::PlotViewRotXRole, CellModel::PlotViewRotZRole,
     });
@@ -302,11 +449,96 @@ void NotebookDocument::resetPlotView(int row)
 void NotebookDocument::rotatePlot3D(int row, double dRotX, double dRotZ)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell || cell->type != CellType::Plot) return;
+    const bool isPlotTarget = cell && (cell->type == CellType::Plot
+                                       || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
+    if (!isPlotTarget) return;
 
     cell->plot.viewRotX = std::clamp(cell->plot.viewRotX + dRotX, 5.0, 175.0);
     cell->plot.viewRotZ = std::fmod(cell->plot.viewRotZ + dRotZ + 360.0, 360.0);
+    if (!cell->plotCustomFields.contains(QStringLiteral("viewRot"))) {
+        cell->plotCustomFields.append(QStringLiteral("viewRot"));
+    }
     m_cells.notifyCellChanged(row, {CellModel::PlotViewRotXRole, CellModel::PlotViewRotZRole});
+    setDirty(true);
+    renderPlotCell(row);
+}
+
+QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
+{
+    const NotebookCell *mathCell = m_cells.cellAt(mathRow);
+    if (!mathCell || mathCell->type != CellType::Math || mathCell->capturedPlotScript.isEmpty()) {
+        return {};
+    }
+
+    // If a bound Plot cell already exists for this Math cell, sync and return it
+    const int existingRow = m_cells.findBoundPlotRow(mathCell->id);
+    if (existingRow >= 0) {
+        if (NotebookCell *existing = m_cells.mutableCellAt(existingRow)) {
+            existing->boundPlotScript = mathCell->capturedPlotScript;
+            applyMaximaMetadataToCell(existing, mathCell->input, mathCell->capturedPlotScript, true);
+            m_cells.notifyCellChanged(existingRow);
+            renderPlotCell(existingRow);
+            return existing->id;
+        }
+    }
+
+    NotebookCell plotCell;
+    plotCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    plotCell.type = CellType::Plot;
+    plotCell.plot = mathCell->plot;
+    plotCell.plotCustomFields = mathCell->plotCustomFields;
+    plotCell.boundMathCellId = mathCell->id;
+    plotCell.boundAutoUpdate = true;
+    plotCell.boundPlotScript = mathCell->capturedPlotScript;
+    applyMaximaMetadataToCell(&plotCell, mathCell->input, mathCell->capturedPlotScript, !plotCell.plotCustomFields.isEmpty());
+
+    const int insertAt = mathRow + 1;
+    const QString newId = m_cells.insertCell(std::move(plotCell), insertAt);
+    setDirty(true);
+    renderPlotCell(insertAt);
+    return newId;
+}
+
+void NotebookDocument::unbindPlotCell(int row)
+{
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Plot || cell->boundMathCellId.isEmpty()) {
+        return;
+    }
+
+    const QString oldMathId = cell->boundMathCellId;
+    cell->boundMathCellId.clear();
+
+    if (!cell->boundPlotScript.isEmpty()) {
+        const QString cleaned = GnuplotEngine::cleanMaximaRawScript(cell->boundPlotScript);
+        if (!cleaned.isEmpty()) {
+            cell->plot.rawScript = cleaned;
+        }
+    }
+    // If no structured expressions could be extracted (e.g. discrete data), switch cleanly to Raw Script mode
+    if (cell->plot.expressions.trimmed().isEmpty() && !cell->plot.rawScript.trimmed().isEmpty()) {
+        cell->plot.mode = QStringLiteral("script");
+    }
+    cell->boundPlotScript.clear();
+
+    m_cells.notifyCellChanged(row, {
+        CellModel::BoundMathCellIdRole,
+        CellModel::BoundPlotScriptRole,
+        CellModel::PlotModeRole,
+        CellModel::PlotRawScriptRole,
+        CellModel::SummaryRole,
+    });
+
+    const int mathRow = m_cells.indexOfId(oldMathId);
+    if (mathRow >= 0) {
+        m_cells.notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
+        if (const NotebookCell *mathCell = m_cells.cellAt(mathRow)) {
+            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
+                renderPlotCell(mathRow);
+            }
+        }
+    }
+
     setDirty(true);
     renderPlotCell(row);
 }
@@ -317,17 +549,23 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
     if (!cell) return false;
 
     syncToolPaths();
-    const int w = m_settings ? m_settings->plotWidth() * 2 : 1520;
-    const int h = m_settings ? m_settings->plotHeight() * 2 : 880;
-    const GnuplotTheme effectiveTheme = (m_settings && !m_settings->syncPlotThemeWithBreeze())
-                                            ? GnuplotTheme{}
-                                            : m_theme;
+    const QSize baseSz = resolvedSizeForPlot(cell->plot);
+    const int scale = (format == QStringLiteral("png")) ? 2 : 1;
+    const int w = baseSz.width() * scale;
+    const int h = baseSz.height() * scale;
+    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
 
     QString script;
     if (cell->type == CellType::Plot) {
-        script = GnuplotEngine::buildScript(cell->plot, effectiveTheme, filePath, format, w, h);
+        if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
+            script = GnuplotEngine::restyleMaximaPlotScript(
+                cell->boundPlotScript, effectiveTheme, filePath, format, w, h, &cell->plot);
+        } else {
+            script = GnuplotEngine::buildScript(cell->plot, effectiveTheme, filePath, format, w, h);
+        }
     } else if (!cell->capturedPlotScript.isEmpty()) {
-        script = GnuplotEngine::restyleMaximaPlotScript(cell->capturedPlotScript, effectiveTheme, filePath, format, w, h);
+        script = GnuplotEngine::restyleMaximaPlotScript(
+            cell->capturedPlotScript, effectiveTheme, filePath, format, w, h, &cell->plot);
     } else {
         setLastError(QStringLiteral("This cell does not contain a plot to export."));
         return false;
@@ -367,6 +605,7 @@ void NotebookDocument::clearOutputs()
         c->output2D.clear();
         c->errorMessage.clear();
         c->capturedPlotScript.clear();
+        c->capturedPlotGeneratedScript.clear();
         c->capturedPlotSvgPath.clear();
         c->capturedPlotError.clear();
         c->plotSvgPath.clear();
@@ -400,28 +639,33 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 cell->errorMessage.clear();
                 cell->capturedPlotScript = result.capturedPlotScript;
                 if (result.capturedPlotScript.isEmpty()) {
+                    cell->capturedPlotGeneratedScript.clear();
                     cell->capturedPlotSvgPath.clear();
                     cell->capturedPlotError.clear();
+                } else {
+                    applyMaximaMetadataToCell(cell, cell->input, result.capturedPlotScript, !cell->plotCustomFields.isEmpty());
                 }
             } else {
                 cell->errorMessage = result.errorMessage;
             }
-            m_cells.notifyCellChanged(row, {
-                CellModel::BusyRole,
-                CellModel::ExecutionCountRole,
-                CellModel::OutputLatexRole,
-                CellModel::OutputLinearRole,
-                CellModel::Output2DRole,
-                CellModel::ErrorMessageRole,
-                CellModel::CapturedPlotScriptRole,
-                CellModel::CapturedPlotSvgPathRole,
-                CellModel::CapturedPlotErrorRole,
-            });
+            m_cells.notifyCellChanged(row);
             setDirty(true);
 
-            // If Maxima produced a plot2d/plot3d script, immediately render it via Gnuplot
+            // If Maxima produced a plot2d/plot3d script, render inline or update linked bound Plot cell
             if (result.success && !result.capturedPlotScript.isEmpty()) {
-                renderPlotCell(row);
+                const int boundRow = m_cells.findBoundPlotRow(cell->id);
+                if (boundRow >= 0) {
+                    if (NotebookCell *boundCell = m_cells.mutableCellAt(boundRow)) {
+                        if (boundCell->boundAutoUpdate) {
+                            boundCell->boundPlotScript = result.capturedPlotScript;
+                            applyMaximaMetadataToCell(boundCell, cell->input, result.capturedPlotScript, true);
+                            m_cells.notifyCellChanged(boundRow);
+                            renderPlotCell(boundRow);
+                        }
+                    }
+                } else {
+                    renderPlotCell(row);
+                }
             }
         }
     }
@@ -450,10 +694,12 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
     if (!cell) return;
 
     if (isCaptured) {
+        cell->capturedPlotGeneratedScript = script;
         cell->capturedPlotSvgPath = outputPath;
         cell->capturedPlotError = errorMessage;
         cell->capturedPlotRevision++;
         m_cells.notifyCellChanged(row, {
+            CellModel::CapturedPlotGeneratedScriptRole,
             CellModel::CapturedPlotSvgPathRole,
             CellModel::CapturedPlotErrorRole,
             CellModel::CapturedPlotRevisionRole,
