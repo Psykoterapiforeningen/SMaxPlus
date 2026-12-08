@@ -66,13 +66,15 @@ Kirigami.ScrollablePage {
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Move any tool view (**Palette**, **Outline**, **Plot**, **Symbols**) between the Left and Right panels by **dragging its tab**, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Move any tool view (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) between the Left and Right panels by **dragging its tab**, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
-                    "- `Esc` — Interrupt running Maxima evaluation\n" +
+                    "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +
+                    "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +
+                    "- `Esc` — Dismiss completion or interrupt running Maxima evaluation\n" +
                     "- `Ctrl+N` / `Ctrl+O` / `Ctrl+S` — New / Open / Save `.smax` notebook\n" +
-                    "- `Ctrl+,` — Configure SMaxPlus (Maxima/Gnuplot paths, precision, font, plot defaults)")
+                    "- `Ctrl+,` — Configure SMaxPlus (Maxima/Gnuplot paths, precision, completion insertion mode, font, plot defaults)")
             }
 
             Kirigami.Separator { Layout.fillWidth: true }

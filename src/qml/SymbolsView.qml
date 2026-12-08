@@ -49,24 +49,42 @@ Controls.ScrollView {
             Repeater {
                 model: root.document ? root.document.variables : []
                 delegate: Controls.ItemDelegate {
+                    id: varItem
                     required property var modelData
                     Layout.fillWidth: true
                     onClicked: root.insertSymbol(modelData.name)
-                    contentItem: ColumnLayout {
-                        spacing: 2
-                        Controls.Label {
-                            text: modelData.name
-                            font.family: Kirigami.Theme.fixedWidthFont.family
-                            font.bold: true
-                            color: Kirigami.Theme.highlightColor
-                        }
-                        Controls.Label {
-                            text: modelData.value
-                            font.family: Kirigami.Theme.fixedWidthFont.family
-                            font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
-                            elide: Text.ElideRight
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            color: Kirigami.Theme.textColor
+                            spacing: 2
+                            Controls.Label {
+                                text: varItem.modelData.name
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.bold: true
+                                color: Kirigami.Theme.highlightColor
+                            }
+                            Controls.Label {
+                                text: varItem.modelData.value
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                color: Kirigami.Theme.textColor
+                            }
+                        }
+                        Controls.ToolButton {
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            padding: 0
+                            icon.name: "help-contents"
+                            icon.width: 14
+                            icon.height: 14
+                            display: Controls.AbstractButton.IconOnly
+                            flat: true
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Inspect in Reference panel")
+                            onClicked: Workspace.openReference(varItem.modelData.name, true)
                         }
                     }
                 }
@@ -100,23 +118,46 @@ Controls.ScrollView {
             Repeater {
                 model: root.document ? root.document.functions : []
                 delegate: Controls.ItemDelegate {
+                    id: fnItem
                     required property var modelData
                     Layout.fillWidth: true
                     onClicked: root.insertSymbol(modelData.name)
-                    contentItem: ColumnLayout {
-                        spacing: 2
-                        Controls.Label {
-                            text: modelData.name
-                            font.family: Kirigami.Theme.fixedWidthFont.family
-                            font.bold: true
-                            color: Kirigami.Theme.positiveTextColor
-                        }
-                        Controls.Label {
-                            text: modelData.definition
-                            font.family: Kirigami.Theme.fixedWidthFont.family
-                            font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
-                            elide: Text.ElideRight
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        ColumnLayout {
                             Layout.fillWidth: true
+                            spacing: 2
+                            Controls.Label {
+                                text: fnItem.modelData.name
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.bold: true
+                                color: Kirigami.Theme.positiveTextColor
+                            }
+                            Controls.Label {
+                                text: fnItem.modelData.definition
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
+                        }
+                        Controls.ToolButton {
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            padding: 0
+                            icon.name: "help-contents"
+                            icon.width: 14
+                            icon.height: 14
+                            display: Controls.AbstractButton.IconOnly
+                            flat: true
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Inspect in Reference panel")
+                            onClicked: {
+                                const raw = fnItem.modelData.name || ""
+                                const openIdx = raw.indexOf("(")
+                                const baseName = openIdx > 0 ? raw.substring(0, openIdx).trim() : raw
+                                Workspace.openReference(baseName, true)
+                            }
                         }
                     }
                 }

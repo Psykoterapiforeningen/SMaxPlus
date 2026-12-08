@@ -1,4 +1,5 @@
 #include "NotebookDocument.h"
+#include "engine/MaximaReference.h"
 
 #include <QFileInfo>
 #include <QUuid>
@@ -69,6 +70,7 @@ bool NotebookDocument::maximaBusy() const { return m_maxima.isBusy(); }
 QString NotebookDocument::sessionStatus() const { return m_maxima.statusText(); }
 QVariantList NotebookDocument::variables() const { return m_variables; }
 QVariantList NotebookDocument::functions() const { return m_functions; }
+QStringList NotebookDocument::sessionSymbols() const { return m_sessionSymbols; }
 QString NotebookDocument::lastError() const { return m_lastError; }
 
 void NotebookDocument::setLastError(const QString &err)
@@ -141,6 +143,15 @@ void NotebookDocument::evaluateCell(int row)
     }
     if (cell->type == CellType::Markdown) {
         m_cells.setEditing(row, false);
+        return;
+    }
+
+    // Intercept Maxima ? topic (exact) and ?? topic (search) queries into the Reference panel
+    const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(cell->input);
+    if (helpQuery.isHelpQuery) {
+        cell->errorMessage.clear();
+        m_cells.notifyCellChanged(row, {CellModel::ErrorMessageRole});
+        Q_EMIT helpLookupRequested(helpQuery.topic, helpQuery.exact);
         return;
     }
 
@@ -341,6 +352,7 @@ void NotebookDocument::restartMaxima()
     m_maxima.restart();
     m_variables.clear();
     m_functions.clear();
+    m_sessionSymbols.clear();
     Q_EMIT symbolsChanged();
 }
 
@@ -417,6 +429,9 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
     if (result.success) {
         m_variables = result.variables;
         m_functions = result.functions;
+        if (result.symbolsRefreshed) {
+            m_sessionSymbols = result.discoveredSymbols;
+        }
         Q_EMIT symbolsChanged();
     }
 }

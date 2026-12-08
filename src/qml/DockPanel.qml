@@ -21,6 +21,7 @@ Rectangle {
     signal tabDragStarted(string viewId, string sourceSide)
     signal tabDragEnded()
     signal insertSnippet(string snippet)
+    signal tryExample(string maximaExpr)
     signal selectCell(int row)
     signal requestExportPlot(int row, string format)
 
@@ -31,6 +32,7 @@ Rectangle {
         if (id === "outline") return i18n("Outline")
         if (id === "plot") return i18n("Plot")
         if (id === "symbols") return i18n("Symbols")
+        if (id === "reference") return i18n("Reference")
         return id
     }
 
@@ -39,6 +41,7 @@ Rectangle {
         if (id === "outline") return "view-list-tree"
         if (id === "plot") return "office-chart-line"
         if (id === "symbols") return "code-variable"
+        if (id === "reference") return "help-contents"
         return "view-list-details"
     }
 
@@ -241,6 +244,7 @@ Rectangle {
                 if (panel.activeViewId === "outline") return outlineComp
                 if (panel.activeViewId === "plot") return plotComp
                 if (panel.activeViewId === "symbols") return symbolsComp
+                if (panel.activeViewId === "reference") return referenceComp
                 return null
             }
         }
@@ -355,6 +359,15 @@ Rectangle {
         SymbolsView {
             document: panel.document
             onInsertSymbol: (s) => panel.insertSnippet(s)
+        }
+    }
+
+    Component {
+        id: referenceComp
+        ReferenceView {
+            document: panel.document
+            onInsertSnippet: (s) => panel.insertSnippet(s)
+            onTryExample: (expr) => panel.tryExample(expr)
         }
     }
 }

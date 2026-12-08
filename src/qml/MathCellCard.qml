@@ -28,6 +28,165 @@ Kirigami.AbstractCard {
     signal focusedEditorChanged(var editorItem)
     signal requestExportPlot(int row, string format)
 
+    property var ghostData: ({ available: false })
+    property bool ghostDismissed: false
+    property var completionItems: []
+    property var calltipData: ({ active: false })
+
+    function sessionVars() {
+        return card.document ? card.document.variables : []
+    }
+
+    function sessionFuncs() {
+        return card.document ? card.document.functions : []
+    }
+
+    function sessionSyms() {
+        return card.document ? card.document.sessionSymbols : []
+    }
+
+    function escapeHtml(s) {
+        if (!s) return ""
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    function formatCalltipSignature(ctx) {
+        if (!ctx || !ctx.active) return ""
+        const name = escapeHtml(ctx.name)
+        const params = ctx.params || []
+        const activeIdx = ctx.argIndex || 0
+        if (params.length === 0) {
+            return "<b>" + name + "()</b>"
+        }
+        const hl = Kirigami.Theme.highlightColor.toString()
+        const parts = []
+        for (let i = 0; i < params.length; ++i) {
+            const p = escapeHtml(params[i])
+            if (i === activeIdx || (activeIdx >= params.length && i === params.length - 1)) {
+                parts.push("<b><span style='color:" + hl + "; text-decoration: underline;'>" + p + "</span></b>")
+            } else {
+                parts.push(p)
+            }
+        }
+        return "<b>" + name + "</b>(" + parts.join(", ") + ")"
+    }
+
+    function kindBadgeText(kind) {
+        if (kind === "function") return "fn"
+        if (kind === "constant") return "const"
+        if (kind === "variable") return "var"
+        if (kind === "keyword") return "kw"
+        return "sym"
+    }
+
+    function kindBadgeColor(kind, source) {
+        if (source === "session") return Kirigami.Theme.positiveTextColor
+        if (kind === "function") return Kirigami.Theme.highlightColor
+        if (kind === "constant") return Kirigami.Theme.neutralTextColor
+        return Kirigami.Theme.disabledTextColor
+    }
+
+    function refreshEditorAssistance() {
+        if (!mathEditor.activeFocus) {
+            card.ghostData = ({ available: false })
+            card.calltipData = ({ active: false })
+            return
+        }
+
+        if (AppSettings.parameterHintsEnabled) {
+            card.calltipData = MaximaRef.calltipContext(
+                mathEditor.text,
+                mathEditor.cursorPosition,
+                card.sessionFuncs()
+            )
+        } else {
+            card.calltipData = ({ active: false })
+        }
+
+        if (AppSettings.inlineCompletionEnabled && !card.ghostDismissed && mathEditor.selectedText.length === 0) {
+            card.ghostData = MaximaRef.ghostCompletion(
+                mathEditor.text,
+                mathEditor.cursorPosition,
+                card.sessionVars(),
+                card.sessionFuncs(),
+                card.sessionSyms(),
+                AppSettings.completionMinPrefixLength,
+                AppSettings.completionInsertMode
+            )
+        } else {
+            card.ghostData = ({ available: false })
+        }
+
+        if (completionPopup.visible) {
+            card.refreshCompletionPopup(false)
+        }
+    }
+
+    function activeInlineGhostSuffix() {
+        if (completionPopup.visible
+                && completionList.currentIndex >= 0
+                && completionList.currentIndex < card.completionItems.length) {
+            const item = card.completionItems[completionList.currentIndex]
+            if (item && item.ghostSuffix && item.ghostSuffix.length > 0) {
+                return item.ghostSuffix
+            }
+        }
+        return (card.ghostData && card.ghostData.available) ? (card.ghostData.ghostSuffix || "") : ""
+    }
+
+    function refreshCompletionPopup(openIfFound) {
+        const items = MaximaRef.completions(
+            mathEditor.text,
+            mathEditor.cursorPosition,
+            card.sessionVars(),
+            card.sessionFuncs(),
+            card.sessionSyms(),
+            AppSettings.completionInsertMode,
+            30
+        )
+        card.completionItems = items
+        if (items.length === 0) {
+            completionPopup.close()
+            return
+        }
+        completionList.currentIndex = 0
+        if (openIfFound && !completionPopup.visible) {
+            completionPopup.open()
+        }
+    }
+
+    function acceptCompletion(payload) {
+        if (!payload || !payload.replacementText) return
+        const start = payload.replaceStart
+        const end = payload.replaceEnd
+        const replacement = payload.replacementText
+
+        completionPopup.close()
+        card.ghostData = ({ available: false })
+        card.ghostDismissed = false
+
+        mathEditor.remove(start, end)
+        mathEditor.insert(start, replacement)
+
+        if (payload.selectionStart >= 0 && payload.selectionLength > 0) {
+            mathEditor.select(start + payload.selectionStart, start + payload.selectionStart + payload.selectionLength)
+        } else {
+            mathEditor.cursorPosition = start + payload.cursorOffset
+        }
+        mathEditor.forceActiveFocus()
+        card.refreshEditorAssistance()
+    }
+
+    Connections {
+        target: AppSettings
+        function onEditorAssistanceChanged() { card.refreshEditorAssistance() }
+    }
+
+    Connections {
+        target: MaximaRef
+        function onIndexedSymbolsChanged() { card.refreshEditorAssistance() }
+    }
+
     showClickFeedback: false
 
     // Subtle Breeze left accent rail
@@ -122,6 +281,7 @@ Kirigami.AbstractCard {
 
         // Syntax-highlighted Maxima input editor
         Rectangle {
+            id: editorFrame
             Layout.fillWidth: true
             implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.6, mathEditor.implicitHeight + Kirigami.Units.smallSpacing)
             radius: Kirigami.Units.cornerRadius
@@ -133,7 +293,7 @@ Kirigami.AbstractCard {
                 id: mathEditor
                 anchors.fill: parent
                 text: card.cellInput
-                placeholderText: i18n("Enter Maxima expression… (Shift+Enter to evaluate)")
+                placeholderText: i18n("Enter Maxima expression… (Shift+Enter evaluate · Ctrl+Space complete · F1 docs)")
                 font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: AppSettings.editorFontSize
                 wrapMode: TextEdit.Wrap
@@ -142,28 +302,370 @@ Kirigami.AbstractCard {
                 padding: Kirigami.Units.smallSpacing
 
                 onTextChanged: {
+                    card.ghostDismissed = false
                     if (text !== card.cellInput && card.document) {
                         card.document.cells.updateInput(card.cellRow, text)
                     }
+                    card.refreshEditorAssistance()
                 }
+
+                onCursorPositionChanged: card.refreshEditorAssistance()
+                onSelectedTextChanged: card.refreshEditorAssistance()
 
                 onActiveFocusChanged: {
                     if (activeFocus) {
                         card.focusedEditorChanged(mathEditor)
+                        card.refreshEditorAssistance()
+                    } else {
+                        completionPopup.close()
+                        card.ghostData = ({ available: false })
+                        card.calltipData = ({ active: false })
                     }
                 }
 
                 Keys.onPressed: (event) => {
+                    // F1: Lookup highlighted dropdown item, symbol under cursor, or enclosing function
+                    if (event.key === Qt.Key_F1) {
+                        event.accepted = true
+                        let sym = ""
+                        if (completionPopup.visible && completionList.currentIndex >= 0 && completionList.currentIndex < card.completionItems.length) {
+                            sym = card.completionItems[completionList.currentIndex].name
+                            completionPopup.close()
+                        } else {
+                            sym = MaximaRef.symbolForHelpLookup(text, cursorPosition)
+                        }
+                        Workspace.openReference(sym, true)
+                        return
+                    }
+
+                    // Ctrl+Space: Open full completion dropdown
+                    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) {
+                        event.accepted = true
+                        card.ghostDismissed = false
+                        card.refreshCompletionPopup(true)
+                        return
+                    }
+
+                    // Shift+Enter: Evaluate cell (dismiss any completion UI first)
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.ShiftModifier)) {
                         event.accepted = true
+                        completionPopup.close()
+                        card.ghostData = ({ available: false })
                         card.document.evaluateCell(card.cellRow)
+                        return
+                    }
+
+                    // Dropdown popup navigation & acceptance
+                    if (completionPopup.visible) {
+                        if (event.key === Qt.Key_Down) {
+                            event.accepted = true
+                            if (completionList.count > 0) {
+                                completionList.currentIndex = (completionList.currentIndex + 1) % completionList.count
+                            }
+                            return
+                        }
+                        if (event.key === Qt.Key_Up) {
+                            event.accepted = true
+                            if (completionList.count > 0) {
+                                completionList.currentIndex = (completionList.currentIndex - 1 + completionList.count) % completionList.count
+                            }
+                            return
+                        }
+                        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            event.accepted = true
+                            if (completionList.currentIndex >= 0 && completionList.currentIndex < card.completionItems.length) {
+                                card.acceptCompletion(card.completionItems[completionList.currentIndex])
+                            } else {
+                                completionPopup.close()
+                            }
+                            return
+                        }
+                        if (event.key === Qt.Key_Escape) {
+                            event.accepted = true
+                            completionPopup.close()
+                            return
+                        }
+                    }
+
+                    // Inline ghost-text acceptance (Tab only) & dismissal (Esc)
+                    if (card.ghostData && card.ghostData.available) {
+                        if (event.key === Qt.Key_Tab && event.modifiers === Qt.NoModifier) {
+                            event.accepted = true
+                            card.acceptCompletion(card.ghostData)
+                            return
+                        }
+                        if (event.key === Qt.Key_Escape) {
+                            event.accepted = true
+                            card.ghostDismissed = true
+                            card.ghostData = ({ available: false })
+                            return
+                        }
                     }
                 }
 
                 SyntaxHighlighting.SyntaxHighlighter {
                     textEdit: mathEditor
                     definition: "Maxima"
+                }
+
+                // Inline ghost-text overlay when cursor is at end of line (stays visible even when Ctrl+Space popup is open)
+                Text {
+                    id: inlineGhostLabel
+                    readonly property string suffixText: {
+                        // Touch reactive dependencies so QML re-evaluates when popup selection changes
+                        const _vis = completionPopup.visible
+                        const _idx = completionList.currentIndex
+                        const _items = card.completionItems
+                        const _gd = card.ghostData
+                        return card.activeInlineGhostSuffix()
+                    }
+                    visible: mathEditor.activeFocus
+                             && suffixText.length > 0
+                             && (!card.ghostData.available || card.ghostData.restOfLineEmpty === true)
+                    x: mathEditor.cursorRectangle.x
+                    y: mathEditor.cursorRectangle.y
+                    width: Math.max(0, mathEditor.width - mathEditor.cursorRectangle.x - mathEditor.rightPadding)
+                    height: mathEditor.cursorRectangle.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: suffixText
+                    font.family: mathEditor.font.family
+                    font.pointSize: mathEditor.font.pointSize
+                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.65
+                    elide: Text.ElideRight
+                    clip: true
+                    z: 2
+                }
+            }
+
+            // Mid-line non-overlapping ghost pill (when trailing characters exist on the same line)
+            Rectangle {
+                id: midLineGhostPill
+                visible: mathEditor.activeFocus
+                         && !completionPopup.visible
+                         && card.ghostData.available === true
+                         && card.ghostData.restOfLineEmpty === false
+                x: Math.min(mathEditor.cursorRectangle.x, Math.max(4, editorFrame.width - width - 4))
+                y: mathEditor.cursorRectangle.y + mathEditor.cursorRectangle.height + 2
+                width: midLineGhostRow.implicitWidth + Kirigami.Units.smallSpacing * 2
+                height: midLineGhostRow.implicitHeight + 4
+                radius: Kirigami.Units.cornerRadius
+                color: Kirigami.Theme.backgroundColor
+                border.width: 1
+                border.color: Kirigami.Theme.highlightColor
+                z: 10
+
+                RowLayout {
+                    id: midLineGhostRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Controls.Label {
+                        text: "Tab ⇥"
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.highlightColor
+                    }
+                    Controls.Label {
+                        text: card.ghostData.available ? (card.ghostData.replacementText || "") : ""
+                        font.family: Kirigami.Theme.fixedWidthFont.family
+                        font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                        color: Kirigami.Theme.textColor
+                    }
+                }
+            }
+
+            // Ctrl+Space candidate dropdown popup (non-focus-stealing so typing continues smoothly)
+            Controls.Popup {
+                id: completionPopup
+                parent: editorFrame
+                x: Math.min(mathEditor.cursorRectangle.x, Math.max(0, editorFrame.width - width))
+                y: mathEditor.cursorRectangle.y + mathEditor.cursorRectangle.height + 4
+                width: Math.min(Math.max(Kirigami.Units.gridUnit * 22, editorFrame.width * 0.65), Kirigami.Units.gridUnit * 32)
+                padding: 4
+                focus: false
+                modal: false
+                closePolicy: Controls.Popup.CloseOnPressOutside
+
+                background: Rectangle {
+                    color: Kirigami.Theme.backgroundColor
+                    border.width: 1
+                    border.color: Kirigami.Theme.highlightColor
+                    radius: Kirigami.Units.cornerRadius
+                }
+
+                contentItem: ColumnLayout {
+                    spacing: 4
+
+                    ListView {
+                        id: completionList
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 2, contentHeight))
+                        clip: true
+                        model: card.completionItems
+                        keyNavigationEnabled: false
+                        highlightFollowsCurrentItem: true
+                        highlightMoveDuration: 0
+
+                        Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+                        delegate: Controls.ItemDelegate {
+                            id: compRow
+                            required property var modelData
+                            required property int index
+                            width: completionList.width
+                            highlighted: ListView.isCurrentItem
+                            topPadding: 3
+                            bottomPadding: 3
+                            leftPadding: 6
+                            rightPadding: 4
+                            onClicked: card.acceptCompletion(modelData)
+
+                            contentItem: RowLayout {
+                                spacing: Kirigami.Units.smallSpacing
+
+                                Rectangle {
+                                    implicitWidth: kindLbl.implicitWidth + 8
+                                    implicitHeight: kindLbl.implicitHeight + 2
+                                    radius: 3
+                                    color: Qt.rgba(
+                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).r,
+                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).g,
+                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).b,
+                                        0.16
+                                    )
+                                    Controls.Label {
+                                        id: kindLbl
+                                        anchors.centerIn: parent
+                                        text: card.kindBadgeText(compRow.modelData.kind)
+                                        font.family: Kirigami.Theme.fixedWidthFont.family
+                                        font.pointSize: Math.max(8, AppSettings.editorFontSize - 2)
+                                        color: card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source)
+                                    }
+                                }
+
+                                Controls.Label {
+                                    text: compRow.modelData.signature || compRow.modelData.name
+                                    font.family: Kirigami.Theme.fixedWidthFont.family
+                                    font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                                    font.bold: compRow.highlighted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                    color: compRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                }
+
+                                Controls.ToolButton {
+                                    visible: compRow.highlighted || compRow.hovered
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    padding: 0
+                                    icon.name: "help-contents"
+                                    icon.width: 14
+                                    icon.height: 14
+                                    display: Controls.AbstractButton.IconOnly
+                                    flat: true
+                                    Controls.ToolTip.visible: hovered
+                                    Controls.ToolTip.text: i18n("Open in Reference (F1)")
+                                    onClicked: {
+                                        completionPopup.close()
+                                        Workspace.openReference(compRow.modelData.name, true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Kirigami.Separator {
+                        Layout.fillWidth: true
+                        visible: completionList.currentIndex >= 0 && completionList.currentIndex < card.completionItems.length
+                    }
+
+                    // Selected candidate inline summary preview
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 4
+                        Layout.rightMargin: 4
+                        Layout.bottomMargin: 2
+                        spacing: 2
+                        visible: completionList.currentIndex >= 0 && completionList.currentIndex < card.completionItems.length
+
+                        readonly property var currentItem: (completionList.currentIndex >= 0 && completionList.currentIndex < card.completionItems.length)
+                                                           ? card.completionItems[completionList.currentIndex]
+                                                           : null
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: parent.currentItem ? (parent.currentItem.summary || "") : ""
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.textColor
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: i18n("Tab/Enter accept · F1 full reference · Esc close")
+                            font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
+                            color: Kirigami.Theme.disabledTextColor
+                        }
+                    }
+                }
+            }
+        }
+
+        // Inline parameter signature calltip bar (when cursor is inside known function parentheses)
+        Rectangle {
+            Layout.fillWidth: true
+            visible: card.calltipData && card.calltipData.active === true && mathEditor.activeFocus
+            implicitHeight: calltipRow.implicitHeight + Kirigami.Units.smallSpacing
+            radius: Kirigami.Units.cornerRadius
+            color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.08)
+            border.width: 1
+            border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
+
+            RowLayout {
+                id: calltipRow
+                anchors.fill: parent
+                anchors.leftMargin: Kirigami.Units.smallSpacing
+                anchors.rightMargin: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        textFormat: Text.RichText
+                        text: card.formatCalltipSignature(card.calltipData)
+                        font.family: Kirigami.Theme.fixedWidthFont.family
+                        font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                        wrapMode: Text.Wrap
+                        color: Kirigami.Theme.textColor
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: Boolean(card.calltipData && card.calltipData.summary && card.calltipData.summary.length > 0)
+                        text: card.calltipData && card.calltipData.summary ? card.calltipData.summary : ""
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Controls.ToolButton {
+                    icon.name: "help-contents"
+                    text: i18n("Docs")
+                    display: Controls.AbstractButton.TextBesideIcon
+                    font: Kirigami.Theme.smallFont
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Open full reference entry (F1)")
+                    onClicked: {
+                        if (card.calltipData && card.calltipData.name) {
+                            Workspace.openReference(card.calltipData.name, true)
+                        }
+                    }
                 }
             }
         }

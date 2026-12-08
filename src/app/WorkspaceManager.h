@@ -20,6 +20,9 @@ class WorkspaceManager : public QObject
     Q_PROPERTY(int inspectorCellRow READ inspectorCellRow NOTIFY inspectorCellChanged)
     Q_PROPERTY(QString notificationText READ notificationText NOTIFY notificationChanged)
     Q_PROPERTY(int notificationType READ notificationType NOTIFY notificationChanged) // 0=info, 1=positive, 2=warning, 3=error
+    Q_PROPERTY(QString referenceQuery READ referenceQuery NOTIFY referenceRequested)
+    Q_PROPERTY(bool referenceExact READ referenceExact NOTIFY referenceRequested)
+    Q_PROPERTY(int referenceRequestRevision READ referenceRequestRevision NOTIFY referenceRequested)
 
 public:
     explicit WorkspaceManager(AppSettings *settings, QObject *parent = nullptr);
@@ -36,6 +39,10 @@ public:
 
     QString notificationText() const;
     int notificationType() const;
+
+    QString referenceQuery() const;
+    bool referenceExact() const;
+    int referenceRequestRevision() const;
 
     Q_INVOKABLE void createWelcomeNotebook();
     Q_INVOKABLE void newNotebook();
@@ -55,6 +62,7 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text);
     Q_INVOKABLE void clearNotification();
     Q_INVOKABLE void openPlotInInspector(const QString &cellId);
+    Q_INVOKABLE void openReference(const QString &query = QString(), bool exact = true);
 
 Q_SIGNALS:
     void documentsChanged();
@@ -62,8 +70,10 @@ Q_SIGNALS:
     void inspectorCellChanged();
     void notificationChanged();
     void inspectorRequested();
+    void referenceRequested(const QString &query, bool exact);
 
 private:
+    void attachDocument(NotebookDocument *doc);
     void showNotification(const QString &text, int type = 0);
     QString localPathFromUrl(const QUrl &url) const;
 
@@ -74,5 +84,8 @@ private:
     GnuplotTheme m_currentTheme;
     QString m_notificationText;
     int m_notificationType = 0;
+    QString m_referenceQuery;
+    bool m_referenceExact = true;
+    int m_referenceRequestRevision = 0;
     int m_untitledCounter = 1;
 };

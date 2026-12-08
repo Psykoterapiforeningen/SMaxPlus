@@ -74,6 +74,18 @@ int WorkspaceManager::inspectorCellRow() const
 QString WorkspaceManager::notificationText() const { return m_notificationText; }
 int WorkspaceManager::notificationType() const { return m_notificationType; }
 
+QString WorkspaceManager::referenceQuery() const { return m_referenceQuery; }
+bool WorkspaceManager::referenceExact() const { return m_referenceExact; }
+int WorkspaceManager::referenceRequestRevision() const { return m_referenceRequestRevision; }
+
+void WorkspaceManager::attachDocument(NotebookDocument *doc)
+{
+    if (!doc) return;
+    connect(doc, &NotebookDocument::helpLookupRequested, this, [this](const QString &query, bool exact) {
+        openReference(query, exact);
+    });
+}
+
 void WorkspaceManager::showNotification(const QString &text, int type)
 {
     m_notificationText = text;
@@ -92,6 +104,14 @@ void WorkspaceManager::openPlotInInspector(const QString &cellId)
 {
     setInspectorCellId(cellId);
     Q_EMIT inspectorRequested();
+}
+
+void WorkspaceManager::openReference(const QString &query, bool exact)
+{
+    m_referenceQuery = query.trimmed();
+    m_referenceExact = exact;
+    m_referenceRequestRevision++;
+    Q_EMIT referenceRequested(m_referenceQuery, m_referenceExact);
 }
 
 void WorkspaceManager::createWelcomeNotebook()
@@ -149,6 +169,7 @@ void WorkspaceManager::createWelcomeNotebook()
 
     doc->cellModel()->setCells(std::move(cells));
     doc->setDirty(false);
+    attachDocument(doc);
 
     m_documents.append(doc);
     Q_EMIT documentsChanged();
@@ -163,6 +184,7 @@ void WorkspaceManager::newNotebook()
     doc->applyTheme(m_currentTheme);
     doc->addMathCell();
     doc->setDirty(false);
+    attachDocument(doc);
 
     m_documents.append(doc);
     Q_EMIT documentsChanged();
@@ -220,6 +242,7 @@ bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->setDirty(false);
+    attachDocument(doc);
 
     m_documents.append(doc);
     Q_EMIT documentsChanged();
