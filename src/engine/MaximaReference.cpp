@@ -238,20 +238,21 @@ QString MaximaReference::cleanDescribeOutput(const QString &rawStdout, const QSt
         lines = lines.mid(promptIdx + 1);
     }
 
-    // Strip echoed batch command line or leading blank lines (preserving indentation of content lines)
+    // Strip Lisp loader diagnostics, echoed batch command line, or leading blank lines (preserving indentation of content lines)
     while (!lines.isEmpty()) {
         const QString t = lines.first().trimmed();
-        if (t.isEmpty() || t.startsWith(QStringLiteral("describe("))) {
+        if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe(")) || t.startsWith(QStringLiteral(":lisp"))) {
             lines.removeFirst();
         } else {
             break;
         }
     }
 
-    // Strip Maxima's trailing return value `true` / `false` / `done` and blank lines
+    // Strip Maxima's trailing return value `true` / `false` / `done` / `T` / `NIL` and blank lines
     while (!lines.isEmpty()) {
         const QString t = lines.last().trimmed();
-        if (t.isEmpty() || t == QStringLiteral("true") || t == QStringLiteral("false") || t == QStringLiteral("done")) {
+        if (t.isEmpty() || t == QStringLiteral("true") || t == QStringLiteral("false") || t == QStringLiteral("done")
+            || t == QStringLiteral("T") || t == QStringLiteral("NIL")) {
             lines.removeLast();
         } else {
             break;
@@ -1279,12 +1280,15 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     });
 
     const QString escaped = MaximaSession::escapeForMaximaString(trimmed);
-    const QString stdinScript = QStringLiteral("describe(\"%1\", exact)$\nall\n$\nquit()$\n").arg(escaped);
-    connect(proc, &QProcess::started, this, [proc, stdinScript]() {
-        proc->write(stdinScript.toUtf8());
-        proc->closeWriteChannel();
-    });
-    proc->start(m_executable, {QStringLiteral("--very-quiet")});
+    // Bind *standard-input* and *query-io* to in-memory string streams containing "all\n"
+    // so multi-entry describe() prompts work reliably across all Lisp backends (including ECL,
+    // where clear-input flushes buffered OS pipe stdin and would otherwise cause EOF).
+    const QString batchExpr = QStringLiteral(
+        ":lisp (let ((*standard-input* (make-string-input-stream (format nil \"all~%\"))) "
+        "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
+        "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))")
+                                  .arg(escaped);
+    proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=%1").arg(batchExpr)});
 }
 
 void MaximaReference::refreshSymbolIndex()

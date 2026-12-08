@@ -150,13 +150,13 @@ Kirigami.ApplicationWindow {
         exportPlotDialog.open()
     }
 
-    // Unified top header: Row 1 = MenuBar + Window Controls, Row 2 = Notebook Tabs.
+    // Top header: Row 1 = MenuBar, Row 2 = Notebook Tabs.
     // Kept inside ApplicationWindow.header (instead of menuBar:) so Kirigami reserves
     // exact vertical space and never overlaps the main SplitView/UI.
     header: ColumnLayout {
         spacing: 0
 
-        // Row 1: Slim standard Breeze MenuBar + true window-centered title + top-right window buttons
+        // Row 1: Slim standard Breeze MenuBar
         Controls.ToolBar {
             id: menuHeaderBar
             Layout.fillWidth: true
@@ -167,27 +167,9 @@ Kirigami.ApplicationWindow {
             leftPadding: Kirigami.Units.smallSpacing
             rightPadding: Kirigami.Units.smallSpacing
 
-            contentItem: Item {
-                implicitHeight: Math.max(28, menuBarRow.implicitHeight)
-
-                // True window-centered title overlay (independent of left MenuBar / right buttons width)
-                Controls.Label {
-                    anchors.centerIn: parent
-                    z: 2
-                    text: root.title
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.disabledTextColor
-                    elide: Text.ElideMiddle
-                    horizontalAlignment: Text.AlignHCenter
-                    readonly property real sideReserve: Math.max(appMenuBar.implicitWidth, windowButtonsRow.implicitWidth) + Kirigami.Units.largeSpacing * 2
-                    width: Math.max(0, Math.min(implicitWidth, parent.width - sideReserve * 2))
-                    visible: width > Kirigami.Units.gridUnit * 4
-                }
-
-                RowLayout {
-                    id: menuBarRow
-                    anchors.fill: parent
-                    spacing: 0
+            contentItem: RowLayout {
+                id: menuBarRow
+                spacing: 0
 
                 Controls.MenuBar {
                     id: appMenuBar
@@ -506,94 +488,8 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                // Draggable titlebar spacer
                 Item {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    DragHandler {
-                        onActiveChanged: if (active) root.startSystemMove()
-                    }
-
-                    TapHandler {
-                        onDoubleTapped: {
-                            if (root.visibility === Window.Maximized) {
-                                root.showNormal()
-                            } else {
-                                root.showMaximized()
-                            }
-                        }
-                    }
-                }
-
-                // Standard top-right KDE Breeze window control buttons (Minimize, Maximize/Restore, Close)
-                RowLayout {
-                    id: windowButtonsRow
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 2
-
-                    Controls.ToolButton {
-                        implicitWidth: 26
-                        implicitHeight: 24
-                        padding: 0
-                        icon.name: "window-minimize-symbolic"
-                        icon.width: 14
-                        icon.height: 14
-                        display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: i18n("Minimize")
-                        onClicked: root.showMinimized()
-                    }
-
-                    Controls.ToolButton {
-                        implicitWidth: 26
-                        implicitHeight: 24
-                        padding: 0
-                        icon.name: root.visibility === Window.Maximized ? "window-restore-symbolic" : "window-maximize-symbolic"
-                        icon.width: 14
-                        icon.height: 14
-                        display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: root.visibility === Window.Maximized ? i18n("Restore") : i18n("Maximize")
-                        onClicked: {
-                            if (root.visibility === Window.Maximized) {
-                                root.showNormal()
-                            } else {
-                                root.showMaximized()
-                            }
-                        }
-                    }
-
-                    Controls.ToolButton {
-                        id: closeWindowBtn
-                        implicitWidth: 26
-                        implicitHeight: 24
-                        padding: 0
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: i18n("Close")
-                        onClicked: root.close()
-
-                        contentItem: Item {
-                            Kirigami.Icon {
-                                anchors.centerIn: parent
-                                width: 14
-                                height: 14
-                                source: "window-close-symbolic"
-                                isMask: true
-                                color: closeWindowBtn.hovered || closeWindowBtn.down ? "#ffffff" : Kirigami.Theme.textColor
-                            }
-                        }
-
-                        background: Rectangle {
-                            implicitWidth: 26
-                            implicitHeight: 24
-                            radius: Kirigami.Units.cornerRadius
-                            color: closeWindowBtn.down
-                                   ? Qt.darker(Kirigami.Theme.negativeTextColor, 1.15)
-                                   : (closeWindowBtn.hovered ? Kirigami.Theme.negativeTextColor : "transparent")
-                        }
-                    }
-                }
                 }
             }
         }

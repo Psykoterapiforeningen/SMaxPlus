@@ -23,7 +23,7 @@ SMaxPlus is a desktop-first mathematical notebook application built with **KDE K
 ```mermaid
 flowchart TB
     subgraph UI["Kirigami / QML UI Layer (src/qml/)"]
-        Main["Main.qml\nUnified MenuBar + Window Controls\nNotebook TabBar + SplitView"]
+        Main["Main.qml\nMenuBar + Notebook TabBar\nSplitView"]
         LeftDock["DockPanel (Left)\nMovable Tool Views"]
         RightDock["DockPanel (Right)\nMovable Tool Views"]
         NBPage["NotebookPage.qml\nMath / Plot / Markdown Cell Cards"]
@@ -196,7 +196,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 - **Unified Non-Overlapping Window Header (`Main.qml`)**:
   - Stacked inside `Kirigami.ApplicationWindow.header` (avoiding `Kirigami.ApplicationWindow.menuBar` overlay collisions):
-    - **Row 1 (Slim 28px Breeze MenuBar & Titlebar)**: Standard `Controls.MenuBar` (`File`, `Cell`, `Maxima`, `View`, `Help`), a true window-centered title overlay (`anchors.centerIn: parent` independent of left/right control widths), draggable empty area (`startSystemMove()` + double-click maximize/restore), and standard top-right symbolic Breeze window buttons (**Minimize**, **Maximize/Restore**, **Close** with explicit `Kirigami.Icon` `contentItem` so `KF6QQC2DesktopStyle` never drops the icon when painting the red hover background).
+    - **Row 1 (Slim 28px Breeze MenuBar)**: Standard `Controls.MenuBar` (`File`, `Cell`, `Maxima`, `View`, `Help`), relying on the desktop's native window titlebar and controls.
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
