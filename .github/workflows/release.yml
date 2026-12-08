@@ -25,6 +25,7 @@ jobs:
 
     env:
       DEBIAN_FRONTEND: noninteractive
+      LC_ALL: C.UTF-8
       QT_QPA_PLATFORM: offscreen
       XDG_RUNTIME_DIR: /tmp/xdg-runtime
 
@@ -48,6 +49,7 @@ jobs:
             libkf6qqc2desktopstyle-dev \
             libkf6syntaxhighlighting-dev \
             maxima \
+            maxima-share \
             ninja-build \
             pkg-config \
             breeze-icon-theme \
