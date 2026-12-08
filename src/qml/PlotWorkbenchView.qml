@@ -15,6 +15,7 @@ Controls.ScrollView {
 
     clip: true
     contentWidth: availableWidth
+    Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
     readonly property int targetRow: {
         void(refreshTick)
@@ -228,7 +229,7 @@ Controls.ScrollView {
 
             Controls.TextArea {
                 Layout.fillWidth: true
-                implicitHeight: Kirigami.Units.gridUnit * 10
+                Layout.minimumHeight: Kirigami.Units.gridUnit * 6
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap

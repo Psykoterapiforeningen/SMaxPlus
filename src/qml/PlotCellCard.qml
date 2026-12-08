@@ -41,6 +41,14 @@ Kirigami.AbstractCard {
     signal activated()
     signal requestExportPlot(int row, string format)
 
+    function focusPrimaryEditor() {
+        if (card.plotMode === "script") {
+            rawScriptEditor.forceActiveFocus()
+        } else {
+            exprField.forceActiveFocus()
+        }
+    }
+
     readonly property var modeIds: ["plot2d", "plot3d", "parametric", "polar", "script"]
     readonly property var modeLabels: [
         i18n("2D Function y = f(x)"),
@@ -157,6 +165,7 @@ Kirigami.AbstractCard {
                 text: card.plotMode === "parametric" ? i18n("x(t), y(t):") : i18n("Expressions:")
             }
             Controls.TextField {
+                id: exprField
                 Layout.fillWidth: true
                 Layout.columnSpan: 3
                 text: card.plotExpressions
@@ -164,6 +173,7 @@ Kirigami.AbstractCard {
                 placeholderText: card.plotMode === "plot3d"
                                  ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
                                  : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)")
+                onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
             }

@@ -551,27 +551,40 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
         return;
     }
 
+    const bool samePanel = (panelForView(viewId) == targetPanel);
+
     m_leftPanelViews.removeAll(viewId);
     m_rightPanelViews.removeAll(viewId);
+    m_hiddenViews.removeAll(viewId);
 
     QStringList &dest = (targetPanel == QStringLiteral("left")) ? m_leftPanelViews : m_rightPanelViews;
-    if (targetIndex >= 0 && targetIndex <= dest.size()) {
-        dest.insert(targetIndex, viewId);
-    } else {
+    if (targetIndex < 0) {
         dest.append(viewId);
+    } else {
+        int visibleSeen = 0;
+        int insertPos = dest.size();
+        for (int i = 0; i < dest.size(); ++i) {
+            if (!m_hiddenViews.contains(dest.at(i))) {
+                if (visibleSeen == targetIndex) {
+                    insertPos = i;
+                    break;
+                }
+                ++visibleSeen;
+            }
+        }
+        dest.insert(insertPos, viewId);
     }
 
-    m_hiddenViews.removeAll(viewId);
     if (targetPanel == QStringLiteral("left")) {
         m_leftPanelVisible = true;
         m_activeLeftView = viewId;
-        if (visibleRightPanelViews().isEmpty()) {
+        if (!samePanel && visibleRightPanelViews().isEmpty()) {
             m_rightPanelVisible = false;
         }
     } else {
         m_rightPanelVisible = true;
         m_activeRightView = viewId;
-        if (visibleLeftPanelViews().isEmpty()) {
+        if (!samePanel && visibleLeftPanelViews().isEmpty()) {
             m_leftPanelVisible = false;
         }
     }
