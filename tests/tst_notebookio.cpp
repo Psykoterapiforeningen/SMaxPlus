@@ -103,6 +103,27 @@ private Q_SLOTS:
 
         settings.resetPanelLayout();
         QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("right"));
+
+        // Reference panel is hidden by default until explicitly opened
+        QCOMPARE(settings.panelForView(QStringLiteral("reference")), QStringLiteral("right"));
+        QVERIFY(!settings.isViewShown(QStringLiteral("reference")));
+        settings.showAndFocusView(QStringLiteral("reference"));
+        QVERIFY(settings.isViewShown(QStringLiteral("reference")));
+        QCOMPARE(settings.activeRightView(), QStringLiteral("reference"));
+
+        // Editor Assistance defaults & insertion mode validation
+        settings.resetToDefaults();
+        QVERIFY(settings.inlineCompletionEnabled());
+        QVERIFY(settings.parameterHintsEnabled());
+        QCOMPARE(settings.completionMinPrefixLength(), 2);
+        QCOMPARE(settings.completionInsertMode(), QStringLiteral("parens"));
+
+        settings.setCompletionInsertMode(QStringLiteral("params"));
+        QCOMPARE(settings.completionInsertMode(), QStringLiteral("params"));
+        settings.setCompletionInsertMode(QStringLiteral("name"));
+        QCOMPARE(settings.completionInsertMode(), QStringLiteral("name"));
+        settings.setCompletionInsertMode(QStringLiteral("invalid_mode"));
+        QCOMPARE(settings.completionInsertMode(), QStringLiteral("parens"));
     }
 };
 

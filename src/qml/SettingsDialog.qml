@@ -128,5 +128,44 @@ Kirigami.Dialog {
                 onValueModified: AppSettings.plotHeight = value
             }
         }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Editor Assistance")
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Autocompletion:")
+            text: i18n("Show inline ghost-text suggestions in Math cells (Tab to accept)")
+            checked: AppSettings.inlineCompletionEnabled
+            onToggled: AppSettings.inlineCompletionEnabled = checked
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Parameter hints:")
+            text: i18n("Show function signature calltips inside parentheses")
+            checked: AppSettings.parameterHintsEnabled
+            onToggled: AppSettings.parameterHintsEnabled = checked
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Function completion inserts:")
+            readonly property var ids: ["name", "parens", "params"]
+            model: [
+                i18n("Name only (integrate)"),
+                i18n("Name with parentheses (integrate())"),
+                i18n("Name with parameter names (integrate(expr, x))")
+            ]
+            currentIndex: Math.max(0, ids.indexOf(AppSettings.completionInsertMode))
+            onActivated: (idx) => AppSettings.completionInsertMode = ids[idx]
+        }
+
+        Controls.SpinBox {
+            Kirigami.FormData.label: i18n("Minimum prefix length:")
+            from: 1
+            to: 4
+            value: AppSettings.completionMinPrefixLength
+            onValueModified: AppSettings.completionMinPrefixLength = value
+        }
     }
 }

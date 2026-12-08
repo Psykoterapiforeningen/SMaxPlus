@@ -2,6 +2,7 @@
 #include "app/CellModel.h"
 #include "app/NotebookDocument.h"
 #include "app/WorkspaceManager.h"
+#include "engine/MaximaReference.h"
 #include "math/MathFormulaItem.h"
 
 #include <KAboutData>
@@ -16,6 +17,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QStyleFactory>
+#include <QTimer>
 #include <QUrl>
 
 int main(int argc, char *argv[])
@@ -57,6 +59,13 @@ int main(int argc, char *argv[])
     aboutData.processCommandLine(&parser);
 
     AppSettings settings;
+    MaximaReference maximaRef;
+    maximaRef.setMaximaExecutable(settings.resolvedMaximaPath());
+    QObject::connect(&settings, &AppSettings::toolStatusChanged, &maximaRef, [&]() {
+        maximaRef.setMaximaExecutable(settings.resolvedMaximaPath());
+    });
+    QTimer::singleShot(0, &maximaRef, &MaximaReference::refreshSymbolIndex);
+
     WorkspaceManager workspace(&settings);
 
     const QStringList args = parser.positionalArguments();
@@ -78,6 +87,7 @@ int main(int argc, char *argv[])
     KLocalization::setupLocalizedContext(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
     engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
+    engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &maximaRef);
     engine.rootContext()->setContextProperty(QStringLiteral("AboutData"), QVariant::fromValue(aboutData));
 
     QObject::connect(

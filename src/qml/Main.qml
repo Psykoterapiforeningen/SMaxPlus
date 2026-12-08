@@ -62,6 +62,9 @@ Kirigami.ApplicationWindow {
         function onInspectorRequested() {
             AppSettings.showAndFocusView("plot")
         }
+        function onReferenceRequested() {
+            AppSettings.showAndFocusView("reference")
+        }
     }
 
     function requestInsertSnippet(snippet) {
@@ -372,6 +375,13 @@ Kirigami.ApplicationWindow {
                             checked: root.isViewCurrentlyShown("symbols")
                             onTriggered: AppSettings.toggleView("symbols")
                         }
+                        Controls.Action {
+                            text: i18n("Maxima &Reference")
+                            icon.name: "help-contents"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("reference")
+                            onTriggered: AppSettings.toggleView("reference")
+                        }
                         Controls.MenuSeparator {}
                         Controls.Menu {
                             title: i18n("&Move View to Panel")
@@ -412,6 +422,15 @@ Kirigami.ApplicationWindow {
                                 text: i18n("Symbols → Right Panel")
                                 onTriggered: AppSettings.moveViewToPanel("symbols", "right")
                             }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Reference → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("reference", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Reference → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("reference", "right")
+                            }
                         }
                         Controls.Action {
                             text: i18n("Reset Panel &Layout")
@@ -424,6 +443,12 @@ Kirigami.ApplicationWindow {
                     Controls.Menu {
                         title: i18n("&Help")
 
+                        Controls.Action {
+                            text: i18n("&Maxima Reference Panel")
+                            icon.name: "help-contents"
+                            onTriggered: Workspace.openReference("", true)
+                        }
+                        Controls.MenuSeparator {}
                         Controls.Action {
                             text: i18n("SMaxPlus &Guide")
                             icon.name: "help-contents"
@@ -747,6 +772,7 @@ Kirigami.ApplicationWindow {
                     root.draggingSourceSide = ""
                 }
                 onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
+                onTryExample: (expr) => root.runExampleInNotebook(expr)
                 onSelectCell: (row) => root.requestScrollToCell(row)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
             }
@@ -800,6 +826,7 @@ Kirigami.ApplicationWindow {
                     root.draggingSourceSide = ""
                 }
                 onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
+                onTryExample: (expr) => root.runExampleInNotebook(expr)
                 onSelectCell: (row) => root.requestScrollToCell(row)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
             }

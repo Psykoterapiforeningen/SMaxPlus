@@ -25,6 +25,7 @@ class NotebookDocument : public QObject
     Q_PROPERTY(QString sessionStatus READ sessionStatus NOTIFY sessionStateChanged)
     Q_PROPERTY(QVariantList variables READ variables NOTIFY symbolsChanged)
     Q_PROPERTY(QVariantList functions READ functions NOTIFY symbolsChanged)
+    Q_PROPERTY(QStringList sessionSymbols READ sessionSymbols NOTIFY symbolsChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
 public:
@@ -49,6 +50,7 @@ public:
     QString sessionStatus() const;
     QVariantList variables() const;
     QVariantList functions() const;
+    QStringList sessionSymbols() const;
     QString lastError() const;
 
     void applyTheme(const GnuplotTheme &theme);
@@ -84,6 +86,7 @@ Q_SIGNALS:
     void symbolsChanged();
     void lastErrorChanged();
     void plotUpdated(const QString &cellId);
+    void helpLookupRequested(const QString &query, bool exact);
 
 private:
     void handleMaximaStarted(const QString &cellId);
@@ -106,5 +109,6 @@ private:
     QTemporaryDir m_plotTempDir;
     QVariantList m_variables;
     QVariantList m_functions;
+    QStringList m_sessionSymbols;
     QString m_lastError;
 };

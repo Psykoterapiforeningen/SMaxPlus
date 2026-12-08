@@ -23,6 +23,12 @@ class AppSettings : public QObject
     Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
     Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
 
+    // Editor Assistance (inline autocompletion & parameter hints)
+    Q_PROPERTY(bool inlineCompletionEnabled READ inlineCompletionEnabled WRITE setInlineCompletionEnabled NOTIFY editorAssistanceChanged)
+    Q_PROPERTY(bool parameterHintsEnabled READ parameterHintsEnabled WRITE setParameterHintsEnabled NOTIFY editorAssistanceChanged)
+    Q_PROPERTY(int completionMinPrefixLength READ completionMinPrefixLength WRITE setCompletionMinPrefixLength NOTIFY editorAssistanceChanged)
+    Q_PROPERTY(QString completionInsertMode READ completionInsertMode WRITE setCompletionInsertMode NOTIFY editorAssistanceChanged)
+
     // Dockable side panel layout properties
     Q_PROPERTY(QStringList leftPanelViews READ leftPanelViews NOTIFY panelLayoutChanged)
     Q_PROPERTY(QStringList rightPanelViews READ rightPanelViews NOTIFY panelLayoutChanged)
@@ -71,6 +77,18 @@ public:
     QString defaultOutputView() const;
     void setDefaultOutputView(const QString &view);
 
+    bool inlineCompletionEnabled() const;
+    void setInlineCompletionEnabled(bool enabled);
+
+    bool parameterHintsEnabled() const;
+    void setParameterHintsEnabled(bool enabled);
+
+    int completionMinPrefixLength() const;
+    void setCompletionMinPrefixLength(int length);
+
+    QString completionInsertMode() const;
+    void setCompletionInsertMode(const QString &mode);
+
     // Dockable side panel getters/setters & actions
     QStringList leftPanelViews() const;
     QStringList rightPanelViews() const;
@@ -117,6 +135,7 @@ Q_SIGNALS:
     void plotHeightChanged();
     void syncPlotThemeWithBreezeChanged();
     void defaultOutputViewChanged();
+    void editorAssistanceChanged();
     void panelLayoutChanged();
 
 private:
@@ -138,9 +157,14 @@ private:
     bool m_syncPlotThemeWithBreeze = true;
     QString m_defaultOutputView = QStringLiteral("math2d");
 
+    bool m_inlineCompletionEnabled = true;
+    bool m_parameterHintsEnabled = true;
+    int m_completionMinPrefixLength = 2;
+    QString m_completionInsertMode = QStringLiteral("parens"); // "name", "parens", "params"
+
     QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
-    QStringList m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols")};
-    QStringList m_hiddenViews;
+    QStringList m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};
+    QStringList m_hiddenViews = {QStringLiteral("reference")};
     bool m_leftPanelVisible = true;
     bool m_rightPanelVisible = true;
     int m_leftPanelWidth = 270;

@@ -19,6 +19,8 @@ struct MaximaEvalResult {
     QString capturedPlotScript;
     QVariantList variables;
     QVariantList functions;
+    bool symbolsRefreshed = false;
+    QStringList discoveredSymbols;
 };
 
 class MaximaSession : public QObject
@@ -68,6 +70,7 @@ private:
         int precision = 16;
         int tokenId = 0;
         int execCount = 0;
+        bool querySymbols = false;
     };
 
     void processNext();

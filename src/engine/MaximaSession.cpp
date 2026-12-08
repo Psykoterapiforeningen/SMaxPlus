@@ -1,4 +1,5 @@
 #include "MaximaSession.h"
+#include "MaximaReference.h"
 
 #include <QDir>
 #include <QFile>
@@ -320,6 +321,9 @@ void MaximaSession::evaluate(const QString &cellId,
     req.precision = qBound(4, precision, 64);
     req.tokenId = m_nextTokenId++;
     req.execCount = ++m_executionCounter;
+    static const QRegularExpression loadOrKillRe(QStringLiteral("\\b(load|batch|batchload|kill)\\s*\\("),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    req.querySymbols = loadOrKillRe.match(normalized).hasMatch();
 
     m_queue.enqueue(req);
     Q_EMIT busyChanged();
@@ -357,6 +361,15 @@ void MaximaSession::processNext()
     const QString escapedPlotPath = escapeForMaximaString(m_plotFilePath);
     const QString floatFlag = m_current.preferFloat ? QStringLiteral("true") : QStringLiteral("false");
 
+    const QString symsSnippet = m_current.querySymbols
+                                    ? QStringLiteral(
+                                          "  print(\"@@SMAX_SYMS_%1@@\"), "
+                                          "  linel: 10000, "
+                                          "  errcatch(print(apropos(\"\"))), "
+                                          "  linel: 96, ")
+                                          .arg(tok)
+                                    : QString();
+
     // Self-contained Maxima evaluation block resilient even after kill(all).
     // Returns __smax_r so Maxima updates '%' for subsequent cells.
     const QString cmd = QStringLiteral(
@@ -393,6 +406,7 @@ void MaximaSession::processNext()
         "    if not ssearch(\"__smax_\", string(__smax_f)) = 1 then "
         "      errcatch(print(concat(string(__smax_f), \"@@EQ@@\", string(apply(fundef, [op(__smax_f)])))))"
         "  ), "
+        "%6"
         "  print(\"@@SMAX_END_%4@@\"), "
         "  __smax_r"
         "))$\n")
@@ -400,7 +414,8 @@ void MaximaSession::processNext()
                             .arg(floatFlag)
                             .arg(escapedPlotPath)
                             .arg(tok)
-                            .arg(escapedExpr);
+                            .arg(escapedExpr)
+                            .arg(symsSnippet);
 
     m_process->write(cmd.toUtf8());
     m_timeoutTimer.start();
@@ -447,6 +462,7 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
     const QString d2dMarker = QStringLiteral("@@SMAX_2D_%1@@").arg(tok);
     const QString varsMarker = QStringLiteral("@@SMAX_VARS_%1@@").arg(tok);
     const QString funcsMarker = QStringLiteral("@@SMAX_FUNCS_%1@@").arg(tok);
+    const QString symsMarker = QStringLiteral("@@SMAX_SYMS_%1@@").arg(tok);
     const QString endMarker = QStringLiteral("@@SMAX_END_%1@@").arg(tok);
 
     auto sliceBetween = [&](const QString &startTag, const QString &endTag) -> QString {
@@ -533,7 +549,8 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
         }
 
         // Parse functions
-        const QString funcsSection = sliceBetween(funcsMarker, endMarker);
+        const bool hasSyms = rawBlock.contains(symsMarker);
+        const QString funcsSection = sliceBetween(funcsMarker, hasSyms ? symsMarker : endMarker);
         for (const QString &line : funcsSection.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             const int sep = line.indexOf(QStringLiteral("@@EQ@@"));
             if (sep > 0) {
@@ -542,6 +559,12 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
                 entry.insert(QStringLiteral("definition"), line.mid(sep + 6).trimmed());
                 res.functions.append(entry);
             }
+        }
+
+        if (hasSyms) {
+            const QString symsSection = sliceBetween(symsMarker, endMarker);
+            res.symbolsRefreshed = true;
+            res.discoveredSymbols = MaximaReference::parseAproposOutput(symsSection);
         }
 
         // Check if Maxima wrote a gnuplot script during plot2d/plot3d

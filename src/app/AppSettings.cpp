@@ -22,6 +22,7 @@ QStringList AppSettings::allKnownViews()
         QStringLiteral("outline"),
         QStringLiteral("plot"),
         QStringLiteral("symbols"),
+        QStringLiteral("reference"),
     };
 }
 
@@ -64,6 +65,10 @@ void AppSettings::ensureValidLayout()
                 m_leftPanelViews.append(v);
             } else {
                 m_rightPanelViews.append(v);
+                // Keep newly introduced Reference panel hidden by default on config migration
+                if (v == QStringLiteral("reference") && !m_hiddenViews.contains(v)) {
+                    m_hiddenViews.append(v);
+                }
             }
         }
     }
@@ -107,12 +112,23 @@ void AppSettings::load()
     m_plotHeight = std::clamp(plotting.readEntry(QStringLiteral("PlotHeight"), 440), 200, 1600);
     m_syncPlotThemeWithBreeze = plotting.readEntry(QStringLiteral("SyncPlotThemeWithBreeze"), true);
 
+    const KConfigGroup assistance = cfg->group(QStringLiteral("EditorAssistance"));
+    m_inlineCompletionEnabled = assistance.readEntry(QStringLiteral("InlineCompletionEnabled"), true);
+    m_parameterHintsEnabled = assistance.readEntry(QStringLiteral("ParameterHintsEnabled"), true);
+    m_completionMinPrefixLength = std::clamp(assistance.readEntry(QStringLiteral("CompletionMinPrefixLength"), 2), 1, 4);
+    const QString rawInsertMode = assistance.readEntry(QStringLiteral("CompletionInsertMode"), QStringLiteral("parens"));
+    if (rawInsertMode == QStringLiteral("name") || rawInsertMode == QStringLiteral("parens") || rawInsertMode == QStringLiteral("params")) {
+        m_completionInsertMode = rawInsertMode;
+    } else {
+        m_completionInsertMode = QStringLiteral("parens");
+    }
+
     const KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
     m_leftPanelViews = layout.readEntry(QStringLiteral("LeftPanelViews"),
                                         QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
     m_rightPanelViews = layout.readEntry(QStringLiteral("RightPanelViews"),
-                                         QStringList{QStringLiteral("plot"), QStringLiteral("symbols")});
-    m_hiddenViews = layout.readEntry(QStringLiteral("HiddenViews"), QStringList{});
+                                         QStringList{QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")});
+    m_hiddenViews = layout.readEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")});
     m_leftPanelVisible = layout.readEntry(QStringLiteral("LeftPanelVisible"), true);
     m_rightPanelVisible = layout.readEntry(QStringLiteral("RightPanelVisible"), true);
     m_leftPanelWidth = layout.readEntry(QStringLiteral("LeftPanelWidth"), 270);
@@ -140,6 +156,12 @@ void AppSettings::save()
     plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
     plotting.writeEntry(QStringLiteral("PlotHeight"), m_plotHeight);
     plotting.writeEntry(QStringLiteral("SyncPlotThemeWithBreeze"), m_syncPlotThemeWithBreeze);
+
+    KConfigGroup assistance = cfg->group(QStringLiteral("EditorAssistance"));
+    assistance.writeEntry(QStringLiteral("InlineCompletionEnabled"), m_inlineCompletionEnabled);
+    assistance.writeEntry(QStringLiteral("ParameterHintsEnabled"), m_parameterHintsEnabled);
+    assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
+    assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
     KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
     layout.writeEntry(QStringLiteral("LeftPanelViews"), m_leftPanelViews);
@@ -177,6 +199,10 @@ void AppSettings::resetToDefaults()
     setPlotHeight(440);
     setSyncPlotThemeWithBreeze(true);
     setDefaultOutputView(QStringLiteral("math2d"));
+    setInlineCompletionEnabled(true);
+    setParameterHintsEnabled(true);
+    setCompletionMinPrefixLength(2);
+    setCompletionInsertMode(QStringLiteral("parens"));
     resetPanelLayout();
 }
 
@@ -288,6 +314,54 @@ void AppSettings::setDefaultOutputView(const QString &view)
     m_defaultOutputView = view;
     save();
     Q_EMIT defaultOutputViewChanged();
+}
+
+bool AppSettings::inlineCompletionEnabled() const { return m_inlineCompletionEnabled; }
+void AppSettings::setInlineCompletionEnabled(bool enabled)
+{
+    if (m_inlineCompletionEnabled == enabled) {
+        return;
+    }
+    m_inlineCompletionEnabled = enabled;
+    save();
+    Q_EMIT editorAssistanceChanged();
+}
+
+bool AppSettings::parameterHintsEnabled() const { return m_parameterHintsEnabled; }
+void AppSettings::setParameterHintsEnabled(bool enabled)
+{
+    if (m_parameterHintsEnabled == enabled) {
+        return;
+    }
+    m_parameterHintsEnabled = enabled;
+    save();
+    Q_EMIT editorAssistanceChanged();
+}
+
+int AppSettings::completionMinPrefixLength() const { return m_completionMinPrefixLength; }
+void AppSettings::setCompletionMinPrefixLength(int length)
+{
+    length = std::clamp(length, 1, 4);
+    if (m_completionMinPrefixLength == length) {
+        return;
+    }
+    m_completionMinPrefixLength = length;
+    save();
+    Q_EMIT editorAssistanceChanged();
+}
+
+QString AppSettings::completionInsertMode() const { return m_completionInsertMode; }
+void AppSettings::setCompletionInsertMode(const QString &mode)
+{
+    const QString normalized = (mode == QStringLiteral("name") || mode == QStringLiteral("parens") || mode == QStringLiteral("params"))
+                                   ? mode
+                                   : QStringLiteral("parens");
+    if (m_completionInsertMode == normalized) {
+        return;
+    }
+    m_completionInsertMode = normalized;
+    save();
+    Q_EMIT editorAssistanceChanged();
 }
 
 QStringList AppSettings::leftPanelViews() const { return m_leftPanelViews; }
@@ -510,8 +584,8 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
 void AppSettings::resetPanelLayout()
 {
     m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
-    m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols")};
-    m_hiddenViews.clear();
+    m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};
+    m_hiddenViews = {QStringLiteral("reference")};
     m_leftPanelVisible = true;
     m_rightPanelVisible = true;
     m_leftPanelWidth = 270;

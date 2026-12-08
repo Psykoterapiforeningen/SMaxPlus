@@ -52,6 +52,8 @@ add_library(smaxplus_core STATIC
     src/app/WorkspaceManager.cpp
     src/engine/MaximaSession.h
     src/engine/MaximaSession.cpp
+    src/engine/MaximaReference.h
+    src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h
     src/engine/GnuplotEngine.cpp
     src/math/MathAst.h
@@ -98,6 +100,7 @@ set(SMAX_QML_FILES
     src/qml/OutlineView.qml
     src/qml/PlotWorkbenchView.qml
     src/qml/SymbolsView.qml
+    src/qml/ReferenceView.qml
     src/qml/GuidePage.qml
     src/qml/SettingsDialog.qml
 )
