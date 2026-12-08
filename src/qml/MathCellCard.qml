@@ -211,6 +211,18 @@ Kirigami.AbstractCard {
         function onIndexedSymbolsChanged() { card.refreshEditorAssistance() }
     }
 
+    Connections {
+        target: card
+        function onCellInputChanged() {
+            if (mathEditor.text !== card.cellInput) {
+                const pos = Math.min(mathEditor.cursorPosition, card.cellInput.length)
+                mathEditor.text = card.cellInput
+                mathEditor.cursorPosition = pos
+                card.refreshEditorAssistance()
+            }
+        }
+    }
+
     showClickFeedback: false
 
     // Subtle Breeze left accent rail
@@ -371,6 +383,25 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (event.matches(StandardKey.Undo)) {
+                        event.accepted = true
+                        completionPopup.close()
+                        card.ghostData = ({ available: false })
+                        if (card.document && card.document.canUndo) {
+                            card.document.undo()
+                        }
+                        return
+                    }
+                    if (event.matches(StandardKey.Redo)) {
+                        event.accepted = true
+                        completionPopup.close()
+                        card.ghostData = ({ available: false })
+                        if (card.document && card.document.canRedo) {
+                            card.document.redo()
+                        }
+                        return
+                    }
+
                     // F1: Lookup highlighted dropdown item, symbol under cursor, or enclosing function
                     if (event.key === Qt.Key_F1) {
                         event.accepted = true

@@ -1,0 +1,467 @@
+#include "UndoCommands.h"
+#include "NotebookDocument.h"
+
+#include <QDateTime>
+#include <QtMath>
+
+namespace {
+constexpr qint64 kMergeWindowMs = 1000;
+
+bool isSingleStepTextChange(const QString &before, const QString &after)
+{
+    if (qAbs(after.size() - before.size()) != 1) {
+        return false;
+    }
+    if (before.count(QLatin1Char('\n')) != after.count(QLatin1Char('\n'))) {
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+// ---------------------------------------------------------------------------
+// InsertCellCommand
+// ---------------------------------------------------------------------------
+
+InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
+                                     NotebookCell cell,
+                                     int row,
+                                     bool renderPlotAfterInsert,
+                                     const QString &text,
+                                     QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cell(std::move(cell))
+    , m_row(row)
+    , m_renderPlotAfterInsert(renderPlotAfterInsert)
+{
+}
+
+void InsertCellCommand::undo()
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_cell.id);
+    if (row < 0) return;
+
+    if (const NotebookCell *current = model->cellAt(row)) {
+        m_cell = *current;
+    }
+    m_row = row;
+    m_doc->removeCellDirect(row);
+}
+
+void InsertCellCommand::redo()
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    model->insertCell(m_cell, insertAt);
+    m_row = insertAt;
+
+    if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
+        m_doc->renderPlotCell(insertAt);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RemoveCellCommand
+// ---------------------------------------------------------------------------
+
+RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
+                                     int row,
+                                     const QString &text,
+                                     QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_row(row)
+{
+    if (!m_doc) return;
+    const CellModel *model = m_doc->cellModel();
+    if (const NotebookCell *cell = model->cellAt(row)) {
+        m_removedCell = *cell;
+        if (m_removedCell.type == CellType::Math) {
+            const auto &allCells = model->cells();
+            for (const NotebookCell &other : allCells) {
+                if (other.type == CellType::Plot && other.boundMathCellId == m_removedCell.id) {
+                    DetachedPlotState state;
+                    state.plotCellId = other.id;
+                    state.boundMathCellId = other.boundMathCellId;
+                    state.boundPlotScript = other.boundPlotScript;
+                    state.plotMode = other.plot.mode;
+                    state.plotRawScript = other.plot.rawScript;
+                    m_detachedPlots.append(std::move(state));
+                }
+            }
+        }
+    }
+}
+
+void RemoveCellCommand::undo()
+{
+    if (!m_doc || m_removedCell.id.isEmpty()) return;
+    CellModel *model = m_doc->cellModel();
+    const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    model->insertCell(m_removedCell, insertAt);
+
+    for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
+        const int plotRow = model->indexOfId(state.plotCellId);
+        if (NotebookCell *plotCell = model->mutableCellAt(plotRow)) {
+            plotCell->boundMathCellId = state.boundMathCellId;
+            plotCell->boundPlotScript = state.boundPlotScript;
+            plotCell->plot.mode = state.plotMode;
+            plotCell->plot.rawScript = state.plotRawScript;
+            model->notifyCellChanged(plotRow, {
+                CellModel::BoundMathCellIdRole,
+                CellModel::BoundPlotScriptRole,
+                CellModel::PlotModeRole,
+                CellModel::PlotRawScriptRole,
+                CellModel::SummaryRole,
+            });
+        }
+    }
+    if (!m_detachedPlots.isEmpty()) {
+        model->notifyCellChanged(insertAt, {CellModel::LinkedPlotCellIdRole});
+    }
+}
+
+void RemoveCellCommand::redo()
+{
+    if (!m_doc || m_removedCell.id.isEmpty()) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_removedCell.id);
+    if (row < 0) return;
+    m_row = row;
+    m_doc->removeCellDirect(row);
+}
+
+// ---------------------------------------------------------------------------
+// MoveCellCommand
+// ---------------------------------------------------------------------------
+
+MoveCellCommand::MoveCellCommand(NotebookDocument *doc,
+                                 int fromRow,
+                                 int toRow,
+                                 const QString &text,
+                                 QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_fromRow(fromRow)
+    , m_toRow(toRow)
+{
+}
+
+void MoveCellCommand::undo()
+{
+    if (!m_doc) return;
+    m_doc->cellModel()->moveCell(m_toRow, m_fromRow);
+}
+
+void MoveCellCommand::redo()
+{
+    if (!m_doc) return;
+    m_doc->cellModel()->moveCell(m_fromRow, m_toRow);
+}
+
+// ---------------------------------------------------------------------------
+// EditCellInputCommand
+// ---------------------------------------------------------------------------
+
+EditCellInputCommand::EditCellInputCommand(NotebookDocument *doc,
+                                           QString cellId,
+                                           QString oldText,
+                                           QString newText,
+                                           const QString &text,
+                                           QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_oldText(std::move(oldText))
+    , m_newText(std::move(newText))
+    , m_mergeable(isSingleStepTextChange(m_oldText, m_newText))
+    , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
+{
+}
+
+bool EditCellInputCommand::mergeWith(const QUndoCommand *other)
+{
+    if (other->id() != id() || !m_mergeable) {
+        return false;
+    }
+    const auto *next = static_cast<const EditCellInputCommand *>(other);
+    if (!next->m_mergeable || next->m_cellId != m_cellId) {
+        return false;
+    }
+    if ((next->m_timestampMs - m_timestampMs) > kMergeWindowMs) {
+        return false;
+    }
+    m_newText = next->m_newText;
+    m_timestampMs = next->m_timestampMs;
+    if (m_newText == m_oldText) {
+        setObsolete(true);
+    }
+    return true;
+}
+
+void EditCellInputCommand::undo()
+{
+    if (!m_doc) return;
+    const int row = m_doc->cellModel()->indexOfId(m_cellId);
+    if (row >= 0) {
+        m_doc->cellModel()->applyInputDirect(row, m_oldText);
+    }
+}
+
+void EditCellInputCommand::redo()
+{
+    if (!m_doc) return;
+    const int row = m_doc->cellModel()->indexOfId(m_cellId);
+    if (row >= 0) {
+        m_doc->cellModel()->applyInputDirect(row, m_newText);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EditPlotStateCommand
+// ---------------------------------------------------------------------------
+
+EditPlotStateCommand::EditPlotStateCommand(NotebookDocument *doc,
+                                           QString cellId,
+                                           QString mergeKey,
+                                           PlotSpec beforePlot,
+                                           QStringList beforeCustomFields,
+                                           bool beforeBoundAutoUpdate,
+                                           PlotSpec afterPlot,
+                                           QStringList afterCustomFields,
+                                           bool afterBoundAutoUpdate,
+                                           bool renderOnInitialRedo,
+                                           const QString &text,
+                                           QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_mergeKey(std::move(mergeKey))
+    , m_beforePlot(std::move(beforePlot))
+    , m_beforeCustomFields(std::move(beforeCustomFields))
+    , m_beforeBoundAutoUpdate(beforeBoundAutoUpdate)
+    , m_afterPlot(std::move(afterPlot))
+    , m_afterCustomFields(std::move(afterCustomFields))
+    , m_afterBoundAutoUpdate(afterBoundAutoUpdate)
+    , m_renderOnInitialRedo(renderOnInitialRedo)
+    , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
+{
+}
+
+bool EditPlotStateCommand::mergeWith(const QUndoCommand *other)
+{
+    if (other->id() != id() || m_mergeKey.isEmpty()) {
+        return false;
+    }
+    const auto *next = static_cast<const EditPlotStateCommand *>(other);
+    if (next->m_cellId != m_cellId || next->m_mergeKey != m_mergeKey) {
+        return false;
+    }
+    if ((next->m_timestampMs - m_timestampMs) > kMergeWindowMs) {
+        return false;
+    }
+    m_afterPlot = next->m_afterPlot;
+    m_afterCustomFields = next->m_afterCustomFields;
+    m_afterBoundAutoUpdate = next->m_afterBoundAutoUpdate;
+    m_renderOnInitialRedo = m_renderOnInitialRedo || next->m_renderOnInitialRedo;
+    m_timestampMs = next->m_timestampMs;
+    if (m_afterPlot == m_beforePlot
+        && m_afterCustomFields == m_beforeCustomFields
+        && m_afterBoundAutoUpdate == m_beforeBoundAutoUpdate) {
+        setObsolete(true);
+    }
+    return true;
+}
+
+void EditPlotStateCommand::applyState(const PlotSpec &spec,
+                                      const QStringList &customFields,
+                                      bool boundAutoUpdate,
+                                      bool triggerRender)
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_cellId);
+    if (row < 0) return;
+
+    model->restorePlotState(row, spec, customFields, boundAutoUpdate);
+
+    if (triggerRender) {
+        if (const NotebookCell *cell = model->cellAt(row)) {
+            const bool hasRenderedPlot = !cell->plotSvgPath.isEmpty() || !cell->capturedPlotSvgPath.isEmpty();
+            if (m_renderOnInitialRedo || hasRenderedPlot) {
+                m_doc->renderPlotCell(row);
+            }
+        }
+    }
+}
+
+void EditPlotStateCommand::undo()
+{
+    applyState(m_beforePlot, m_beforeCustomFields, m_beforeBoundAutoUpdate, true);
+}
+
+void EditPlotStateCommand::redo()
+{
+    const bool shouldRender = m_firstRedo ? m_renderOnInitialRedo : true;
+    m_firstRedo = false;
+    applyState(m_afterPlot, m_afterCustomFields, m_afterBoundAutoUpdate, shouldRender);
+}
+
+// ---------------------------------------------------------------------------
+// UnbindPlotCellCommand
+// ---------------------------------------------------------------------------
+
+UnbindPlotCellCommand::UnbindPlotCellCommand(NotebookDocument *doc,
+                                             int row,
+                                             const QString &text,
+                                             QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+{
+    if (!m_doc) return;
+    if (const NotebookCell *cell = m_doc->cellModel()->cellAt(row)) {
+        m_plotCellId = cell->id;
+        m_beforeBoundMathCellId = cell->boundMathCellId;
+        m_beforeBoundPlotScript = cell->boundPlotScript;
+        m_beforePlotMode = cell->plot.mode;
+        m_beforeRawScript = cell->plot.rawScript;
+
+        m_afterRawScript = m_beforeRawScript;
+        if (!m_beforeBoundPlotScript.isEmpty()) {
+            const QString cleaned = GnuplotEngine::cleanMaximaRawScript(m_beforeBoundPlotScript);
+            if (!cleaned.isEmpty()) {
+                m_afterRawScript = cleaned;
+            }
+        }
+        m_afterPlotMode = m_beforePlotMode;
+        if (cell->plot.expressions.trimmed().isEmpty() && !m_afterRawScript.trimmed().isEmpty()) {
+            m_afterPlotMode = QStringLiteral("script");
+        }
+    }
+}
+
+void UnbindPlotCellCommand::undo()
+{
+    if (!m_doc || m_plotCellId.isEmpty()) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_plotCellId);
+    NotebookCell *cell = model->mutableCellAt(row);
+    if (!cell) return;
+
+    cell->boundMathCellId = m_beforeBoundMathCellId;
+    cell->boundPlotScript = m_beforeBoundPlotScript;
+    cell->plot.mode = m_beforePlotMode;
+    cell->plot.rawScript = m_beforeRawScript;
+
+    model->notifyCellChanged(row, {
+        CellModel::BoundMathCellIdRole,
+        CellModel::BoundPlotScriptRole,
+        CellModel::PlotModeRole,
+        CellModel::PlotRawScriptRole,
+        CellModel::SummaryRole,
+    });
+    const int mathRow = model->indexOfId(m_beforeBoundMathCellId);
+    if (mathRow >= 0) {
+        model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
+    }
+    if (!cell->plotSvgPath.isEmpty()) {
+        m_doc->renderPlotCell(row);
+    }
+}
+
+void UnbindPlotCellCommand::redo()
+{
+    if (!m_doc || m_plotCellId.isEmpty()) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_plotCellId);
+    NotebookCell *cell = model->mutableCellAt(row);
+    if (!cell) return;
+
+    cell->boundMathCellId.clear();
+    cell->boundPlotScript.clear();
+    cell->plot.mode = m_afterPlotMode;
+    cell->plot.rawScript = m_afterRawScript;
+
+    model->notifyCellChanged(row, {
+        CellModel::BoundMathCellIdRole,
+        CellModel::BoundPlotScriptRole,
+        CellModel::PlotModeRole,
+        CellModel::PlotRawScriptRole,
+        CellModel::SummaryRole,
+    });
+
+    const int mathRow = model->indexOfId(m_beforeBoundMathCellId);
+    if (mathRow >= 0) {
+        model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
+        if (const NotebookCell *mathCell = model->cellAt(mathRow)) {
+            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
+                m_doc->renderPlotCell(mathRow);
+            }
+        }
+    }
+    m_doc->renderPlotCell(row);
+}
+
+// ---------------------------------------------------------------------------
+// ClearOutputsCommand
+// ---------------------------------------------------------------------------
+
+ClearOutputsCommand::ClearOutputsCommand(NotebookDocument *doc,
+                                         QVector<CellOutputSnapshot> snapshots,
+                                         const QString &text,
+                                         QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_snapshots(std::move(snapshots))
+{
+}
+
+void ClearOutputsCommand::undo()
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    for (const CellOutputSnapshot &snap : std::as_const(m_snapshots)) {
+        const int row = model->indexOfId(snap.cellId);
+        NotebookCell *c = model->mutableCellAt(row);
+        if (!c) continue;
+        c->executionCount = snap.executionCount;
+        c->outputLatex = snap.outputLatex;
+        c->outputLinear = snap.outputLinear;
+        c->output2D = snap.output2D;
+        c->errorMessage = snap.errorMessage;
+        c->capturedPlotScript = snap.capturedPlotScript;
+        c->capturedPlotGeneratedScript = snap.capturedPlotGeneratedScript;
+        c->capturedPlotSvgPath = snap.capturedPlotSvgPath;
+        c->capturedPlotError = snap.capturedPlotError;
+        c->plotSvgPath = snap.plotSvgPath;
+        c->plotError = snap.plotError;
+        model->notifyCellChanged(row);
+    }
+}
+
+void ClearOutputsCommand::redo()
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    for (const CellOutputSnapshot &snap : std::as_const(m_snapshots)) {
+        const int row = model->indexOfId(snap.cellId);
+        NotebookCell *c = model->mutableCellAt(row);
+        if (!c) continue;
+        c->executionCount = 0;
+        c->outputLatex.clear();
+        c->outputLinear.clear();
+        c->output2D.clear();
+        c->errorMessage.clear();
+        c->capturedPlotScript.clear();
+        c->capturedPlotGeneratedScript.clear();
+        c->capturedPlotSvgPath.clear();
+        c->capturedPlotError.clear();
+        c->plotSvgPath.clear();
+        c->plotError.clear();
+        model->notifyCellChanged(row);
+    }
+}

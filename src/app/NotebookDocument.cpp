@@ -1,6 +1,8 @@
 #include "NotebookDocument.h"
+#include "UndoCommands.h"
 #include "engine/MaximaReference.h"
 
+#include <KLocalizedString>
 #include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
@@ -11,10 +13,28 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     , m_settings(settings)
     , m_id(QUuid::createUuid().toString(QUuid::WithoutBraces))
     , m_cells(this)
+    , m_undoStack(this)
     , m_maxima(this)
     , m_gnuplot(this)
 {
     syncToolPaths();
+
+    m_undoStack.setUndoLimit(200);
+    connect(&m_undoStack, &QUndoStack::canUndoChanged, this, &NotebookDocument::undoStateChanged);
+    connect(&m_undoStack, &QUndoStack::canRedoChanged, this, &NotebookDocument::undoStateChanged);
+    connect(&m_undoStack, &QUndoStack::undoTextChanged, this, &NotebookDocument::undoStateChanged);
+    connect(&m_undoStack, &QUndoStack::redoTextChanged, this, &NotebookDocument::undoStateChanged);
+    connect(&m_undoStack, &QUndoStack::cleanChanged, this, [this](bool clean) {
+        setDirty(!clean);
+    });
+
+    m_cells.setUndoHandlers(
+        [this](int row, const QString &oldText, const QString &newText) {
+            handleCellInputEdit(row, oldText, newText);
+        },
+        [this](int row, const QString &field, const QVariant &value) {
+            handlePlotFieldEdit(row, field, value);
+        });
 
     connect(&m_cells, &CellModel::cellsModified, this, [this]() { setDirty(true); });
 
@@ -57,9 +77,84 @@ void NotebookDocument::setFilePath(const QString &path)
 bool NotebookDocument::isDirty() const { return m_dirty; }
 void NotebookDocument::setDirty(bool dirty)
 {
+    if (!dirty && !m_undoStack.isClean()) {
+        m_undoStack.setClean();
+    }
     if (m_dirty == dirty) return;
     m_dirty = dirty;
     Q_EMIT dirtyChanged();
+}
+
+bool NotebookDocument::canUndo() const { return m_undoStack.canUndo(); }
+bool NotebookDocument::canRedo() const { return m_undoStack.canRedo(); }
+QString NotebookDocument::undoText() const { return m_undoStack.undoText(); }
+QString NotebookDocument::redoText() const { return m_undoStack.redoText(); }
+
+void NotebookDocument::undo()
+{
+    if (!m_undoStack.canUndo()) return;
+    m_undoStack.undo();
+    Q_EMIT undoRedoPerformed();
+}
+
+void NotebookDocument::redo()
+{
+    if (!m_undoStack.canRedo()) return;
+    m_undoStack.redo();
+    Q_EMIT undoRedoPerformed();
+}
+
+void NotebookDocument::clearUndoStack()
+{
+    m_undoStack.clear();
+    m_undoStack.setClean();
+}
+
+void NotebookDocument::beginUndoMacro(const QString &text)
+{
+    m_undoStack.beginMacro(text);
+}
+
+void NotebookDocument::endUndoMacro()
+{
+    m_undoStack.endMacro();
+}
+
+void NotebookDocument::handleCellInputEdit(int row, const QString &oldText, const QString &newText)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || oldText == newText) return;
+    const QString label = (cell->type == CellType::Markdown)
+        ? i18n("Edit Note")
+        : i18n("Edit Math Cell");
+    m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
+}
+
+void NotebookDocument::handlePlotFieldEdit(int row, const QString &field, const QVariant &value)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell) return;
+
+    NotebookCell preview = *cell;
+    if (!CellModel::applyPlotFieldToCell(preview, field, value)) {
+        return;
+    }
+
+    const QString label = (field == QStringLiteral("rawScript"))
+        ? i18n("Edit Plot Script")
+        : i18n("Edit Plot");
+    m_undoStack.push(new EditPlotStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("plotField:") + field,
+        cell->plot,
+        cell->plotCustomFields,
+        cell->boundAutoUpdate,
+        preview.plot,
+        preview.plotCustomFields,
+        preview.boundAutoUpdate,
+        false,
+        label));
 }
 
 CellModel *NotebookDocument::cellModel() { return &m_cells; }
@@ -100,20 +195,32 @@ void NotebookDocument::syncToolPaths()
 QString NotebookDocument::addMathCell(int insertRow)
 {
     const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
-    return m_cells.addCell(CellType::Math, insertRow, view);
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Math, view);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Math Cell")));
+    return newId;
 }
 
 QString NotebookDocument::addPlotCell(int insertRow)
 {
-    return m_cells.addCell(CellType::Plot, insertRow);
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Plot);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Plot Cell")));
+    return newId;
 }
 
 QString NotebookDocument::addMarkdownCell(int insertRow)
 {
-    return m_cells.addCell(CellType::Markdown, insertRow);
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Markdown);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Note")));
+    return newId;
 }
 
-void NotebookDocument::removeCell(int row)
+void NotebookDocument::removeCellDirect(int row)
 {
     QString linkedMathId;
     if (const NotebookCell *c = m_cells.cellAt(row)) {
@@ -130,17 +237,32 @@ void NotebookDocument::removeCell(int row)
     }
 }
 
+void NotebookDocument::removeCell(int row)
+{
+    const NotebookCell *c = m_cells.cellAt(row);
+    if (!c) return;
+    QString label = i18n("Delete Cell");
+    if (c->type == CellType::Math) {
+        label = i18n("Delete Math Cell");
+    } else if (c->type == CellType::Plot) {
+        label = i18n("Delete Plot Cell");
+    } else if (c->type == CellType::Markdown) {
+        label = i18n("Delete Note");
+    }
+    m_undoStack.push(new RemoveCellCommand(this, row, label));
+}
+
 void NotebookDocument::moveCellUp(int row)
 {
-    if (row > 0) {
-        m_cells.moveCell(row, row - 1);
+    if (row > 0 && row < m_cells.rowCount()) {
+        m_undoStack.push(new MoveCellCommand(this, row, row - 1, i18n("Move Cell Up")));
     }
 }
 
 void NotebookDocument::moveCellDown(int row)
 {
     if (row >= 0 && row + 1 < m_cells.rowCount()) {
-        m_cells.moveCell(row, row + 1);
+        m_undoStack.push(new MoveCellCommand(this, row, row + 1, i18n("Move Cell Down")));
     }
 }
 
@@ -351,79 +473,100 @@ void NotebookDocument::renderPlotCellById(const QString &cellId)
 
 void NotebookDocument::zoomPlotCell(int row, double factor)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    const NotebookCell *cell = m_cells.cellAt(row);
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget || factor <= 0.0) return;
 
-    const double cx = 0.5 * (cell->plot.xMin + cell->plot.xMax);
-    const double halfX = 0.5 * (cell->plot.xMax - cell->plot.xMin) * factor;
-    cell->plot.xMin = cx - halfX;
-    cell->plot.xMax = cx + halfX;
-    cell->plot.autoX = false;
-    if (!cell->plotCustomFields.contains(QStringLiteral("xRange"))) {
-        cell->plotCustomFields.append(QStringLiteral("xRange"));
+    PlotSpec afterPlot = cell->plot;
+    QStringList afterCustom = cell->plotCustomFields;
+
+    const double cx = 0.5 * (afterPlot.xMin + afterPlot.xMax);
+    const double halfX = 0.5 * (afterPlot.xMax - afterPlot.xMin) * factor;
+    afterPlot.xMin = cx - halfX;
+    afterPlot.xMax = cx + halfX;
+    afterPlot.autoX = false;
+    if (!afterCustom.contains(QStringLiteral("xRange"))) {
+        afterCustom.append(QStringLiteral("xRange"));
     }
 
-    if (!cell->plot.autoY) {
-        const double cy = 0.5 * (cell->plot.yMin + cell->plot.yMax);
-        const double halfY = 0.5 * (cell->plot.yMax - cell->plot.yMin) * factor;
-        cell->plot.yMin = cy - halfY;
-        cell->plot.yMax = cy + halfY;
-        if (!cell->plotCustomFields.contains(QStringLiteral("yRange"))) {
-            cell->plotCustomFields.append(QStringLiteral("yRange"));
+    if (!afterPlot.autoY) {
+        const double cy = 0.5 * (afterPlot.yMin + afterPlot.yMax);
+        const double halfY = 0.5 * (afterPlot.yMax - afterPlot.yMin) * factor;
+        afterPlot.yMin = cy - halfY;
+        afterPlot.yMax = cy + halfY;
+        if (!afterCustom.contains(QStringLiteral("yRange"))) {
+            afterCustom.append(QStringLiteral("yRange"));
         }
     }
-    m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
-        CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
-    });
-    setDirty(true);
-    renderPlotCell(row);
+
+    m_undoStack.push(new EditPlotStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("zoom"),
+        cell->plot,
+        cell->plotCustomFields,
+        cell->boundAutoUpdate,
+        afterPlot,
+        afterCustom,
+        cell->boundAutoUpdate,
+        true,
+        i18n("Zoom Plot")));
 }
 
 void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    const NotebookCell *cell = m_cells.cellAt(row);
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget) return;
 
-    const double spanX = cell->plot.xMax - cell->plot.xMin;
-    cell->plot.xMin += spanX * dxFraction;
-    cell->plot.xMax += spanX * dxFraction;
-    cell->plot.autoX = false;
-    if (!cell->plotCustomFields.contains(QStringLiteral("xRange"))) {
-        cell->plotCustomFields.append(QStringLiteral("xRange"));
+    PlotSpec afterPlot = cell->plot;
+    QStringList afterCustom = cell->plotCustomFields;
+
+    const double spanX = afterPlot.xMax - afterPlot.xMin;
+    afterPlot.xMin += spanX * dxFraction;
+    afterPlot.xMax += spanX * dxFraction;
+    afterPlot.autoX = false;
+    if (!afterCustom.contains(QStringLiteral("xRange"))) {
+        afterCustom.append(QStringLiteral("xRange"));
     }
 
-    if (!cell->plot.autoY) {
-        const double spanY = cell->plot.yMax - cell->plot.yMin;
-        cell->plot.yMin += spanY * dyFraction;
-        cell->plot.yMax += spanY * dyFraction;
-        if (!cell->plotCustomFields.contains(QStringLiteral("yRange"))) {
-            cell->plotCustomFields.append(QStringLiteral("yRange"));
+    if (!afterPlot.autoY) {
+        const double spanY = afterPlot.yMax - afterPlot.yMin;
+        afterPlot.yMin += spanY * dyFraction;
+        afterPlot.yMax += spanY * dyFraction;
+        if (!afterCustom.contains(QStringLiteral("yRange"))) {
+            afterCustom.append(QStringLiteral("yRange"));
         }
     }
-    m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
-        CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
-    });
-    setDirty(true);
-    renderPlotCell(row);
+
+    m_undoStack.push(new EditPlotStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("pan"),
+        cell->plot,
+        cell->plotCustomFields,
+        cell->boundAutoUpdate,
+        afterPlot,
+        afterCustom,
+        cell->boundAutoUpdate,
+        true,
+        i18n("Pan Plot")));
 }
 
 void NotebookDocument::resetPlotView(int row)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    const NotebookCell *cell = m_cells.cellAt(row);
     const bool isCaptured = cell && cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty();
     const bool isBound = cell && cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty();
     if (!cell || (cell->type != CellType::Plot && !isCaptured)) return;
 
+    NotebookCell preview = *cell;
     if (isCaptured || isBound) {
-        cell->plotCustomFields.removeAll(QStringLiteral("xRange"));
-        cell->plotCustomFields.removeAll(QStringLiteral("yRange"));
-        cell->plotCustomFields.removeAll(QStringLiteral("viewRot"));
+        preview.plotCustomFields.removeAll(QStringLiteral("xRange"));
+        preview.plotCustomFields.removeAll(QStringLiteral("yRange"));
+        preview.plotCustomFields.removeAll(QStringLiteral("viewRot"));
         const QString &gp = isCaptured ? cell->capturedPlotScript : cell->boundPlotScript;
         QString inputStr = isCaptured ? cell->input : QString();
         if (isBound) {
@@ -431,42 +574,60 @@ void NotebookDocument::resetPlotView(int row)
                 inputStr = src->input;
             }
         }
-        applyMaximaMetadataToCell(cell, inputStr, gp, true);
+        applyMaximaMetadataToCell(&preview, inputStr, gp, true);
     } else {
-        cell->plot.xMin = -10.0;
-        cell->plot.xMax = 10.0;
-        cell->plot.yMin = -2.0;
-        cell->plot.yMax = 2.0;
-        cell->plot.autoX = false;
-        cell->plot.autoY = true;
-        cell->plot.viewRotX = 60.0;
-        cell->plot.viewRotZ = 30.0;
+        preview.plot.xMin = -10.0;
+        preview.plot.xMax = 10.0;
+        preview.plot.yMin = -2.0;
+        preview.plot.yMax = 2.0;
+        preview.plot.autoX = false;
+        preview.plot.autoY = true;
+        preview.plot.viewRotX = 60.0;
+        preview.plot.viewRotZ = 30.0;
     }
 
-    m_cells.notifyCellChanged(row, {
-        CellModel::PlotXMinRole, CellModel::PlotXMaxRole, CellModel::PlotAutoXRole,
-        CellModel::PlotYMinRole, CellModel::PlotYMaxRole,
-        CellModel::PlotAutoYRole, CellModel::PlotViewRotXRole, CellModel::PlotViewRotZRole,
-    });
-    setDirty(true);
-    renderPlotCell(row);
+    m_undoStack.push(new EditPlotStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->plot,
+        cell->plotCustomFields,
+        cell->boundAutoUpdate,
+        preview.plot,
+        preview.plotCustomFields,
+        cell->boundAutoUpdate,
+        true,
+        i18n("Reset Plot View")));
 }
 
 void NotebookDocument::rotatePlot3D(int row, double dRotX, double dRotZ)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    const NotebookCell *cell = m_cells.cellAt(row);
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget) return;
 
-    cell->plot.viewRotX = std::clamp(cell->plot.viewRotX + dRotX, 5.0, 175.0);
-    cell->plot.viewRotZ = std::fmod(cell->plot.viewRotZ + dRotZ + 360.0, 360.0);
-    if (!cell->plotCustomFields.contains(QStringLiteral("viewRot"))) {
-        cell->plotCustomFields.append(QStringLiteral("viewRot"));
+    PlotSpec afterPlot = cell->plot;
+    QStringList afterCustom = cell->plotCustomFields;
+
+    afterPlot.viewRotX = std::clamp(afterPlot.viewRotX + dRotX, 5.0, 175.0);
+    afterPlot.viewRotZ = std::fmod(afterPlot.viewRotZ + dRotZ + 360.0, 360.0);
+    if (!afterCustom.contains(QStringLiteral("viewRot"))) {
+        afterCustom.append(QStringLiteral("viewRot"));
     }
-    m_cells.notifyCellChanged(row, {CellModel::PlotViewRotXRole, CellModel::PlotViewRotZRole});
-    setDirty(true);
-    renderPlotCell(row);
+
+    m_undoStack.push(new EditPlotStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("rotate3d"),
+        cell->plot,
+        cell->plotCustomFields,
+        cell->boundAutoUpdate,
+        afterPlot,
+        afterCustom,
+        cell->boundAutoUpdate,
+        true,
+        i18n("Rotate 3D Plot")));
 }
 
 QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
@@ -498,55 +659,20 @@ QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
     plotCell.boundPlotScript = mathCell->capturedPlotScript;
     applyMaximaMetadataToCell(&plotCell, mathCell->input, mathCell->capturedPlotScript, !plotCell.plotCustomFields.isEmpty());
 
+    const QString newId = plotCell.id;
     const int insertAt = mathRow + 1;
-    const QString newId = m_cells.insertCell(std::move(plotCell), insertAt);
-    setDirty(true);
-    renderPlotCell(insertAt);
+    m_undoStack.push(new InsertCellCommand(this, std::move(plotCell), insertAt, true, i18n("Extract Plot Cell")));
     return newId;
 }
 
 void NotebookDocument::unbindPlotCell(int row)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    const NotebookCell *cell = m_cells.cellAt(row);
     if (!cell || cell->type != CellType::Plot || cell->boundMathCellId.isEmpty()) {
         return;
     }
 
-    const QString oldMathId = cell->boundMathCellId;
-    cell->boundMathCellId.clear();
-
-    if (!cell->boundPlotScript.isEmpty()) {
-        const QString cleaned = GnuplotEngine::cleanMaximaRawScript(cell->boundPlotScript);
-        if (!cleaned.isEmpty()) {
-            cell->plot.rawScript = cleaned;
-        }
-    }
-    // If no structured expressions could be extracted (e.g. discrete data), switch cleanly to Raw Script mode
-    if (cell->plot.expressions.trimmed().isEmpty() && !cell->plot.rawScript.trimmed().isEmpty()) {
-        cell->plot.mode = QStringLiteral("script");
-    }
-    cell->boundPlotScript.clear();
-
-    m_cells.notifyCellChanged(row, {
-        CellModel::BoundMathCellIdRole,
-        CellModel::BoundPlotScriptRole,
-        CellModel::PlotModeRole,
-        CellModel::PlotRawScriptRole,
-        CellModel::SummaryRole,
-    });
-
-    const int mathRow = m_cells.indexOfId(oldMathId);
-    if (mathRow >= 0) {
-        m_cells.notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
-        if (const NotebookCell *mathCell = m_cells.cellAt(mathRow)) {
-            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
-                renderPlotCell(mathRow);
-            }
-        }
-    }
-
-    setDirty(true);
-    renderPlotCell(row);
+    m_undoStack.push(new UnbindPlotCellCommand(this, row, i18n("Make Plot Independent")));
 }
 
 bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const QString &format)
@@ -602,23 +728,40 @@ void NotebookDocument::restartMaxima()
 
 void NotebookDocument::clearOutputs()
 {
+    QVector<ClearOutputsCommand::CellOutputSnapshot> snapshots;
     for (int i = 0; i < m_cells.rowCount(); ++i) {
-        NotebookCell *c = m_cells.mutableCellAt(i);
+        const NotebookCell *c = m_cells.cellAt(i);
         if (!c) continue;
-        c->executionCount = 0;
-        c->outputLatex.clear();
-        c->outputLinear.clear();
-        c->output2D.clear();
-        c->errorMessage.clear();
-        c->capturedPlotScript.clear();
-        c->capturedPlotGeneratedScript.clear();
-        c->capturedPlotSvgPath.clear();
-        c->capturedPlotError.clear();
-        c->plotSvgPath.clear();
-        c->plotError.clear();
-        m_cells.notifyCellChanged(i);
+        const bool hasOutput = c->executionCount != 0
+            || !c->outputLatex.isEmpty()
+            || !c->outputLinear.isEmpty()
+            || !c->output2D.isEmpty()
+            || !c->errorMessage.isEmpty()
+            || !c->capturedPlotScript.isEmpty()
+            || !c->capturedPlotGeneratedScript.isEmpty()
+            || !c->capturedPlotSvgPath.isEmpty()
+            || !c->capturedPlotError.isEmpty()
+            || !c->plotSvgPath.isEmpty()
+            || !c->plotError.isEmpty();
+        if (!hasOutput) continue;
+
+        ClearOutputsCommand::CellOutputSnapshot snap;
+        snap.cellId = c->id;
+        snap.executionCount = c->executionCount;
+        snap.outputLatex = c->outputLatex;
+        snap.outputLinear = c->outputLinear;
+        snap.output2D = c->output2D;
+        snap.errorMessage = c->errorMessage;
+        snap.capturedPlotScript = c->capturedPlotScript;
+        snap.capturedPlotGeneratedScript = c->capturedPlotGeneratedScript;
+        snap.capturedPlotSvgPath = c->capturedPlotSvgPath;
+        snap.capturedPlotError = c->capturedPlotError;
+        snap.plotSvgPath = c->plotSvgPath;
+        snap.plotError = c->plotError;
+        snapshots.append(std::move(snap));
     }
-    setDirty(true);
+    if (snapshots.isEmpty()) return;
+    m_undoStack.push(new ClearOutputsCommand(this, std::move(snapshots), i18n("Clear Outputs")));
 }
 
 void NotebookDocument::handleMaximaStarted(const QString &cellId)
@@ -655,6 +798,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 cell->errorMessage = result.errorMessage;
             }
             m_cells.notifyCellChanged(row);
+            m_undoStack.resetClean();
             setDirty(true);
 
             // If Maxima produced a plot2d/plot3d script, render inline or update linked bound Plot cell

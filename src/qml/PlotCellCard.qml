@@ -84,6 +84,49 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    function handleUndoRedoKey(event) {
+        if (event.matches(StandardKey.Undo)) {
+            event.accepted = true
+            if (card.document && card.document.canUndo) {
+                card.document.undo()
+            }
+            return true
+        }
+        if (event.matches(StandardKey.Redo)) {
+            event.accepted = true
+            if (card.document && card.document.canRedo) {
+                card.document.redo()
+            }
+            return true
+        }
+        return false
+    }
+
+    Connections {
+        target: card
+        function onPlotExpressionsChanged() {
+            if (exprField.text !== card.plotExpressions) {
+                const pos = Math.min(exprField.cursorPosition, card.plotExpressions.length)
+                exprField.text = card.plotExpressions
+                exprField.cursorPosition = pos
+            }
+        }
+        function onPlotTitleChanged() {
+            if (titleField.text !== card.plotTitle) {
+                const pos = Math.min(titleField.cursorPosition, card.plotTitle.length)
+                titleField.text = card.plotTitle
+                titleField.cursorPosition = pos
+            }
+        }
+        function onPlotRawScriptChanged() {
+            if (rawScriptEditor.text !== card.plotRawScript) {
+                const pos = Math.min(rawScriptEditor.cursorPosition, card.plotRawScript.length)
+                rawScriptEditor.text = card.plotRawScript
+                rawScriptEditor.cursorPosition = pos
+            }
+        }
+    }
+
     Rectangle {
         anchors.left: parent.left
         anchors.top: parent.top
@@ -286,15 +329,18 @@ Kirigami.AbstractCard {
                 onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
+                Keys.onPressed: (event) => card.handleUndoRedoKey(event)
             }
 
             Controls.Label { text: i18n("Title:") }
             Controls.TextField {
+                id: titleField
                 Layout.fillWidth: true
                 text: card.plotTitle
                 placeholderText: i18n("Optional plot title")
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "title", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
+                Keys.onPressed: (event) => card.handleUndoRedoKey(event)
             }
 
             Controls.Label { text: card.plotMode === "parametric" || card.plotMode === "polar" ? i18n("t Range:") : i18n("X Range:") }
@@ -408,6 +454,7 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (card.handleUndoRedoKey(event)) return
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.ShiftModifier)) {
                         event.accepted = true

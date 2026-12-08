@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
+#include <functional>
 
 enum class CellType {
     Math = 0,
@@ -36,6 +37,8 @@ struct PlotSpec {
     QString style = QStringLiteral("auto");       // editor style: "auto", "breeze", "breeze_light", "breeze_dark", "gnuplot"
     QString exportStyle = QStringLiteral("auto"); // export style: "auto", "gnuplot", "breeze", "breeze_light", "breeze_dark"
     QString rawScript;
+
+    bool operator==(const PlotSpec &) const = default;
 };
 
 struct NotebookCell {
@@ -160,10 +163,23 @@ public:
     NotebookCell *mutableCellAt(int row);
 
     QString addCell(CellType type, int insertRow = -1, const QString &defaultOutputView = QStringLiteral("math2d"));
+    static NotebookCell createDefaultCell(CellType type, const QString &defaultOutputView = QStringLiteral("math2d"));
     QString insertCell(NotebookCell cell, int insertRow = -1);
     bool removeCell(int row);
     bool moveCell(int fromRow, int toRow);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
+
+    using InputEditHandler = std::function<void(int row, const QString &oldText, const QString &newText)>;
+    using PlotFieldEditHandler = std::function<void(int row, const QString &field, const QVariant &value)>;
+    void setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit);
+
+    void applyInputDirect(int row, const QString &text);
+    bool applyPlotFieldDirect(int row, const QString &field, const QVariant &value);
+    static bool applyPlotFieldToCell(NotebookCell &cell,
+                                     const QString &field,
+                                     const QVariant &value,
+                                     QVector<int> *rolesOut = nullptr);
+    void restorePlotState(int row, const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate);
 
     Q_INVOKABLE QVariantMap getCellMap(int row) const;
     Q_INVOKABLE int rowOfId(const QString &id) const;
@@ -180,4 +196,6 @@ Q_SIGNALS:
 private:
     static QString cellTypeToString(CellType type);
     QVector<NotebookCell> m_cells;
+    InputEditHandler m_inputEditHandler;
+    PlotFieldEditHandler m_plotFieldEditHandler;
 };

@@ -10,6 +10,7 @@
 #include <QSize>
 #include <QString>
 #include <QTemporaryDir>
+#include <QUndoStack>
 #include <QVariantList>
 
 class NotebookDocument : public QObject
@@ -28,6 +29,10 @@ class NotebookDocument : public QObject
     Q_PROPERTY(QVariantList functions READ functions NOTIFY symbolsChanged)
     Q_PROPERTY(QStringList sessionSymbols READ sessionSymbols NOTIFY symbolsChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoStateChanged)
+    Q_PROPERTY(QString undoText READ undoText NOTIFY undoStateChanged)
+    Q_PROPERTY(QString redoText READ redoText NOTIFY undoStateChanged)
 
 public:
     explicit NotebookDocument(AppSettings *settings, QObject *parent = nullptr);
@@ -53,6 +58,13 @@ public:
     QVariantList functions() const;
     QStringList sessionSymbols() const;
     QString lastError() const;
+
+    bool canUndo() const;
+    bool canRedo() const;
+    QString undoText() const;
+    QString redoText() const;
+
+    void removeCellDirect(int row);
 
     void applyTheme(const GnuplotTheme &theme);
     void syncToolPaths();
@@ -81,6 +93,12 @@ public:
     Q_INVOKABLE void clearOutputs();
     Q_INVOKABLE void clearLastError();
 
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+    Q_INVOKABLE void clearUndoStack();
+    Q_INVOKABLE void beginUndoMacro(const QString &text);
+    Q_INVOKABLE void endUndoMacro();
+
 Q_SIGNALS:
     void titleChanged();
     void filePathChanged();
@@ -90,6 +108,8 @@ Q_SIGNALS:
     void lastErrorChanged();
     void plotUpdated(const QString &cellId);
     void helpLookupRequested(const QString &query, bool exact);
+    void undoStateChanged();
+    void undoRedoPerformed();
 
 private:
     void handleMaximaStarted(const QString &cellId);
@@ -106,6 +126,8 @@ private:
                                           const QString &rawMaximaGp,
                                           bool preserveCustom);
     void setLastError(const QString &err);
+    void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
+    void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
 
     AppSettings *m_settings = nullptr;
     QString m_id;
@@ -113,6 +135,7 @@ private:
     QString m_filePath;
     bool m_dirty = false;
     CellModel m_cells;
+    QUndoStack m_undoStack;
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;
     GnuplotTheme m_theme;

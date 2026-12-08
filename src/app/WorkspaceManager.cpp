@@ -169,6 +169,7 @@ void WorkspaceManager::createWelcomeNotebook()
     cells.append(plotCell);
 
     doc->cellModel()->setCells(std::move(cells));
+    doc->clearUndoStack();
     doc->setDirty(false);
     attachDocument(doc);
 
@@ -184,6 +185,7 @@ void WorkspaceManager::newNotebook()
     doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
     doc->applyTheme(m_currentTheme);
     doc->addMathCell();
+    doc->clearUndoStack();
     doc->setDirty(false);
     attachDocument(doc);
 
@@ -242,6 +244,7 @@ bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
     doc->setFilePath(path);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
+    doc->clearUndoStack();
     doc->setDirty(false);
     attachDocument(doc);
 
