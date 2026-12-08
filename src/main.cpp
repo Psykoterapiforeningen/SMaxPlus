@@ -39,11 +39,12 @@ int main(int argc, char *argv[])
         QStringLiteral("smaxplus"),
         i18nc("@title", "SMaxPlus"),
         QStringLiteral("1.0.0"),
-        i18n("KDE Kirigami mathematical notebook powered by Maxima and Gnuplot"),
+        i18n("Mathematical notebook powered by Maxima and Gnuplot"),
         KAboutLicense::GPL_V3,
-        i18n("© 2026 InsanitySMP"),
+        i18n("© 2026 The Insanity SMP"),
         QString(),
-        QStringLiteral("https://insanitysmp.dk"));
+        QStringLiteral("https://insanitysmp.dk"),
+        QStringLiteral("https://github.com/Psykoterapiforeningen/SMaxPlus/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("insanitysmp.dk"));
     aboutData.setDesktopFileName(QStringLiteral("dk.insanitysmp.smaxplus"));
     KAboutData::setApplicationData(aboutData);

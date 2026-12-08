@@ -2,18 +2,18 @@
 <component type="desktop-application">
   <id>dk.insanitysmp.smaxplus</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>GPL-3.0</project_license>
   <name>SMaxPlus</name>
-  <summary>KDE Kirigami mathematical notebook powered by Maxima and Gnuplot</summary>
+  <summary>Mathematical notebook powered by Maxima and Gnuplot</summary>
   <description>
     <p>
-      SMaxPlus is a Kirigami-based mathematical notebook application adhering to the
-      KDE Human Interface Guidelines and styled with KDE Breeze. It pairs persistent
+      SMaxPlus is a Kirigami-based mathematical notebook application. It pairs persistent
       Maxima computer algebra sessions with native 2D mathematical typesetting and
       integrated Gnuplot 2D/3D plotting.
     </p>
   </description>
   <launchable type="desktop-id">dk.insanitysmp.smaxplus.desktop</launchable>
+  <url type="bugtracker">https://github.com/Psykoterapiforeningen/SMaxPlus/issues</url>
   <provides>
     <binary>smaxplus</binary>
   </provides>

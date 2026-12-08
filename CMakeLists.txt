@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(SMaxPlus
-    VERSION 1.0.0
-    DESCRIPTION "KDE Kirigami mathematical notebook powered by Maxima and Gnuplot"
+    VERSION 0.2.1
+    DESCRIPTION "Mathematical notebook powered by Maxima and Gnuplot"
     LANGUAGES CXX
 )
 
