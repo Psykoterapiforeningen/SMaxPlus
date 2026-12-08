@@ -40,6 +40,8 @@ Kirigami.AbstractCard {
     required property bool plotBusy
     required property int plotRevision
     required property bool plotCollapsed
+    required property bool cellCollapsed
+    required property string cellSummary
     required property string boundMathCellId
     required property bool boundAutoUpdate
     required property string boundPlotScript
@@ -102,11 +104,11 @@ Kirigami.AbstractCard {
             spacing: Kirigami.Units.smallSpacing
 
             Controls.ToolButton {
-                icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                icon.name: card.cellCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
-                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
 
             Kirigami.Icon {
@@ -123,7 +125,7 @@ Kirigami.AbstractCard {
 
             Controls.ComboBox {
                 id: modeCombo
-                visible: !card.plotCollapsed
+                visible: !card.cellCollapsed
                 model: card.modeLabels
                 enabled: !card.isBoundToMaxima
                 currentIndex: Math.max(0, card.modeIds.indexOf(card.plotMode))
@@ -134,13 +136,11 @@ Kirigami.AbstractCard {
             }
 
             Controls.Label {
-                visible: card.plotCollapsed
+                visible: card.cellCollapsed
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 color: Kirigami.Theme.disabledTextColor
-                text: card.plotTitle.length > 0
-                      ? card.plotTitle
-                      : (card.plotExpressions.length > 0 ? card.plotExpressions : i18n("Collapsed Plot"))
+                text: card.cellSummary
             }
 
             Controls.BusyIndicator {
@@ -150,7 +150,7 @@ Kirigami.AbstractCard {
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
 
-            Item { Layout.fillWidth: true; visible: !card.plotCollapsed }
+            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
                 icon.name: "media-playback-start"
@@ -195,10 +195,10 @@ Kirigami.AbstractCard {
             }
         }
 
-        // Collapsible plot body
+        // Collapsible plot cell body
         ColumnLayout {
             Layout.fillWidth: true
-            visible: !card.plotCollapsed
+            visible: !card.cellCollapsed
             spacing: Kirigami.Units.smallSpacing
 
         // Maxima-bound status bar (Focus Math Cell + auto-update toggle + Make Independent button)
@@ -477,8 +477,17 @@ Kirigami.AbstractCard {
                 onClicked: card.document.resetPlotView(card.cellRow)
             }
 
-            Item { Layout.fillWidth: true; visible: !card.plotCollapsed }
+            Item { Layout.fillWidth: true }
 
+            Controls.ToolButton {
+                icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                text: card.plotCollapsed ? i18n("Show Plot") : i18n("Hide Plot")
+                display: Controls.AbstractButton.TextBesideIcon
+                font: Kirigami.Theme.smallFont
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot image") : i18n("Collapse plot image")
+                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+            }
             Controls.ToolButton {
                 icon.name: "code-context"
                 checkable: true
@@ -514,10 +523,10 @@ Kirigami.AbstractCard {
             text: card.plotError
         }
 
-        // Rendered Gnuplot SVG Canvas
+        // Rendered Gnuplot SVG Canvas (separately collapsible via plotCollapsed)
         Rectangle {
             Layout.fillWidth: true
-            visible: card.plotSvgPath.length > 0
+            visible: !card.plotCollapsed && card.plotSvgPath.length > 0
             implicitHeight: Math.max(
                 Kirigami.Units.gridUnit * 10,
                 Math.min(
@@ -546,7 +555,7 @@ Kirigami.AbstractCard {
         // Placeholder before first render
         Rectangle {
             Layout.fillWidth: true
-            visible: card.plotSvgPath.length === 0 && card.plotError.length === 0
+            visible: !card.plotCollapsed && card.plotSvgPath.length === 0 && card.plotError.length === 0
             implicitHeight: Kirigami.Units.gridUnit * 6
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.alternateBackgroundColor

@@ -132,6 +132,9 @@ QByteArray NotebookSerializer::toJson(const QString &title, const QVector<Notebo
         obj.insert(QStringLiteral("id"), c.id);
         obj.insert(QStringLiteral("type"), typeToJsonString(c.type));
         obj.insert(QStringLiteral("input"), c.input);
+        if (c.collapsed) {
+            obj.insert(QStringLiteral("collapsed"), true);
+        }
 
         if (c.type == CellType::Math) {
             obj.insert(QStringLiteral("executionCount"), c.executionCount);
@@ -204,6 +207,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
         }
         c.type = typeFromJsonString(obj.value(QStringLiteral("type")).toString());
         c.input = obj.value(QStringLiteral("input")).toString();
+        c.collapsed = obj.value(QStringLiteral("collapsed")).toBool(false);
 
         if (c.type == CellType::Math) {
             c.executionCount = obj.value(QStringLiteral("executionCount")).toInt(0);

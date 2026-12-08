@@ -76,6 +76,9 @@ struct NotebookCell {
 
     // Markdown cell state
     bool editing = false;
+
+    // Whole-cell collapse state (applies to Math, Plot, and Markdown cells)
+    bool collapsed = false;
 };
 
 class CellModel : public QAbstractListModel
@@ -136,6 +139,7 @@ public:
         BoundPlotScriptRole,
         LinkedPlotCellIdRole,
         EditingRole,
+        CollapsedRole,
         SummaryRole,
     };
     Q_ENUM(Roles)
@@ -166,6 +170,7 @@ public:
     Q_INVOKABLE void updateInput(int row, const QString &text);
     Q_INVOKABLE void updateOutputViewMode(int row, const QString &mode);
     Q_INVOKABLE void setEditing(int row, bool editing);
+    Q_INVOKABLE void setCollapsed(int row, bool collapsed);
     Q_INVOKABLE void updatePlotField(int row, const QString &field, const QVariant &value);
 
 Q_SIGNALS:

@@ -21,6 +21,7 @@ private Q_SLOTS:
         md.id = QStringLiteral("c1");
         md.type = CellType::Markdown;
         md.input = QStringLiteral("# Calculus Notes");
+        md.collapsed = true;
         cells.append(md);
 
         NotebookCell math;
@@ -56,6 +57,7 @@ private Q_SLOTS:
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
         QCOMPARE(loaded.title, QStringLiteral("Physics Lab"));
         QCOMPARE(loaded.cells.size(), 3);
+        QCOMPARE(loaded.cells.at(0).collapsed, true);
         QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
         QCOMPARE(loaded.cells.at(2).plot.mode, QStringLiteral("parametric"));
         QCOMPARE(loaded.cells.at(2).plot.title, QStringLiteral("Unit Circle"));

@@ -93,6 +93,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         return boundRow >= 0 ? m_cells.at(boundRow).id : QString();
     }
     case EditingRole: return c.editing;
+    case CollapsedRole: return c.collapsed;
     case SummaryRole: {
         QString s;
         if (c.type == CellType::Plot) {
@@ -141,6 +142,11 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
         if (c.editing == value.toBool()) return false;
         c.editing = value.toBool();
         Q_EMIT dataChanged(index, index, {EditingRole});
+        return true;
+    case CollapsedRole:
+        if (c.collapsed == value.toBool()) return false;
+        c.collapsed = value.toBool();
+        Q_EMIT dataChanged(index, index, {CollapsedRole});
         return true;
     default:
         return false;
@@ -201,6 +207,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {BoundPlotScriptRole, "boundPlotScript"},
         {LinkedPlotCellIdRole, "linkedPlotCellId"},
         {EditingRole, "cellEditing"},
+        {CollapsedRole, "cellCollapsed"},
         {SummaryRole, "cellSummary"},
     };
 }
@@ -405,6 +412,11 @@ void CellModel::updateOutputViewMode(int row, const QString &mode)
 void CellModel::setEditing(int row, bool editing)
 {
     setData(index(row), editing, EditingRole);
+}
+
+void CellModel::setCollapsed(int row, bool collapsed)
+{
+    setData(index(row), collapsed, CollapsedRole);
 }
 
 void CellModel::updatePlotField(int row, const QString &field, const QVariant &value)

@@ -309,6 +309,8 @@ Kirigami.ScrollablePage {
             required property string boundPlotScript
             required property string linkedPlotCellId
             required property bool cellEditing
+            required property bool cellCollapsed
+            required property string cellSummary
 
             function focusCellEditor() {
                 if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
@@ -357,6 +359,8 @@ Kirigami.ScrollablePage {
                     plotHeight: cellWrapper.plotHeight
                     plotStyle: cellWrapper.plotStyle
                     plotCollapsed: cellWrapper.plotCollapsed
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
                     isActive: page.activeCellRow === cellWrapper.index
                     onFocusedEditorChanged: (editorItem) => {
                         page.activeCellRow = cellWrapper.index
@@ -408,6 +412,8 @@ Kirigami.ScrollablePage {
                     plotBusy: cellWrapper.plotBusy
                     plotRevision: cellWrapper.plotRevision
                     plotCollapsed: cellWrapper.plotCollapsed
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
                     boundMathCellId: cellWrapper.boundMathCellId
                     boundAutoUpdate: cellWrapper.boundAutoUpdate
                     boundPlotScript: cellWrapper.boundPlotScript
@@ -431,6 +437,8 @@ Kirigami.ScrollablePage {
                     cellRow: cellWrapper.index
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
                     isActive: page.activeCellRow === cellWrapper.index
                     onActivated: page.activeCellRow = cellWrapper.index
                 }

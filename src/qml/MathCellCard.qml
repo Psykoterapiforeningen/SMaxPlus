@@ -28,6 +28,8 @@ Kirigami.AbstractCard {
     required property int plotHeight
     required property string plotStyle
     required property bool plotCollapsed
+    required property bool cellCollapsed
+    required property string cellSummary
     property bool isActive: false
 
     readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
@@ -234,6 +236,14 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
+            Controls.ToolButton {
+                icon.name: card.cellCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
+            }
+
             Controls.Label {
                 text: card.executionCount > 0 ? ("[%i" + card.executionCount + "]") : "[  ]"
                 font.family: Kirigami.Theme.fixedWidthFont.family
@@ -247,6 +257,15 @@ Kirigami.AbstractCard {
                 color: Kirigami.Theme.disabledTextColor
             }
 
+            Controls.Label {
+                visible: card.cellCollapsed
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.family: Kirigami.Theme.fixedWidthFont.family
+                color: Kirigami.Theme.disabledTextColor
+                text: card.cellSummary
+            }
+
             Controls.BusyIndicator {
                 visible: card.cellBusy
                 running: card.cellBusy
@@ -254,7 +273,7 @@ Kirigami.AbstractCard {
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
 
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
                 icon.name: "media-playback-start"
@@ -300,6 +319,12 @@ Kirigami.AbstractCard {
                 onClicked: card.document.removeCell(card.cellRow)
             }
         }
+
+        // Collapsible Math cell body
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !card.cellCollapsed
+            spacing: Kirigami.Units.smallSpacing
 
         // Syntax-highlighted Maxima input editor
         Rectangle {
@@ -988,6 +1013,7 @@ Kirigami.AbstractCard {
                             : ""
                 }
             }
+        }
         }
     }
 }

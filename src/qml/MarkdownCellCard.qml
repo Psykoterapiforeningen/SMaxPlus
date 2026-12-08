@@ -12,6 +12,8 @@ Kirigami.AbstractCard {
     required property int cellRow
     required property string cellInput
     required property bool cellEditing
+    required property bool cellCollapsed
+    required property string cellSummary
     property bool isActive: false
 
     signal activated()
@@ -31,6 +33,14 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
+            Controls.ToolButton {
+                icon.name: card.cellCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
+            }
+
             Kirigami.Icon {
                 source: "document-edit"
                 implicitWidth: Kirigami.Units.iconSizes.small
@@ -43,9 +53,18 @@ Kirigami.AbstractCard {
                 color: Kirigami.Theme.disabledTextColor
             }
 
-            Item { Layout.fillWidth: true }
+            Controls.Label {
+                visible: card.cellCollapsed
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: Kirigami.Theme.disabledTextColor
+                text: card.cellSummary
+            }
+
+            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
+                visible: !card.cellCollapsed
                 icon.name: card.cellEditing ? "view-preview" : "document-edit"
                 text: card.cellEditing ? i18n("Done") : i18n("Edit")
                 display: Controls.AbstractButton.TextBesideIcon
@@ -79,7 +98,7 @@ Kirigami.AbstractCard {
         // Rendered Markdown view
         Controls.Label {
             Layout.fillWidth: true
-            visible: !card.cellEditing
+            visible: !card.cellCollapsed && !card.cellEditing
             textFormat: Text.MarkdownText
             text: card.cellInput
             wrapMode: Text.WordWrap
@@ -97,7 +116,7 @@ Kirigami.AbstractCard {
         // Markdown editor
         Rectangle {
             Layout.fillWidth: true
-            visible: card.cellEditing
+            visible: !card.cellCollapsed && card.cellEditing
             implicitHeight: Math.max(Kirigami.Units.gridUnit * 4, mdEditor.implicitHeight + Kirigami.Units.smallSpacing)
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.alternateBackgroundColor
