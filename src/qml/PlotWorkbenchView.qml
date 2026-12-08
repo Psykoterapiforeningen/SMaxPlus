@@ -10,6 +10,7 @@ Controls.ScrollView {
     property NotebookDocument document: null
     property string cellId: ""
     property int refreshTick: 0
+    property bool scriptExpanded: false
 
     signal requestExportPlot(int row, string format)
 
@@ -221,22 +222,43 @@ Controls.ScrollView {
                 }
             }
 
-            Kirigami.Heading {
-                level: 5
-                text: i18n("Gnuplot Script")
+            Controls.ToolButton {
+                Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
+                flat: true
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: root.scriptExpanded
+                                       ? i18n("Collapse Gnuplot script")
+                                       : i18n("Expand Gnuplot script")
+                Accessible.name: i18n("Gnuplot Script")
+                onClicked: root.scriptExpanded = !root.scriptExpanded
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Kirigami.Icon {
+                        source: root.scriptExpanded ? "go-down" : "go-next"
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: Kirigami.Units.iconSizes.small
+                    }
+                    Kirigami.Heading {
+                        Layout.fillWidth: true
+                        level: 5
+                        text: i18n("Gnuplot Script")
+                    }
+                }
             }
 
             Controls.TextArea {
                 Layout.fillWidth: true
                 Layout.minimumHeight: Kirigami.Units.gridUnit * 6
+                visible: root.scriptExpanded
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
                 font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
                 text: {
-                    if (!root.targetCell) return ""
+                    if (!root.scriptExpanded || !root.targetCell) return ""
                     return root.targetCell.cellType === 1
                            ? (root.targetCell.plotGeneratedScript || root.targetCell.plotRawScript || "")
                            : (root.targetCell.capturedPlotScript || "")

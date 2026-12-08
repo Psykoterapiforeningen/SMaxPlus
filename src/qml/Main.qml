@@ -572,6 +572,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 Controls.ToolButton {
+                    id: newNotebookBtn
                     icon.name: "tab-new"
                     display: Controls.AbstractButton.IconOnly
                     Controls.ToolTip.visible: hovered
@@ -585,16 +586,41 @@ Kirigami.ApplicationWindow {
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
 
-                Controls.Label {
+                Item {
+                    id: maximaStatusIndicator
                     visible: Workspace.currentDocument !== null
-                    text: Workspace.currentDocument ? ("Maxima: " + Workspace.currentDocument.sessionStatus) : ""
-                    font: Kirigami.Theme.smallFont
-                    color: {
-                        if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
-                        if (Workspace.currentDocument && Workspace.currentDocument.maximaBusy) return Kirigami.Theme.highlightColor
-                        return Kirigami.Theme.disabledTextColor
+                    implicitWidth: newNotebookBtn.implicitWidth
+                    implicitHeight: newNotebookBtn.implicitHeight
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Kirigami.Units.iconSizes.small
+                        height: Kirigami.Units.iconSizes.small
+                        radius: width / 2
+                        color: {
+                            if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
+                            if (!Workspace.currentDocument) return Kirigami.Theme.disabledTextColor
+                            const st = Workspace.currentDocument.sessionStatus
+                            if (st === "Maxima crashed" || st === "Failed to start Maxima" || st === "Maxima not found") {
+                                return Kirigami.Theme.negativeTextColor
+                            }
+                            if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
+                            if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
+                            return Kirigami.Theme.disabledTextColor
+                        }
                     }
-                    Layout.rightMargin: Kirigami.Units.smallSpacing
+
+                    MouseArea {
+                        id: maximaStatusHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                    }
+
+                    Controls.ToolTip.visible: maximaStatusHover.containsMouse
+                    Controls.ToolTip.text: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
                 }
             }
         }

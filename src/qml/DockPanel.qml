@@ -64,7 +64,7 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        // Panel header with draggable tabs + Move-to-other-panel + Hide-panel controls
+        // Panel header with draggable tabs + Hide-panel control
         Controls.ToolBar {
             id: panelHeader
             Layout.fillWidth: true
@@ -105,12 +105,10 @@ Rectangle {
                                     checked: tabDelegate.isCurrent
                                     checkable: true
                                     display: Controls.AbstractButton.TextBesideIcon
-                                    font: Kirigami.Theme.smallFont
+                                    font: Kirigami.Theme.defaultFont
+                                    implicitHeight: hidePanelBtn.implicitHeight
                                     opacity: dragArea.dragging ? 0.45 : 1.0
                                     onClicked: panel.viewActivated(tabDelegate.modelData)
-
-                                    Controls.ToolTip.visible: hovered && !dragArea.dragging
-                                    Controls.ToolTip.text: i18n("Click to view • Drag to reorder or move between panels • Right-click for options")
 
                                     // Breeze active tab bottom accent indicator
                                     Rectangle {
@@ -255,20 +253,9 @@ Rectangle {
                     }
                 }
 
-                // Quick 1-click button to move active tab to the opposite panel
-                Controls.ToolButton {
-                    visible: panel.activeViewId.length > 0
-                    icon.name: panel.panelSide === "left" ? "go-next" : "go-previous"
-                    display: Controls.AbstractButton.IconOnly
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: panel.panelSide === "left"
-                                           ? i18n("Move active tab to Right Panel")
-                                           : i18n("Move active tab to Left Panel")
-                    onClicked: panel.moveViewRequested(panel.activeViewId, panel.oppositeSide, -1)
-                }
-
                 // Hide this panel button
                 Controls.ToolButton {
+                    id: hidePanelBtn
                     icon.name: panel.panelSide === "left" ? "sidebar-collapse-left" : "sidebar-collapse-right"
                     display: Controls.AbstractButton.IconOnly
                     Controls.ToolTip.visible: hovered
