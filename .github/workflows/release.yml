@@ -76,6 +76,7 @@ jobs:
             libkf6syntaxhighlighting-dev \
             libkirigami-dev \
             maxima \
+            maxima-doc \
             maxima-share \
             ninja-build \
             pkg-config \

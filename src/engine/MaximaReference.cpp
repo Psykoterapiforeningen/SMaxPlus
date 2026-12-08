@@ -271,7 +271,8 @@ QString MaximaReference::cleanDescribeOutput(const QString &rawStdout, const QSt
 
     const QString joined = lines.join(QLatin1Char('\n'));
     if (joined.trimmed().isEmpty()
-        || joined.contains(QStringLiteral("No exact match found for topic"), Qt::CaseInsensitive)) {
+        || joined.contains(QStringLiteral("No exact match found for topic"), Qt::CaseInsensitive)
+        || joined.contains(QStringLiteral("unable to find documentation"), Qt::CaseInsensitive)) {
         return {};
     }
     Q_UNUSED(topic);
@@ -1278,7 +1279,7 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     });
 
     const QString escaped = MaximaSession::escapeForMaximaString(trimmed);
-    const QString stdinScript = QStringLiteral("describe(\"%1\", exact);\nall\nquit()$\n").arg(escaped);
+    const QString stdinScript = QStringLiteral("describe(\"%1\", exact)$\nall\n$\nquit()$\n").arg(escaped);
     connect(proc, &QProcess::started, this, [proc, stdinScript]() {
         proc->write(stdinScript.toUtf8());
         proc->closeWriteChannel();
