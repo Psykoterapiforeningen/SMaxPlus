@@ -131,6 +131,14 @@ jobs:
           chmod 700 "$XDG_RUNTIME_DIR"
           ctest --test-dir build-release --output-on-failure
 
+      - name: Verify no ELF COPY relocations
+        run: |
+          if readelf -r ./build-release/smaxplus | grep -q 'R_.*_COPY'; then
+            echo "Error: Release binary contains COPY relocations (incompatible with Qt6 built with GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS):"
+            readelf -r ./build-release/smaxplus | grep 'R_.*_COPY'
+            exit 1
+          fi
+
       - name: Offscreen QML startup smoke test
         run: |
           mkdir -p "$XDG_RUNTIME_DIR"

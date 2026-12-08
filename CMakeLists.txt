@@ -10,6 +10,24 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Avoid emitting R_*_COPY relocations on Linux so binaries built on distros
+# without Qt's no-direct-extern-access (e.g. Ubuntu) still run on distros whose
+# Qt6 libraries require GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS (e.g. Arch).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(CheckCXXCompilerFlag)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        check_cxx_compiler_flag("-mno-direct-extern-access" SMAX_HAS_NO_DIRECT_EXTERN_ACCESS)
+        if(SMAX_HAS_NO_DIRECT_EXTERN_ACCESS)
+            add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-mno-direct-extern-access>)
+        endif()
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        check_cxx_compiler_flag("-fno-direct-access-external-data" SMAX_HAS_NO_DIRECT_ACCESS_EXTERNAL_DATA)
+        if(SMAX_HAS_NO_DIRECT_ACCESS_EXTERNAL_DATA)
+            add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-direct-access-external-data>)
+        endif()
+    endif()
+endif()
+
 include(GNUInstallDirs)
 include(CTest)
 
