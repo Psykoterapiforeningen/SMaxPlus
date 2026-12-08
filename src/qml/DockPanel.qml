@@ -15,7 +15,7 @@ Rectangle {
     property Item dragLayer: null
 
     signal viewActivated(string viewId)
-    signal moveViewRequested(string viewId, string targetSide)
+    signal moveViewRequested(string viewId, string targetSide, int targetIndex)
     signal hideViewRequested(string viewId)
     signal hidePanelRequested()
     signal tabDragStarted(string viewId, string sourceSide)
@@ -66,6 +66,7 @@ Rectangle {
 
         // Panel header with draggable tabs + Move-to-other-panel + Hide-panel controls
         Controls.ToolBar {
+            id: panelHeader
             Layout.fillWidth: true
             padding: Kirigami.Units.smallSpacing / 2
 
@@ -86,6 +87,7 @@ Rectangle {
                         spacing: 2
 
                         Repeater {
+                            id: tabRepeater
                             model: panel.viewIds
                             delegate: Item {
                                 id: tabDelegate
@@ -104,10 +106,11 @@ Rectangle {
                                     checkable: true
                                     display: Controls.AbstractButton.TextBesideIcon
                                     font: Kirigami.Theme.smallFont
+                                    opacity: dragArea.dragging ? 0.45 : 1.0
                                     onClicked: panel.viewActivated(tabDelegate.modelData)
 
                                     Controls.ToolTip.visible: hovered && !dragArea.dragging
-                                    Controls.ToolTip.text: i18n("Click to view • Drag or right-click to move between panels")
+                                    Controls.ToolTip.text: i18n("Click to view • Drag to reorder or move between panels • Right-click for options")
 
                                     // Breeze active tab bottom accent indicator
                                     Rectangle {
@@ -120,7 +123,7 @@ Rectangle {
                                     }
                                 }
 
-                                // Drag & context-menu overlay for moving tabs between panels
+                                // Drag & context-menu overlay for reordering and moving tabs between panels
                                 MouseArea {
                                     id: dragArea
                                     anchors.fill: parent
@@ -128,6 +131,13 @@ Rectangle {
                                     property point pressPos: Qt.point(0, 0)
                                     property bool dragging: false
                                     property Item dragProxy: null
+
+                                    Component.onDestruction: {
+                                        if (dragProxy) {
+                                            dragProxy.destroy()
+                                            dragProxy = null
+                                        }
+                                    }
 
                                     onPressed: (mouse) => {
                                         if (mouse.button === Qt.RightButton) {
@@ -167,11 +177,15 @@ Rectangle {
                                     onReleased: (mouse) => {
                                         if (mouse.button !== Qt.LeftButton) return
                                         if (dragging && dragProxy) {
-                                            dragProxy.Drag.drop()
-                                            dragProxy.destroy()
+                                            // Capture locals before Drag.drop() because reordering/moving
+                                            // updates panel.viewIds and destroys this delegate synchronously.
+                                            const proxy = dragProxy
+                                            const hostPanel = panel
                                             dragProxy = null
                                             dragging = false
-                                            panel.tabDragEnded()
+                                            proxy.Drag.drop()
+                                            proxy.destroy()
+                                            hostPanel.tabDragEnded()
                                         } else {
                                             panel.viewActivated(tabDelegate.modelData)
                                         }
@@ -192,11 +206,29 @@ Rectangle {
                                 Controls.Menu {
                                     id: tabContextMenu
                                     Controls.MenuItem {
+                                        text: i18n("Move Tab Left")
+                                        icon.name: "go-previous"
+                                        visible: panel.viewIds.length > 1
+                                        enabled: tabDelegate.index > 0
+                                        onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.panelSide, tabDelegate.index - 1)
+                                    }
+                                    Controls.MenuItem {
+                                        text: i18n("Move Tab Right")
+                                        icon.name: "go-next"
+                                        visible: panel.viewIds.length > 1
+                                        enabled: tabDelegate.index + 1 < panel.viewIds.length
+                                        onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.panelSide, tabDelegate.index + 1)
+                                    }
+                                    Controls.MenuSeparator {
+                                        visible: panel.viewIds.length > 1
+                                        height: visible ? implicitHeight : 0
+                                    }
+                                    Controls.MenuItem {
                                         text: panel.panelSide === "left"
                                               ? i18n("Move to Right Panel")
                                               : i18n("Move to Left Panel")
                                         icon.name: panel.panelSide === "left" ? "go-next" : "go-previous"
-                                        onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.oppositeSide)
+                                        onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.oppositeSide, -1)
                                     }
                                     Controls.MenuItem {
                                         text: i18n("Hide %1", panel.viewTitle(tabDelegate.modelData))
@@ -206,6 +238,20 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+
+                    // Visual drop insertion indicator for reordering / docking tabs
+                    Rectangle {
+                        id: tabDropIndicator
+                        visible: tabStripDropArea.hasValidDropTarget
+                        y: 2
+                        height: Math.max(0, tabFlick.height - 4)
+                        width: 3
+                        radius: 1.5
+                        color: Kirigami.Theme.highlightColor
+                        z: 20
+                        x: Math.max(0, Math.min(tabFlick.width - width,
+                            tabStripRow.mapToItem(tabFlick, tabStripDropArea.dropIndicatorRowX, 0).x - 1))
                     }
                 }
 
@@ -218,7 +264,7 @@ Rectangle {
                     Controls.ToolTip.text: panel.panelSide === "left"
                                            ? i18n("Move active tab to Right Panel")
                                            : i18n("Move active tab to Left Panel")
-                    onClicked: panel.moveViewRequested(panel.activeViewId, panel.oppositeSide)
+                    onClicked: panel.moveViewRequested(panel.activeViewId, panel.oppositeSide, -1)
                 }
 
                 // Hide this panel button
@@ -250,10 +296,100 @@ Rectangle {
         }
     }
 
-    // Drop target to accept tabs dragged from the opposite panel
+    // Drop target over header tab strip for both same-panel reordering and positional cross-panel docking
+    DropArea {
+        id: tabStripDropArea
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: panelHeader.height
+        keys: ["smax-dock-tab"]
+        z: 15
+
+        property int dropTargetIndex: -1
+        property real dropIndicatorRowX: 0
+        readonly property bool hasValidDropTarget: containsDrag && dropTargetIndex >= 0
+
+        function updateDropTarget(dragEvent) {
+            if (!dragEvent || !dragEvent.source || !dragEvent.source.viewId) {
+                dropTargetIndex = -1
+                return
+            }
+            const count = tabRepeater.count
+            const rx = tabStripDropArea.mapToItem(tabStripRow, dragEvent.x, 0).x
+            const sameSide = (dragEvent.source.sourceSide === panel.panelSide)
+
+            if (sameSide) {
+                if (count <= 1) {
+                    dropTargetIndex = -1
+                    return
+                }
+                const srcIdx = panel.viewIds.indexOf(dragEvent.source.viewId)
+                if (srcIdx < 0) {
+                    dropTargetIndex = -1
+                    return
+                }
+                let hoverIdx = count - 1
+                for (let i = 0; i < count; ++i) {
+                    const item = tabRepeater.itemAt(i)
+                    if (!item) continue
+                    if (rx <= item.x + item.width + tabStripRow.spacing * 0.5) {
+                        hoverIdx = i
+                        break
+                    }
+                }
+                if (hoverIdx === srcIdx) {
+                    dropTargetIndex = -1
+                    return
+                }
+                const targetItem = tabRepeater.itemAt(hoverIdx)
+                dropTargetIndex = hoverIdx
+                if (targetItem) {
+                    dropIndicatorRowX = (hoverIdx > srcIdx)
+                                        ? (targetItem.x + targetItem.width)
+                                        : targetItem.x
+                }
+            } else {
+                let slot = count
+                for (let i = 0; i < count; ++i) {
+                    const item = tabRepeater.itemAt(i)
+                    if (!item) continue
+                    if (rx < item.x + item.width * 0.5) {
+                        slot = i
+                        break
+                    }
+                }
+                dropTargetIndex = slot
+                if (slot < count && tabRepeater.itemAt(slot)) {
+                    dropIndicatorRowX = tabRepeater.itemAt(slot).x
+                } else {
+                    dropIndicatorRowX = tabStripRow.width
+                }
+            }
+        }
+
+        onEntered: (drag) => updateDropTarget(drag)
+        onPositionChanged: (drag) => updateDropTarget(drag)
+        onExited: dropTargetIndex = -1
+
+        onDropped: (drop) => {
+            updateDropTarget(drop)
+            if (drop.source && drop.source.viewId && dropTargetIndex >= 0) {
+                const idx = dropTargetIndex
+                dropTargetIndex = -1
+                panel.moveViewRequested(drop.source.viewId, panel.panelSide, idx)
+                drop.accept(Qt.MoveAction)
+            } else {
+                dropTargetIndex = -1
+            }
+        }
+    }
+
+    // Drop target on panel body to accept tabs dragged from the opposite panel
     DropArea {
         id: panelDropArea
         anchors.fill: parent
+        anchors.topMargin: panelHeader.height
         keys: ["smax-dock-tab"]
         z: 10
 
@@ -261,7 +397,7 @@ Rectangle {
 
         onDropped: (drop) => {
             if (drop.source && drop.source.viewId && drop.source.sourceSide !== panel.panelSide) {
-                panel.moveViewRequested(drop.source.viewId, panel.panelSide)
+                panel.moveViewRequested(drop.source.viewId, panel.panelSide, -1)
                 drop.accept(Qt.MoveAction)
             }
         }

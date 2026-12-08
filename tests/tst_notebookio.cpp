@@ -84,12 +84,32 @@ private Q_SLOTS:
         QVERIFY(settings.isViewShown(QStringLiteral("palette")));
         QVERIFY(settings.isViewShown(QStringLiteral("plot")));
 
-        // Move "plot" tab from right panel to left panel
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("left"));
+        // Reorder tabs within the same left panel
+        settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("outline"), QStringLiteral("palette")}));
+        QCOMPARE(settings.activeLeftView(), QStringLiteral("palette"));
+
+        settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 0);
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
+
+        // Reorder tabs within the right panel while "reference" is hidden
+        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 1);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("symbols"), QStringLiteral("plot")}));
+        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 0);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
+
+        // Move "plot" tab from right panel to left panel at visible index 1 (between palette and outline)
+        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("left"), 1);
         QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("left"));
-        QVERIFY(settings.visibleLeftPanelViews().contains(QStringLiteral("plot")));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("plot"), QStringLiteral("outline")}));
         QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("plot")));
         QCOMPARE(settings.activeLeftView(), QStringLiteral("plot"));
+
+        // Reorder a 3-tab panel: move first to last and last to middle
+        settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 2);
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("outline"), QStringLiteral("palette")}));
+        settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("palette"), QStringLiteral("outline")}));
 
         // Toggle "symbols" off -> right panel becomes empty and auto-hides
         settings.toggleView(QStringLiteral("symbols"));

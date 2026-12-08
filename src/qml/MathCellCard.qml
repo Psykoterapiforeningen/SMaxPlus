@@ -28,6 +28,10 @@ Kirigami.AbstractCard {
     signal focusedEditorChanged(var editorItem)
     signal requestExportPlot(int row, string format)
 
+    function focusPrimaryEditor() {
+        mathEditor.forceActiveFocus()
+    }
+
     property var ghostData: ({ available: false })
     property bool ghostDismissed: false
     property var completionItems: []

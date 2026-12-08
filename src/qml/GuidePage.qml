@@ -66,10 +66,11 @@ Kirigami.ScrollablePage {
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Move any tool view (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) between the Left and Right panels by **dragging its tab**, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Reorder tool views (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
+                    "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` — Insert Math cell / Gnuplot cell / Markdown note\n" +
                     "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +
                     "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +
                     "- `Esc` — Dismiss completion or interrupt running Maxima evaluation\n" +

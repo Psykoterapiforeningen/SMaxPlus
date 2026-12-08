@@ -16,6 +16,12 @@ Kirigami.AbstractCard {
 
     signal activated()
 
+    function focusPrimaryEditor() {
+        if (card.cellEditing) {
+            mdEditor.forceActiveFocus()
+        }
+    }
+
     showClickFeedback: false
 
     contentItem: ColumnLayout {
@@ -108,6 +114,8 @@ Kirigami.AbstractCard {
                 font.pointSize: AppSettings.editorFontSize
                 background: null
                 padding: Kirigami.Units.smallSpacing
+
+                onActiveFocusChanged: if (activeFocus) card.activated()
 
                 onTextChanged: {
                     if (text !== card.cellInput && card.document) {

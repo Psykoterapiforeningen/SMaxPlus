@@ -8,8 +8,15 @@ Kirigami.ScrollablePage {
     id: page
 
     property NotebookDocument document: null
-    property int activeCellRow: 0
+    property int activeCellRow: -1
     property var activeEditorItem: null
+    property string pendingFocusCellId: ""
+
+    onDocumentChanged: {
+        activeCellRow = -1
+        activeEditorItem = null
+        pendingFocusCellId = ""
+    }
 
     signal requestSave()
     signal requestOpen()
@@ -20,6 +27,50 @@ Kirigami.ScrollablePage {
 
     title: document ? document.title : i18n("Notebook")
     padding: Kirigami.Units.largeSpacing
+
+    function insertCellOfType(cellType, appendToEnd) {
+        if (!document) return ""
+        const count = document.cells.count
+        const insertRow = (!appendToEnd && activeCellRow >= 0 && activeCellRow < count)
+                          ? (activeCellRow + 1)
+                          : count
+        let newId = ""
+        if (cellType === "math") {
+            newId = document.addMathCell(insertRow)
+        } else if (cellType === "plot") {
+            newId = document.addPlotCell(insertRow)
+            Workspace.setInspectorCellId(newId)
+        } else if (cellType === "markdown") {
+            newId = document.addMarkdownCell(insertRow)
+        }
+        if (newId.length === 0) return ""
+
+        pendingFocusCellId = newId
+        activeCellRow = insertRow
+        Qt.callLater(function() {
+            if (insertRow >= 0 && insertRow < cellListView.count) {
+                cellListView.positionViewAtIndex(insertRow, ListView.Contain)
+                const delegateItem = cellListView.itemAtIndex(insertRow)
+                if (delegateItem && page.pendingFocusCellId === newId) {
+                    page.pendingFocusCellId = ""
+                    delegateItem.focusCellEditor()
+                }
+            }
+        })
+        return newId
+    }
+
+    function insertMathCell(appendToEnd) {
+        return insertCellOfType("math", Boolean(appendToEnd))
+    }
+
+    function insertPlotCell(appendToEnd) {
+        return insertCellOfType("plot", Boolean(appendToEnd))
+    }
+
+    function insertMarkdownCell(appendToEnd) {
+        return insertCellOfType("markdown", Boolean(appendToEnd))
+    }
 
     function insertIntoActiveCell(snippet) {
         if (activeEditorItem && activeEditorItem.insert) {
@@ -75,29 +126,22 @@ Kirigami.ScrollablePage {
             text: i18n("+ Math")
             icon.name: "accessories-calculator"
             enabled: page.document !== null
-            onTriggered: {
-                page.document.addMathCell()
-                cellListView.positionViewAtEnd()
-            }
+            tooltip: i18n("Insert Math cell (Ctrl+Shift+M)")
+            onTriggered: page.insertMathCell(false)
         },
         Kirigami.Action {
             text: i18n("+ Plot")
             icon.name: "office-chart-line"
             enabled: page.document !== null
-            onTriggered: {
-                const newId = page.document.addPlotCell()
-                Workspace.setInspectorCellId(newId)
-                cellListView.positionViewAtEnd()
-            }
+            tooltip: i18n("Insert Gnuplot cell (Ctrl+Shift+G)")
+            onTriggered: page.insertPlotCell(false)
         },
         Kirigami.Action {
             text: i18n("+ Note")
             icon.name: "document-edit"
             enabled: page.document !== null
-            onTriggered: {
-                page.document.addMarkdownCell()
-                cellListView.positionViewAtEnd()
-            }
+            tooltip: i18n("Insert Markdown note (Ctrl+Shift+N)")
+            onTriggered: page.insertMarkdownCell(false)
         },
         Kirigami.Action {
             text: i18n("Export")
@@ -209,7 +253,7 @@ Kirigami.ScrollablePage {
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
                 icon.name: "list-add"
-                onTriggered: if (page.document) page.document.addMathCell()
+                onTriggered: page.insertMathCell(true)
             }
         }
 
@@ -256,6 +300,12 @@ Kirigami.ScrollablePage {
             required property int plotRevision
             required property bool cellEditing
 
+            function focusCellEditor() {
+                if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
+                    cellLoader.item.focusPrimaryEditor()
+                }
+            }
+
             width: cellListView.width
             implicitHeight: cellLoader.implicitHeight
 
@@ -266,6 +316,12 @@ Kirigami.ScrollablePage {
                 sourceComponent: cellWrapper.cellType === 0
                     ? mathCellComponent
                     : (cellWrapper.cellType === 1 ? plotCellComponent : markdownCellComponent)
+                onLoaded: {
+                    if (page.pendingFocusCellId.length > 0 && cellWrapper.cellId === page.pendingFocusCellId) {
+                        page.pendingFocusCellId = ""
+                        cellWrapper.focusCellEditor()
+                    }
+                }
             }
 
             Component {
@@ -358,22 +414,23 @@ Kirigami.ScrollablePage {
                 Controls.Button {
                     text: i18n("Add Math Cell")
                     icon.name: "accessories-calculator"
-                    onClicked: if (page.document) page.document.addMathCell()
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add Math cell (Ctrl+Shift+M)")
+                    onClicked: page.insertMathCell(true)
                 }
                 Controls.Button {
                     text: i18n("Add Gnuplot Cell")
                     icon.name: "office-chart-line"
-                    onClicked: {
-                        if (page.document) {
-                            const id = page.document.addPlotCell()
-                            Workspace.setInspectorCellId(id)
-                        }
-                    }
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add Gnuplot cell (Ctrl+Shift+G)")
+                    onClicked: page.insertPlotCell(true)
                 }
                 Controls.Button {
                     text: i18n("Add Markdown Note")
                     icon.name: "document-edit"
-                    onClicked: if (page.document) page.document.addMarkdownCell()
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add Markdown note (Ctrl+Shift+N)")
+                    onClicked: page.insertMarkdownCell(true)
                 }
             }
         }

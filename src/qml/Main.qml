@@ -264,23 +264,23 @@ Kirigami.ApplicationWindow {
                         Controls.Action {
                             text: i18n("Insert &Math Cell")
                             icon.name: "accessories-calculator"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: Workspace.currentDocument.addMathCell()
+                            shortcut: "Ctrl+Shift+M"
+                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            onTriggered: if (notebookPage) notebookPage.insertMathCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &Gnuplot Cell")
                             icon.name: "office-chart-line"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: {
-                                const id = Workspace.currentDocument.addPlotCell()
-                                Workspace.setInspectorCellId(id)
-                            }
+                            shortcut: "Ctrl+Shift+G"
+                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            onTriggered: if (notebookPage) notebookPage.insertPlotCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert Markdown &Note")
                             icon.name: "document-edit"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: Workspace.currentDocument.addMarkdownCell()
+                            shortcut: "Ctrl+Shift+N"
+                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            onTriggered: if (notebookPage) notebookPage.insertMarkdownCell(false)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
@@ -351,7 +351,7 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("plot")
                         }
                         Controls.Action {
-                            text: i18n("Variables && &Symbols")
+                            text: i18n("Variables & &Symbols")
                             icon.name: "code-variable"
                             checkable: true
                             checked: root.isViewCurrentlyShown("symbols")
@@ -656,7 +656,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
-                onMoveViewRequested: (viewId, targetSide) => AppSettings.moveViewToPanel(viewId, targetSide)
+                onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
                 onHideViewRequested: (viewId) => AppSettings.toggleView(viewId)
                 onHidePanelRequested: AppSettings.leftPanelVisible = false
                 onTabDragStarted: (viewId, src) => {
@@ -710,7 +710,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 onViewActivated: (viewId) => AppSettings.activeRightView = viewId
-                onMoveViewRequested: (viewId, targetSide) => AppSettings.moveViewToPanel(viewId, targetSide)
+                onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
                 onHideViewRequested: (viewId) => AppSettings.toggleView(viewId)
                 onHidePanelRequested: AppSettings.rightPanelVisible = false
                 onTabDragStarted: (viewId, src) => {
