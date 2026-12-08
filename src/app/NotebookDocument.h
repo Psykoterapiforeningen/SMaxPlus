@@ -1,0 +1,110 @@
+#pragma once
+
+#include "AppSettings.h"
+#include "CellModel.h"
+#include "engine/GnuplotEngine.h"
+#include "engine/MaximaSession.h"
+
+#include <QColor>
+#include <QObject>
+#include <QString>
+#include <QTemporaryDir>
+#include <QVariantList>
+
+class NotebookDocument : public QObject
+{
+    Q_OBJECT
+
+    Q_PROPERTY(QString id READ id CONSTANT)
+    Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
+    Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
+    Q_PROPERTY(CellModel *cells READ cellModel CONSTANT)
+    Q_PROPERTY(bool maximaRunning READ maximaRunning NOTIFY sessionStateChanged)
+    Q_PROPERTY(bool maximaBusy READ maximaBusy NOTIFY sessionStateChanged)
+    Q_PROPERTY(QString sessionStatus READ sessionStatus NOTIFY sessionStateChanged)
+    Q_PROPERTY(QVariantList variables READ variables NOTIFY symbolsChanged)
+    Q_PROPERTY(QVariantList functions READ functions NOTIFY symbolsChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+
+public:
+    explicit NotebookDocument(AppSettings *settings, QObject *parent = nullptr);
+    ~NotebookDocument() override;
+
+    QString id() const;
+    QString title() const;
+    void setTitle(const QString &title);
+
+    QString filePath() const;
+    void setFilePath(const QString &path);
+
+    bool isDirty() const;
+    void setDirty(bool dirty);
+
+    CellModel *cellModel();
+    const CellModel *cellModel() const;
+
+    bool maximaRunning() const;
+    bool maximaBusy() const;
+    QString sessionStatus() const;
+    QVariantList variables() const;
+    QVariantList functions() const;
+    QString lastError() const;
+
+    void applyTheme(const GnuplotTheme &theme);
+    void syncToolPaths();
+
+    Q_INVOKABLE QString addMathCell(int insertRow = -1);
+    Q_INVOKABLE QString addPlotCell(int insertRow = -1);
+    Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
+    Q_INVOKABLE void removeCell(int row);
+    Q_INVOKABLE void moveCellUp(int row);
+    Q_INVOKABLE void moveCellDown(int row);
+
+    Q_INVOKABLE void evaluateCell(int row);
+    Q_INVOKABLE void evaluateAll();
+    Q_INVOKABLE void renderPlotCell(int row);
+    Q_INVOKABLE void renderPlotCellById(const QString &cellId);
+    Q_INVOKABLE void zoomPlotCell(int row, double factor);
+    Q_INVOKABLE void panPlotCell(int row, double dxFraction, double dyFraction);
+    Q_INVOKABLE void resetPlotView(int row);
+    Q_INVOKABLE void rotatePlot3D(int row, double dRotX, double dRotZ);
+    Q_INVOKABLE bool exportPlotImage(int row, const QString &filePath, const QString &format);
+
+    Q_INVOKABLE void interruptMaxima();
+    Q_INVOKABLE void restartMaxima();
+    Q_INVOKABLE void clearOutputs();
+    Q_INVOKABLE void clearLastError();
+
+Q_SIGNALS:
+    void titleChanged();
+    void filePathChanged();
+    void dirtyChanged();
+    void sessionStateChanged();
+    void symbolsChanged();
+    void lastErrorChanged();
+    void plotUpdated(const QString &cellId);
+
+private:
+    void handleMaximaStarted(const QString &cellId);
+    void handleMaximaFinished(const MaximaEvalResult &result);
+    void handleGnuplotFinished(const QString &requestId,
+                               const QString &outputPath,
+                               const QString &script,
+                               const QString &errorMessage);
+    void setLastError(const QString &err);
+
+    AppSettings *m_settings = nullptr;
+    QString m_id;
+    QString m_title = QStringLiteral("Untitled Notebook");
+    QString m_filePath;
+    bool m_dirty = false;
+    CellModel m_cells;
+    MaximaSession m_maxima;
+    GnuplotEngine m_gnuplot;
+    GnuplotTheme m_theme;
+    QTemporaryDir m_plotTempDir;
+    QVariantList m_variables;
+    QVariantList m_functions;
+    QString m_lastError;
+};

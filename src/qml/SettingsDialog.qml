@@ -1,0 +1,132 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.Dialog {
+    id: dialog
+
+    title: i18n("SMaxPlus Settings")
+    standardButtons: Kirigami.Dialog.Close
+    preferredWidth: Kirigami.Units.gridUnit * 32
+    padding: Kirigami.Units.largeSpacing
+
+    customFooterActions: [
+        Kirigami.Action {
+            text: i18n("Reset Defaults")
+            icon.name: "edit-undo"
+            onTriggered: AppSettings.resetToDefaults()
+        },
+        Kirigami.Action {
+            text: i18n("Re-check Tools")
+            icon.name: "view-refresh"
+            onTriggered: AppSettings.refreshToolStatus()
+        }
+    ]
+
+    Kirigami.FormLayout {
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Computer Algebra & Plotting Engines")
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Maxima executable:")
+            Layout.fillWidth: true
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.maximaPath
+                placeholderText: AppSettings.resolvedMaximaPath.length > 0
+                                 ? AppSettings.resolvedMaximaPath
+                                 : i18n("Auto-detect (maxima)")
+                onEditingFinished: AppSettings.maximaPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.maximaAvailable ? "data-success" : "data-error"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Gnuplot executable:")
+            Layout.fillWidth: true
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.gnuplotPath
+                placeholderText: AppSettings.resolvedGnuplotPath.length > 0
+                                 ? AppSettings.resolvedGnuplotPath
+                                 : i18n("Auto-detect (gnuplot)")
+                onEditingFinished: AppSettings.gnuplotPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.gnuplotAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        Controls.SpinBox {
+            Kirigami.FormData.label: i18n("Floating-point precision:")
+            from: 4
+            to: 64
+            value: AppSettings.numericPrecision
+            onValueModified: AppSettings.numericPrecision = value
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Numeric evaluation:")
+            text: i18n("Prefer floating-point approximations (numer: true)")
+            checked: AppSettings.preferFloatOutput
+            onToggled: AppSettings.preferFloatOutput = checked
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Appearance & Plotting")
+        }
+
+        Controls.SpinBox {
+            Kirigami.FormData.label: i18n("Editor font size (pt):")
+            from: 8
+            to: 24
+            value: AppSettings.editorFontSize
+            onValueModified: AppSettings.editorFontSize = value
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Default math output:")
+            readonly property var ids: ["math2d", "unicode2d", "linear", "latex"]
+            model: [i18n("Native 2D Math"), i18n("Maxima 2D Pretty-Print"), i18n("Linear Expression"), i18n("Raw LaTeX")]
+            currentIndex: Math.max(0, ids.indexOf(AppSettings.defaultOutputView))
+            onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Plot styling:")
+            text: i18n("Sync Gnuplot colors with KDE Breeze Light/Dark theme")
+            checked: AppSettings.syncPlotThemeWithBreeze
+            onToggled: AppSettings.syncPlotThemeWithBreeze = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Default plot size (px):")
+            spacing: Kirigami.Units.smallSpacing
+            Controls.SpinBox {
+                from: 320
+                to: 2000
+                stepSize: 40
+                value: AppSettings.plotWidth
+                onValueModified: AppSettings.plotWidth = value
+            }
+            Controls.Label { text: "×" }
+            Controls.SpinBox {
+                from: 200
+                to: 1400
+                stepSize: 40
+                value: AppSettings.plotHeight
+                onValueModified: AppSettings.plotHeight = value
+            }
+        }
+    }
+}

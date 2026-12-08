@@ -1,0 +1,462 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.syntaxhighlighting as SyntaxHighlighting
+import dk.insanitysmp.smaxplus 1.0
+
+Kirigami.AbstractCard {
+    id: card
+
+    required property NotebookDocument document
+    required property int cellRow
+    required property string cellId
+    required property string plotMode
+    required property string plotExpressions
+    required property string plotTitle
+    required property string plotXLabel
+    required property string plotYLabel
+    required property string plotZLabel
+    required property real plotXMin
+    required property real plotXMax
+    required property real plotYMin
+    required property real plotYMax
+    required property real plotTMin
+    required property real plotTMax
+    required property bool plotAutoY
+    required property bool plotShowGrid
+    required property bool plotShowLegend
+    required property int plotSamples
+    required property real plotViewRotX
+    required property real plotViewRotZ
+    required property string plotRawScript
+    required property string plotSvgPath
+    required property string plotGeneratedScript
+    required property string plotError
+    required property bool plotBusy
+    required property int plotRevision
+    property bool isActive: false
+    property bool showGeneratedScript: false
+
+    signal activated()
+    signal requestExportPlot(int row, string format)
+
+    readonly property var modeIds: ["plot2d", "plot3d", "parametric", "polar", "script"]
+    readonly property var modeLabels: [
+        i18n("2D Function y = f(x)"),
+        i18n("3D Surface z = f(x, y)"),
+        i18n("Parametric (x(t), y(t))"),
+        i18n("Polar r = f(t)"),
+        i18n("Raw Gnuplot Script")
+    ]
+
+    showClickFeedback: false
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: card.plotError.length > 0
+               ? Kirigami.Theme.negativeTextColor
+               : (card.isActive ? Kirigami.Theme.highlightColor : Kirigami.Theme.positiveTextColor)
+    }
+
+    contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+
+        // Header toolbar
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Icon {
+                source: "office-chart-line"
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+            }
+
+            Controls.Label {
+                text: i18n("Gnuplot")
+                font.bold: true
+                color: Kirigami.Theme.highlightColor
+            }
+
+            Controls.ComboBox {
+                id: modeCombo
+                model: card.modeLabels
+                currentIndex: Math.max(0, card.modeIds.indexOf(card.plotMode))
+                onActivated: (idx) => {
+                    card.activated()
+                    card.document.cells.updatePlotField(card.cellRow, "mode", card.modeIds[idx])
+                }
+            }
+
+            Controls.BusyIndicator {
+                visible: card.plotBusy
+                running: card.plotBusy
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Controls.ToolButton {
+                icon.name: "media-playback-start"
+                text: i18n("Plot")
+                display: Controls.AbstractButton.TextBesideIcon
+                onClicked: {
+                    card.activated()
+                    card.document.renderPlotCell(card.cellRow)
+                }
+            }
+
+            Controls.ToolButton {
+                icon.name: "view-right-new"
+                text: i18n("Workbench")
+                display: Controls.AbstractButton.TextBesideIcon
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Open in right-hand Plot Workbench")
+                onClicked: {
+                    card.activated()
+                    Workspace.openPlotInInspector(card.cellId)
+                }
+            }
+
+            Controls.ToolButton {
+                icon.name: "go-up"
+                display: Controls.AbstractButton.IconOnly
+                enabled: card.cellRow > 0
+                onClicked: card.document.moveCellUp(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "go-down"
+                display: Controls.AbstractButton.IconOnly
+                enabled: card.document && card.cellRow + 1 < card.document.cells.count
+                onClicked: card.document.moveCellDown(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "edit-delete"
+                display: Controls.AbstractButton.IconOnly
+                onClicked: card.document.removeCell(card.cellRow)
+            }
+        }
+
+        // Structured plot controls (hidden in raw script mode)
+        GridLayout {
+            Layout.fillWidth: true
+            visible: card.plotMode !== "script"
+            columns: 4
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                text: card.plotMode === "parametric" ? i18n("x(t), y(t):") : i18n("Expressions:")
+            }
+            Controls.TextField {
+                Layout.fillWidth: true
+                Layout.columnSpan: 3
+                text: card.plotExpressions
+                font.family: Kirigami.Theme.fixedWidthFont.family
+                placeholderText: card.plotMode === "plot3d"
+                                 ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
+                                 : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)")
+                onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
+                onAccepted: card.document.renderPlotCell(card.cellRow)
+            }
+
+            Controls.Label { text: i18n("Title:") }
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: card.plotTitle
+                placeholderText: i18n("Optional plot title")
+                onTextEdited: card.document.cells.updatePlotField(card.cellRow, "title", text)
+                onAccepted: card.document.renderPlotCell(card.cellRow)
+            }
+
+            Controls.Label { text: card.plotMode === "parametric" || card.plotMode === "polar" ? i18n("t Range:") : i18n("X Range:") }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Controls.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    text: (card.plotMode === "parametric" || card.plotMode === "polar")
+                          ? card.plotTMin.toFixed(2)
+                          : card.plotXMin.toFixed(2)
+                    onEditingFinished: {
+                        const v = parseFloat(text)
+                        if (!isNaN(v)) {
+                            const field = (card.plotMode === "parametric" || card.plotMode === "polar") ? "tMin" : "xMin"
+                            card.document.cells.updatePlotField(card.cellRow, field, v)
+                        }
+                    }
+                }
+                Controls.Label { text: "…" }
+                Controls.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    text: (card.plotMode === "parametric" || card.plotMode === "polar")
+                          ? card.plotTMax.toFixed(2)
+                          : card.plotXMax.toFixed(2)
+                    onEditingFinished: {
+                        const v = parseFloat(text)
+                        if (!isNaN(v)) {
+                            const field = (card.plotMode === "parametric" || card.plotMode === "polar") ? "tMax" : "xMax"
+                            card.document.cells.updatePlotField(card.cellRow, field, v)
+                        }
+                    }
+                }
+            }
+
+            Controls.CheckBox {
+                text: i18n("Grid")
+                checked: card.plotShowGrid
+                onToggled: {
+                    card.document.cells.updatePlotField(card.cellRow, "showGrid", checked)
+                    card.document.renderPlotCell(card.cellRow)
+                }
+            }
+
+            Controls.CheckBox {
+                text: i18n("Legend")
+                checked: card.plotShowLegend
+                onToggled: {
+                    card.document.cells.updatePlotField(card.cellRow, "showLegend", checked)
+                    card.document.renderPlotCell(card.cellRow)
+                }
+            }
+
+            Controls.CheckBox {
+                text: i18n("Auto Y")
+                checked: card.plotAutoY
+                onToggled: {
+                    card.document.cells.updatePlotField(card.cellRow, "autoY", checked)
+                    card.document.renderPlotCell(card.cellRow)
+                }
+            }
+
+            RowLayout {
+                visible: !card.plotAutoY
+                spacing: Kirigami.Units.smallSpacing
+                Controls.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                    text: card.plotYMin.toFixed(2)
+                    onEditingFinished: {
+                        const v = parseFloat(text)
+                        if (!isNaN(v)) card.document.cells.updatePlotField(card.cellRow, "yMin", v)
+                    }
+                }
+                Controls.Label { text: "…" }
+                Controls.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                    text: card.plotYMax.toFixed(2)
+                    onEditingFinished: {
+                        const v = parseFloat(text)
+                        if (!isNaN(v)) card.document.cells.updatePlotField(card.cellRow, "yMax", v)
+                    }
+                }
+            }
+        }
+
+        // Raw Gnuplot script editor
+        Rectangle {
+            Layout.fillWidth: true
+            visible: card.plotMode === "script"
+            implicitHeight: Math.max(Kirigami.Units.gridUnit * 6, rawScriptEditor.implicitHeight + Kirigami.Units.smallSpacing)
+            radius: Kirigami.Units.cornerRadius
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: rawScriptEditor.activeFocus ? 2 : 1
+            border.color: rawScriptEditor.activeFocus ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+
+            Controls.TextArea {
+                id: rawScriptEditor
+                anchors.fill: parent
+                text: card.plotRawScript
+                font.family: Kirigami.Theme.fixedWidthFont.family
+                font.pointSize: AppSettings.editorFontSize
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                background: null
+                padding: Kirigami.Units.smallSpacing
+
+                onTextChanged: {
+                    if (text !== card.plotRawScript && card.document) {
+                        card.document.cells.updatePlotField(card.cellRow, "rawScript", text)
+                    }
+                }
+
+                Keys.onPressed: (event) => {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                        && (event.modifiers & Qt.ShiftModifier)) {
+                        event.accepted = true
+                        card.document.renderPlotCell(card.cellRow)
+                    }
+                }
+
+                SyntaxHighlighting.SyntaxHighlighter {
+                    textEdit: rawScriptEditor
+                    definition: "Gnuplot"
+                }
+            }
+        }
+
+        // Interactive zoom/pan/rotate + export toolbar
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.ToolButton {
+                icon.name: "zoom-in"
+                enabled: card.plotMode !== "script"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Zoom in")
+                onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
+            }
+            Controls.ToolButton {
+                icon.name: "zoom-out"
+                enabled: card.plotMode !== "script"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Zoom out")
+                onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
+            }
+            Controls.ToolButton {
+                icon.name: "go-previous"
+                enabled: card.plotMode !== "script"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Pan left")
+                onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
+            }
+            Controls.ToolButton {
+                icon.name: "go-next"
+                enabled: card.plotMode !== "script"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Pan right")
+                onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
+            }
+            Controls.ToolButton {
+                icon.name: "object-rotate-left"
+                visible: card.plotMode === "plot3d"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Rotate 3D view left")
+                onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
+            }
+            Controls.ToolButton {
+                icon.name: "object-rotate-right"
+                visible: card.plotMode === "plot3d"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Rotate 3D view right")
+                onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
+            }
+            Controls.ToolButton {
+                icon.name: "zoom-original"
+                enabled: card.plotMode !== "script"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Reset plot view")
+                onClicked: card.document.resetPlotView(card.cellRow)
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Controls.ToolButton {
+                icon.name: "code-context"
+                checkable: true
+                checked: card.showGeneratedScript
+                text: i18n("Script")
+                display: Controls.AbstractButton.TextBesideIcon
+                font: Kirigami.Theme.smallFont
+                onClicked: card.showGeneratedScript = !card.showGeneratedScript
+            }
+            Controls.ToolButton {
+                icon.name: "document-export"
+                text: i18n("SVG")
+                display: Controls.AbstractButton.TextBesideIcon
+                font: Kirigami.Theme.smallFont
+                enabled: AppSettings.gnuplotAvailable
+                onClicked: card.requestExportPlot(card.cellRow, "svg")
+            }
+            Controls.ToolButton {
+                icon.name: "image-x-generic"
+                text: i18n("PNG")
+                display: Controls.AbstractButton.TextBesideIcon
+                font: Kirigami.Theme.smallFont
+                enabled: AppSettings.gnuplotAvailable
+                onClicked: card.requestExportPlot(card.cellRow, "png")
+            }
+        }
+
+        // Error message (e.g. gnuplot missing or syntax issue)
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: card.plotError.length > 0
+            type: Kirigami.MessageType.Warning
+            text: card.plotError
+        }
+
+        // Rendered Gnuplot SVG Canvas
+        Rectangle {
+            Layout.fillWidth: true
+            visible: card.plotSvgPath.length > 0
+            implicitHeight: Kirigami.Units.gridUnit * 20
+            radius: Kirigami.Units.cornerRadius
+            color: Kirigami.Theme.backgroundColor
+            border.width: 1
+            border.color: Kirigami.Theme.disabledTextColor
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing
+                fillMode: Image.PreserveAspectFit
+                cache: false
+                smooth: true
+                sourceSize.width: Math.max(760, Math.round(width * Screen.devicePixelRatio))
+                source: card.plotSvgPath.length > 0
+                        ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
+                        : ""
+            }
+        }
+
+        // Placeholder before first render
+        Rectangle {
+            Layout.fillWidth: true
+            visible: card.plotSvgPath.length === 0 && card.plotError.length === 0
+            implicitHeight: Kirigami.Units.gridUnit * 6
+            radius: Kirigami.Units.cornerRadius
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: 1
+            border.color: Kirigami.Theme.disabledTextColor
+
+            RowLayout {
+                anchors.centerIn: parent
+                spacing: Kirigami.Units.mediumSpacing
+                Kirigami.Icon {
+                    source: "office-chart-line"
+                    implicitWidth: Kirigami.Units.iconSizes.medium
+                    implicitHeight: Kirigami.Units.iconSizes.medium
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                Controls.Label {
+                    text: i18n("Click Plot to render this Gnuplot chart")
+                    color: Kirigami.Theme.disabledTextColor
+                }
+            }
+        }
+
+        // Generated Gnuplot script preview (also helpful when gnuplot isn't installed yet)
+        Controls.TextArea {
+            Layout.fillWidth: true
+            visible: card.showGeneratedScript && card.plotGeneratedScript.length > 0
+            readOnly: true
+            selectByMouse: true
+            text: card.plotGeneratedScript
+            font.family: Kirigami.Theme.fixedWidthFont.family
+            font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+            wrapMode: TextEdit.Wrap
+            background: Rectangle {
+                color: Kirigami.Theme.alternateBackgroundColor
+                radius: Kirigami.Units.cornerRadius
+            }
+        }
+    }
+}

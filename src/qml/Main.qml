@@ -1,0 +1,959 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import dk.insanitysmp.smaxplus 1.0
+
+Kirigami.ApplicationWindow {
+    id: root
+
+    title: {
+        const doc = Workspace.currentDocument
+        if (!doc) return i18n("SMaxPlus")
+        return (doc.dirty ? "• " : "") + doc.title + " — " + i18n("SMaxPlus")
+    }
+
+    width: Kirigami.Units.gridUnit * 80
+    height: Kirigami.Units.gridUnit * 48
+    minimumWidth: Kirigami.Units.gridUnit * 36
+    minimumHeight: Kirigami.Units.gridUnit * 24
+
+    property string pendingExportFormat: "md"
+    property int pendingPlotExportRow: -1
+    property string pendingPlotExportFormat: "svg"
+    property string draggingViewId: ""
+    property string draggingSourceSide: ""
+
+    readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
+    readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
+
+    function isViewCurrentlyShown(viewId) {
+        // Touch reactive properties so QML re-evaluates on every layout change
+        const _l = AppSettings.visibleLeftPanelViews
+        const _r = AppSettings.visibleRightPanelViews
+        const _lv = AppSettings.leftPanelVisible
+        const _rv = AppSettings.rightPanelVisible
+        if (_lv && _l.indexOf(viewId) !== -1) return true
+        if (_rv && _r.indexOf(viewId) !== -1) return true
+        return false
+    }
+
+    function syncThemeToBackend() {
+        Workspace.updateBreezeTheme(
+            Kirigami.Theme.backgroundColor,
+            Kirigami.Theme.textColor,
+            Kirigami.Theme.disabledTextColor,
+            Kirigami.Theme.highlightColor
+        )
+    }
+
+    Component.onCompleted: syncThemeToBackend()
+
+    Connections {
+        target: Kirigami.Theme
+        function onBackgroundColorChanged() { root.syncThemeToBackend() }
+        function onTextColorChanged() { root.syncThemeToBackend() }
+        function onHighlightColorChanged() { root.syncThemeToBackend() }
+    }
+
+    Connections {
+        target: Workspace
+        function onInspectorRequested() {
+            AppSettings.showAndFocusView("plot")
+        }
+    }
+
+    function requestInsertSnippet(snippet) {
+        if (notebookPage) {
+            notebookPage.insertIntoActiveCell(snippet)
+        }
+    }
+
+    function requestScrollToCell(row) {
+        if (notebookPage) {
+            notebookPage.scrollToCell(row)
+        }
+    }
+
+    function openGuide(tabIndex) {
+        if (root.pageStack.layers.depth > 1) {
+            root.pageStack.layers.pop()
+        }
+        root.pageStack.layers.push(guidePageComponent, { initialTab: tabIndex })
+    }
+
+    function runExampleInNotebook(expr) {
+        const doc = Workspace.currentDocument
+        if (!doc) return
+        doc.addMathCell()
+        const row = doc.cells.count - 1
+        doc.cells.updateInput(row, expr)
+        doc.evaluateCell(row)
+        root.requestScrollToCell(row)
+    }
+
+    function runPlotExampleInNotebook(mode, title, expr) {
+        const doc = Workspace.currentDocument
+        if (!doc) return
+        const id = doc.addPlotCell()
+        const row = doc.cells.count - 1
+        doc.cells.updatePlotField(row, "mode", mode)
+        doc.cells.updatePlotField(row, "title", title)
+        doc.cells.updatePlotField(row, "expressions", expr)
+        Workspace.setInspectorCellId(id)
+        doc.renderPlotCell(row)
+        root.requestScrollToCell(row)
+    }
+
+    function triggerSave() {
+        const doc = Workspace.currentDocument
+        if (!doc) return
+        if (doc.filePath.length > 0) {
+            Workspace.saveCurrentNotebook()
+        } else {
+            saveDialog.open()
+        }
+    }
+
+    function triggerExport(fmt) {
+        pendingExportFormat = fmt
+        if (fmt === "md") {
+            exportDialog.nameFilters = [i18n("Markdown files (*.md)")]
+            exportDialog.defaultSuffix = "md"
+        } else if (fmt === "tex") {
+            exportDialog.nameFilters = [i18n("LaTeX files (*.tex)")]
+            exportDialog.defaultSuffix = "tex"
+        } else if (fmt === "mac") {
+            exportDialog.nameFilters = [i18n("Maxima scripts (*.mac)")]
+            exportDialog.defaultSuffix = "mac"
+        } else if (fmt === "pdf") {
+            exportDialog.nameFilters = [i18n("PDF documents (*.pdf)")]
+            exportDialog.defaultSuffix = "pdf"
+        }
+        exportDialog.open()
+    }
+
+    function triggerExportPlot(row, fmt) {
+        pendingPlotExportRow = row
+        pendingPlotExportFormat = fmt
+        if (fmt === "png") {
+            exportPlotDialog.nameFilters = [i18n("PNG image (*.png)")]
+            exportPlotDialog.defaultSuffix = "png"
+        } else {
+            exportPlotDialog.nameFilters = [i18n("SVG vector image (*.svg)")]
+            exportPlotDialog.defaultSuffix = "svg"
+        }
+        exportPlotDialog.open()
+    }
+
+    // Unified top header: Row 1 = MenuBar + Window Controls, Row 2 = Notebook Tabs.
+    // Kept inside ApplicationWindow.header (instead of menuBar:) so Kirigami reserves
+    // exact vertical space and never overlaps the main SplitView/UI.
+    header: ColumnLayout {
+        spacing: 0
+
+        // Row 1: Slim standard Breeze MenuBar + true window-centered title + top-right window buttons
+        Controls.ToolBar {
+            id: menuHeaderBar
+            Layout.fillWidth: true
+            implicitHeight: Math.max(28, appMenuBar.implicitHeight)
+            padding: 0
+            topPadding: 0
+            bottomPadding: 0
+            leftPadding: Kirigami.Units.smallSpacing
+            rightPadding: Kirigami.Units.smallSpacing
+
+            contentItem: Item {
+                implicitHeight: Math.max(28, menuBarRow.implicitHeight)
+
+                // True window-centered title overlay (independent of left MenuBar / right buttons width)
+                Controls.Label {
+                    anchors.centerIn: parent
+                    z: 2
+                    text: root.title
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignHCenter
+                    readonly property real sideReserve: Math.max(appMenuBar.implicitWidth, windowButtonsRow.implicitWidth) + Kirigami.Units.largeSpacing * 2
+                    width: Math.max(0, Math.min(implicitWidth, parent.width - sideReserve * 2))
+                    visible: width > Kirigami.Units.gridUnit * 4
+                }
+
+                RowLayout {
+                    id: menuBarRow
+                    anchors.fill: parent
+                    spacing: 0
+
+                Controls.MenuBar {
+                    id: appMenuBar
+                    Layout.alignment: Qt.AlignVCenter
+                    topPadding: 0
+                    bottomPadding: 0
+                    background: null
+
+                    Controls.Menu {
+                        title: i18n("&File")
+
+                        Controls.Action {
+                            text: i18n("&New Notebook")
+                            icon.name: "document-new"
+                            shortcut: "Ctrl+N"
+                            onTriggered: Workspace.newNotebook()
+                        }
+                        Controls.Action {
+                            text: i18n("&Open Notebook…")
+                            icon.name: "document-open"
+                            shortcut: "Ctrl+O"
+                            onTriggered: openDialog.open()
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("&Save")
+                            icon.name: "document-save"
+                            shortcut: "Ctrl+S"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: root.triggerSave()
+                        }
+                        Controls.Action {
+                            text: i18n("Save &As…")
+                            icon.name: "document-save-as"
+                            shortcut: "Ctrl+Shift+S"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: saveDialog.open()
+                        }
+                        Controls.Menu {
+                            title: i18n("&Export")
+                            icon.name: "document-export"
+                            enabled: Workspace.currentDocument !== null
+
+                            Controls.Action {
+                                text: i18n("PDF Document (.pdf)…")
+                                icon.name: "application-pdf"
+                                onTriggered: root.triggerExport("pdf")
+                            }
+                            Controls.Action {
+                                text: i18n("LaTeX (.tex)…")
+                                icon.name: "text-x-tex"
+                                onTriggered: root.triggerExport("tex")
+                            }
+                            Controls.Action {
+                                text: i18n("Markdown (.md)…")
+                                icon.name: "text-markdown"
+                                onTriggered: root.triggerExport("md")
+                            }
+                            Controls.Action {
+                                text: i18n("Maxima Script (.mac)…")
+                                icon.name: "text-x-script"
+                                onTriggered: root.triggerExport("mac")
+                            }
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("&Close Notebook")
+                            icon.name: "tab-close"
+                            shortcut: "Ctrl+W"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.closeNotebook(Workspace.currentIndex)
+                        }
+                        Controls.Action {
+                            text: i18n("&Quit")
+                            icon.name: "application-exit"
+                            shortcut: "Ctrl+Q"
+                            onTriggered: Qt.quit()
+                        }
+                    }
+
+                    Controls.Menu {
+                        title: i18n("&Cell")
+
+                        Controls.Action {
+                            text: i18n("&Evaluate All")
+                            icon.name: "media-playback-start"
+                            shortcut: "Ctrl+Shift+Return"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.evaluateAll()
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("Insert &Math Cell")
+                            icon.name: "accessories-calculator"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.addMathCell()
+                        }
+                        Controls.Action {
+                            text: i18n("Insert &Gnuplot Cell")
+                            icon.name: "office-chart-line"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: {
+                                const id = Workspace.currentDocument.addPlotCell()
+                                Workspace.setInspectorCellId(id)
+                            }
+                        }
+                        Controls.Action {
+                            text: i18n("Insert Markdown &Note")
+                            icon.name: "document-edit"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.addMarkdownCell()
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("C&lear Outputs")
+                            icon.name: "edit-clear-all"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.clearOutputs()
+                        }
+                    }
+
+                    Controls.Menu {
+                        title: i18n("&Maxima")
+
+                        Controls.Action {
+                            text: i18n("&Interrupt Evaluation")
+                            icon.name: "media-playback-stop"
+                            shortcut: "Esc"
+                            enabled: Workspace.currentDocument !== null && Workspace.currentDocument.maximaBusy
+                            onTriggered: Workspace.currentDocument.interruptMaxima()
+                        }
+                        Controls.Action {
+                            text: i18n("&Restart Maxima Kernel")
+                            icon.name: "view-refresh"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.restartMaxima()
+                        }
+                    }
+
+                    Controls.Menu {
+                        title: i18n("&View")
+
+                        Controls.Action {
+                            text: i18n("Show &Left Panel")
+                            icon.name: "sidebar-expand-left"
+                            checkable: true
+                            checked: root.leftPanelShown
+                            enabled: AppSettings.leftPanelViews.length > 0
+                            onTriggered: AppSettings.leftPanelVisible = !root.leftPanelShown
+                        }
+                        Controls.Action {
+                            text: i18n("Show &Right Panel")
+                            icon.name: "sidebar-expand-right"
+                            checkable: true
+                            checked: root.rightPanelShown
+                            enabled: AppSettings.rightPanelViews.length > 0
+                            onTriggered: AppSettings.rightPanelVisible = !root.rightPanelShown
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("Math &Palette")
+                            icon.name: "accessories-calculator"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("palette")
+                            onTriggered: AppSettings.toggleView("palette")
+                        }
+                        Controls.Action {
+                            text: i18n("Document &Outline")
+                            icon.name: "view-list-tree"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("outline")
+                            onTriggered: AppSettings.toggleView("outline")
+                        }
+                        Controls.Action {
+                            text: i18n("Plot &Workbench")
+                            icon.name: "office-chart-line"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("plot")
+                            onTriggered: AppSettings.toggleView("plot")
+                        }
+                        Controls.Action {
+                            text: i18n("Variables && &Symbols")
+                            icon.name: "code-variable"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("symbols")
+                            onTriggered: AppSettings.toggleView("symbols")
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Menu {
+                            title: i18n("&Move View to Panel")
+                            icon.name: "transform-move"
+
+                            Controls.Action {
+                                text: i18n("Math Palette → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("palette", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Math Palette → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("palette", "right")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Outline → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("outline", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Outline → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("outline", "right")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Plot Workbench → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("plot", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Plot Workbench → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("plot", "right")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Symbols → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("symbols", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Symbols → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("symbols", "right")
+                            }
+                        }
+                        Controls.Action {
+                            text: i18n("Reset Panel &Layout")
+                            icon.name: "view-restore"
+                            onTriggered: AppSettings.resetPanelLayout()
+                        }
+                    }
+
+                    // Help menu (Guides, Official Documentation, Settings & About)
+                    Controls.Menu {
+                        title: i18n("&Help")
+
+                        Controls.Action {
+                            text: i18n("SMaxPlus &Guide")
+                            icon.name: "help-contents"
+                            onTriggered: root.openGuide(0)
+                        }
+                        Controls.Action {
+                            text: i18n("&Maxima Guide")
+                            icon.name: "accessories-calculator"
+                            onTriggered: root.openGuide(1)
+                        }
+                        Controls.Action {
+                            text: i18n("&Gnuplot Guide")
+                            icon.name: "office-chart-line"
+                            onTriggered: root.openGuide(2)
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Menu {
+                            title: i18n("Official &Documentation")
+                            icon.name: "globe"
+
+                            Controls.Action {
+                                text: i18n("Maxima Official Documentation")
+                                icon.name: "globe"
+                                onTriggered: Qt.openUrlExternally("https://maxima.sourceforge.io/documentation.html")
+                            }
+                            Controls.Action {
+                                text: i18n("Maxima Reference Manual")
+                                icon.name: "globe"
+                                onTriggered: Qt.openUrlExternally("https://maxima.sourceforge.io/docs/manual/maxima_toc.html")
+                            }
+                            Controls.Action {
+                                text: i18n("Gnuplot Official Documentation")
+                                icon.name: "globe"
+                                onTriggered: Qt.openUrlExternally("http://www.gnuplot.info/documentation.html")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("KDE Human Interface Guidelines")
+                                icon.name: "globe"
+                                onTriggered: Qt.openUrlExternally("https://develop.kde.org/hig/")
+                            }
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("&Configure SMaxPlus…")
+                            icon.name: "configure"
+                            shortcut: "Ctrl+,"
+                            onTriggered: settingsDialog.open()
+                        }
+                        Controls.Action {
+                            text: i18n("&About SMaxPlus")
+                            icon.name: "help-about"
+                            onTriggered: root.pageStack.layers.push(aboutPageComponent)
+                        }
+                    }
+                }
+
+                // Draggable titlebar spacer
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    DragHandler {
+                        onActiveChanged: if (active) root.startSystemMove()
+                    }
+
+                    TapHandler {
+                        onDoubleTapped: {
+                            if (root.visibility === Window.Maximized) {
+                                root.showNormal()
+                            } else {
+                                root.showMaximized()
+                            }
+                        }
+                    }
+                }
+
+                // Standard top-right KDE Breeze window control buttons (Minimize, Maximize/Restore, Close)
+                RowLayout {
+                    id: windowButtonsRow
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 2
+
+                    Controls.ToolButton {
+                        implicitWidth: 26
+                        implicitHeight: 24
+                        padding: 0
+                        icon.name: "window-minimize-symbolic"
+                        icon.width: 14
+                        icon.height: 14
+                        display: Controls.AbstractButton.IconOnly
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Minimize")
+                        onClicked: root.showMinimized()
+                    }
+
+                    Controls.ToolButton {
+                        implicitWidth: 26
+                        implicitHeight: 24
+                        padding: 0
+                        icon.name: root.visibility === Window.Maximized ? "window-restore-symbolic" : "window-maximize-symbolic"
+                        icon.width: 14
+                        icon.height: 14
+                        display: Controls.AbstractButton.IconOnly
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: root.visibility === Window.Maximized ? i18n("Restore") : i18n("Maximize")
+                        onClicked: {
+                            if (root.visibility === Window.Maximized) {
+                                root.showNormal()
+                            } else {
+                                root.showMaximized()
+                            }
+                        }
+                    }
+
+                    Controls.ToolButton {
+                        id: closeWindowBtn
+                        implicitWidth: 26
+                        implicitHeight: 24
+                        padding: 0
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Close")
+                        onClicked: root.close()
+
+                        contentItem: Item {
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: 14
+                                height: 14
+                                source: "window-close-symbolic"
+                                isMask: true
+                                color: closeWindowBtn.hovered || closeWindowBtn.down ? "#ffffff" : Kirigami.Theme.textColor
+                            }
+                        }
+
+                        background: Rectangle {
+                            implicitWidth: 26
+                            implicitHeight: 24
+                            radius: Kirigami.Units.cornerRadius
+                            color: closeWindowBtn.down
+                                   ? Qt.darker(Kirigami.Theme.negativeTextColor, 1.15)
+                                   : (closeWindowBtn.hovered ? Kirigami.Theme.negativeTextColor : "transparent")
+                        }
+                    }
+                }
+                }
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
+
+        // Row 2: Document tab bar (clean non-overlapping Breeze tabs)
+        Controls.ToolBar {
+            id: tabToolBar
+            Layout.fillWidth: true
+            topPadding: 2
+            bottomPadding: 0
+            leftPadding: Kirigami.Units.smallSpacing
+            rightPadding: Kirigami.Units.smallSpacing
+
+            contentItem: RowLayout {
+                id: tabRow
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.TabBar {
+                    id: notebookTabBar
+                    Layout.fillWidth: true
+                    currentIndex: Workspace.currentIndex
+                    clip: true
+
+                    Repeater {
+                        model: Workspace.documents
+                        delegate: Controls.TabButton {
+                            id: tabBtn
+                            required property var modelData
+                            required property int index
+
+                            readonly property string tabTitle: (modelData.dirty ? "• " : "") + modelData.title
+
+                            width: Math.min(Kirigami.Units.gridUnit * 18, Math.max(tabContentRow.implicitWidth + Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 8))
+                            leftPadding: Kirigami.Units.mediumSpacing
+                            rightPadding: Kirigami.Units.smallSpacing
+                            topPadding: Kirigami.Units.smallSpacing
+                            bottomPadding: Kirigami.Units.smallSpacing
+                            onClicked: Workspace.currentIndex = index
+
+                            contentItem: RowLayout {
+                                id: tabContentRow
+                                spacing: Kirigami.Units.smallSpacing
+
+                                Kirigami.Icon {
+                                    source: "accessories-calculator"
+                                    implicitWidth: Kirigami.Units.iconSizes.small
+                                    implicitHeight: Kirigami.Units.iconSizes.small
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: tabBtn.tabTitle
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignLeft
+                                    color: Kirigami.Theme.textColor
+                                }
+
+                                Controls.ToolButton {
+                                    implicitWidth: 20
+                                    implicitHeight: 20
+                                    padding: 0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    icon.name: "window-close-symbolic"
+                                    icon.width: 12
+                                    icon.height: 12
+                                    display: Controls.AbstractButton.IconOnly
+                                    flat: true
+                                    opacity: hovered ? 1.0 : 0.65
+                                    Controls.ToolTip.visible: hovered
+                                    Controls.ToolTip.text: i18n("Close Notebook")
+                                    onClicked: Workspace.closeNotebook(tabBtn.index)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Controls.ToolButton {
+                    icon.name: "tab-new"
+                    display: Controls.AbstractButton.IconOnly
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("New Notebook (Ctrl+N)")
+                    onClicked: Workspace.newNotebook()
+                }
+
+                Kirigami.Separator {
+                    Layout.fillHeight: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                    Layout.bottomMargin: Kirigami.Units.smallSpacing
+                }
+
+                Controls.Label {
+                    visible: Workspace.currentDocument !== null
+                    text: Workspace.currentDocument ? ("Maxima: " + Workspace.currentDocument.sessionStatus) : ""
+                    font: Kirigami.Theme.smallFont
+                    color: {
+                        if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
+                        if (Workspace.currentDocument && Workspace.currentDocument.maximaBusy) return Kirigami.Theme.highlightColor
+                        return Kirigami.Theme.disabledTextColor
+                    }
+                    Layout.rightMargin: Kirigami.Units.smallSpacing
+                }
+            }
+        }
+    }
+
+    // Main Workspace: Resizable, hideable Left & Right DockPanels + Center NotebookPage
+    pageStack.initialPage: Kirigami.Page {
+        id: workspaceHost
+        padding: 0
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 0
+        rightPadding: 0
+        globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+        Controls.SplitView {
+            id: mainSplitView
+            anchors.fill: parent
+            orientation: Qt.Horizontal
+
+            handle: Rectangle {
+                implicitWidth: 5
+                implicitHeight: 5
+                color: Controls.SplitHandle.pressed
+                       ? Kirigami.Theme.highlightColor
+                       : (Controls.SplitHandle.hovered
+                          ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
+                          : "transparent")
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 1
+                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.25
+                }
+            }
+
+            // Left Dock Panel (same capabilities & Breeze chrome as Right Dock Panel)
+            DockPanel {
+                id: leftDockPanel
+                panelSide: "left"
+                visible: root.leftPanelShown
+                viewIds: AppSettings.visibleLeftPanelViews
+                activeViewId: AppSettings.activeLeftView
+                document: Workspace.currentDocument
+                inspectorCellId: Workspace.inspectorCellId
+                dragLayer: dragOverlay
+
+                Controls.SplitView.preferredWidth: AppSettings.leftPanelWidth
+                Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
+                Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 18, workspaceHost.width * 0.45)
+
+                onWidthChanged: {
+                    if (visible && width >= 180) {
+                        leftWidthSaveTimer.restart()
+                    }
+                }
+
+                onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
+                onMoveViewRequested: (viewId, targetSide) => AppSettings.moveViewToPanel(viewId, targetSide)
+                onHideViewRequested: (viewId) => AppSettings.toggleView(viewId)
+                onHidePanelRequested: AppSettings.leftPanelVisible = false
+                onTabDragStarted: (viewId, src) => {
+                    root.draggingViewId = viewId
+                    root.draggingSourceSide = src
+                }
+                onTabDragEnded: {
+                    root.draggingViewId = ""
+                    root.draggingSourceSide = ""
+                }
+                onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
+                onSelectCell: (row) => root.requestScrollToCell(row)
+                onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
+            }
+
+            // Center Notebook Page
+            NotebookPage {
+                id: notebookPage
+                Controls.SplitView.fillWidth: true
+                Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 20
+
+                document: Workspace.currentDocument
+                onRequestSave: root.triggerSave()
+                onRequestOpen: openDialog.open()
+                onRequestExport: (fmt) => root.triggerExport(fmt)
+                onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
+                onRequestOpenSettings: settingsDialog.open()
+                onRequestToggleInspector: AppSettings.toggleView("plot")
+            }
+
+            // Right Dock Panel (identical dockable/resizable/hideable panel to Left)
+            DockPanel {
+                id: rightDockPanel
+                panelSide: "right"
+                visible: root.rightPanelShown
+                viewIds: AppSettings.visibleRightPanelViews
+                activeViewId: AppSettings.activeRightView
+                document: Workspace.currentDocument
+                inspectorCellId: Workspace.inspectorCellId
+                dragLayer: dragOverlay
+
+                Controls.SplitView.preferredWidth: AppSettings.rightPanelWidth
+                Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 13
+                Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 20, workspaceHost.width * 0.48)
+
+                onWidthChanged: {
+                    if (visible && width >= 200) {
+                        rightWidthSaveTimer.restart()
+                    }
+                }
+
+                onViewActivated: (viewId) => AppSettings.activeRightView = viewId
+                onMoveViewRequested: (viewId, targetSide) => AppSettings.moveViewToPanel(viewId, targetSide)
+                onHideViewRequested: (viewId) => AppSettings.toggleView(viewId)
+                onHidePanelRequested: AppSettings.rightPanelVisible = false
+                onTabDragStarted: (viewId, src) => {
+                    root.draggingViewId = viewId
+                    root.draggingSourceSide = src
+                }
+                onTabDragEnded: {
+                    root.draggingViewId = ""
+                    root.draggingSourceSide = ""
+                }
+                onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
+                onSelectCell: (row) => root.requestScrollToCell(row)
+                onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
+            }
+        }
+
+        // Edge Drop Zone on Left when Left Panel is hidden and user drags a tab from Right
+        DropArea {
+            id: leftEdgeDropZone
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Kirigami.Units.gridUnit * 5
+            keys: ["smax-dock-tab"]
+            enabled: !root.leftPanelShown && root.draggingSourceSide === "right"
+            visible: enabled
+            z: 20
+
+            onDropped: (drop) => {
+                if (drop.source && drop.source.viewId) {
+                    AppSettings.moveViewToPanel(drop.source.viewId, "left")
+                    drop.accept(Qt.MoveAction)
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing
+                radius: Kirigami.Units.cornerRadius
+                color: Qt.rgba(Kirigami.Theme.highlightColor.r,
+                               Kirigami.Theme.highlightColor.g,
+                               Kirigami.Theme.highlightColor.b,
+                               leftEdgeDropZone.containsDrag ? 0.28 : 0.12)
+                border.width: 2
+                border.color: Kirigami.Theme.highlightColor
+                Controls.Label {
+                    anchors.centerIn: parent
+                    text: i18n("Dock\nLeft")
+                    horizontalAlignment: Text.AlignHCenter
+                    font.bold: true
+                    color: Kirigami.Theme.highlightColor
+                }
+            }
+        }
+
+        // Edge Drop Zone on Right when Right Panel is hidden and user drags a tab from Left
+        DropArea {
+            id: rightEdgeDropZone
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Kirigami.Units.gridUnit * 5
+            keys: ["smax-dock-tab"]
+            enabled: !root.rightPanelShown && root.draggingSourceSide === "left"
+            visible: enabled
+            z: 20
+
+            onDropped: (drop) => {
+                if (drop.source && drop.source.viewId) {
+                    AppSettings.moveViewToPanel(drop.source.viewId, "right")
+                    drop.accept(Qt.MoveAction)
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing
+                radius: Kirigami.Units.cornerRadius
+                color: Qt.rgba(Kirigami.Theme.highlightColor.r,
+                               Kirigami.Theme.highlightColor.g,
+                               Kirigami.Theme.highlightColor.b,
+                               rightEdgeDropZone.containsDrag ? 0.28 : 0.12)
+                border.width: 2
+                border.color: Kirigami.Theme.highlightColor
+                Controls.Label {
+                    anchors.centerIn: parent
+                    text: i18n("Dock\nRight")
+                    horizontalAlignment: Text.AlignHCenter
+                    font.bold: true
+                    color: Kirigami.Theme.highlightColor
+                }
+            }
+        }
+
+        // Floating drag layer above SplitView
+        Item {
+            id: dragOverlay
+            anchors.fill: parent
+            z: 50
+        }
+
+        Timer {
+            id: leftWidthSaveTimer
+            interval: 150
+            onTriggered: if (leftDockPanel.visible && leftDockPanel.width >= 180) AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
+        }
+
+        Timer {
+            id: rightWidthSaveTimer
+            interval: 150
+            onTriggered: if (rightDockPanel.visible && rightDockPanel.width >= 200) AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
+        }
+    }
+
+    // Settings Dialog (KDE HIG FormLayout)
+    SettingsDialog {
+        id: settingsDialog
+    }
+
+    // Guides & Documentation Page
+    Component {
+        id: guidePageComponent
+        GuidePage {
+            onTryExample: (expr) => root.runExampleInNotebook(expr)
+            onTryPlotExample: (mode, title, expr) => root.runPlotExampleInNotebook(mode, title, expr)
+        }
+    }
+
+    // About Page (KDE HIG AboutPage)
+    Component {
+        id: aboutPageComponent
+        Kirigami.AboutPage {
+            aboutData: AboutData
+        }
+    }
+
+    // File Dialogs
+    FileDialog {
+        id: openDialog
+        title: i18n("Open SMaxPlus Notebook")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [i18n("SMaxPlus Notebooks (*.smax)"), i18n("All files (*)")]
+        onAccepted: Workspace.openNotebookUrl(selectedFile)
+    }
+
+    FileDialog {
+        id: saveDialog
+        title: i18n("Save SMaxPlus Notebook")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "smax"
+        nameFilters: [i18n("SMaxPlus Notebooks (*.smax)")]
+        onAccepted: Workspace.saveCurrentNotebookAs(selectedFile)
+    }
+
+    FileDialog {
+        id: exportDialog
+        title: i18n("Export Notebook")
+        fileMode: FileDialog.SaveFile
+        onAccepted: Workspace.exportCurrentNotebook(selectedFile, root.pendingExportFormat)
+    }
+
+    FileDialog {
+        id: exportPlotDialog
+        title: i18n("Export Plot Image")
+        fileMode: FileDialog.SaveFile
+        onAccepted: Workspace.exportCellPlotUrl(root.pendingPlotExportRow, selectedFile, root.pendingPlotExportFormat)
+    }
+}

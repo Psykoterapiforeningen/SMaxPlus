@@ -1,0 +1,381 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import dk.insanitysmp.smaxplus 1.0
+
+Kirigami.ScrollablePage {
+    id: page
+
+    property NotebookDocument document: null
+    property int activeCellRow: 0
+    property var activeEditorItem: null
+
+    signal requestSave()
+    signal requestOpen()
+    signal requestExport(string format)
+    signal requestExportPlot(int row, string format)
+    signal requestOpenSettings()
+    signal requestToggleInspector()
+
+    title: document ? document.title : i18n("Notebook")
+    padding: Kirigami.Units.largeSpacing
+
+    function insertIntoActiveCell(snippet) {
+        if (activeEditorItem && activeEditorItem.insert) {
+            activeEditorItem.insert(activeEditorItem.cursorPosition, snippet)
+            activeEditorItem.forceActiveFocus()
+            return
+        }
+        if (!document) return
+        const model = document.cells
+        if (activeCellRow >= 0 && activeCellRow < model.count) {
+            const m = model.getCellMap(activeCellRow)
+            if (m.cellType === 0) {
+                model.updateInput(activeCellRow, (m.cellInput || "") + snippet)
+                return
+            }
+        }
+        document.addMathCell()
+        const newRow = model.count - 1
+        model.updateInput(newRow, snippet)
+        activeCellRow = newRow
+    }
+
+    function scrollToCell(row) {
+        if (row >= 0 && row < cellListView.count) {
+            cellListView.positionViewAtIndex(row, ListView.Contain)
+            activeCellRow = row
+        }
+    }
+
+    actions: [
+        Kirigami.Action {
+            text: i18n("Evaluate All")
+            icon.name: "media-playback-start"
+            enabled: page.document !== null
+            tooltip: i18n("Evaluate all Math and Plot cells (Ctrl+Shift+Enter)")
+            onTriggered: page.document.evaluateAll()
+        },
+        Kirigami.Action {
+            text: i18n("Interrupt")
+            icon.name: "media-playback-stop"
+            enabled: page.document !== null && page.document.maximaBusy
+            tooltip: i18n("Interrupt running Maxima calculation (Esc)")
+            onTriggered: page.document.interruptMaxima()
+        },
+        Kirigami.Action {
+            text: i18n("Restart Kernel")
+            icon.name: "view-refresh"
+            enabled: page.document !== null
+            tooltip: i18n("Restart Maxima session and clear symbols")
+            onTriggered: page.document.restartMaxima()
+        },
+        Kirigami.Action {
+            text: i18n("+ Math")
+            icon.name: "accessories-calculator"
+            enabled: page.document !== null
+            onTriggered: {
+                page.document.addMathCell()
+                cellListView.positionViewAtEnd()
+            }
+        },
+        Kirigami.Action {
+            text: i18n("+ Plot")
+            icon.name: "office-chart-line"
+            enabled: page.document !== null
+            onTriggered: {
+                const newId = page.document.addPlotCell()
+                Workspace.setInspectorCellId(newId)
+                cellListView.positionViewAtEnd()
+            }
+        },
+        Kirigami.Action {
+            text: i18n("+ Note")
+            icon.name: "document-edit"
+            enabled: page.document !== null
+            onTriggered: {
+                page.document.addMarkdownCell()
+                cellListView.positionViewAtEnd()
+            }
+        },
+        Kirigami.Action {
+            text: i18n("Export")
+            icon.name: "document-export"
+            enabled: page.document !== null
+            Kirigami.Action {
+                text: i18n("Export as PDF…")
+                icon.name: "application-pdf"
+                onTriggered: page.requestExport("pdf")
+            }
+            Kirigami.Action {
+                text: i18n("Export as LaTeX (.tex)…")
+                icon.name: "text-x-tex"
+                onTriggered: page.requestExport("tex")
+            }
+            Kirigami.Action {
+                text: i18n("Export as Markdown (.md)…")
+                icon.name: "text-markdown"
+                onTriggered: page.requestExport("md")
+            }
+            Kirigami.Action {
+                text: i18n("Export as Maxima Script (.mac)…")
+                icon.name: "text-x-script"
+                onTriggered: page.requestExport("mac")
+            }
+        },
+        Kirigami.Action {
+            text: i18n("Clear Outputs")
+            icon.name: "edit-clear-all"
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: page.document !== null
+            onTriggered: page.document.clearOutputs()
+        }
+    ]
+
+    header: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            type: Kirigami.MessageType.Error
+            visible: !AppSettings.maximaAvailable
+            text: i18n("Maxima was not found in PATH. Install maxima or set its executable path in Settings to evaluate math cells.")
+            actions: [
+                Kirigami.Action {
+                    text: i18n("Open Settings")
+                    icon.name: "configure"
+                    onTriggered: page.requestOpenSettings()
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            type: Kirigami.MessageType.Warning
+            visible: !AppSettings.gnuplotAvailable
+            showCloseButton: true
+            text: i18n("Gnuplot was not found in PATH. Symbolic Maxima math works normally, and Gnuplot scripts are still generated — install gnuplot or set its path in Settings to render plot graphics.")
+            actions: [
+                Kirigami.Action {
+                    text: i18n("Configure Gnuplot")
+                    icon.name: "configure"
+                    onTriggered: page.requestOpenSettings()
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            visible: Workspace.notificationText.length > 0
+            showCloseButton: true
+            type: {
+                if (Workspace.notificationType === 1) return Kirigami.MessageType.Positive
+                if (Workspace.notificationType === 2) return Kirigami.MessageType.Warning
+                if (Workspace.notificationType === 3) return Kirigami.MessageType.Error
+                return Kirigami.MessageType.Information
+            }
+            text: Workspace.notificationText
+            onVisibleChanged: if (!visible) Workspace.clearNotification()
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            visible: page.document !== null && page.document.lastError.length > 0
+            showCloseButton: true
+            type: Kirigami.MessageType.Error
+            text: page.document ? page.document.lastError : ""
+            onVisibleChanged: if (!visible && page.document) page.document.clearLastError()
+        }
+    }
+
+    ListView {
+        id: cellListView
+        model: page.document ? page.document.cells : null
+        spacing: Kirigami.Units.largeSpacing
+        reuseItems: false
+
+        Kirigami.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.largeSpacing * 4
+            visible: cellListView.count === 0
+            icon.name: "accessories-calculator"
+            text: i18n("Empty Notebook")
+            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, or a Markdown note.")
+            helpfulAction: Kirigami.Action {
+                text: i18n("Add Math Cell")
+                icon.name: "list-add"
+                onTriggered: if (page.document) page.document.addMathCell()
+            }
+        }
+
+        delegate: Item {
+            id: cellWrapper
+            required property int index
+            required property string cellId
+            required property int cellType
+            required property string cellInput
+            required property int executionCount
+            required property bool cellBusy
+            required property string outputLatex
+            required property string outputLinear
+            required property string output2D
+            required property string errorMessage
+            required property string outputViewMode
+            required property string capturedPlotScript
+            required property string capturedPlotSvgPath
+            required property string capturedPlotError
+            required property int capturedPlotRevision
+            required property string plotMode
+            required property string plotExpressions
+            required property string plotTitle
+            required property string plotXLabel
+            required property string plotYLabel
+            required property string plotZLabel
+            required property real plotXMin
+            required property real plotXMax
+            required property real plotYMin
+            required property real plotYMax
+            required property real plotTMin
+            required property real plotTMax
+            required property bool plotAutoY
+            required property bool plotShowGrid
+            required property bool plotShowLegend
+            required property int plotSamples
+            required property real plotViewRotX
+            required property real plotViewRotZ
+            required property string plotRawScript
+            required property string plotSvgPath
+            required property string plotGeneratedScript
+            required property string plotError
+            required property bool plotBusy
+            required property int plotRevision
+            required property bool cellEditing
+
+            width: cellListView.width
+            implicitHeight: cellLoader.implicitHeight
+
+            Loader {
+                id: cellLoader
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, Kirigami.Units.gridUnit * 58)
+                sourceComponent: cellWrapper.cellType === 0
+                    ? mathCellComponent
+                    : (cellWrapper.cellType === 1 ? plotCellComponent : markdownCellComponent)
+            }
+
+            Component {
+                id: mathCellComponent
+                MathCellCard {
+                    document: page.document
+                    cellRow: cellWrapper.index
+                    cellId: cellWrapper.cellId
+                    cellInput: cellWrapper.cellInput
+                    executionCount: cellWrapper.executionCount
+                    cellBusy: cellWrapper.cellBusy
+                    outputLatex: cellWrapper.outputLatex
+                    outputLinear: cellWrapper.outputLinear
+                    output2D: cellWrapper.output2D
+                    errorMessage: cellWrapper.errorMessage
+                    outputViewMode: cellWrapper.outputViewMode
+                    capturedPlotScript: cellWrapper.capturedPlotScript
+                    capturedPlotSvgPath: cellWrapper.capturedPlotSvgPath
+                    capturedPlotError: cellWrapper.capturedPlotError
+                    capturedPlotRevision: cellWrapper.capturedPlotRevision
+                    isActive: page.activeCellRow === cellWrapper.index
+                    onFocusedEditorChanged: (editorItem) => {
+                        page.activeCellRow = cellWrapper.index
+                        page.activeEditorItem = editorItem
+                    }
+                    onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
+                }
+            }
+
+            Component {
+                id: plotCellComponent
+                PlotCellCard {
+                    document: page.document
+                    cellRow: cellWrapper.index
+                    cellId: cellWrapper.cellId
+                    plotMode: cellWrapper.plotMode
+                    plotExpressions: cellWrapper.plotExpressions
+                    plotTitle: cellWrapper.plotTitle
+                    plotXLabel: cellWrapper.plotXLabel
+                    plotYLabel: cellWrapper.plotYLabel
+                    plotZLabel: cellWrapper.plotZLabel
+                    plotXMin: cellWrapper.plotXMin
+                    plotXMax: cellWrapper.plotXMax
+                    plotYMin: cellWrapper.plotYMin
+                    plotYMax: cellWrapper.plotYMax
+                    plotTMin: cellWrapper.plotTMin
+                    plotTMax: cellWrapper.plotTMax
+                    plotAutoY: cellWrapper.plotAutoY
+                    plotShowGrid: cellWrapper.plotShowGrid
+                    plotShowLegend: cellWrapper.plotShowLegend
+                    plotSamples: cellWrapper.plotSamples
+                    plotViewRotX: cellWrapper.plotViewRotX
+                    plotViewRotZ: cellWrapper.plotViewRotZ
+                    plotRawScript: cellWrapper.plotRawScript
+                    plotSvgPath: cellWrapper.plotSvgPath
+                    plotGeneratedScript: cellWrapper.plotGeneratedScript
+                    plotError: cellWrapper.plotError
+                    plotBusy: cellWrapper.plotBusy
+                    plotRevision: cellWrapper.plotRevision
+                    isActive: page.activeCellRow === cellWrapper.index
+                    onActivated: page.activeCellRow = cellWrapper.index
+                    onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
+                }
+            }
+
+            Component {
+                id: markdownCellComponent
+                MarkdownCellCard {
+                    document: page.document
+                    cellRow: cellWrapper.index
+                    cellInput: cellWrapper.cellInput
+                    cellEditing: cellWrapper.cellEditing
+                    isActive: page.activeCellRow === cellWrapper.index
+                    onActivated: page.activeCellRow = cellWrapper.index
+                }
+            }
+        }
+
+        footer: Item {
+            width: cellListView.width
+            implicitHeight: footerRow.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+            RowLayout {
+                id: footerRow
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.mediumSpacing
+
+                Controls.Button {
+                    text: i18n("Add Math Cell")
+                    icon.name: "accessories-calculator"
+                    onClicked: if (page.document) page.document.addMathCell()
+                }
+                Controls.Button {
+                    text: i18n("Add Gnuplot Cell")
+                    icon.name: "office-chart-line"
+                    onClicked: {
+                        if (page.document) {
+                            const id = page.document.addPlotCell()
+                            Workspace.setInspectorCellId(id)
+                        }
+                    }
+                }
+                Controls.Button {
+                    text: i18n("Add Markdown Note")
+                    icon.name: "document-edit"
+                    onClicked: if (page.document) page.document.addMarkdownCell()
+                }
+            }
+        }
+    }
+}

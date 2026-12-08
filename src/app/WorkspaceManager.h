@@ -1,0 +1,78 @@
+#pragma once
+
+#include "AppSettings.h"
+#include "NotebookDocument.h"
+
+#include <QColor>
+#include <QObject>
+#include <QString>
+#include <QUrl>
+#include <QVector>
+
+class WorkspaceManager : public QObject
+{
+    Q_OBJECT
+
+    Q_PROPERTY(QVariantList documents READ documentsVariant NOTIFY documentsChanged)
+    Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
+    Q_PROPERTY(NotebookDocument *currentDocument READ currentDocument NOTIFY currentIndexChanged)
+    Q_PROPERTY(QString inspectorCellId READ inspectorCellId WRITE setInspectorCellId NOTIFY inspectorCellChanged)
+    Q_PROPERTY(int inspectorCellRow READ inspectorCellRow NOTIFY inspectorCellChanged)
+    Q_PROPERTY(QString notificationText READ notificationText NOTIFY notificationChanged)
+    Q_PROPERTY(int notificationType READ notificationType NOTIFY notificationChanged) // 0=info, 1=positive, 2=warning, 3=error
+
+public:
+    explicit WorkspaceManager(AppSettings *settings, QObject *parent = nullptr);
+    ~WorkspaceManager() override;
+
+    QVariantList documentsVariant() const;
+    int currentIndex() const;
+    void setCurrentIndex(int index);
+    NotebookDocument *currentDocument() const;
+
+    QString inspectorCellId() const;
+    void setInspectorCellId(const QString &cellId);
+    int inspectorCellRow() const;
+
+    QString notificationText() const;
+    int notificationType() const;
+
+    Q_INVOKABLE void createWelcomeNotebook();
+    Q_INVOKABLE void newNotebook();
+    Q_INVOKABLE void closeNotebook(int index);
+
+    Q_INVOKABLE bool openNotebookUrl(const QUrl &fileUrl);
+    Q_INVOKABLE bool saveCurrentNotebook();
+    Q_INVOKABLE bool saveCurrentNotebookAs(const QUrl &fileUrl);
+
+    Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format);
+    Q_INVOKABLE bool exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format);
+
+    Q_INVOKABLE void updateBreezeTheme(const QColor &background,
+                                       const QColor &foreground,
+                                       const QColor &gridColor,
+                                       const QColor &accentColor);
+    Q_INVOKABLE void copyToClipboard(const QString &text);
+    Q_INVOKABLE void clearNotification();
+    Q_INVOKABLE void openPlotInInspector(const QString &cellId);
+
+Q_SIGNALS:
+    void documentsChanged();
+    void currentIndexChanged();
+    void inspectorCellChanged();
+    void notificationChanged();
+    void inspectorRequested();
+
+private:
+    void showNotification(const QString &text, int type = 0);
+    QString localPathFromUrl(const QUrl &url) const;
+
+    AppSettings *m_settings = nullptr;
+    QVector<NotebookDocument *> m_documents;
+    int m_currentIndex = -1;
+    QString m_inspectorCellId;
+    GnuplotTheme m_currentTheme;
+    QString m_notificationText;
+    int m_notificationType = 0;
+    int m_untitledCounter = 1;
+};

@@ -1,0 +1,10 @@
+build/
+build-*/
+dist/
+artifacts/
+CMakeUserPresets.json
+*.autosave
+*.swp
+*~
+.vscode/
+.idea/

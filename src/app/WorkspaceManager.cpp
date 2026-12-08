@@ -1,0 +1,338 @@
+#include "WorkspaceManager.h"
+#include "NotebookExporter.h"
+#include "NotebookSerializer.h"
+
+#include <QClipboard>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QUuid>
+
+WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
+    : QObject(parent)
+    , m_settings(settings)
+{
+    if (m_settings) {
+        connect(m_settings, &AppSettings::toolStatusChanged, this, [this]() {
+            for (NotebookDocument *doc : std::as_const(m_documents)) {
+                doc->syncToolPaths();
+            }
+        });
+    }
+}
+
+WorkspaceManager::~WorkspaceManager() = default;
+
+QVariantList WorkspaceManager::documentsVariant() const
+{
+    QVariantList list;
+    list.reserve(m_documents.size());
+    for (NotebookDocument *doc : m_documents) {
+        list.append(QVariant::fromValue(doc));
+    }
+    return list;
+}
+
+int WorkspaceManager::currentIndex() const { return m_currentIndex; }
+
+void WorkspaceManager::setCurrentIndex(int index)
+{
+    if (index < -1 || index >= m_documents.size() || index == m_currentIndex) {
+        return;
+    }
+    m_currentIndex = index;
+    m_inspectorCellId.clear();
+    Q_EMIT currentIndexChanged();
+    Q_EMIT inspectorCellChanged();
+}
+
+NotebookDocument *WorkspaceManager::currentDocument() const
+{
+    if (m_currentIndex < 0 || m_currentIndex >= m_documents.size()) {
+        return nullptr;
+    }
+    return m_documents.at(m_currentIndex);
+}
+
+QString WorkspaceManager::inspectorCellId() const { return m_inspectorCellId; }
+
+void WorkspaceManager::setInspectorCellId(const QString &cellId)
+{
+    if (m_inspectorCellId == cellId) return;
+    m_inspectorCellId = cellId;
+    Q_EMIT inspectorCellChanged();
+}
+
+int WorkspaceManager::inspectorCellRow() const
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc || m_inspectorCellId.isEmpty()) {
+        return -1;
+    }
+    return doc->cellModel()->indexOfId(m_inspectorCellId);
+}
+
+QString WorkspaceManager::notificationText() const { return m_notificationText; }
+int WorkspaceManager::notificationType() const { return m_notificationType; }
+
+void WorkspaceManager::showNotification(const QString &text, int type)
+{
+    m_notificationText = text;
+    m_notificationType = type;
+    Q_EMIT notificationChanged();
+}
+
+void WorkspaceManager::clearNotification()
+{
+    if (m_notificationText.isEmpty()) return;
+    m_notificationText.clear();
+    Q_EMIT notificationChanged();
+}
+
+void WorkspaceManager::openPlotInInspector(const QString &cellId)
+{
+    setInspectorCellId(cellId);
+    Q_EMIT inspectorRequested();
+}
+
+void WorkspaceManager::createWelcomeNotebook()
+{
+    auto *doc = new NotebookDocument(m_settings, this);
+    doc->setTitle(QStringLiteral("Welcome to SMaxPlus"));
+    doc->applyTheme(m_currentTheme);
+
+    QVector<NotebookCell> cells;
+
+    NotebookCell intro;
+    intro.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    intro.type = CellType::Markdown;
+    intro.editing = false;
+    intro.input = QStringLiteral(
+        "## Welcome to SMaxPlus\n"
+        "A **KDE Kirigami** mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
+        "- Press **Shift+Enter** inside any cell to evaluate it.\n"
+        "- Use the **Math Palette** on the left to insert Greek symbols, calculus templates, and matrices.\n"
+        "- Open the **Plot & Variables Inspector** on the right to interactively zoom, pan, or inspect live Maxima symbols.");
+    cells.append(intro);
+
+    NotebookCell calc;
+    calc.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    calc.type = CellType::Math;
+    calc.input = QStringLiteral("integrate(x^2 / (1 + x^2), x)");
+    cells.append(calc);
+
+    NotebookCell solveCell;
+    solveCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    solveCell.type = CellType::Math;
+    solveCell.input = QStringLiteral("solve(a*x^2 + b*x + c = 0, x)");
+    cells.append(solveCell);
+
+    NotebookCell matrixCell;
+    matrixCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    matrixCell.type = CellType::Math;
+    matrixCell.input = QStringLiteral("M : matrix([2, -1], [-1, 2]); invert(M)");
+    cells.append(matrixCell);
+
+    NotebookCell plotCell;
+    plotCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    plotCell.type = CellType::Plot;
+    plotCell.plot.mode = QStringLiteral("plot2d");
+    plotCell.plot.title = QStringLiteral("Damped Harmonic Oscillator");
+    plotCell.plot.expressions = QStringLiteral("exp(-0.2*x)*cos(3*x), exp(-0.2*x), -exp(-0.2*x)");
+    plotCell.plot.xLabel = QStringLiteral("t (s)");
+    plotCell.plot.yLabel = QStringLiteral("Amplitude");
+    plotCell.plot.xMin = 0.0;
+    plotCell.plot.xMax = 15.0;
+    plotCell.plot.autoY = true;
+    plotCell.plot.showGrid = true;
+    plotCell.plot.showLegend = true;
+    cells.append(plotCell);
+
+    doc->cellModel()->setCells(std::move(cells));
+    doc->setDirty(false);
+
+    m_documents.append(doc);
+    Q_EMIT documentsChanged();
+    setCurrentIndex(m_documents.size() - 1);
+    setInspectorCellId(plotCell.id);
+}
+
+void WorkspaceManager::newNotebook()
+{
+    auto *doc = new NotebookDocument(m_settings, this);
+    doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
+    doc->applyTheme(m_currentTheme);
+    doc->addMathCell();
+    doc->setDirty(false);
+
+    m_documents.append(doc);
+    Q_EMIT documentsChanged();
+    setCurrentIndex(m_documents.size() - 1);
+}
+
+void WorkspaceManager::closeNotebook(int index)
+{
+    if (index < 0 || index >= m_documents.size()) {
+        return;
+    }
+    NotebookDocument *doc = m_documents.takeAt(index);
+    doc->deleteLater();
+
+    if (m_documents.isEmpty()) {
+        m_currentIndex = -1;
+        Q_EMIT documentsChanged();
+        newNotebook();
+        return;
+    }
+
+    if (m_currentIndex >= m_documents.size()) {
+        m_currentIndex = m_documents.size() - 1;
+    }
+    m_inspectorCellId.clear();
+    Q_EMIT documentsChanged();
+    Q_EMIT currentIndexChanged();
+    Q_EMIT inspectorCellChanged();
+}
+
+QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
+{
+    if (url.isLocalFile()) {
+        return url.toLocalFile();
+    }
+    return url.toString();
+}
+
+bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
+{
+    const QString path = localPathFromUrl(fileUrl);
+    if (path.isEmpty()) {
+        return false;
+    }
+    SerializedNotebook loaded;
+    QString err;
+    if (!NotebookSerializer::loadFromFile(path, &loaded, &err)) {
+        showNotification(err, 3);
+        return false;
+    }
+
+    auto *doc = new NotebookDocument(m_settings, this);
+    doc->setTitle(loaded.title);
+    doc->setFilePath(path);
+    doc->applyTheme(m_currentTheme);
+    doc->cellModel()->setCells(std::move(loaded.cells));
+    doc->setDirty(false);
+
+    m_documents.append(doc);
+    Q_EMIT documentsChanged();
+    setCurrentIndex(m_documents.size() - 1);
+    showNotification(QStringLiteral("Opened %1").arg(QFileInfo(path).fileName()), 1);
+    return true;
+}
+
+bool WorkspaceManager::saveCurrentNotebook()
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc || doc->filePath().isEmpty()) {
+        return false;
+    }
+    QString err;
+    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err)) {
+        showNotification(err, 3);
+        return false;
+    }
+    doc->setDirty(false);
+    showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
+    return true;
+}
+
+bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) {
+        return false;
+    }
+    QString path = localPathFromUrl(fileUrl);
+    if (path.isEmpty()) {
+        return false;
+    }
+    if (!path.endsWith(QStringLiteral(".smax"), Qt::CaseInsensitive)) {
+        path.append(QStringLiteral(".smax"));
+    }
+    doc->setFilePath(path);
+    return saveCurrentNotebook();
+}
+
+bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString &format)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) {
+        return false;
+    }
+    QString path = localPathFromUrl(fileUrl);
+    if (path.isEmpty()) {
+        return false;
+    }
+
+    QString err;
+    bool ok = false;
+    if (format == QStringLiteral("md")) {
+        if (!path.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive)) path += QStringLiteral(".md");
+        ok = NotebookExporter::exportMarkdown(path, doc->title(), doc->cellModel()->cells(), &err);
+    } else if (format == QStringLiteral("tex")) {
+        if (!path.endsWith(QStringLiteral(".tex"), Qt::CaseInsensitive)) path += QStringLiteral(".tex");
+        ok = NotebookExporter::exportLatex(path, doc->title(), doc->cellModel()->cells(), &err);
+    } else if (format == QStringLiteral("mac")) {
+        if (!path.endsWith(QStringLiteral(".mac"), Qt::CaseInsensitive)) path += QStringLiteral(".mac");
+        ok = NotebookExporter::exportMaximaScript(path, doc->title(), doc->cellModel()->cells(), &err);
+    } else if (format == QStringLiteral("pdf")) {
+        if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) path += QStringLiteral(".pdf");
+        ok = NotebookExporter::exportPdf(path, doc->title(), doc->cellModel()->cells(), &err);
+    }
+
+    if (!ok) {
+        showNotification(err.isEmpty() ? QStringLiteral("Export failed.") : err, 3);
+        return false;
+    }
+    showNotification(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()), 1);
+    return true;
+}
+
+bool WorkspaceManager::exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) return false;
+    QString path = localPathFromUrl(fileUrl);
+    if (path.isEmpty()) return false;
+    const QString ext = QStringLiteral(".") + format;
+    if (!path.endsWith(ext, Qt::CaseInsensitive)) {
+        path += ext;
+    }
+    const bool ok = doc->exportPlotImage(row, path, format);
+    if (ok) {
+        showNotification(QStringLiteral("Exported plot to %1").arg(QFileInfo(path).fileName()), 1);
+    } else {
+        showNotification(doc->lastError(), 3);
+    }
+    return ok;
+}
+
+void WorkspaceManager::updateBreezeTheme(const QColor &background,
+                                         const QColor &foreground,
+                                         const QColor &gridColor,
+                                         const QColor &accentColor)
+{
+    m_currentTheme.background = background;
+    m_currentTheme.foreground = foreground;
+    m_currentTheme.gridColor = gridColor;
+    m_currentTheme.accentColor = accentColor;
+    for (NotebookDocument *doc : std::as_const(m_documents)) {
+        doc->applyTheme(m_currentTheme);
+    }
+}
+
+void WorkspaceManager::copyToClipboard(const QString &text)
+{
+    if (QClipboard *cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+        showNotification(QStringLiteral("Copied to clipboard"), 0);
+    }
+}

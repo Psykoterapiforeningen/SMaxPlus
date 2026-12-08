@@ -1,0 +1,138 @@
+name: Pull Request Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-linux:
+    name: Build & Test (Ubuntu Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+
+    steps:
+      - name: Install Qt6, KF6, Maxima, and Gnuplot dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            cmake \
+            gettext \
+            git \
+            gnuplot-nox \
+            libgl1-mesa-dev \
+            libkf6config-dev \
+            libkf6coreaddons-dev \
+            libkf6i18n-dev \
+            libkf6iconthemes-dev \
+            libkf6kirigami-dev \
+            libkf6qqc2desktopstyle-dev \
+            libkf6syntaxhighlighting-dev \
+            maxima \
+            ninja-build \
+            pkg-config \
+            breeze-icon-theme \
+            qml6-module-org-kde-desktop \
+            qml6-module-org-kde-kirigami \
+            qml6-module-org-kde-syntaxhighlighting \
+            qml6-module-qtqml-workerscript \
+            qml6-module-qtquick \
+            qml6-module-qtquick-controls \
+            qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates \
+            qml6-module-qtquick-window \
+            qt6-base-dev \
+            qt6-declarative-dev \
+            qt6-svg-dev \
+            qt6-tools-dev
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure with CMake
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+
+      - name: Build SMaxPlus and tests
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run CTest unit & integration suites
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          ctest --test-dir build --output-on-failure
+
+      - name: Offscreen QML startup smoke test
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          set +e
+          timeout 3 ./build/smaxplus > /tmp/smax_smoke.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi
+
+  test-windows:
+    name: Build & Test (Windows UCRT64)
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 with Qt6 & KF6
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-kcoreaddons
+            mingw-w64-ucrt-x86_64-ki18n
+            mingw-w64-ucrt-x86_64-kconfig
+            mingw-w64-ucrt-x86_64-kiconthemes
+            mingw-w64-ucrt-x86_64-kirigami
+            mingw-w64-ucrt-x86_64-syntax-highlighting
+            mingw-w64-ucrt-x86_64-qqc2-desktop-style
+            mingw-w64-ucrt-x86_64-breeze-icons
+            mingw-w64-ucrt-x86_64-gnuplot
+
+      - name: Configure with CMake
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+
+      - name: Build SMaxPlus and tests
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run CTest unit suites
+        run: ctest --test-dir build --output-on-failure

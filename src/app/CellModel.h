@@ -1,0 +1,151 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QString>
+#include <QVariantMap>
+#include <QVector>
+
+enum class CellType {
+    Math = 0,
+    Plot = 1,
+    Markdown = 2,
+};
+
+struct PlotSpec {
+    QString mode = QStringLiteral("plot2d"); // plot2d, plot3d, parametric, polar, script
+    QString expressions = QStringLiteral("sin(x), cos(x)");
+    QString title;
+    QString xLabel = QStringLiteral("x");
+    QString yLabel = QStringLiteral("y");
+    QString zLabel = QStringLiteral("z");
+    double xMin = -10.0;
+    double xMax = 10.0;
+    double yMin = -2.0;
+    double yMax = 2.0;
+    double tMin = 0.0;
+    double tMax = 6.28318530718;
+    bool autoY = true;
+    bool showGrid = true;
+    bool showLegend = true;
+    int samples = 400;
+    double viewRotX = 60.0;
+    double viewRotZ = 30.0;
+    QString rawScript;
+};
+
+struct NotebookCell {
+    QString id;
+    CellType type = CellType::Math;
+    QString input;
+
+    // Math cell state
+    int executionCount = 0;
+    bool busy = false;
+    QString outputLatex;
+    QString outputLinear;
+    QString output2D;
+    QString errorMessage;
+    QString outputViewMode = QStringLiteral("math2d"); // math2d, unicode2d, linear, latex
+
+    // Captured Maxima plot2d/plot3d inside a Math cell
+    QString capturedPlotScript;
+    QString capturedPlotSvgPath;
+    QString capturedPlotError;
+    int capturedPlotRevision = 0;
+
+    // Dedicated Plot cell state
+    PlotSpec plot;
+    QString plotSvgPath;
+    QString plotGeneratedScript;
+    QString plotError;
+    bool plotBusy = false;
+    int plotRevision = 0;
+
+    // Markdown cell state
+    bool editing = false;
+};
+
+class CellModel : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+
+public:
+    enum Roles {
+        IdRole = Qt::UserRole + 1,
+        TypeRole,
+        TypeNameRole,
+        InputRole,
+        ExecutionCountRole,
+        BusyRole,
+        OutputLatexRole,
+        OutputLinearRole,
+        Output2DRole,
+        ErrorMessageRole,
+        OutputViewModeRole,
+        CapturedPlotScriptRole,
+        CapturedPlotSvgPathRole,
+        CapturedPlotErrorRole,
+        CapturedPlotRevisionRole,
+        PlotModeRole,
+        PlotExpressionsRole,
+        PlotTitleRole,
+        PlotXLabelRole,
+        PlotYLabelRole,
+        PlotZLabelRole,
+        PlotXMinRole,
+        PlotXMaxRole,
+        PlotYMinRole,
+        PlotYMaxRole,
+        PlotTMinRole,
+        PlotTMaxRole,
+        PlotAutoYRole,
+        PlotShowGridRole,
+        PlotShowLegendRole,
+        PlotSamplesRole,
+        PlotViewRotXRole,
+        PlotViewRotZRole,
+        PlotRawScriptRole,
+        PlotSvgPathRole,
+        PlotGeneratedScriptRole,
+        PlotErrorRole,
+        PlotBusyRole,
+        PlotRevisionRole,
+        EditingRole,
+        SummaryRole,
+    };
+    Q_ENUM(Roles)
+
+    explicit CellModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    bool setData(const QModelIndex &index, const QVariant &value, int role) override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    const QVector<NotebookCell> &cells() const;
+    void setCells(QVector<NotebookCell> cells);
+
+    int indexOfId(const QString &id) const;
+    const NotebookCell *cellAt(int row) const;
+    NotebookCell *mutableCellAt(int row);
+
+    QString addCell(CellType type, int insertRow = -1, const QString &defaultOutputView = QStringLiteral("math2d"));
+    bool removeCell(int row);
+    bool moveCell(int fromRow, int toRow);
+    void notifyCellChanged(int row, const QVector<int> &roles = {});
+
+    Q_INVOKABLE QVariantMap getCellMap(int row) const;
+    Q_INVOKABLE void updateInput(int row, const QString &text);
+    Q_INVOKABLE void updateOutputViewMode(int row, const QString &mode);
+    Q_INVOKABLE void setEditing(int row, bool editing);
+    Q_INVOKABLE void updatePlotField(int row, const QString &field, const QVariant &value);
+
+Q_SIGNALS:
+    void countChanged();
+    void cellsModified();
+
+private:
+    static QString cellTypeToString(CellType type);
+    QVector<NotebookCell> m_cells;
+};

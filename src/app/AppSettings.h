@@ -1,0 +1,150 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+class AppSettings : public QObject
+{
+    Q_OBJECT
+
+    Q_PROPERTY(QString maximaPath READ maximaPath WRITE setMaximaPath NOTIFY maximaPathChanged)
+    Q_PROPERTY(QString gnuplotPath READ gnuplotPath WRITE setGnuplotPath NOTIFY gnuplotPathChanged)
+    Q_PROPERTY(QString resolvedMaximaPath READ resolvedMaximaPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(QString resolvedGnuplotPath READ resolvedGnuplotPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool maximaAvailable READ maximaAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool gnuplotAvailable READ gnuplotAvailable NOTIFY toolStatusChanged)
+
+    Q_PROPERTY(int numericPrecision READ numericPrecision WRITE setNumericPrecision NOTIFY numericPrecisionChanged)
+    Q_PROPERTY(bool preferFloatOutput READ preferFloatOutput WRITE setPreferFloatOutput NOTIFY preferFloatOutputChanged)
+    Q_PROPERTY(int editorFontSize READ editorFontSize WRITE setEditorFontSize NOTIFY editorFontSizeChanged)
+    Q_PROPERTY(int plotWidth READ plotWidth WRITE setPlotWidth NOTIFY plotWidthChanged)
+    Q_PROPERTY(int plotHeight READ plotHeight WRITE setPlotHeight NOTIFY plotHeightChanged)
+    Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
+    Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
+
+    // Dockable side panel layout properties
+    Q_PROPERTY(QStringList leftPanelViews READ leftPanelViews NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QStringList rightPanelViews READ rightPanelViews NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QStringList visibleLeftPanelViews READ visibleLeftPanelViews NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QStringList visibleRightPanelViews READ visibleRightPanelViews NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QStringList hiddenViews READ hiddenViews NOTIFY panelLayoutChanged)
+    Q_PROPERTY(bool leftPanelVisible READ leftPanelVisible WRITE setLeftPanelVisible NOTIFY panelLayoutChanged)
+    Q_PROPERTY(bool rightPanelVisible READ rightPanelVisible WRITE setRightPanelVisible NOTIFY panelLayoutChanged)
+    Q_PROPERTY(int leftPanelWidth READ leftPanelWidth WRITE setLeftPanelWidth NOTIFY panelLayoutChanged)
+    Q_PROPERTY(int rightPanelWidth READ rightPanelWidth WRITE setRightPanelWidth NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QString activeLeftView READ activeLeftView WRITE setActiveLeftView NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QString activeRightView READ activeRightView WRITE setActiveRightView NOTIFY panelLayoutChanged)
+
+public:
+    explicit AppSettings(QObject *parent = nullptr);
+
+    QString maximaPath() const;
+    void setMaximaPath(const QString &path);
+
+    QString gnuplotPath() const;
+    void setGnuplotPath(const QString &path);
+
+    QString resolvedMaximaPath() const;
+    QString resolvedGnuplotPath() const;
+    bool maximaAvailable() const;
+    bool gnuplotAvailable() const;
+
+    int numericPrecision() const;
+    void setNumericPrecision(int precision);
+
+    bool preferFloatOutput() const;
+    void setPreferFloatOutput(bool prefer);
+
+    int editorFontSize() const;
+    void setEditorFontSize(int size);
+
+    int plotWidth() const;
+    void setPlotWidth(int width);
+
+    int plotHeight() const;
+    void setPlotHeight(int height);
+
+    bool syncPlotThemeWithBreeze() const;
+    void setSyncPlotThemeWithBreeze(bool sync);
+
+    QString defaultOutputView() const;
+    void setDefaultOutputView(const QString &view);
+
+    // Dockable side panel getters/setters & actions
+    QStringList leftPanelViews() const;
+    QStringList rightPanelViews() const;
+    QStringList visibleLeftPanelViews() const;
+    QStringList visibleRightPanelViews() const;
+    QStringList hiddenViews() const;
+
+    bool leftPanelVisible() const;
+    void setLeftPanelVisible(bool visible);
+
+    bool rightPanelVisible() const;
+    void setRightPanelVisible(bool visible);
+
+    int leftPanelWidth() const;
+    void setLeftPanelWidth(int width);
+
+    int rightPanelWidth() const;
+    void setRightPanelWidth(int width);
+
+    QString activeLeftView() const;
+    void setActiveLeftView(const QString &viewId);
+
+    QString activeRightView() const;
+    void setActiveRightView(const QString &viewId);
+
+    Q_INVOKABLE bool isViewShown(const QString &viewId) const;
+    Q_INVOKABLE QString panelForView(const QString &viewId) const;
+    Q_INVOKABLE void toggleView(const QString &viewId);
+    Q_INVOKABLE void showAndFocusView(const QString &viewId);
+    Q_INVOKABLE void moveViewToPanel(const QString &viewId, const QString &targetPanel, int targetIndex = -1);
+    Q_INVOKABLE void resetPanelLayout();
+
+    Q_INVOKABLE void refreshToolStatus();
+    Q_INVOKABLE void resetToDefaults();
+
+Q_SIGNALS:
+    void maximaPathChanged();
+    void gnuplotPathChanged();
+    void toolStatusChanged();
+    void numericPrecisionChanged();
+    void preferFloatOutputChanged();
+    void editorFontSizeChanged();
+    void plotWidthChanged();
+    void plotHeightChanged();
+    void syncPlotThemeWithBreezeChanged();
+    void defaultOutputViewChanged();
+    void panelLayoutChanged();
+
+private:
+    void load();
+    void save();
+    void ensureValidLayout();
+    static QStringList allKnownViews();
+    static QString resolveExecutable(const QString &configuredPath, const QString &defaultName);
+
+    QString m_maximaPath;
+    QString m_gnuplotPath;
+    QString m_resolvedMaximaPath;
+    QString m_resolvedGnuplotPath;
+    int m_numericPrecision = 16;
+    bool m_preferFloatOutput = false;
+    int m_editorFontSize = 11;
+    int m_plotWidth = 760;
+    int m_plotHeight = 440;
+    bool m_syncPlotThemeWithBreeze = true;
+    QString m_defaultOutputView = QStringLiteral("math2d");
+
+    QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    QStringList m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols")};
+    QStringList m_hiddenViews;
+    bool m_leftPanelVisible = true;
+    bool m_rightPanelVisible = true;
+    int m_leftPanelWidth = 270;
+    int m_rightPanelWidth = 360;
+    QString m_activeLeftView = QStringLiteral("palette");
+    QString m_activeRightView = QStringLiteral("plot");
+};

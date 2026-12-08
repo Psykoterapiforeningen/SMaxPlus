@@ -1,0 +1,524 @@
+#include "AppSettings.h"
+
+#include <KConfigGroup>
+#include <KSharedConfig>
+
+#include <QFileInfo>
+#include <QSet>
+#include <QStandardPaths>
+#include <algorithm>
+
+AppSettings::AppSettings(QObject *parent)
+    : QObject(parent)
+{
+    load();
+    refreshToolStatus();
+}
+
+QStringList AppSettings::allKnownViews()
+{
+    return {
+        QStringLiteral("palette"),
+        QStringLiteral("outline"),
+        QStringLiteral("plot"),
+        QStringLiteral("symbols"),
+    };
+}
+
+QString AppSettings::resolveExecutable(const QString &configuredPath, const QString &defaultName)
+{
+    const QString trimmed = configuredPath.trimmed();
+    if (!trimmed.isEmpty()) {
+        const QFileInfo fi(trimmed);
+        if (fi.exists() && fi.isExecutable()) {
+            return fi.absoluteFilePath();
+        }
+        return QStandardPaths::findExecutable(trimmed);
+    }
+    return QStandardPaths::findExecutable(defaultName);
+}
+
+void AppSettings::ensureValidLayout()
+{
+    const QStringList known = allKnownViews();
+    QSet<QString> seen;
+
+    auto sanitize = [&](QStringList &list) {
+        QStringList clean;
+        for (const QString &v : list) {
+            if (known.contains(v) && !seen.contains(v)) {
+                seen.insert(v);
+                clean.append(v);
+            }
+        }
+        list = std::move(clean);
+    };
+
+    sanitize(m_leftPanelViews);
+    sanitize(m_rightPanelViews);
+
+    // Ensure every known view belongs to a panel
+    for (const QString &v : known) {
+        if (!seen.contains(v)) {
+            if (v == QStringLiteral("palette") || v == QStringLiteral("outline")) {
+                m_leftPanelViews.append(v);
+            } else {
+                m_rightPanelViews.append(v);
+            }
+        }
+    }
+
+    QStringList cleanHidden;
+    for (const QString &v : m_hiddenViews) {
+        if (known.contains(v) && !cleanHidden.contains(v)) {
+            cleanHidden.append(v);
+        }
+    }
+    m_hiddenViews = std::move(cleanHidden);
+
+    const QStringList visLeft = visibleLeftPanelViews();
+    if (!visLeft.contains(m_activeLeftView)) {
+        m_activeLeftView = visLeft.isEmpty() ? QString() : visLeft.first();
+    }
+    const QStringList visRight = visibleRightPanelViews();
+    if (!visRight.contains(m_activeRightView)) {
+        m_activeRightView = visRight.isEmpty() ? QString() : visRight.first();
+    }
+
+    m_leftPanelWidth = std::clamp(m_leftPanelWidth, 180, 720);
+    m_rightPanelWidth = std::clamp(m_rightPanelWidth, 200, 800);
+}
+
+void AppSettings::load()
+{
+    const auto cfg = KSharedConfig::openConfig();
+    const KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
+    m_maximaPath = engine.readEntry(QStringLiteral("MaximaPath"), QString());
+    m_gnuplotPath = engine.readEntry(QStringLiteral("GnuplotPath"), QString());
+    m_numericPrecision = std::clamp(engine.readEntry(QStringLiteral("NumericPrecision"), 16), 4, 64);
+    m_preferFloatOutput = engine.readEntry(QStringLiteral("PreferFloatOutput"), false);
+
+    const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
+    m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
+    m_defaultOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
+
+    const KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
+    m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
+    m_plotHeight = std::clamp(plotting.readEntry(QStringLiteral("PlotHeight"), 440), 200, 1600);
+    m_syncPlotThemeWithBreeze = plotting.readEntry(QStringLiteral("SyncPlotThemeWithBreeze"), true);
+
+    const KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+    m_leftPanelViews = layout.readEntry(QStringLiteral("LeftPanelViews"),
+                                        QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
+    m_rightPanelViews = layout.readEntry(QStringLiteral("RightPanelViews"),
+                                         QStringList{QStringLiteral("plot"), QStringLiteral("symbols")});
+    m_hiddenViews = layout.readEntry(QStringLiteral("HiddenViews"), QStringList{});
+    m_leftPanelVisible = layout.readEntry(QStringLiteral("LeftPanelVisible"), true);
+    m_rightPanelVisible = layout.readEntry(QStringLiteral("RightPanelVisible"), true);
+    m_leftPanelWidth = layout.readEntry(QStringLiteral("LeftPanelWidth"), 270);
+    m_rightPanelWidth = layout.readEntry(QStringLiteral("RightPanelWidth"), 360);
+    m_activeLeftView = layout.readEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("palette"));
+    m_activeRightView = layout.readEntry(QStringLiteral("ActiveRightView"), QStringLiteral("plot"));
+
+    ensureValidLayout();
+}
+
+void AppSettings::save()
+{
+    auto cfg = KSharedConfig::openConfig();
+    KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
+    engine.writeEntry(QStringLiteral("MaximaPath"), m_maximaPath);
+    engine.writeEntry(QStringLiteral("GnuplotPath"), m_gnuplotPath);
+    engine.writeEntry(QStringLiteral("NumericPrecision"), m_numericPrecision);
+    engine.writeEntry(QStringLiteral("PreferFloatOutput"), m_preferFloatOutput);
+
+    KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
+    appearance.writeEntry(QStringLiteral("EditorFontSize"), m_editorFontSize);
+    appearance.writeEntry(QStringLiteral("DefaultOutputView"), m_defaultOutputView);
+
+    KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
+    plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
+    plotting.writeEntry(QStringLiteral("PlotHeight"), m_plotHeight);
+    plotting.writeEntry(QStringLiteral("SyncPlotThemeWithBreeze"), m_syncPlotThemeWithBreeze);
+
+    KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+    layout.writeEntry(QStringLiteral("LeftPanelViews"), m_leftPanelViews);
+    layout.writeEntry(QStringLiteral("RightPanelViews"), m_rightPanelViews);
+    layout.writeEntry(QStringLiteral("HiddenViews"), m_hiddenViews);
+    layout.writeEntry(QStringLiteral("LeftPanelVisible"), m_leftPanelVisible);
+    layout.writeEntry(QStringLiteral("RightPanelVisible"), m_rightPanelVisible);
+    layout.writeEntry(QStringLiteral("LeftPanelWidth"), m_leftPanelWidth);
+    layout.writeEntry(QStringLiteral("RightPanelWidth"), m_rightPanelWidth);
+    layout.writeEntry(QStringLiteral("ActiveLeftView"), m_activeLeftView);
+    layout.writeEntry(QStringLiteral("ActiveRightView"), m_activeRightView);
+
+    cfg->sync();
+}
+
+void AppSettings::refreshToolStatus()
+{
+    const QString newMaxima = resolveExecutable(m_maximaPath, QStringLiteral("maxima"));
+    const QString newGnuplot = resolveExecutable(m_gnuplotPath, QStringLiteral("gnuplot"));
+    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath) {
+        m_resolvedMaximaPath = newMaxima;
+        m_resolvedGnuplotPath = newGnuplot;
+        Q_EMIT toolStatusChanged();
+    }
+}
+
+void AppSettings::resetToDefaults()
+{
+    setMaximaPath(QString());
+    setGnuplotPath(QString());
+    setNumericPrecision(16);
+    setPreferFloatOutput(false);
+    setEditorFontSize(11);
+    setPlotWidth(760);
+    setPlotHeight(440);
+    setSyncPlotThemeWithBreeze(true);
+    setDefaultOutputView(QStringLiteral("math2d"));
+    resetPanelLayout();
+}
+
+QString AppSettings::maximaPath() const { return m_maximaPath; }
+void AppSettings::setMaximaPath(const QString &path)
+{
+    if (m_maximaPath == path) {
+        return;
+    }
+    m_maximaPath = path;
+    save();
+    Q_EMIT maximaPathChanged();
+    refreshToolStatus();
+}
+
+QString AppSettings::gnuplotPath() const { return m_gnuplotPath; }
+void AppSettings::setGnuplotPath(const QString &path)
+{
+    if (m_gnuplotPath == path) {
+        return;
+    }
+    m_gnuplotPath = path;
+    save();
+    Q_EMIT gnuplotPathChanged();
+    refreshToolStatus();
+}
+
+QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
+QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
+bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
+bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
+
+int AppSettings::numericPrecision() const { return m_numericPrecision; }
+void AppSettings::setNumericPrecision(int precision)
+{
+    precision = std::clamp(precision, 4, 64);
+    if (m_numericPrecision == precision) {
+        return;
+    }
+    m_numericPrecision = precision;
+    save();
+    Q_EMIT numericPrecisionChanged();
+}
+
+bool AppSettings::preferFloatOutput() const { return m_preferFloatOutput; }
+void AppSettings::setPreferFloatOutput(bool prefer)
+{
+    if (m_preferFloatOutput == prefer) {
+        return;
+    }
+    m_preferFloatOutput = prefer;
+    save();
+    Q_EMIT preferFloatOutputChanged();
+}
+
+int AppSettings::editorFontSize() const { return m_editorFontSize; }
+void AppSettings::setEditorFontSize(int size)
+{
+    size = std::clamp(size, 8, 28);
+    if (m_editorFontSize == size) {
+        return;
+    }
+    m_editorFontSize = size;
+    save();
+    Q_EMIT editorFontSizeChanged();
+}
+
+int AppSettings::plotWidth() const { return m_plotWidth; }
+void AppSettings::setPlotWidth(int width)
+{
+    width = std::clamp(width, 320, 2400);
+    if (m_plotWidth == width) {
+        return;
+    }
+    m_plotWidth = width;
+    save();
+    Q_EMIT plotWidthChanged();
+}
+
+int AppSettings::plotHeight() const { return m_plotHeight; }
+void AppSettings::setPlotHeight(int height)
+{
+    height = std::clamp(height, 200, 1600);
+    if (m_plotHeight == height) {
+        return;
+    }
+    m_plotHeight = height;
+    save();
+    Q_EMIT plotHeightChanged();
+}
+
+bool AppSettings::syncPlotThemeWithBreeze() const { return m_syncPlotThemeWithBreeze; }
+void AppSettings::setSyncPlotThemeWithBreeze(bool sync)
+{
+    if (m_syncPlotThemeWithBreeze == sync) {
+        return;
+    }
+    m_syncPlotThemeWithBreeze = sync;
+    save();
+    Q_EMIT syncPlotThemeWithBreezeChanged();
+}
+
+QString AppSettings::defaultOutputView() const { return m_defaultOutputView; }
+void AppSettings::setDefaultOutputView(const QString &view)
+{
+    if (m_defaultOutputView == view) {
+        return;
+    }
+    m_defaultOutputView = view;
+    save();
+    Q_EMIT defaultOutputViewChanged();
+}
+
+QStringList AppSettings::leftPanelViews() const { return m_leftPanelViews; }
+QStringList AppSettings::rightPanelViews() const { return m_rightPanelViews; }
+QStringList AppSettings::hiddenViews() const { return m_hiddenViews; }
+
+QStringList AppSettings::visibleLeftPanelViews() const
+{
+    QStringList out;
+    for (const QString &v : m_leftPanelViews) {
+        if (!m_hiddenViews.contains(v)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+QStringList AppSettings::visibleRightPanelViews() const
+{
+    QStringList out;
+    for (const QString &v : m_rightPanelViews) {
+        if (!m_hiddenViews.contains(v)) {
+            out.append(v);
+        }
+    }
+    return out;
+}
+
+bool AppSettings::leftPanelVisible() const { return m_leftPanelVisible; }
+void AppSettings::setLeftPanelVisible(bool visible)
+{
+    if (visible && visibleLeftPanelViews().isEmpty() && !m_leftPanelViews.isEmpty()) {
+        // Unhide views docked in left panel when explicitly reopening it
+        for (const QString &v : std::as_const(m_leftPanelViews)) {
+            m_hiddenViews.removeAll(v);
+        }
+    }
+    if (m_leftPanelVisible == visible && (!visible || !visibleLeftPanelViews().isEmpty())) {
+        return;
+    }
+    m_leftPanelVisible = visible;
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+bool AppSettings::rightPanelVisible() const { return m_rightPanelVisible; }
+void AppSettings::setRightPanelVisible(bool visible)
+{
+    if (visible && visibleRightPanelViews().isEmpty() && !m_rightPanelViews.isEmpty()) {
+        for (const QString &v : std::as_const(m_rightPanelViews)) {
+            m_hiddenViews.removeAll(v);
+        }
+    }
+    if (m_rightPanelVisible == visible && (!visible || !visibleRightPanelViews().isEmpty())) {
+        return;
+    }
+    m_rightPanelVisible = visible;
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+int AppSettings::leftPanelWidth() const { return m_leftPanelWidth; }
+void AppSettings::setLeftPanelWidth(int width)
+{
+    width = std::clamp(width, 180, 720);
+    if (m_leftPanelWidth == width) {
+        return;
+    }
+    m_leftPanelWidth = width;
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+int AppSettings::rightPanelWidth() const { return m_rightPanelWidth; }
+void AppSettings::setRightPanelWidth(int width)
+{
+    width = std::clamp(width, 200, 800);
+    if (m_rightPanelWidth == width) {
+        return;
+    }
+    m_rightPanelWidth = width;
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+QString AppSettings::activeLeftView() const { return m_activeLeftView; }
+void AppSettings::setActiveLeftView(const QString &viewId)
+{
+    if (m_activeLeftView == viewId || !visibleLeftPanelViews().contains(viewId)) {
+        return;
+    }
+    m_activeLeftView = viewId;
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+QString AppSettings::activeRightView() const { return m_activeRightView; }
+void AppSettings::setActiveRightView(const QString &viewId)
+{
+    if (m_activeRightView == viewId || !visibleRightPanelViews().contains(viewId)) {
+        return;
+    }
+    m_activeRightView = viewId;
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+QString AppSettings::panelForView(const QString &viewId) const
+{
+    if (m_leftPanelViews.contains(viewId)) {
+        return QStringLiteral("left");
+    }
+    if (m_rightPanelViews.contains(viewId)) {
+        return QStringLiteral("right");
+    }
+    return QStringLiteral("left");
+}
+
+bool AppSettings::isViewShown(const QString &viewId) const
+{
+    if (m_hiddenViews.contains(viewId)) {
+        return false;
+    }
+    const QString side = panelForView(viewId);
+    return (side == QStringLiteral("left")) ? m_leftPanelVisible : m_rightPanelVisible;
+}
+
+void AppSettings::toggleView(const QString &viewId)
+{
+    if (!allKnownViews().contains(viewId)) {
+        return;
+    }
+    const QString side = panelForView(viewId);
+    const bool isLeft = (side == QStringLiteral("left"));
+
+    if (isViewShown(viewId)) {
+        // Hide this view; if it was the last visible view in that panel, also collapse the panel
+        if (!m_hiddenViews.contains(viewId)) {
+            m_hiddenViews.append(viewId);
+        }
+        if (isLeft && visibleLeftPanelViews().isEmpty()) {
+            m_leftPanelVisible = false;
+        } else if (!isLeft && visibleRightPanelViews().isEmpty()) {
+            m_rightPanelVisible = false;
+        }
+    } else {
+        m_hiddenViews.removeAll(viewId);
+        if (isLeft) {
+            m_leftPanelVisible = true;
+            m_activeLeftView = viewId;
+        } else {
+            m_rightPanelVisible = true;
+            m_activeRightView = viewId;
+        }
+    }
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+void AppSettings::showAndFocusView(const QString &viewId)
+{
+    if (!allKnownViews().contains(viewId)) {
+        return;
+    }
+    m_hiddenViews.removeAll(viewId);
+    if (panelForView(viewId) == QStringLiteral("left")) {
+        m_leftPanelVisible = true;
+        m_activeLeftView = viewId;
+    } else {
+        m_rightPanelVisible = true;
+        m_activeRightView = viewId;
+    }
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPanel, int targetIndex)
+{
+    if (!allKnownViews().contains(viewId)) {
+        return;
+    }
+    if (targetPanel != QStringLiteral("left") && targetPanel != QStringLiteral("right")) {
+        return;
+    }
+
+    m_leftPanelViews.removeAll(viewId);
+    m_rightPanelViews.removeAll(viewId);
+
+    QStringList &dest = (targetPanel == QStringLiteral("left")) ? m_leftPanelViews : m_rightPanelViews;
+    if (targetIndex >= 0 && targetIndex <= dest.size()) {
+        dest.insert(targetIndex, viewId);
+    } else {
+        dest.append(viewId);
+    }
+
+    m_hiddenViews.removeAll(viewId);
+    if (targetPanel == QStringLiteral("left")) {
+        m_leftPanelVisible = true;
+        m_activeLeftView = viewId;
+        if (visibleRightPanelViews().isEmpty()) {
+            m_rightPanelVisible = false;
+        }
+    } else {
+        m_rightPanelVisible = true;
+        m_activeRightView = viewId;
+        if (visibleLeftPanelViews().isEmpty()) {
+            m_leftPanelVisible = false;
+        }
+    }
+
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}
+
+void AppSettings::resetPanelLayout()
+{
+    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols")};
+    m_hiddenViews.clear();
+    m_leftPanelVisible = true;
+    m_rightPanelVisible = true;
+    m_leftPanelWidth = 270;
+    m_rightPanelWidth = 360;
+    m_activeLeftView = QStringLiteral("palette");
+    m_activeRightView = QStringLiteral("plot");
+    ensureValidLayout();
+    save();
+    Q_EMIT panelLayoutChanged();
+}

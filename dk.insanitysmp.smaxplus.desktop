@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=SMaxPlus
+GenericName=Mathematical Notebook
+Comment=Symbolic algebra and Gnuplot plotting notebook powered by Maxima
+Exec=smaxplus %F
+Icon=dk.insanitysmp.smaxplus
+Type=Application
+Terminal=false
+Categories=Education;Science;Math;Qt;KDE;
+MimeType=application/x-smaxplus-notebook;
+StartupNotify=true
+SingleMainWindow=true

@@ -1,0 +1,82 @@
+#include "engine/MaximaSession.h"
+
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QtTest>
+
+class TestMaximaSession : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void testNormalizeExpression()
+    {
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("x^2 + 1;")),
+                 QStringLiteral("x^2 + 1"));
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 2; b: 3; a + b;")),
+                 QStringLiteral("(a: 2, b: 3, a + b)"));
+    }
+
+    void testLiveMaximaEvaluationAndRecovery()
+    {
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        QVERIFY(session.start());
+
+        auto evalAndWait = [&](const QString &id, const QString &expr) -> MaximaEvalResult {
+            MaximaEvalResult captured;
+            QEventLoop loop;
+            QMetaObject::Connection conn = connect(
+                &session, &MaximaSession::evaluationFinished, &loop,
+                [&](const MaximaEvalResult &r) {
+                    if (r.cellId == id) {
+                        captured = r;
+                        loop.quit();
+                    }
+                });
+            QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+            session.evaluate(id, expr);
+            loop.exec();
+            disconnect(conn);
+            return captured;
+        };
+
+        // 1. Symbolic integration
+        const MaximaEvalResult r1 = evalAndWait(QStringLiteral("c1"), QStringLiteral("integrate(x^2/(1+x^2), x)"));
+        QVERIFY2(r1.success, qPrintable(r1.errorMessage));
+        QCOMPARE(r1.linear, QStringLiteral("x-atan(x)"));
+        QVERIFY(r1.latex.contains(QStringLiteral("arctan")));
+
+        // 2. Variable & function definitions reflected in session symbols
+        const MaximaEvalResult r2 = evalAndWait(QStringLiteral("c2"), QStringLiteral("k : 7; g(t) := t^2 + k; g(3)"));
+        QVERIFY2(r2.success, qPrintable(r2.errorMessage));
+        QCOMPARE(r2.linear, QStringLiteral("16"));
+        QVERIFY(!r2.variables.isEmpty());
+        QVERIFY(!r2.functions.isEmpty());
+
+        // 3. Error recovery (1/0 fails cleanly, next expression succeeds)
+        const MaximaEvalResult rErr = evalAndWait(QStringLiteral("c3"), QStringLiteral("1/0"));
+        QVERIFY(!rErr.success);
+        QVERIFY(!rErr.errorMessage.isEmpty());
+
+        const MaximaEvalResult rAfter = evalAndWait(QStringLiteral("c4"), QStringLiteral("k * 6"));
+        QVERIFY2(rAfter.success, qPrintable(rAfter.errorMessage));
+        QCOMPARE(rAfter.linear, QStringLiteral("42"));
+
+        // 4. Inline Maxima plot2d gnuplot capture
+        const MaximaEvalResult rPlot = evalAndWait(QStringLiteral("c5"), QStringLiteral("plot2d(sin(u), [u, -3, 3])"));
+        QVERIFY2(rPlot.success, qPrintable(rPlot.errorMessage));
+        QVERIFY(!rPlot.capturedPlotScript.isEmpty());
+        QVERIFY(rPlot.capturedPlotScript.contains(QStringLiteral("plot")));
+
+        session.stop();
+    }
+};
+
+QTEST_MAIN(TestMaximaSession)
+#include "tst_maximasession.moc"

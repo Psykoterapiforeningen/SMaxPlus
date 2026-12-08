@@ -1,0 +1,273 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.ScrollablePage {
+    id: guidePage
+
+    property int initialTab: 0 // 0 = SMaxPlus, 1 = Maxima, 2 = Gnuplot
+    signal tryExample(string maximaExpr)
+    signal tryPlotExample(string mode, string title, string expressions)
+
+    title: i18n("Guides & Documentation")
+    padding: Kirigami.Units.largeSpacing
+
+    header: Controls.ToolBar {
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.TabBar {
+                id: guideTabs
+                Layout.fillWidth: true
+                currentIndex: guidePage.initialTab
+
+                Controls.TabButton {
+                    text: i18n("SMaxPlus Guide")
+                    icon.name: "dk.insanitysmp.smaxplus"
+                }
+                Controls.TabButton {
+                    text: i18n("Maxima Guide")
+                    icon.name: "accessories-calculator"
+                }
+                Controls.TabButton {
+                    text: i18n("Gnuplot Guide")
+                    icon.name: "office-chart-line"
+                }
+            }
+        }
+    }
+
+    ColumnLayout {
+        width: Math.min(guidePage.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 54)
+        anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+        spacing: Kirigami.Units.largeSpacing
+
+        // TAB 0: SMaxPlus Guide
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: guideTabs.currentIndex === 0
+            spacing: Kirigami.Units.mediumSpacing
+
+            Kirigami.Heading {
+                level: 2
+                text: i18n("Getting Started with SMaxPlus")
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.MarkdownText
+                text: i18n(
+                    "SMaxPlus is a KDE Kirigami mathematical notebook combining persistent **Maxima** computer algebra sessions with native 2D mathematical typesetting and integrated **Gnuplot** plotting.\n\n" +
+                    "### Notebook Cells\n" +
+                    "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, and **LaTeX**, or copy results with one click.\n" +
+                    "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, and SVG/PNG export.\n" +
+                    "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n\n" +
+                    "### Dockable Panels & Views\n" +
+                    "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
+                    "- Move any tool view (**Palette**, **Outline**, **Plot**, **Symbols**) between the Left and Right panels by **dragging its tab**, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "### Keyboard Shortcuts\n" +
+                    "- `Shift+Enter` — Evaluate active cell\n" +
+                    "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
+                    "- `Esc` — Interrupt running Maxima evaluation\n" +
+                    "- `Ctrl+N` / `Ctrl+O` / `Ctrl+S` — New / Open / Save `.smax` notebook\n" +
+                    "- `Ctrl+,` — Configure SMaxPlus (Maxima/Gnuplot paths, precision, font, plot defaults)")
+            }
+
+            Kirigami.Separator { Layout.fillWidth: true }
+
+            Kirigami.Heading {
+                level: 3
+                text: i18n("Official Documentation Links")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    text: i18n("Maxima Documentation")
+                    icon.name: "globe"
+                    onClicked: Qt.openUrlExternally("https://maxima.sourceforge.io/documentation.html")
+                }
+                Controls.Button {
+                    text: i18n("Gnuplot Documentation")
+                    icon.name: "globe"
+                    onClicked: Qt.openUrlExternally("http://www.gnuplot.info/documentation.html")
+                }
+                Controls.Button {
+                    text: i18n("KDE HIG")
+                    icon.name: "globe"
+                    onClicked: Qt.openUrlExternally("https://develop.kde.org/hig/")
+                }
+            }
+        }
+
+        // TAB 1: Maxima Guide
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: guideTabs.currentIndex === 1
+            spacing: Kirigami.Units.mediumSpacing
+
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 2
+                    text: i18n("Maxima Quick Reference")
+                }
+                Controls.Button {
+                    text: i18n("Official Maxima Manual")
+                    icon.name: "globe"
+                    onClicked: Qt.openUrlExternally("https://maxima.sourceforge.io/docs/manual/maxima_toc.html")
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.MarkdownText
+                text: i18n(
+                    "Each notebook tab runs its own persistent Maxima session, so variables, functions, and assumptions remain available across cells.\n\n" +
+                    "- **Assign a variable**: `a : 42` (note the colon `:`, not `=`)\n" +
+                    "- **Define a function**: `f(x) := x^3 - 3*x`\n" +
+                    "- **Constants**: `%pi` (π), `%e` (e), `%i` (imaginary unit), `inf` (∞)\n" +
+                    "- **Previous result**: `%` refers to the result of the previous evaluation\n" +
+                    "- **Multiple statements**: Separate statements in one cell with `;` or `$`\n" +
+                    "- **Inline plotting**: `plot2d(...)` and `plot3d(...)` automatically render inline via Gnuplot")
+            }
+
+            Kirigami.Heading {
+                level: 3
+                text: i18n("Interactive Examples")
+            }
+
+            Repeater {
+                model: [
+                    { title: i18n("Symbolic Integration"), code: "integrate(x^2 / (1 + x^2), x)" },
+                    { title: i18n("Definite Integral"), code: "integrate(exp(-x^2), x, 0, inf)" },
+                    { title: i18n("Derivatives & Simplification"), code: "ratsimp(diff(sin(x) / (1 + cos(x)), x))" },
+                    { title: i18n("Solving Equations"), code: "solve(a*x^2 + b*x + c = 0, x)" },
+                    { title: i18n("Taylor Series Expansion"), code: "taylor(sin(x)/x, x, 0, 8)" },
+                    { title: i18n("Matrices & Linear Algebra"), code: "A : matrix([2, 1], [1, 3]); invert(A)" },
+                    { title: i18n("Limits & Infinite Sums"), code: "limit((1 + 1/n)^n, n, inf)" },
+                    { title: i18n("Inline Maxima Plot (captured via Gnuplot)"), code: "plot2d([sin(x), cos(x)], [x, -%pi, %pi])" }
+                ]
+                delegate: Kirigami.AbstractCard {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    showClickFeedback: false
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.mediumSpacing
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Controls.Label {
+                                text: modelData.title
+                                font.bold: true
+                            }
+                            Controls.Label {
+                                text: modelData.code
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                color: Kirigami.Theme.highlightColor
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                        Controls.Button {
+                            text: i18n("Try in Notebook")
+                            icon.name: "media-playback-start"
+                            onClicked: {
+                                guidePage.tryExample(modelData.code)
+                                guidePage.applicationWindow().pageStack.layers.pop()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // TAB 2: Gnuplot Guide
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: guideTabs.currentIndex === 2
+            spacing: Kirigami.Units.mediumSpacing
+
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 2
+                    text: i18n("Gnuplot Quick Reference")
+                }
+                Controls.Button {
+                    text: i18n("Official Gnuplot Docs")
+                    icon.name: "globe"
+                    onClicked: Qt.openUrlExternally("http://www.gnuplot.info/documentation.html")
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.MarkdownText
+                text: i18n(
+                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and exports high-resolution SVG/PNG) automatically styled to match your KDE Breeze Light or Dark color scheme.\n\n" +
+                    "### Supported Plot Cell Modes\n" +
+                    "- **2D Function `y = f(x)`**: Enter one or more comma-separated expressions (e.g. `sin(x), cos(x)`). Both `^` and `**` work for exponents in structured mode.\n" +
+                    "- **3D Surface `z = f(x, y)`**: Plots smooth `pm3d` surfaces with adjustable 3D rotation.\n" +
+                    "- **Parametric `(x(t), y(t))`**: Enter comma-separated `x(t), y(t)` pairs over `[tMin, tMax]`.\n" +
+                    "- **Polar `r = f(t)`**: Enter polar radius expressions `r(t)` over `[tMin, tMax]`.\n" +
+                    "- **Raw Gnuplot Script**: Write full Gnuplot commands directly (SMaxPlus configures the SVG/PNG terminal and Breeze colors automatically; remember raw Gnuplot uses `**` for powers!).\n\n" +
+                    "### Built-in Gnuplot Math Functions\n" +
+                    "`sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `sinh(x)`, `cosh(x)`, `tanh(x)`, `exp(x)`, `log(x)`, `log10(x)`, `sqrt(x)`, `abs(x)`, `besj0(x)`, `erf(x)`, `gamma(x)`, `pi`")
+            }
+
+            Kirigami.Heading {
+                level: 3
+                text: i18n("Plot Cell Presets")
+            }
+
+            Repeater {
+                model: [
+                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", expr: "sin(x)/x, 1/x, -1/x" },
+                    { title: i18n("3D Ripple Surface"), mode: "plot3d", expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
+                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", expr: "sin(3*t), sin(2*t)" },
+                    { title: i18n("Polar Rose Curve"), mode: "polar", expr: "cos(4*t)" }
+                ]
+                delegate: Kirigami.AbstractCard {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    showClickFeedback: false
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.mediumSpacing
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Controls.Label {
+                                text: modelData.title + " (" + modelData.mode + ")"
+                                font.bold: true
+                            }
+                            Controls.Label {
+                                text: modelData.expr
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                color: Kirigami.Theme.highlightColor
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                        Controls.Button {
+                            text: i18n("Add Plot Cell")
+                            icon.name: "office-chart-line"
+                            onClicked: {
+                                guidePage.tryPlotExample(modelData.mode, modelData.title, modelData.expr)
+                                guidePage.applicationWindow().pageStack.layers.pop()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

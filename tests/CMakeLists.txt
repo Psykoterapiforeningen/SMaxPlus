@@ -1,0 +1,10 @@
+function(smax_add_test target source)
+    add_executable(${target} ${source})
+    target_link_libraries(${target} PRIVATE smaxplus_core Qt6::Test)
+    add_test(NAME ${target} COMMAND ${target})
+endfunction()
+
+smax_add_test(tst_latexparser tst_latexparser.cpp)
+smax_add_test(tst_gnuplotengine tst_gnuplotengine.cpp)
+smax_add_test(tst_notebookio tst_notebookio.cpp)
+smax_add_test(tst_maximasession tst_maximasession.cpp)
