@@ -271,6 +271,7 @@ Kirigami.ScrollablePage {
             required property string errorMessage
             required property string outputViewMode
             required property string capturedPlotScript
+            required property string capturedPlotGeneratedScript
             required property string capturedPlotSvgPath
             required property string capturedPlotError
             required property int capturedPlotRevision
@@ -286,19 +287,30 @@ Kirigami.ScrollablePage {
             required property real plotYMax
             required property real plotTMin
             required property real plotTMax
+            required property bool plotAutoX
             required property bool plotAutoY
             required property bool plotShowGrid
             required property bool plotShowLegend
             required property int plotSamples
             required property real plotViewRotX
             required property real plotViewRotZ
+            required property int plotWidth
+            required property int plotHeight
+            required property string plotStyle
             required property string plotRawScript
             required property string plotSvgPath
             required property string plotGeneratedScript
             required property string plotError
             required property bool plotBusy
             required property int plotRevision
+            required property bool plotCollapsed
+            required property string boundMathCellId
+            required property bool boundAutoUpdate
+            required property string boundPlotScript
+            required property string linkedPlotCellId
             required property bool cellEditing
+            required property bool cellCollapsed
+            required property string cellSummary
 
             function focusCellEditor() {
                 if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
@@ -342,12 +354,26 @@ Kirigami.ScrollablePage {
                     capturedPlotSvgPath: cellWrapper.capturedPlotSvgPath
                     capturedPlotError: cellWrapper.capturedPlotError
                     capturedPlotRevision: cellWrapper.capturedPlotRevision
+                    linkedPlotCellId: cellWrapper.linkedPlotCellId
+                    plotWidth: cellWrapper.plotWidth
+                    plotHeight: cellWrapper.plotHeight
+                    plotStyle: cellWrapper.plotStyle
+                    plotCollapsed: cellWrapper.plotCollapsed
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
                     isActive: page.activeCellRow === cellWrapper.index
                     onFocusedEditorChanged: (editorItem) => {
                         page.activeCellRow = cellWrapper.index
                         page.activeEditorItem = editorItem
                     }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
+                    onJumpToCell: (targetId) => {
+                        if (!page.document) return
+                        const r = page.document.cells.rowOfId(targetId)
+                        if (r >= 0) {
+                            page.scrollToCell(r)
+                        }
+                    }
                 }
             }
 
@@ -369,21 +395,38 @@ Kirigami.ScrollablePage {
                     plotYMax: cellWrapper.plotYMax
                     plotTMin: cellWrapper.plotTMin
                     plotTMax: cellWrapper.plotTMax
+                    plotAutoX: cellWrapper.plotAutoX
                     plotAutoY: cellWrapper.plotAutoY
                     plotShowGrid: cellWrapper.plotShowGrid
                     plotShowLegend: cellWrapper.plotShowLegend
                     plotSamples: cellWrapper.plotSamples
                     plotViewRotX: cellWrapper.plotViewRotX
                     plotViewRotZ: cellWrapper.plotViewRotZ
+                    plotWidth: cellWrapper.plotWidth
+                    plotHeight: cellWrapper.plotHeight
+                    plotStyle: cellWrapper.plotStyle
                     plotRawScript: cellWrapper.plotRawScript
                     plotSvgPath: cellWrapper.plotSvgPath
                     plotGeneratedScript: cellWrapper.plotGeneratedScript
                     plotError: cellWrapper.plotError
                     plotBusy: cellWrapper.plotBusy
                     plotRevision: cellWrapper.plotRevision
+                    plotCollapsed: cellWrapper.plotCollapsed
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
+                    boundMathCellId: cellWrapper.boundMathCellId
+                    boundAutoUpdate: cellWrapper.boundAutoUpdate
+                    boundPlotScript: cellWrapper.boundPlotScript
                     isActive: page.activeCellRow === cellWrapper.index
                     onActivated: page.activeCellRow = cellWrapper.index
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
+                    onJumpToCell: (targetId) => {
+                        if (!page.document) return
+                        const r = page.document.cells.rowOfId(targetId)
+                        if (r >= 0) {
+                            page.scrollToCell(r)
+                        }
+                    }
                 }
             }
 
@@ -394,6 +437,8 @@ Kirigami.ScrollablePage {
                     cellRow: cellWrapper.index
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
                     isActive: page.activeCellRow === cellWrapper.index
                     onActivated: page.activeCellRow = cellWrapper.index
                 }

@@ -25,6 +25,98 @@ CellType typeFromJsonString(const QString &s)
     return CellType::Math;
 }
 
+QJsonObject plotSpecToJson(const PlotSpec &plot)
+{
+    QJsonObject p;
+    p.insert(QStringLiteral("mode"), plot.mode);
+    p.insert(QStringLiteral("expressions"), plot.expressions);
+    p.insert(QStringLiteral("title"), plot.title);
+    p.insert(QStringLiteral("xLabel"), plot.xLabel);
+    p.insert(QStringLiteral("yLabel"), plot.yLabel);
+    p.insert(QStringLiteral("zLabel"), plot.zLabel);
+    p.insert(QStringLiteral("xMin"), plot.xMin);
+    p.insert(QStringLiteral("xMax"), plot.xMax);
+    p.insert(QStringLiteral("yMin"), plot.yMin);
+    p.insert(QStringLiteral("yMax"), plot.yMax);
+    p.insert(QStringLiteral("tMin"), plot.tMin);
+    p.insert(QStringLiteral("tMax"), plot.tMax);
+    p.insert(QStringLiteral("autoX"), plot.autoX);
+    p.insert(QStringLiteral("autoY"), plot.autoY);
+    p.insert(QStringLiteral("showGrid"), plot.showGrid);
+    p.insert(QStringLiteral("showLegend"), plot.showLegend);
+    p.insert(QStringLiteral("samples"), plot.samples);
+    p.insert(QStringLiteral("viewRotX"), plot.viewRotX);
+    p.insert(QStringLiteral("viewRotZ"), plot.viewRotZ);
+    p.insert(QStringLiteral("width"), plot.width);
+    p.insert(QStringLiteral("height"), plot.height);
+    p.insert(QStringLiteral("style"), plot.style);
+    p.insert(QStringLiteral("exportStyle"), plot.exportStyle);
+    p.insert(QStringLiteral("rawScript"), plot.rawScript);
+    return p;
+}
+
+PlotSpec plotSpecFromJson(const QJsonObject &p)
+{
+    PlotSpec plot;
+    plot.mode = p.value(QStringLiteral("mode")).toString(QStringLiteral("plot2d"));
+    plot.expressions = p.value(QStringLiteral("expressions")).toString();
+    plot.title = p.value(QStringLiteral("title")).toString();
+    plot.xLabel = p.value(QStringLiteral("xLabel")).toString(QStringLiteral("x"));
+    plot.yLabel = p.value(QStringLiteral("yLabel")).toString(QStringLiteral("y"));
+    plot.zLabel = p.value(QStringLiteral("zLabel")).toString(QStringLiteral("z"));
+    plot.xMin = p.value(QStringLiteral("xMin")).toDouble(-10.0);
+    plot.xMax = p.value(QStringLiteral("xMax")).toDouble(10.0);
+    plot.yMin = p.value(QStringLiteral("yMin")).toDouble(-2.0);
+    plot.yMax = p.value(QStringLiteral("yMax")).toDouble(2.0);
+    plot.tMin = p.value(QStringLiteral("tMin")).toDouble(0.0);
+    plot.tMax = p.value(QStringLiteral("tMax")).toDouble(6.28318530718);
+    plot.autoX = p.value(QStringLiteral("autoX")).toBool(false);
+    plot.autoY = p.value(QStringLiteral("autoY")).toBool(true);
+    plot.showGrid = p.value(QStringLiteral("showGrid")).toBool(true);
+    plot.showLegend = p.value(QStringLiteral("showLegend")).toBool(true);
+    plot.samples = p.value(QStringLiteral("samples")).toInt(400);
+    plot.viewRotX = p.value(QStringLiteral("viewRotX")).toDouble(60.0);
+    plot.viewRotZ = p.value(QStringLiteral("viewRotZ")).toDouble(30.0);
+    plot.width = p.value(QStringLiteral("width")).toInt(0);
+    plot.height = p.value(QStringLiteral("height")).toInt(0);
+    const QString style = p.value(QStringLiteral("style")).toString(QStringLiteral("auto"));
+    plot.style = (style == QStringLiteral("breeze_light")
+                  || style == QStringLiteral("breeze_dark")
+                  || style == QStringLiteral("breeze")
+                  || style == QStringLiteral("gnuplot"))
+                     ? style
+                     : QStringLiteral("auto");
+    const QString exportStyle = p.value(QStringLiteral("exportStyle")).toString(QStringLiteral("auto"));
+    plot.exportStyle = (exportStyle == QStringLiteral("breeze_light")
+                        || exportStyle == QStringLiteral("breeze_dark")
+                        || exportStyle == QStringLiteral("breeze")
+                        || exportStyle == QStringLiteral("gnuplot"))
+                           ? exportStyle
+                           : QStringLiteral("auto");
+    plot.rawScript = p.value(QStringLiteral("rawScript")).toString();
+    return plot;
+}
+
+QJsonArray stringListToJson(const QStringList &list)
+{
+    QJsonArray arr;
+    for (const QString &s : list) {
+        arr.append(s);
+    }
+    return arr;
+}
+
+QStringList stringListFromJson(const QJsonArray &arr)
+{
+    QStringList out;
+    for (const QJsonValue &v : arr) {
+        if (v.isString()) {
+            out.append(v.toString());
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 QByteArray NotebookSerializer::toJson(const QString &title, const QVector<NotebookCell> &cells)
@@ -40,6 +132,9 @@ QByteArray NotebookSerializer::toJson(const QString &title, const QVector<Notebo
         obj.insert(QStringLiteral("id"), c.id);
         obj.insert(QStringLiteral("type"), typeToJsonString(c.type));
         obj.insert(QStringLiteral("input"), c.input);
+        if (c.collapsed) {
+            obj.insert(QStringLiteral("collapsed"), true);
+        }
 
         if (c.type == CellType::Math) {
             obj.insert(QStringLiteral("executionCount"), c.executionCount);
@@ -50,29 +145,29 @@ QByteArray NotebookSerializer::toJson(const QString &title, const QVector<Notebo
             obj.insert(QStringLiteral("outputViewMode"), c.outputViewMode);
             if (!c.capturedPlotScript.isEmpty()) {
                 obj.insert(QStringLiteral("capturedPlotScript"), c.capturedPlotScript);
+                obj.insert(QStringLiteral("capturedPlotConfig"), plotSpecToJson(c.plot));
+                if (c.plotCollapsed) {
+                    obj.insert(QStringLiteral("plotCollapsed"), true);
+                }
+                if (!c.plotCustomFields.isEmpty()) {
+                    obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
+                }
             }
         } else if (c.type == CellType::Plot) {
-            QJsonObject p;
-            p.insert(QStringLiteral("mode"), c.plot.mode);
-            p.insert(QStringLiteral("expressions"), c.plot.expressions);
-            p.insert(QStringLiteral("title"), c.plot.title);
-            p.insert(QStringLiteral("xLabel"), c.plot.xLabel);
-            p.insert(QStringLiteral("yLabel"), c.plot.yLabel);
-            p.insert(QStringLiteral("zLabel"), c.plot.zLabel);
-            p.insert(QStringLiteral("xMin"), c.plot.xMin);
-            p.insert(QStringLiteral("xMax"), c.plot.xMax);
-            p.insert(QStringLiteral("yMin"), c.plot.yMin);
-            p.insert(QStringLiteral("yMax"), c.plot.yMax);
-            p.insert(QStringLiteral("tMin"), c.plot.tMin);
-            p.insert(QStringLiteral("tMax"), c.plot.tMax);
-            p.insert(QStringLiteral("autoY"), c.plot.autoY);
-            p.insert(QStringLiteral("showGrid"), c.plot.showGrid);
-            p.insert(QStringLiteral("showLegend"), c.plot.showLegend);
-            p.insert(QStringLiteral("samples"), c.plot.samples);
-            p.insert(QStringLiteral("viewRotX"), c.plot.viewRotX);
-            p.insert(QStringLiteral("viewRotZ"), c.plot.viewRotZ);
-            p.insert(QStringLiteral("rawScript"), c.plot.rawScript);
-            obj.insert(QStringLiteral("plot"), p);
+            obj.insert(QStringLiteral("plot"), plotSpecToJson(c.plot));
+            if (c.plotCollapsed) {
+                obj.insert(QStringLiteral("plotCollapsed"), true);
+            }
+            if (!c.boundMathCellId.isEmpty()) {
+                obj.insert(QStringLiteral("boundMathCellId"), c.boundMathCellId);
+                obj.insert(QStringLiteral("boundAutoUpdate"), c.boundAutoUpdate);
+                if (!c.boundPlotScript.isEmpty()) {
+                    obj.insert(QStringLiteral("boundPlotScript"), c.boundPlotScript);
+                }
+                if (!c.plotCustomFields.isEmpty()) {
+                    obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
+                }
+            }
         }
         arr.append(obj);
     }
@@ -112,6 +207,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
         }
         c.type = typeFromJsonString(obj.value(QStringLiteral("type")).toString());
         c.input = obj.value(QStringLiteral("input")).toString();
+        c.collapsed = obj.value(QStringLiteral("collapsed")).toBool(false);
 
         if (c.type == CellType::Math) {
             c.executionCount = obj.value(QStringLiteral("executionCount")).toInt(0);
@@ -121,27 +217,22 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             c.errorMessage = obj.value(QStringLiteral("errorMessage")).toString();
             c.outputViewMode = obj.value(QStringLiteral("outputViewMode")).toString(QStringLiteral("math2d"));
             c.capturedPlotScript = obj.value(QStringLiteral("capturedPlotScript")).toString();
+            if (obj.contains(QStringLiteral("capturedPlotConfig")) && obj.value(QStringLiteral("capturedPlotConfig")).isObject()) {
+                c.plot = plotSpecFromJson(obj.value(QStringLiteral("capturedPlotConfig")).toObject());
+            }
+            c.plotCollapsed = obj.value(QStringLiteral("plotCollapsed")).toBool(false);
+            if (obj.contains(QStringLiteral("plotCustomFields")) && obj.value(QStringLiteral("plotCustomFields")).isArray()) {
+                c.plotCustomFields = stringListFromJson(obj.value(QStringLiteral("plotCustomFields")).toArray());
+            }
         } else if (c.type == CellType::Plot) {
-            const QJsonObject p = obj.value(QStringLiteral("plot")).toObject();
-            c.plot.mode = p.value(QStringLiteral("mode")).toString(QStringLiteral("plot2d"));
-            c.plot.expressions = p.value(QStringLiteral("expressions")).toString();
-            c.plot.title = p.value(QStringLiteral("title")).toString();
-            c.plot.xLabel = p.value(QStringLiteral("xLabel")).toString(QStringLiteral("x"));
-            c.plot.yLabel = p.value(QStringLiteral("yLabel")).toString(QStringLiteral("y"));
-            c.plot.zLabel = p.value(QStringLiteral("zLabel")).toString(QStringLiteral("z"));
-            c.plot.xMin = p.value(QStringLiteral("xMin")).toDouble(-10.0);
-            c.plot.xMax = p.value(QStringLiteral("xMax")).toDouble(10.0);
-            c.plot.yMin = p.value(QStringLiteral("yMin")).toDouble(-2.0);
-            c.plot.yMax = p.value(QStringLiteral("yMax")).toDouble(2.0);
-            c.plot.tMin = p.value(QStringLiteral("tMin")).toDouble(0.0);
-            c.plot.tMax = p.value(QStringLiteral("tMax")).toDouble(6.28318530718);
-            c.plot.autoY = p.value(QStringLiteral("autoY")).toBool(true);
-            c.plot.showGrid = p.value(QStringLiteral("showGrid")).toBool(true);
-            c.plot.showLegend = p.value(QStringLiteral("showLegend")).toBool(true);
-            c.plot.samples = p.value(QStringLiteral("samples")).toInt(400);
-            c.plot.viewRotX = p.value(QStringLiteral("viewRotX")).toDouble(60.0);
-            c.plot.viewRotZ = p.value(QStringLiteral("viewRotZ")).toDouble(30.0);
-            c.plot.rawScript = p.value(QStringLiteral("rawScript")).toString();
+            c.plot = plotSpecFromJson(obj.value(QStringLiteral("plot")).toObject());
+            c.plotCollapsed = obj.value(QStringLiteral("plotCollapsed")).toBool(false);
+            c.boundMathCellId = obj.value(QStringLiteral("boundMathCellId")).toString();
+            c.boundAutoUpdate = obj.value(QStringLiteral("boundAutoUpdate")).toBool(true);
+            c.boundPlotScript = obj.value(QStringLiteral("boundPlotScript")).toString();
+            if (obj.contains(QStringLiteral("plotCustomFields")) && obj.value(QStringLiteral("plotCustomFields")).isArray()) {
+                c.plotCustomFields = stringListFromJson(obj.value(QStringLiteral("plotCustomFields")).toArray());
+            }
         } else if (c.type == CellType::Markdown) {
             c.editing = false;
         }

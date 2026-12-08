@@ -1,8 +1,11 @@
 #include "app/AppSettings.h"
+#include "app/NotebookDocument.h"
 #include "app/NotebookExporter.h"
 #include "app/NotebookSerializer.h"
 
+#include <QFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestNotebookIO : public QObject
@@ -18,6 +21,7 @@ private Q_SLOTS:
         md.id = QStringLiteral("c1");
         md.type = CellType::Markdown;
         md.input = QStringLiteral("# Calculus Notes");
+        md.collapsed = true;
         cells.append(md);
 
         NotebookCell math;
@@ -36,6 +40,15 @@ private Q_SLOTS:
         plot.plot.expressions = QStringLiteral("cos(t), sin(t)");
         plot.plot.title = QStringLiteral("Unit Circle");
         plot.plot.showGrid = true;
+        plot.plot.width = 960;
+        plot.plot.height = 540;
+        plot.plot.style = QStringLiteral("breeze_dark");
+        plot.plot.exportStyle = QStringLiteral("gnuplot");
+        plot.plotCollapsed = true;
+        plot.boundMathCellId = QStringLiteral("c2");
+        plot.boundAutoUpdate = false;
+        plot.boundPlotScript = QStringLiteral("plot '-' notitle\n0 0\ne");
+        plot.plotCustomFields = {QStringLiteral("title"), QStringLiteral("size")};
         cells.append(plot);
 
         const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells);
@@ -44,9 +57,126 @@ private Q_SLOTS:
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
         QCOMPARE(loaded.title, QStringLiteral("Physics Lab"));
         QCOMPARE(loaded.cells.size(), 3);
+        QCOMPARE(loaded.cells.at(0).collapsed, true);
         QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
         QCOMPARE(loaded.cells.at(2).plot.mode, QStringLiteral("parametric"));
         QCOMPARE(loaded.cells.at(2).plot.title, QStringLiteral("Unit Circle"));
+        QCOMPARE(loaded.cells.at(2).plot.width, 960);
+        QCOMPARE(loaded.cells.at(2).plot.height, 540);
+        QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("breeze_dark"));
+        QCOMPARE(loaded.cells.at(2).plot.exportStyle, QStringLiteral("gnuplot"));
+        QCOMPARE(loaded.cells.at(2).plotCollapsed, true);
+        QCOMPARE(loaded.cells.at(2).boundMathCellId, QStringLiteral("c2"));
+        QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
+        QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
+        QCOMPARE(loaded.cells.at(2).plotCustomFields, QStringList({QStringLiteral("title"), QStringLiteral("size")}));
+    }
+
+    void testMaximaPlotBindingLifecycle()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+
+        const QString mathId = doc.addMathCell();
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        NotebookCell *mathCell = doc.cellModel()->mutableCellAt(0);
+        QVERIFY(mathCell != nullptr);
+        mathCell->input = QStringLiteral("plot2d(sin(u), [u, -3, 3])");
+        mathCell->capturedPlotScript = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set xlabel \"u\"\n"
+            "set ylabel \"sin(u)\"\n"
+            "set xrange [-3 : 3]\n"
+            "plot [-3 : 3] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+
+        // Extract into a bound Plot cell right below the Math cell
+        const QString boundId = doc.extractMaximaPlotToCell(0);
+        QVERIFY(!boundId.isEmpty());
+        QCOMPARE(doc.cellModel()->rowCount(), 2);
+
+        const QVariantMap mathMap = doc.cellModel()->getCellMap(0);
+        QCOMPARE(mathMap.value(QStringLiteral("linkedPlotCellId")).toString(), boundId);
+
+        const NotebookCell *boundCell = doc.cellModel()->cellAt(1);
+        QVERIFY(boundCell != nullptr);
+        QCOMPARE(boundCell->type, CellType::Plot);
+        QCOMPARE(boundCell->boundMathCellId, mathId);
+        QCOMPARE(boundCell->boundAutoUpdate, true);
+        QCOMPARE(boundCell->plot.mode, QStringLiteral("plot2d"));
+        QCOMPARE(boundCell->plot.expressions, QStringLiteral("sin(x)"));
+        QCOMPARE(boundCell->plot.xMin, -3.0);
+        QCOMPARE(boundCell->plot.xMax, 3.0);
+
+        // Toggle auto-update off and customize styling/size
+        doc.cellModel()->updatePlotField(1, QStringLiteral("boundAutoUpdate"), false);
+        doc.cellModel()->updatePlotField(1, QStringLiteral("style"), QStringLiteral("gnuplot"));
+        doc.cellModel()->updatePlotField(1, QStringLiteral("width"), 920);
+        QCOMPARE(doc.cellModel()->cellAt(1)->boundAutoUpdate, false);
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.style, QStringLiteral("gnuplot"));
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.width, 920);
+
+        // Make Independent -> clears binding and unlocks Expressions in structured mode
+        doc.unbindPlotCell(1);
+        QVERIFY(doc.cellModel()->cellAt(1)->boundMathCellId.isEmpty());
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.mode, QStringLiteral("plot2d"));
+        QCOMPARE(doc.cellModel()->cellAt(1)->plot.expressions, QStringLiteral("sin(x)"));
+        QVERIFY(doc.cellModel()->cellAt(1)->plot.rawScript.contains(QStringLiteral("plot [-3 : 3]")));
+        QVERIFY(doc.cellModel()->getCellMap(0).value(QStringLiteral("linkedPlotCellId")).toString().isEmpty());
+
+        // Discrete Maxima plot -> Make Independent falls back cleanly to raw script mode
+        const QString discMathId = doc.addMathCell();
+        const int discRow = doc.cellModel()->indexOfId(discMathId);
+        NotebookCell *discMath = doc.cellModel()->mutableCellAt(discRow);
+        discMath->input = QStringLiteral("plot2d([discrete, [1, 2], [3, 4]])");
+        discMath->capturedPlotScript = QStringLiteral("reset\nplot '-' notitle with lines\n1 3\n2 4\ne\n");
+        const QString discPlotId = doc.extractMaximaPlotToCell(discRow);
+        const int discPlotRow = doc.cellModel()->indexOfId(discPlotId);
+        QVERIFY(discPlotRow == discRow + 1);
+        doc.unbindPlotCell(discPlotRow);
+        QCOMPARE(doc.cellModel()->cellAt(discPlotRow)->plot.mode, QStringLiteral("script"));
+        QVERIFY(doc.cellModel()->cellAt(discPlotRow)->plot.rawScript.contains(QStringLiteral("1 3")));
+
+        // Deleting a source Math cell auto-detaches its bound Plot cell without deleting it
+        const QString boundAgainId = doc.extractMaximaPlotToCell(0);
+        QCOMPARE(doc.cellModel()->indexOfId(boundAgainId), 1);
+        doc.removeCell(0);
+        const int survivingRow = doc.cellModel()->indexOfId(boundAgainId);
+        QVERIFY(survivingRow >= 0);
+        QVERIFY(doc.cellModel()->cellAt(survivingRow)->boundMathCellId.isEmpty());
+    }
+
+    void testExportPlotUsesExportStyle()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
+
+        NotebookDocument doc(&settings);
+        doc.applyTheme(GnuplotEngine::breezeDarkTheme());
+        doc.addPlotCell();
+        doc.cellModel()->updatePlotField(0, QStringLiteral("style"), QStringLiteral("breeze_dark"));
+        doc.cellModel()->updatePlotField(0, QStringLiteral("exportStyle"), QStringLiteral("auto"));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString outSvg = dir.filePath(QStringLiteral("exported.svg"));
+        QVERIFY2(doc.exportPlotImage(0, outSvg, QStringLiteral("svg")), qPrintable(doc.lastError()));
+
+        QFile f(outSvg);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString svg = QString::fromUtf8(f.readAll());
+        // Export must use Classic Gnuplot (white background), not Breeze Dark (#232629)
+        QVERIFY(svg.contains(QStringLiteral("rgb(255,255,255)")) || svg.contains(QStringLiteral("#ffffff")));
+        QVERIFY(!svg.contains(QStringLiteral("rgb( 35, 38, 41)")) && !svg.contains(QStringLiteral("#232629")));
     }
 
     void testExports()
@@ -131,8 +261,27 @@ private Q_SLOTS:
         QVERIFY(settings.isViewShown(QStringLiteral("reference")));
         QCOMPARE(settings.activeRightView(), QStringLiteral("reference"));
 
-        // Editor Assistance defaults & insertion mode validation
+        // Editor Assistance & Plotting defaults & validation
         settings.resetToDefaults();
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
+        settings.setDefaultPlotStyle(QStringLiteral("breeze_light"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_light"));
+        settings.setDefaultPlotStyle(QStringLiteral("breeze_dark"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze_dark"));
+        settings.setDefaultPlotStyle(QStringLiteral("gnuplot"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
+        settings.setDefaultPlotStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("breeze"));
+        settings.setDefaultExportPlotStyle(QStringLiteral("breeze"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("breeze"));
+        settings.setDefaultExportPlotStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("gnuplot"));
+        QVERIFY(settings.plotConfigAutoUpdate());
+        settings.setPlotConfigAutoUpdate(false);
+        QVERIFY(!settings.plotConfigAutoUpdate());
+        settings.setPlotConfigAutoUpdate(true);
+        QVERIFY(settings.plotConfigAutoUpdate());
         QVERIFY(settings.inlineCompletionEnabled());
         QVERIFY(settings.parameterHintsEnabled());
         QCOMPARE(settings.completionMinPrefixLength(), 2);

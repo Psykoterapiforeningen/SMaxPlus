@@ -102,11 +102,37 @@ Kirigami.Dialog {
             onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
         }
 
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Editor plot styling:")
+            readonly property var styleIds: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]
+            model: [
+                i18n("Breeze (System)"),
+                i18n("Breeze Light"),
+                i18n("Breeze Dark"),
+                i18n("Classic Gnuplot")
+            ]
+            currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultPlotStyle))
+            onActivated: (idx) => AppSettings.defaultPlotStyle = styleIds[idx]
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Export plot styling:")
+            readonly property var styleIds: ["gnuplot", "breeze", "breeze_light", "breeze_dark"]
+            model: [
+                i18n("Classic Gnuplot"),
+                i18n("Breeze (System)"),
+                i18n("Breeze Light"),
+                i18n("Breeze Dark")
+            ]
+            currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultExportPlotStyle))
+            onActivated: (idx) => AppSettings.defaultExportPlotStyle = styleIds[idx]
+        }
+
         Controls.CheckBox {
-            Kirigami.FormData.label: i18n("Plot styling:")
-            text: i18n("Sync Gnuplot colors with KDE Breeze Light/Dark theme")
-            checked: AppSettings.syncPlotThemeWithBreeze
-            onToggled: AppSettings.syncPlotThemeWithBreeze = checked
+            Kirigami.FormData.label: i18n("Plot inspector:")
+            text: i18n("Automatically re-render plots when configuration changes")
+            checked: AppSettings.plotConfigAutoUpdate
+            onToggled: AppSettings.plotConfigAutoUpdate = checked
         }
 
         RowLayout {

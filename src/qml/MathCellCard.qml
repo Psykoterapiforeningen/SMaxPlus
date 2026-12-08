@@ -23,10 +23,30 @@ Kirigami.AbstractCard {
     required property string capturedPlotSvgPath
     required property string capturedPlotError
     required property int capturedPlotRevision
+    required property string linkedPlotCellId
+    required property int plotWidth
+    required property int plotHeight
+    required property string plotStyle
+    required property bool plotCollapsed
+    required property bool cellCollapsed
+    required property string cellSummary
     property bool isActive: false
+
+    readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
+                                                 ? AppSettings.defaultPlotStyle
+                                                 : card.plotStyle
+    readonly property color plotCanvasColor: {
+        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
+        if (effectivePlotStyle === "breeze_dark") return "#232629"
+        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
+        return "#ffffff"
+    }
+    readonly property int effectivePlotWidth: card.plotWidth > 0 ? card.plotWidth : AppSettings.plotWidth
+    readonly property int effectivePlotHeight: card.plotHeight > 0 ? card.plotHeight : AppSettings.plotHeight
 
     signal focusedEditorChanged(var editorItem)
     signal requestExportPlot(int row, string format)
+    signal jumpToCell(string targetCellId)
 
     function focusPrimaryEditor() {
         mathEditor.forceActiveFocus()
@@ -216,6 +236,14 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
+            Controls.ToolButton {
+                icon.name: card.cellCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
+            }
+
             Controls.Label {
                 text: card.executionCount > 0 ? ("[%i" + card.executionCount + "]") : "[  ]"
                 font.family: Kirigami.Theme.fixedWidthFont.family
@@ -229,6 +257,15 @@ Kirigami.AbstractCard {
                 color: Kirigami.Theme.disabledTextColor
             }
 
+            Controls.Label {
+                visible: card.cellCollapsed
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.family: Kirigami.Theme.fixedWidthFont.family
+                color: Kirigami.Theme.disabledTextColor
+                text: card.cellSummary
+            }
+
             Controls.BusyIndicator {
                 visible: card.cellBusy
                 running: card.cellBusy
@@ -236,7 +273,7 @@ Kirigami.AbstractCard {
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
 
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
                 icon.name: "media-playback-start"
@@ -282,6 +319,12 @@ Kirigami.AbstractCard {
                 onClicked: card.document.removeCell(card.cellRow)
             }
         }
+
+        // Collapsible Math cell body
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !card.cellCollapsed
+            spacing: Kirigami.Units.smallSpacing
 
         // Syntax-highlighted Maxima input editor
         Rectangle {
@@ -840,8 +883,59 @@ Kirigami.AbstractCard {
 
             Kirigami.Separator { Layout.fillWidth: true }
 
+            // Compact badge when extracted into a bound Plot cell below
+            Rectangle {
+                Layout.fillWidth: true
+                visible: card.linkedPlotCellId.length > 0
+                implicitHeight: linkedRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                radius: Kirigami.Units.cornerRadius
+                color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.08)
+                border.width: 1
+                border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
+
+                RowLayout {
+                    id: linkedRow
+                    anchors.fill: parent
+                    anchors.leftMargin: Kirigami.Units.smallSpacing
+                    anchors.rightMargin: Kirigami.Units.smallSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        source: "office-chart-line"
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: Kirigami.Units.iconSizes.small
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: i18n("Plot extracted to linked Gnuplot cell below")
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.textColor
+                        elide: Text.ElideRight
+                    }
+                    Controls.ToolButton {
+                        icon.name: "go-down"
+                        text: i18n("Focus Plot Cell")
+                        display: Controls.AbstractButton.TextBesideIcon
+                        font: Kirigami.Theme.smallFont
+                        onClicked: {
+                            Workspace.openPlotInInspector(card.linkedPlotCellId)
+                            card.jumpToCell(card.linkedPlotCellId)
+                        }
+                    }
+                }
+            }
+
+            // Inline captured plot header & preview (hidden once extracted to a bound Plot cell)
             RowLayout {
                 Layout.fillWidth: true
+                visible: card.linkedPlotCellId.length === 0
+                Controls.ToolButton {
+                    icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                    display: Controls.AbstractButton.IconOnly
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                    onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                }
                 Kirigami.Icon {
                     source: "office-chart-line"
                     implicitWidth: Kirigami.Units.iconSizes.small
@@ -853,6 +947,21 @@ Kirigami.AbstractCard {
                     color: Kirigami.Theme.disabledTextColor
                 }
                 Item { Layout.fillWidth: true }
+                Controls.ToolButton {
+                    icon.name: "window-duplicate"
+                    text: i18n("Extract to Plot Cell")
+                    display: Controls.AbstractButton.TextBesideIcon
+                    font: Kirigami.Theme.smallFont
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Extract into a Gnuplot cell below, linked to this Maxima evaluation")
+                    onClicked: {
+                        const newId = card.document.extractMaximaPlotToCell(card.cellRow)
+                        if (newId.length > 0) {
+                            Workspace.openPlotInInspector(newId)
+                            card.jumpToCell(newId)
+                        }
+                    }
+                }
                 Controls.ToolButton {
                     icon.name: "view-right-new"
                     text: i18n("Open in Workbench")
@@ -872,17 +981,23 @@ Kirigami.AbstractCard {
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: card.capturedPlotError.length > 0
+                visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotError.length > 0
                 type: Kirigami.MessageType.Warning
                 text: card.capturedPlotError
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                visible: card.capturedPlotSvgPath.length > 0
-                implicitHeight: Kirigami.Units.gridUnit * 19
+                visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotSvgPath.length > 0
+                implicitHeight: Math.max(
+                    Kirigami.Units.gridUnit * 10,
+                    Math.min(
+                        Kirigami.Units.gridUnit * 32,
+                        Math.round((width > 0 ? width : 640) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
+                    )
+                )
                 radius: Kirigami.Units.cornerRadius
-                color: Kirigami.Theme.backgroundColor
+                color: card.plotCanvasColor
                 border.width: 1
                 border.color: Kirigami.Theme.disabledTextColor
 
@@ -892,12 +1007,13 @@ Kirigami.AbstractCard {
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     smooth: true
-                    sourceSize.width: Math.max(600, Math.round(width * Screen.devicePixelRatio))
+                    sourceSize.width: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
                     source: card.capturedPlotSvgPath.length > 0
                             ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)
                             : ""
                 }
             }
+        }
         }
     }
 }

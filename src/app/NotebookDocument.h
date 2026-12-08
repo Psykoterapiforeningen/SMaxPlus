@@ -7,6 +7,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QSize>
 #include <QString>
 #include <QTemporaryDir>
 #include <QVariantList>
@@ -71,6 +72,8 @@ public:
     Q_INVOKABLE void panPlotCell(int row, double dxFraction, double dyFraction);
     Q_INVOKABLE void resetPlotView(int row);
     Q_INVOKABLE void rotatePlot3D(int row, double dRotX, double dRotZ);
+    Q_INVOKABLE QString extractMaximaPlotToCell(int mathRow);
+    Q_INVOKABLE void unbindPlotCell(int row);
     Q_INVOKABLE bool exportPlotImage(int row, const QString &filePath, const QString &format);
 
     Q_INVOKABLE void interruptMaxima();
@@ -95,6 +98,13 @@ private:
                                const QString &outputPath,
                                const QString &script,
                                const QString &errorMessage);
+    GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
+    GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
+    QSize resolvedSizeForPlot(const PlotSpec &spec) const;
+    static void applyMaximaMetadataToCell(NotebookCell *cell,
+                                          const QString &maximaInput,
+                                          const QString &rawMaximaGp,
+                                          bool preserveCustom);
     void setLastError(const QString &err);
 
     AppSettings *m_settings = nullptr;

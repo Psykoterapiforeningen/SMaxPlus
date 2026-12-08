@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QUuid>
 
 WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
@@ -308,7 +309,25 @@ bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString 
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("pdf")) {
         if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) path += QStringLiteral(".pdf");
-        ok = NotebookExporter::exportPdf(path, doc->title(), doc->cellModel()->cells(), &err);
+        QVector<NotebookCell> exportCells = doc->cellModel()->cells();
+        QTemporaryDir pdfPlotDir;
+        if (pdfPlotDir.isValid()) {
+            for (int i = 0; i < exportCells.size(); ++i) {
+                NotebookCell &cell = exportCells[i];
+                if (cell.type == CellType::Plot) {
+                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
+                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                        cell.plotSvgPath = svgOut;
+                    }
+                } else if (cell.type == CellType::Math && !cell.capturedPlotScript.isEmpty()) {
+                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
+                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                        cell.capturedPlotSvgPath = svgOut;
+                    }
+                }
+            }
+        }
+        ok = NotebookExporter::exportPdf(path, doc->title(), exportCells, &err);
     }
 
     if (!ok) {

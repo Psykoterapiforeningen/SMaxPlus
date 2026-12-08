@@ -21,6 +21,9 @@ class AppSettings : public QObject
     Q_PROPERTY(int plotWidth READ plotWidth WRITE setPlotWidth NOTIFY plotWidthChanged)
     Q_PROPERTY(int plotHeight READ plotHeight WRITE setPlotHeight NOTIFY plotHeightChanged)
     Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
+    Q_PROPERTY(QString defaultPlotStyle READ defaultPlotStyle WRITE setDefaultPlotStyle NOTIFY defaultPlotStyleChanged)
+    Q_PROPERTY(QString defaultExportPlotStyle READ defaultExportPlotStyle WRITE setDefaultExportPlotStyle NOTIFY defaultExportPlotStyleChanged)
+    Q_PROPERTY(bool plotConfigAutoUpdate READ plotConfigAutoUpdate WRITE setPlotConfigAutoUpdate NOTIFY plotConfigAutoUpdateChanged)
     Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
 
     // Editor Assistance (inline autocompletion & parameter hints)
@@ -73,6 +76,15 @@ public:
 
     bool syncPlotThemeWithBreeze() const;
     void setSyncPlotThemeWithBreeze(bool sync);
+
+    QString defaultPlotStyle() const;
+    void setDefaultPlotStyle(const QString &style);
+
+    QString defaultExportPlotStyle() const;
+    void setDefaultExportPlotStyle(const QString &style);
+
+    bool plotConfigAutoUpdate() const;
+    void setPlotConfigAutoUpdate(bool autoUpdate);
 
     QString defaultOutputView() const;
     void setDefaultOutputView(const QString &view);
@@ -134,6 +146,9 @@ Q_SIGNALS:
     void plotWidthChanged();
     void plotHeightChanged();
     void syncPlotThemeWithBreezeChanged();
+    void defaultPlotStyleChanged();
+    void defaultExportPlotStyleChanged();
+    void plotConfigAutoUpdateChanged();
     void defaultOutputViewChanged();
     void editorAssistanceChanged();
     void panelLayoutChanged();
@@ -155,6 +170,9 @@ private:
     int m_plotWidth = 760;
     int m_plotHeight = 440;
     bool m_syncPlotThemeWithBreeze = true;
+    QString m_defaultPlotStyle = QStringLiteral("breeze"); // "breeze", "breeze_light", "breeze_dark", "gnuplot"
+    QString m_defaultExportPlotStyle = QStringLiteral("gnuplot"); // "gnuplot", "breeze", "breeze_light", "breeze_dark"
+    bool m_plotConfigAutoUpdate = true;
     QString m_defaultOutputView = QStringLiteral("math2d");
 
     bool m_inlineCompletionEnabled = true;
