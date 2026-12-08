@@ -62,8 +62,9 @@ Kirigami.ScrollablePage {
                     "SMaxPlus is a KDE Kirigami mathematical notebook combining persistent **Maxima** computer algebra sessions with native 2D mathematical typesetting and integrated **Gnuplot** plotting.\n\n" +
                     "### Notebook Cells\n" +
                     "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, and **LaTeX**, or copy results with one click.\n" +
-                    "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, and SVG/PNG export.\n" +
-                    "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n\n" +
+                    "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Plot Inspector configuration, and SVG/PNG export.\n" +
+                    "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
+                    "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
                     "- Reorder tool views (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
@@ -138,7 +139,7 @@ Kirigami.ScrollablePage {
                     "- **Constants**: `%pi` (π), `%e` (e), `%i` (imaginary unit), `inf` (∞)\n" +
                     "- **Previous result**: `%` refers to the result of the previous evaluation\n" +
                     "- **Multiple statements**: Separate statements in one cell with `;` or `$`\n" +
-                    "- **Inline plotting**: `plot2d(...)` and `plot3d(...)` automatically render inline via Gnuplot")
+                    "- **Inline plotting**: `plot2d(...)` and `plot3d(...)` automatically render inline via Gnuplot and can be extracted into a linked Gnuplot cell (**Extract to Plot Cell**) with optional **Auto-update** and **Make Independent** to detach for standalone editing")
             }
 
             Kirigami.Heading {
@@ -216,7 +217,7 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 textFormat: Text.MarkdownText
                 text: i18n(
-                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and exports high-resolution SVG/PNG) automatically styled to match your KDE Breeze Light or Dark color scheme.\n\n" +
+                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and exports high-resolution SVG/PNG). Use the **Plot Inspector** to configure per-plot size, title, X/Y/Z axis titles, ranges, grid, legend, samples, 3D angles, and separate **Editor** (default: Breeze System) and **Export** (default: Classic Gnuplot) styles across **Breeze (System)**, **Breeze Light**, **Breeze Dark**, and **Classic Gnuplot**. Toggle **Auto-update** in the Plot Inspector for live updates or explicit **Apply & Plot**.\n\n" +
                     "### Supported Plot Cell Modes\n" +
                     "- **2D Function `y = f(x)`**: Enter one or more comma-separated expressions (e.g. `sin(x), cos(x)`). Both `^` and `**` work for exponents in structured mode.\n" +
                     "- **3D Surface `z = f(x, y)`**: Plots smooth `pm3d` surfaces with adjustable 3D rotation.\n" +
