@@ -21,6 +21,7 @@ class AppSettings : public QObject
     Q_PROPERTY(int plotWidth READ plotWidth WRITE setPlotWidth NOTIFY plotWidthChanged)
     Q_PROPERTY(int plotHeight READ plotHeight WRITE setPlotHeight NOTIFY plotHeightChanged)
     Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
+    Q_PROPERTY(bool plotConfigAutoUpdate READ plotConfigAutoUpdate WRITE setPlotConfigAutoUpdate NOTIFY plotConfigAutoUpdateChanged)
     Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
 
     // Editor Assistance (inline autocompletion & parameter hints)
@@ -73,6 +74,9 @@ public:
 
     bool syncPlotThemeWithBreeze() const;
     void setSyncPlotThemeWithBreeze(bool sync);
+
+    bool plotConfigAutoUpdate() const;
+    void setPlotConfigAutoUpdate(bool autoUpdate);
 
     QString defaultOutputView() const;
     void setDefaultOutputView(const QString &view);
@@ -134,6 +138,7 @@ Q_SIGNALS:
     void plotWidthChanged();
     void plotHeightChanged();
     void syncPlotThemeWithBreezeChanged();
+    void plotConfigAutoUpdateChanged();
     void defaultOutputViewChanged();
     void editorAssistanceChanged();
     void panelLayoutChanged();
@@ -155,6 +160,7 @@ private:
     int m_plotWidth = 760;
     int m_plotHeight = 440;
     bool m_syncPlotThemeWithBreeze = true;
+    bool m_plotConfigAutoUpdate = true;
     QString m_defaultOutputView = QStringLiteral("math2d");
 
     bool m_inlineCompletionEnabled = true;

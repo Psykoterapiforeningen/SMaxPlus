@@ -155,6 +155,28 @@ Controls.ScrollView {
         root.document.renderPlotCell(root.targetRow)
     }
 
+    function scheduleAutoRender() {
+        if (AppSettings.plotConfigAutoUpdate) {
+            autoRenderTimer.restart()
+        }
+    }
+
+    function triggerAutoRenderNow() {
+        if (AppSettings.plotConfigAutoUpdate) {
+            autoRenderTimer.stop()
+            applyAndRender()
+        }
+    }
+
+    Timer {
+        id: autoRenderTimer
+        interval: 350
+        repeat: false
+        onTriggered: root.applyAndRender()
+    }
+
+    onTargetRowChanged: autoRenderTimer.stop()
+    onDocumentChanged: autoRenderTimer.stop()
     onTargetCellChanged: syncFieldsFromModel(false)
     Component.onCompleted: syncFieldsFromModel(true)
 
@@ -399,7 +421,9 @@ Controls.ScrollView {
                     wrapMode: Text.WordWrap
                     color: root.effectiveUseBreeze ? Kirigami.Theme.disabledTextColor : "#555555"
                     text: AppSettings.gnuplotAvailable
-                          ? i18n("Click Apply & Plot to display the chart.")
+                          ? (AppSettings.plotConfigAutoUpdate
+                             ? i18n("Click Re-render to display the chart.")
+                             : i18n("Click Apply & Plot to display the chart."))
                           : i18n("Gnuplot is not installed. Configure Gnuplot in Settings to render graphics.")
                 }
             }
@@ -455,24 +479,45 @@ Controls.ScrollView {
                 Controls.Button { text: "↓"; onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0) }
             }
 
-            // Collapsible Plot Configuration section
-            Controls.ToolButton {
+            // Collapsible Plot Configuration header + Auto-update toggle
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
-                flat: true
-                onClicked: root.configExpanded = !root.configExpanded
+                spacing: Kirigami.Units.smallSpacing
 
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.smallSpacing
-                    Kirigami.Icon {
-                        source: root.configExpanded ? "go-down" : "go-next"
-                        implicitWidth: Kirigami.Units.iconSizes.small
-                        implicitHeight: Kirigami.Units.iconSizes.small
+                Controls.ToolButton {
+                    Layout.fillWidth: true
+                    flat: true
+                    onClicked: root.configExpanded = !root.configExpanded
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Kirigami.Icon {
+                            source: root.configExpanded ? "go-down" : "go-next"
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: Kirigami.Units.iconSizes.small
+                        }
+                        Kirigami.Heading {
+                            Layout.fillWidth: true
+                            level: 5
+                            text: i18n("Plot Configuration")
+                        }
                     }
-                    Kirigami.Heading {
-                        Layout.fillWidth: true
-                        level: 5
-                        text: i18n("Plot Configuration")
+                }
+
+                Controls.CheckBox {
+                    text: i18n("Auto-update")
+                    font: Kirigami.Theme.smallFont
+                    checked: AppSettings.plotConfigAutoUpdate
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Automatically re-render the plot when configuration changes")
+                    onToggled: {
+                        AppSettings.plotConfigAutoUpdate = checked
+                        if (checked) {
+                            root.triggerAutoRenderNow()
+                        } else {
+                            autoRenderTimer.stop()
+                        }
                     }
                 }
             }
@@ -512,6 +557,7 @@ Controls.ScrollView {
                         onActivated: (idx) => {
                             if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "style", styleIds[idx])
+                                root.triggerAutoRenderNow()
                             }
                         }
                     }
@@ -534,6 +580,7 @@ Controls.ScrollView {
                                 root.document.cells.updatePlotField(root.targetRow, "width", AppSettings.plotWidth)
                                 root.document.cells.updatePlotField(root.targetRow, "height", AppSettings.plotHeight)
                             }
+                            root.triggerAutoRenderNow()
                         }
                     }
 
@@ -554,6 +601,7 @@ Controls.ScrollView {
                             onValueModified: {
                                 if (root.document && root.targetRow >= 0) {
                                     root.document.cells.updatePlotField(root.targetRow, "width", value)
+                                    root.scheduleAutoRender()
                                 }
                             }
                         }
@@ -569,6 +617,7 @@ Controls.ScrollView {
                             onValueModified: {
                                 if (root.document && root.targetRow >= 0) {
                                     root.document.cells.updatePlotField(root.targetRow, "height", value)
+                                    root.scheduleAutoRender()
                                 }
                             }
                         }
@@ -598,6 +647,7 @@ Controls.ScrollView {
                         placeholderText: i18n("Optional plot title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "title", text)
+                            root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
                     }
@@ -612,6 +662,7 @@ Controls.ScrollView {
                         placeholderText: i18n("X axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "xLabel", text)
+                            root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
                     }
@@ -626,6 +677,7 @@ Controls.ScrollView {
                         placeholderText: i18n("Y axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "yLabel", text)
+                            root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
                     }
@@ -642,6 +694,7 @@ Controls.ScrollView {
                         placeholderText: i18n("Z axis title")
                         onTextEdited: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "zLabel", text)
+                            root.scheduleAutoRender()
                         }
                         onAccepted: root.applyAndRender()
                     }
@@ -659,14 +712,22 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: tMinField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("tMin", text, root.targetCell.plotTMin)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("tMin", text, root.targetCell.plotTMin)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
                             id: tMaxField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("tMax", text, root.targetCell.plotTMax)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("tMax", text, root.targetCell.plotTMax)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                     }
@@ -684,14 +745,22 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: xMinField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("xMin", text, root.targetCell.plotXMin)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("xMin", text, root.targetCell.plotXMin)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
                             id: xMaxField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("xMax", text, root.targetCell.plotXMax)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("xMax", text, root.targetCell.plotXMax)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                     }
@@ -708,6 +777,7 @@ Controls.ScrollView {
                         checked: root.targetCell ? Boolean(root.targetCell.plotAutoY) : true
                         onToggled: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "autoY", checked)
+                            root.triggerAutoRenderNow()
                         }
                     }
 
@@ -719,14 +789,22 @@ Controls.ScrollView {
                         Controls.TextField {
                             id: yMinField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("yMin", text, root.targetCell.plotYMin)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("yMin", text, root.targetCell.plotYMin)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
                             id: yMaxField
                             Layout.fillWidth: true
-                            onEditingFinished: if (root.targetCell) root.commitNumericField("yMax", text, root.targetCell.plotYMax)
+                            onTextEdited: root.scheduleAutoRender()
+                            onEditingFinished: if (root.targetCell) {
+                                root.commitNumericField("yMax", text, root.targetCell.plotYMax)
+                                root.triggerAutoRenderNow()
+                            }
                             onAccepted: root.applyAndRender()
                         }
                     }
@@ -745,6 +823,7 @@ Controls.ScrollView {
                             checked: root.targetCell ? Boolean(root.targetCell.plotShowGrid) : true
                             onToggled: if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "showGrid", checked)
+                                root.triggerAutoRenderNow()
                             }
                         }
                         Controls.CheckBox {
@@ -753,6 +832,7 @@ Controls.ScrollView {
                             checked: root.targetCell ? Boolean(root.targetCell.plotShowLegend) : true
                             onToggled: if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "showLegend", checked)
+                                root.triggerAutoRenderNow()
                             }
                         }
                     }
@@ -774,6 +854,7 @@ Controls.ScrollView {
                         value: root.targetCell ? (root.targetCell.plotSamples || 400) : 400
                         onValueModified: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "samples", value)
+                            root.scheduleAutoRender()
                         }
                     }
 
@@ -799,6 +880,7 @@ Controls.ScrollView {
                             Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
                             onValueModified: if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "viewRotX", value)
+                                root.scheduleAutoRender()
                             }
                         }
                         Controls.SpinBox {
@@ -813,14 +895,16 @@ Controls.ScrollView {
                             Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
                             onValueModified: if (root.document && root.targetRow >= 0) {
                                 root.document.cells.updatePlotField(root.targetRow, "viewRotZ", value)
+                                root.scheduleAutoRender()
                             }
                         }
                     }
                 }
 
-                // Explicit Apply & Plot button
+                // Explicit Apply & Plot button (hidden when Auto-update is enabled)
                 Controls.Button {
                     Layout.fillWidth: true
+                    visible: !AppSettings.plotConfigAutoUpdate
                     icon.name: "media-playback-start"
                     text: i18n("Apply & Plot")
                     highlighted: true

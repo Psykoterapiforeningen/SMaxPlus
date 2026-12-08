@@ -112,6 +112,13 @@ Kirigami.Dialog {
             onActivated: (idx) => AppSettings.syncPlotThemeWithBreeze = (idx === 0)
         }
 
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Plot inspector:")
+            text: i18n("Automatically re-render plots when configuration changes")
+            checked: AppSettings.plotConfigAutoUpdate
+            onToggled: AppSettings.plotConfigAutoUpdate = checked
+        }
+
         RowLayout {
             Kirigami.FormData.label: i18n("Default plot size (px):")
             spacing: Kirigami.Units.smallSpacing

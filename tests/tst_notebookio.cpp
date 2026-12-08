@@ -225,6 +225,11 @@ private Q_SLOTS:
 
         // Editor Assistance defaults & insertion mode validation
         settings.resetToDefaults();
+        QVERIFY(settings.plotConfigAutoUpdate());
+        settings.setPlotConfigAutoUpdate(false);
+        QVERIFY(!settings.plotConfigAutoUpdate());
+        settings.setPlotConfigAutoUpdate(true);
+        QVERIFY(settings.plotConfigAutoUpdate());
         QVERIFY(settings.inlineCompletionEnabled());
         QVERIFY(settings.parameterHintsEnabled());
         QCOMPARE(settings.completionMinPrefixLength(), 2);

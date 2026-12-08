@@ -111,6 +111,7 @@ void AppSettings::load()
     m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
     m_plotHeight = std::clamp(plotting.readEntry(QStringLiteral("PlotHeight"), 440), 200, 1600);
     m_syncPlotThemeWithBreeze = plotting.readEntry(QStringLiteral("SyncPlotThemeWithBreeze"), true);
+    m_plotConfigAutoUpdate = plotting.readEntry(QStringLiteral("PlotConfigAutoUpdate"), true);
 
     const KConfigGroup assistance = cfg->group(QStringLiteral("EditorAssistance"));
     m_inlineCompletionEnabled = assistance.readEntry(QStringLiteral("InlineCompletionEnabled"), true);
@@ -156,6 +157,7 @@ void AppSettings::save()
     plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
     plotting.writeEntry(QStringLiteral("PlotHeight"), m_plotHeight);
     plotting.writeEntry(QStringLiteral("SyncPlotThemeWithBreeze"), m_syncPlotThemeWithBreeze);
+    plotting.writeEntry(QStringLiteral("PlotConfigAutoUpdate"), m_plotConfigAutoUpdate);
 
     KConfigGroup assistance = cfg->group(QStringLiteral("EditorAssistance"));
     assistance.writeEntry(QStringLiteral("InlineCompletionEnabled"), m_inlineCompletionEnabled);
@@ -198,6 +200,7 @@ void AppSettings::resetToDefaults()
     setPlotWidth(760);
     setPlotHeight(440);
     setSyncPlotThemeWithBreeze(true);
+    setPlotConfigAutoUpdate(true);
     setDefaultOutputView(QStringLiteral("math2d"));
     setInlineCompletionEnabled(true);
     setParameterHintsEnabled(true);
@@ -303,6 +306,17 @@ void AppSettings::setSyncPlotThemeWithBreeze(bool sync)
     m_syncPlotThemeWithBreeze = sync;
     save();
     Q_EMIT syncPlotThemeWithBreezeChanged();
+}
+
+bool AppSettings::plotConfigAutoUpdate() const { return m_plotConfigAutoUpdate; }
+void AppSettings::setPlotConfigAutoUpdate(bool autoUpdate)
+{
+    if (m_plotConfigAutoUpdate == autoUpdate) {
+        return;
+    }
+    m_plotConfigAutoUpdate = autoUpdate;
+    save();
+    Q_EMIT plotConfigAutoUpdateChanged();
 }
 
 QString AppSettings::defaultOutputView() const { return m_defaultOutputView; }
