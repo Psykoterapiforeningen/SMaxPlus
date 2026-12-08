@@ -18,8 +18,8 @@ env:
   CCACHE_MAXSIZE: 500M
 
 jobs:
-  test-linux:
-    name: Test Release Candidate (Ubuntu Linux)
+  build-linux:
+    name: Build, Test & Package (Ubuntu Linux x86_64)
     runs-on: ubuntu-latest
     container:
       image: ubuntu:26.04
@@ -39,8 +39,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /var/cache/apt/archives
-          key: apt-ubuntu-26.04-test-${{ hashFiles('.github/workflows/release.yml') }}
+          key: apt-ubuntu-26.04-release-${{ hashFiles('.github/workflows/release.yml') }}
           restore-keys: |
+            apt-ubuntu-26.04-release-
             apt-ubuntu-26.04-test-
             apt-ubuntu-26.04-
 
@@ -48,12 +49,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/smax-ccache
-          key: ccache-ubuntu-test-${{ github.ref_name }}-${{ github.sha }}
+          key: ccache-ubuntu-release-${{ github.ref_name }}-${{ github.sha }}
           restore-keys: |
-            ccache-ubuntu-test-${{ github.ref_name }}-
-            ccache-ubuntu-test-
+            ccache-ubuntu-release-${{ github.ref_name }}-
+            ccache-ubuntu-release-
 
-      - name: Install Qt6, KF6, Maxima, Gnuplot, and ccache
+      - name: Install Qt6, KF6, Maxima, Gnuplot, and build tools
         run: |
           rm -f /etc/apt/apt.conf.d/docker-clean
           echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
@@ -67,6 +68,7 @@ jobs:
             gettext \
             git \
             gnuplot-nox \
+            gzip \
             libgl1-mesa-dev \
             libkf6config-dev \
             libkf6coreaddons-dev \
@@ -99,30 +101,42 @@ jobs:
             qt6-declarative-dev \
             qt6-svg-dev \
             qt6-svg-plugins \
-            qt6-tools-dev
+            qt6-tools-dev \
+            tar
 
-      - name: Configure & Build with tests
+      - name: Resolve release version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+          else
+            VERSION="${{ inputs.version || 'dev' }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure & Build Release binary with tests
         run: |
           ccache -z
-          cmake -B build-test -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          cmake -B build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
-          cmake --build build-test -j"$(nproc)"
+          cmake --build build-release -j"$(nproc)"
           ccache -s
 
       - name: Run CTest suite
         run: |
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
-          ctest --test-dir build-test --output-on-failure
+          ctest --test-dir build-release --output-on-failure
 
       - name: Offscreen QML startup smoke test
         run: |
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           set +e
-          timeout 3 ./build-test/smaxplus > /tmp/smax_smoke.log 2>&1
+          timeout 3 ./build-release/smaxplus > /tmp/smax_smoke.log 2>&1
           status=$?
           set -e
           cat /tmp/smax_smoke.log
@@ -131,8 +145,27 @@ jobs:
             exit 1
           fi
 
-  test-windows:
-    name: Test Release Candidate (Windows UCRT64)
+      - name: Stage installation & create tarball
+        run: |
+          STAGE_DIR="$PWD/dist/smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          mkdir -p "$STAGE_DIR"
+          DESTDIR="$STAGE_DIR" cmake --install build-release
+          cp README.md "$STAGE_DIR/"
+
+          mkdir -p artifacts
+          ARCHIVE="smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz"
+          tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+          ls -lh artifacts/
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64
+          path: artifacts/*
+
+  build-windows:
+    name: Build, Test & Package (Windows x86_64)
     runs-on: windows-latest
 
     defaults:
@@ -150,12 +183,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/smax-ccache
-          key: ccache-windows-test-${{ github.ref_name }}-${{ github.sha }}
+          key: ccache-windows-release-${{ github.ref_name }}-${{ github.sha }}
           restore-keys: |
-            ccache-windows-test-${{ github.ref_name }}-
-            ccache-windows-test-
+            ccache-windows-release-${{ github.ref_name }}-
+            ccache-windows-release-
 
-      - name: Setup MSYS2 UCRT64 with Qt6, KF6, and ccache
+      - name: Setup MSYS2 UCRT64 with Qt6, KF6, Gnuplot, and build tools
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -179,175 +212,6 @@ jobs:
             mingw-w64-ucrt-x86_64-qqc2-desktop-style
             mingw-w64-ucrt-x86_64-breeze-icons
             mingw-w64-ucrt-x86_64-gnuplot
-
-      - name: Configure, Build & Test
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
-        run: |
-          ccache -z
-          cmake -B build-test -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DBUILD_TESTING=ON
-          cmake --build build-test -j"$(nproc)"
-          ccache -s
-          ctest --test-dir build-test --output-on-failure
-
-  build-linux:
-    name: Build & Package Release (Ubuntu Linux x86_64)
-    needs: [test-linux, test-windows]
-    runs-on: ubuntu-latest
-    container:
-      image: ubuntu:26.04
-
-    env:
-      DEBIAN_FRONTEND: noninteractive
-      LC_ALL: C.UTF-8
-      CCACHE_DIR: /tmp/smax-ccache
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Cache APT package archives
-        uses: actions/cache@v6
-        with:
-          path: /var/cache/apt/archives
-          key: apt-ubuntu-26.04-release-${{ hashFiles('.github/workflows/release.yml') }}
-          restore-keys: |
-            apt-ubuntu-26.04-release-
-            apt-ubuntu-26.04-test-
-            apt-ubuntu-26.04-
-
-      - name: Cache ccache build objects
-        uses: actions/cache@v6
-        with:
-          path: /tmp/smax-ccache
-          key: ccache-ubuntu-release-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: |
-            ccache-ubuntu-release-${{ github.ref_name }}-
-            ccache-ubuntu-release-
-
-      - name: Install build dependencies
-        run: |
-          rm -f /etc/apt/apt.conf.d/docker-clean
-          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            ccache \
-            cmake \
-            gettext \
-            git \
-            gzip \
-            libgl1-mesa-dev \
-            libkf6config-dev \
-            libkf6coreaddons-dev \
-            libkf6i18n-dev \
-            libkf6iconthemes-dev \
-            libkf6qqc2desktopstyle-dev \
-            libkf6syntaxhighlighting-dev \
-            libkirigami-dev \
-            ninja-build \
-            pkg-config \
-            qt6-base-dev \
-            qt6-declarative-dev \
-            qt6-svg-dev \
-            qt6-tools-dev \
-            tar
-
-      - name: Resolve release version
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION="${{ github.event.release.tag_name }}"
-          else
-            VERSION="${{ inputs.version || 'dev' }}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Configure & Build Release binary
-        run: |
-          ccache -z
-          cmake -B build-release -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DBUILD_TESTING=OFF
-          cmake --build build-release -j"$(nproc)"
-          ccache -s
-
-      - name: Stage installation & create tarball
-        run: |
-          STAGE_DIR="$PWD/dist/smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
-          mkdir -p "$STAGE_DIR"
-          DESTDIR="$STAGE_DIR" cmake --install build-release
-          cp README.md "$STAGE_DIR/"
-
-          mkdir -p artifacts
-          ARCHIVE="smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz"
-          tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
-          (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
-          ls -lh artifacts/
-
-      - name: Upload Linux release artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64
-          path: artifacts/*
-
-      - name: Attach Linux assets to GitHub Release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-
-  build-windows:
-    name: Build & Package Release (Windows x86_64)
-    needs: [test-linux, test-windows]
-    runs-on: windows-latest
-
-    defaults:
-      run:
-        shell: msys2 {0}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Cache ccache build objects
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/smax-ccache
-          key: ccache-windows-release-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: |
-            ccache-windows-release-${{ github.ref_name }}-
-            ccache-windows-release-
-
-      - name: Setup MSYS2 UCRT64 with Qt6, KF6, and ccache
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          cache: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-ccache
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-qt6-declarative
-            mingw-w64-ucrt-x86_64-qt6-svg
-            mingw-w64-ucrt-x86_64-qt6-tools
-            mingw-w64-ucrt-x86_64-kcoreaddons
-            mingw-w64-ucrt-x86_64-ki18n
-            mingw-w64-ucrt-x86_64-kconfig
-            mingw-w64-ucrt-x86_64-kiconthemes
-            mingw-w64-ucrt-x86_64-kirigami
-            mingw-w64-ucrt-x86_64-syntax-highlighting
-            mingw-w64-ucrt-x86_64-qqc2-desktop-style
-            mingw-w64-ucrt-x86_64-breeze-icons
             zip
 
       - name: Resolve release version
@@ -360,7 +224,7 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure & Build Release binary
+      - name: Configure & Build Release binary with tests
         env:
           CCACHE_DIR: ${{ runner.temp }}/smax-ccache
         run: |
@@ -368,9 +232,12 @@ jobs:
           cmake -B build-release -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DBUILD_TESTING=OFF
+            -DBUILD_TESTING=ON
           cmake --build build-release -j"$(nproc)"
           ccache -s
+
+      - name: Run CTest suite
+        run: ctest --test-dir build-release --output-on-failure
 
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
@@ -412,8 +279,20 @@ jobs:
           name: smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64
           path: artifacts/*
 
-      - name: Attach Windows assets to GitHub Release
-        if: github.event_name == 'release'
+  publish-release:
+    name: Publish GitHub Release Assets
+    needs: [build-linux, build-windows]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Attach assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
