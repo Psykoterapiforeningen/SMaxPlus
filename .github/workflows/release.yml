@@ -140,7 +140,6 @@ jobs:
 
     env:
       QT_QPA_PLATFORM: offscreen
-      CCACHE_DIR: ${{ runner.temp }}/smax-ccache
 
     steps:
       - name: Checkout repository
@@ -181,6 +180,8 @@ jobs:
             mingw-w64-ucrt-x86_64-gnuplot
 
       - name: Configure, Build & Test
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
         run: |
           ccache -z
           cmake -B build-test -G Ninja \
@@ -310,9 +311,6 @@ jobs:
       run:
         shell: msys2 {0}
 
-    env:
-      CCACHE_DIR: ${{ runner.temp }}/smax-ccache
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -362,6 +360,8 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Configure & Build Release binary
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
         run: |
           ccache -z
           cmake -B build-release -G Ninja \

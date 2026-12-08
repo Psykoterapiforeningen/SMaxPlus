@@ -141,7 +141,6 @@ jobs:
 
     env:
       QT_QPA_PLATFORM: offscreen
-      CCACHE_DIR: ${{ runner.temp }}/smax-ccache
 
     steps:
       - name: Checkout repository
@@ -182,6 +181,8 @@ jobs:
             mingw-w64-ucrt-x86_64-gnuplot
 
       - name: Configure with CMake
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
         run: |
           ccache -z
           cmake -B build -G Ninja \
@@ -190,6 +191,8 @@ jobs:
             -DBUILD_TESTING=ON
 
       - name: Build SMaxPlus and tests
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
         run: |
           cmake --build build -j"$(nproc)"
           ccache -s
