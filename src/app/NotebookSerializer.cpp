@@ -143,12 +143,18 @@ QByteArray NotebookSerializer::toJson(const QString &title, const QVector<Notebo
             if (!c.capturedPlotScript.isEmpty()) {
                 obj.insert(QStringLiteral("capturedPlotScript"), c.capturedPlotScript);
                 obj.insert(QStringLiteral("capturedPlotConfig"), plotSpecToJson(c.plot));
+                if (c.plotCollapsed) {
+                    obj.insert(QStringLiteral("plotCollapsed"), true);
+                }
                 if (!c.plotCustomFields.isEmpty()) {
                     obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
                 }
             }
         } else if (c.type == CellType::Plot) {
             obj.insert(QStringLiteral("plot"), plotSpecToJson(c.plot));
+            if (c.plotCollapsed) {
+                obj.insert(QStringLiteral("plotCollapsed"), true);
+            }
             if (!c.boundMathCellId.isEmpty()) {
                 obj.insert(QStringLiteral("boundMathCellId"), c.boundMathCellId);
                 obj.insert(QStringLiteral("boundAutoUpdate"), c.boundAutoUpdate);
@@ -210,11 +216,13 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             if (obj.contains(QStringLiteral("capturedPlotConfig")) && obj.value(QStringLiteral("capturedPlotConfig")).isObject()) {
                 c.plot = plotSpecFromJson(obj.value(QStringLiteral("capturedPlotConfig")).toObject());
             }
+            c.plotCollapsed = obj.value(QStringLiteral("plotCollapsed")).toBool(false);
             if (obj.contains(QStringLiteral("plotCustomFields")) && obj.value(QStringLiteral("plotCustomFields")).isArray()) {
                 c.plotCustomFields = stringListFromJson(obj.value(QStringLiteral("plotCustomFields")).toArray());
             }
         } else if (c.type == CellType::Plot) {
             c.plot = plotSpecFromJson(obj.value(QStringLiteral("plot")).toObject());
+            c.plotCollapsed = obj.value(QStringLiteral("plotCollapsed")).toBool(false);
             c.boundMathCellId = obj.value(QStringLiteral("boundMathCellId")).toString();
             c.boundAutoUpdate = obj.value(QStringLiteral("boundAutoUpdate")).toBool(true);
             c.boundPlotScript = obj.value(QStringLiteral("boundPlotScript")).toString();

@@ -39,6 +39,7 @@ Kirigami.AbstractCard {
     required property string plotError
     required property bool plotBusy
     required property int plotRevision
+    required property bool plotCollapsed
     required property string boundMathCellId
     required property bool boundAutoUpdate
     required property string boundPlotScript
@@ -60,6 +61,7 @@ Kirigami.AbstractCard {
 
     signal activated()
     signal requestExportPlot(int row, string format)
+    signal jumpToCell(string targetCellId)
 
     function focusPrimaryEditor() {
         if (card.plotMode === "script") {
@@ -99,6 +101,14 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
+            Controls.ToolButton {
+                icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+            }
+
             Kirigami.Icon {
                 source: "office-chart-line"
                 implicitWidth: Kirigami.Units.iconSizes.small
@@ -113,6 +123,7 @@ Kirigami.AbstractCard {
 
             Controls.ComboBox {
                 id: modeCombo
+                visible: !card.plotCollapsed
                 model: card.modeLabels
                 enabled: !card.isBoundToMaxima
                 currentIndex: Math.max(0, card.modeIds.indexOf(card.plotMode))
@@ -122,6 +133,16 @@ Kirigami.AbstractCard {
                 }
             }
 
+            Controls.Label {
+                visible: card.plotCollapsed
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: Kirigami.Theme.disabledTextColor
+                text: card.plotTitle.length > 0
+                      ? card.plotTitle
+                      : (card.plotExpressions.length > 0 ? card.plotExpressions : i18n("Collapsed Plot"))
+            }
+
             Controls.BusyIndicator {
                 visible: card.plotBusy
                 running: card.plotBusy
@@ -129,7 +150,7 @@ Kirigami.AbstractCard {
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
 
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !card.plotCollapsed }
 
             Controls.ToolButton {
                 icon.name: "media-playback-start"
@@ -174,7 +195,13 @@ Kirigami.AbstractCard {
             }
         }
 
-        // Maxima-bound status bar (auto-update toggle + Make Independent button)
+        // Collapsible plot body
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !card.plotCollapsed
+            spacing: Kirigami.Units.smallSpacing
+
+        // Maxima-bound status bar (Focus Math Cell + auto-update toggle + Make Independent button)
         Rectangle {
             Layout.fillWidth: true
             visible: card.isBoundToMaxima
@@ -202,6 +229,13 @@ Kirigami.AbstractCard {
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.textColor
                     elide: Text.ElideRight
+                }
+                Controls.ToolButton {
+                    icon.name: "go-up"
+                    text: i18n("Focus Math Cell")
+                    display: Controls.AbstractButton.TextBesideIcon
+                    font: Kirigami.Theme.smallFont
+                    onClicked: card.jumpToCell(card.boundMathCellId)
                 }
                 Controls.CheckBox {
                     text: i18n("Auto-update")
@@ -443,7 +477,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.resetPlotView(card.cellRow)
             }
 
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !card.plotCollapsed }
 
             Controls.ToolButton {
                 icon.name: "code-context"
@@ -549,6 +583,7 @@ Kirigami.AbstractCard {
                 color: Kirigami.Theme.alternateBackgroundColor
                 radius: Kirigami.Units.cornerRadius
             }
+        }
         }
     }
 }

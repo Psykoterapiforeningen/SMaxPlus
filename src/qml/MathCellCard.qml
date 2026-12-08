@@ -27,6 +27,7 @@ Kirigami.AbstractCard {
     required property int plotWidth
     required property int plotHeight
     required property string plotStyle
+    required property bool plotCollapsed
     property bool isActive: false
 
     readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
@@ -903,6 +904,13 @@ Kirigami.AbstractCard {
             RowLayout {
                 Layout.fillWidth: true
                 visible: card.linkedPlotCellId.length === 0
+                Controls.ToolButton {
+                    icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                    display: Controls.AbstractButton.IconOnly
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                    onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                }
                 Kirigami.Icon {
                     source: "office-chart-line"
                     implicitWidth: Kirigami.Units.iconSizes.small
@@ -948,14 +956,14 @@ Kirigami.AbstractCard {
 
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: card.linkedPlotCellId.length === 0 && card.capturedPlotError.length > 0
+                visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotError.length > 0
                 type: Kirigami.MessageType.Warning
                 text: card.capturedPlotError
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                visible: card.linkedPlotCellId.length === 0 && card.capturedPlotSvgPath.length > 0
+                visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotSvgPath.length > 0
                 implicitHeight: Math.max(
                     Kirigami.Units.gridUnit * 10,
                     Math.min(

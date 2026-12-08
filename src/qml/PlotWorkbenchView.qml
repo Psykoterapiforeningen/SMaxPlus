@@ -376,13 +376,27 @@ Controls.ScrollView {
                             }
                         }
                         Item { Layout.fillWidth: true }
-                        Controls.Button {
-                            icon.name: "unlock"
-                            text: i18n("Make Independent")
+                        Controls.ToolButton {
+                            icon.name: "go-up"
+                            text: i18n("Focus Math Cell")
+                            display: Controls.AbstractButton.TextBesideIcon
                             font: Kirigami.Theme.smallFont
-                            onClicked: if (root.document && root.targetRow >= 0) {
-                                root.document.unbindPlotCell(root.targetRow)
+                            onClicked: {
+                                if (!root.document || !root.targetCell) return
+                                const r = root.document.cells.rowOfId(root.targetCell.boundMathCellId)
+                                if (r >= 0) root.selectCell(r)
                             }
+                        }
+                    }
+
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        visible: root.isBoundToMaxima
+                        icon.name: "unlock"
+                        text: i18n("Make Independent")
+                        font: Kirigami.Theme.smallFont
+                        onClicked: if (root.document && root.targetRow >= 0) {
+                            root.document.unbindPlotCell(root.targetRow)
                         }
                     }
                 }

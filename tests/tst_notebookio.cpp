@@ -43,6 +43,7 @@ private Q_SLOTS:
         plot.plot.height = 540;
         plot.plot.style = QStringLiteral("breeze_dark");
         plot.plot.exportStyle = QStringLiteral("gnuplot");
+        plot.plotCollapsed = true;
         plot.boundMathCellId = QStringLiteral("c2");
         plot.boundAutoUpdate = false;
         plot.boundPlotScript = QStringLiteral("plot '-' notitle\n0 0\ne");
@@ -62,6 +63,7 @@ private Q_SLOTS:
         QCOMPARE(loaded.cells.at(2).plot.height, 540);
         QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("breeze_dark"));
         QCOMPARE(loaded.cells.at(2).plot.exportStyle, QStringLiteral("gnuplot"));
+        QCOMPARE(loaded.cells.at(2).plotCollapsed, true);
         QCOMPARE(loaded.cells.at(2).boundMathCellId, QStringLiteral("c2"));
         QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
         QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));

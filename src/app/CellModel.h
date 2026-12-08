@@ -66,6 +66,7 @@ struct NotebookCell {
     QString plotError;
     bool plotBusy = false;
     int plotRevision = 0;
+    bool plotCollapsed = false;
 
     // Maxima-bound Plot cell state (non-empty boundMathCellId when linked to a Math cell)
     QString boundMathCellId;
@@ -129,6 +130,7 @@ public:
         PlotErrorRole,
         PlotBusyRole,
         PlotRevisionRole,
+        PlotCollapsedRole,
         BoundMathCellIdRole,
         BoundAutoUpdateRole,
         BoundPlotScriptRole,

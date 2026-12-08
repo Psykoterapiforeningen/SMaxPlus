@@ -81,6 +81,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case PlotErrorRole: return c.plotError;
     case PlotBusyRole: return c.plotBusy;
     case PlotRevisionRole: return c.plotRevision;
+    case PlotCollapsedRole: return c.plotCollapsed;
     case BoundMathCellIdRole: return c.boundMathCellId;
     case BoundAutoUpdateRole: return c.boundAutoUpdate;
     case BoundPlotScriptRole: return c.boundPlotScript;
@@ -194,6 +195,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {PlotErrorRole, "plotError"},
         {PlotBusyRole, "plotBusy"},
         {PlotRevisionRole, "plotRevision"},
+        {PlotCollapsedRole, "plotCollapsed"},
         {BoundMathCellIdRole, "boundMathCellId"},
         {BoundAutoUpdateRole, "boundAutoUpdate"},
         {BoundPlotScriptRole, "boundPlotScript"},
@@ -533,6 +535,9 @@ void CellModel::updatePlotField(int row, const QString &field, const QVariant &v
     } else if (field == QStringLiteral("boundAutoUpdate")) {
         c.boundAutoUpdate = value.toBool();
         roles << BoundAutoUpdateRole;
+    } else if (field == QStringLiteral("collapsed")) {
+        c.plotCollapsed = value.toBool();
+        roles << PlotCollapsedRole;
     }
     if (!roles.isEmpty()) {
         notifyCellChanged(row, roles);

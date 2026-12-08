@@ -303,6 +303,7 @@ Kirigami.ScrollablePage {
             required property string plotError
             required property bool plotBusy
             required property int plotRevision
+            required property bool plotCollapsed
             required property string boundMathCellId
             required property bool boundAutoUpdate
             required property string boundPlotScript
@@ -355,6 +356,7 @@ Kirigami.ScrollablePage {
                     plotWidth: cellWrapper.plotWidth
                     plotHeight: cellWrapper.plotHeight
                     plotStyle: cellWrapper.plotStyle
+                    plotCollapsed: cellWrapper.plotCollapsed
                     isActive: page.activeCellRow === cellWrapper.index
                     onFocusedEditorChanged: (editorItem) => {
                         page.activeCellRow = cellWrapper.index
@@ -405,12 +407,20 @@ Kirigami.ScrollablePage {
                     plotError: cellWrapper.plotError
                     plotBusy: cellWrapper.plotBusy
                     plotRevision: cellWrapper.plotRevision
+                    plotCollapsed: cellWrapper.plotCollapsed
                     boundMathCellId: cellWrapper.boundMathCellId
                     boundAutoUpdate: cellWrapper.boundAutoUpdate
                     boundPlotScript: cellWrapper.boundPlotScript
                     isActive: page.activeCellRow === cellWrapper.index
                     onActivated: page.activeCellRow = cellWrapper.index
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
+                    onJumpToCell: (targetId) => {
+                        if (!page.document) return
+                        const r = page.document.cells.rowOfId(targetId)
+                        if (r >= 0) {
+                            page.scrollToCell(r)
+                        }
+                    }
                 }
             }
 
