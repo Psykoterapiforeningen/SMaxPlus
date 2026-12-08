@@ -39,7 +39,7 @@ ctest --test-dir build --output-on-failure
 curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.sh | bash
 ```
 
-Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--version <tag>` for a specific release, or `--uninstall` to remove).
+Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--prerelease` to include prereleases, `--version <tag>` for a specific release, or `--uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
 
 **Windows (x86_64, PowerShell):**
 
@@ -47,7 +47,7 @@ Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--version 
 irm https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.ps1 | iex
 ```
 
-Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates a Start Menu shortcut (run `.\scripts\install.ps1 -Uninstall` to remove).
+Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates a Start Menu shortcut (pass `-Prerelease` or set `$env:SMAXPLUS_PRERELEASE = "1"` to include prereleases, `-Version <tag>` for a specific release, or `-Uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
 
 ### From Source
 

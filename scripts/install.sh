@@ -6,6 +6,16 @@ VERSION="${SMAXPLUS_VERSION:-latest}"
 PREFIX="${SMAXPLUS_PREFIX:-}"
 SYSTEM_INSTALL=0
 UNINSTALL=0
+PRERELEASE=0
+
+case "${SMAXPLUS_PRERELEASE:-0}" in
+    1|true|TRUE|True|yes|YES|Yes) PRERELEASE=1 ;;
+    0|false|FALSE|False|no|NO|No|"") PRERELEASE=0 ;;
+    *)
+        echo "Error: Invalid value for SMAXPLUS_PRERELEASE: ${SMAXPLUS_PRERELEASE} (expected 0/1 or true/false)" >&2
+        exit 1
+        ;;
+esac
 
 usage() {
     cat <<'EOF'
@@ -18,14 +28,16 @@ Options:
   --prefix <dir>    Install prefix (default: ~/.local, or /usr/local if root)
   --system          Install system-wide to /usr/local (uses sudo if not root)
   --version <tag>   Release tag to install (default: latest)
+  --prerelease      Include prereleases when resolving the latest release
   --repo <o/r>      GitHub repository (default: Psykoterapiforeningen/SMaxPlus)
   --uninstall       Remove SMaxPlus from the target prefix
   -h, --help        Show this help message
 
 Environment variables:
-  SMAXPLUS_PREFIX   Default install prefix
-  SMAXPLUS_VERSION  Default release version tag
-  SMAXPLUS_REPO     Default GitHub repository
+  SMAXPLUS_PREFIX      Default install prefix
+  SMAXPLUS_VERSION     Default release version tag
+  SMAXPLUS_PRERELEASE  Set to 1/true to include prereleases by default
+  SMAXPLUS_REPO        Default GitHub repository
 EOF
 }
 
@@ -45,6 +57,10 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || { echo "Error: --version requires a tag" >&2; exit 1; }
             VERSION="$2"
             shift 2
+            ;;
+        --prerelease)
+            PRERELEASE=1
+            shift
             ;;
         --repo)
             [[ $# -ge 2 ]] || { echo "Error: --repo requires owner/repo" >&2; exit 1; }
@@ -147,28 +163,140 @@ download_file() {
     fi
 }
 
-resolve_latest_tag() {
+fetch_url() {
+    local url="$1"
+    if command -v curl >/dev/null 2>&1; then
+        if [[ "$url" == https://api.github.com/* ]]; then
+            curl -fsSL -H "User-Agent: smaxplus-installer" -H "Accept: application/vnd.github+json" "$url"
+        else
+            curl -fsSL -H "User-Agent: smaxplus-installer" "$url"
+        fi
+    elif command -v wget >/dev/null 2>&1; then
+        if [[ "$url" == https://api.github.com/* ]]; then
+            wget -qO- --header="User-Agent: smaxplus-installer" --header="Accept: application/vnd.github+json" "$url"
+        else
+            wget -qO- --header="User-Agent: smaxplus-installer" "$url"
+        fi
+    else
+        echo "Error: Neither curl nor wget is installed." >&2
+        exit 1
+    fi
+}
+
+extract_tag_from_release_json() {
+    local json="$1"
+    local tag=""
+    if command -v jq >/dev/null 2>&1; then
+        tag="$(printf '%s' "$json" | jq -r '
+            if type == "array" then
+                [.[] | select(.draft == false)][0].tag_name // empty
+            elif type == "object" then
+                .tag_name // empty
+            else
+                empty
+            end
+        ' 2>/dev/null || true)"
+    elif command -v python3 >/dev/null 2>&1; then
+        tag="$(printf '%s' "$json" | python3 -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+    if isinstance(data, dict) and data.get("tag_name"):
+        print(data["tag_name"])
+    elif isinstance(data, list):
+        for rel in data:
+            if isinstance(rel, dict) and not rel.get("draft", False) and rel.get("tag_name"):
+                print(rel["tag_name"])
+                break
+except Exception:
+    pass' 2>/dev/null || true)"
+    fi
+    [[ -n "$tag" ]] && printf '%s\n' "$tag"
+}
+
+resolve_latest_stable_tag() {
     local effective_url=""
     if command -v curl >/dev/null 2>&1; then
-        effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' -H "User-Agent: smaxplus-installer" "https://github.com/${REPO}/releases/latest")"
+        effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' -H "User-Agent: smaxplus-installer" "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
     elif command -v wget >/dev/null 2>&1; then
-        effective_url="$(wget --spider --max-redirect=5 -S "https://github.com/${REPO}/releases/latest" 2>&1 | awk '/^  Location: / { loc=$2 } END { print loc }' | tr -d '\r')"
+        effective_url="$(wget --spider --max-redirect=5 -S "https://github.com/${REPO}/releases/latest" 2>&1 | awk 'tolower($1) == "location:" { loc=$2 } END { print loc }' | tr -d '\r' || true)"
     else
         echo "Error: Neither curl nor wget is installed." >&2
         exit 1
     fi
 
-    local tag="${effective_url##*/}"
-    if [[ -z "$tag" || "$tag" == "releases" || "$tag" == "latest" ]]; then
-        echo "Error: Could not resolve latest release tag for ${REPO}." >&2
-        exit 1
+    if [[ "$effective_url" == *"/releases/tag/"* ]]; then
+        local tag="${effective_url##*/releases/tag/}"
+        tag="${tag%%[?#]*}"
+        tag="${tag%/}"
+        if [[ -n "$tag" ]]; then
+            printf '%s\n' "$tag"
+            return 0
+        fi
+    fi
+
+    # If the redirect check failed outright (rather than redirecting to /releases), try the API.
+    if [[ -z "$effective_url" ]]; then
+        local json=""
+        local tag=""
+        if json="$(fetch_url "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null)"; then
+            tag="$(extract_tag_from_release_json "$json" || true)"
+            if [[ -n "$tag" ]]; then
+                printf '%s\n' "$tag"
+                return 0
+            fi
+        fi
+    fi
+
+    return 1
+}
+
+resolve_latest_prerelease_tag() {
+    local json=""
+    local tag=""
+    if json="$(fetch_url "https://api.github.com/repos/${REPO}/releases?per_page=20" 2>/dev/null)"; then
+        tag="$(extract_tag_from_release_json "$json" || true)"
+    fi
+
+    if [[ -z "$tag" ]]; then
+        local atom=""
+        if atom="$(fetch_url "https://github.com/${REPO}/releases.atom" 2>/dev/null)"; then
+            tag="$(printf '%s\n' "$atom" | awk '
+                !found && match($0, /href="[^"]*\/releases\/tag\/[^"]*"/) {
+                    s = substr($0, RSTART, RLENGTH)
+                    sub(/^.*\/releases\/tag\//, "", s)
+                    sub(/"$/, "", s)
+                    print s
+                    found = 1
+                }
+            ' || true)"
+        fi
+    fi
+
+    if [[ -z "$tag" ]]; then
+        return 1
     fi
     printf '%s\n' "$tag"
 }
 
 if [[ "$VERSION" == "latest" ]]; then
-    echo "Resolving latest SMaxPlus release from github.com/${REPO}..."
-    VERSION="$(resolve_latest_tag)"
+    if [[ "$PRERELEASE" -eq 1 ]]; then
+        echo "Resolving latest SMaxPlus release (including prereleases) from github.com/${REPO}..."
+        if ! VERSION="$(resolve_latest_prerelease_tag)"; then
+            echo "Error: Could not resolve latest release tag (including prereleases) for ${REPO}." >&2
+            exit 1
+        fi
+    else
+        echo "Resolving latest SMaxPlus release from github.com/${REPO}..."
+        if ! VERSION="$(resolve_latest_stable_tag)"; then
+            if VERSION="$(resolve_latest_prerelease_tag)"; then
+                echo "Warning: No stable release found for ${REPO}; falling back to prerelease ${VERSION}." >&2
+                echo "Warning: Pass --prerelease to install prereleases without this warning." >&2
+            else
+                echo "Error: Could not resolve latest release tag for ${REPO}." >&2
+                exit 1
+            fi
+        fi
+    fi
 fi
 
 ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
