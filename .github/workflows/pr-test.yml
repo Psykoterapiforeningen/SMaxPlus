@@ -9,7 +9,6 @@ permissions:
 
 env:
   GIT_DEFAULT_HASH: sha256
-  CCACHE_MAXSIZE: 500M
 
 concurrency:
   group: pr-test-${{ github.ref }}
@@ -27,88 +26,24 @@ jobs:
       LC_ALL: C.UTF-8
       QT_QPA_PLATFORM: offscreen
       XDG_RUNTIME_DIR: /tmp/xdg-runtime
-      CCACHE_DIR: /tmp/smax-ccache
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-
-      - name: Cache APT package archives
-        uses: actions/cache@v6
         with:
-          path: /var/cache/apt/archives
-          key: apt-ubuntu-26.04-test-${{ hashFiles('.github/workflows/pr-test.yml') }}
-          restore-keys: |
-            apt-ubuntu-26.04-test-
-            apt-ubuntu-26.04-
+          persist-credentials: false
 
-      - name: Cache ccache build objects
-        uses: actions/cache@v6
-        with:
-          path: /tmp/smax-ccache
-          key: ccache-ubuntu-test-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: |
-            ccache-ubuntu-test-${{ github.ref_name }}-
-            ccache-ubuntu-test-
+      - name: Setup Linux build environment
+        uses: ./.github/actions/setup-linux
 
-      - name: Install Qt6, KF6, Maxima, Gnuplot, and ccache
-        run: |
-          rm -f /etc/apt/apt.conf.d/docker-clean
-          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            breeze-icon-theme \
-            build-essential \
-            ca-certificates \
-            ccache \
-            cmake \
-            gettext \
-            git \
-            gnuplot-nox \
-            libgl1-mesa-dev \
-            libkf6config-dev \
-            libkf6coreaddons-dev \
-            libkf6i18n-dev \
-            libkf6iconthemes-dev \
-            libkf6qqc2desktopstyle-dev \
-            libkf6syntaxhighlighting-dev \
-            libkirigami-dev \
-            maxima \
-            maxima-doc \
-            maxima-share \
-            ninja-build \
-            pkg-config \
-            qml6-module-org-kde-breeze \
-            qml6-module-org-kde-config \
-            qml6-module-org-kde-coreaddons \
-            qml6-module-org-kde-desktop \
-            qml6-module-org-kde-iconthemes \
-            qml6-module-org-kde-ki18n \
-            qml6-module-org-kde-kirigami \
-            qml6-module-org-kde-syntaxhighlighting \
-            qml6-module-qtqml-workerscript \
-            qml6-module-qtquick \
-            qml6-module-qtquick-controls \
-            qml6-module-qtquick-dialogs \
-            qml6-module-qtquick-layouts \
-            qml6-module-qtquick-templates \
-            qml6-module-qtquick-window \
-            qt6-base-dev \
-            qt6-declarative-dev \
-            qt6-svg-dev \
-            qt6-svg-plugins \
-            qt6-tools-dev
-
-      - name: Configure with CMake
+      - name: Configure & Build SMaxPlus and tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
-
-      - name: Build SMaxPlus and tests
-        run: |
           cmake --build build -j"$(nproc)"
           ccache -s
 
@@ -146,55 +81,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
-
-      - name: Cache ccache build objects
-        uses: actions/cache@v6
         with:
-          path: ${{ runner.temp }}/smax-ccache
-          key: ccache-windows-test-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: |
-            ccache-windows-test-${{ github.ref_name }}-
-            ccache-windows-test-
+          persist-credentials: false
 
-      - name: Setup MSYS2 UCRT64 with Qt6, KF6, and ccache
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          cache: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-ccache
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-qt6-declarative
-            mingw-w64-ucrt-x86_64-qt6-svg
-            mingw-w64-ucrt-x86_64-qt6-tools
-            mingw-w64-ucrt-x86_64-kcoreaddons
-            mingw-w64-ucrt-x86_64-ki18n
-            mingw-w64-ucrt-x86_64-kconfig
-            mingw-w64-ucrt-x86_64-kiconthemes
-            mingw-w64-ucrt-x86_64-kirigami
-            mingw-w64-ucrt-x86_64-syntax-highlighting
-            mingw-w64-ucrt-x86_64-qqc2-desktop-style
-            mingw-w64-ucrt-x86_64-breeze-icons
-            mingw-w64-ucrt-x86_64-gnuplot
+      - name: Setup Windows UCRT64 build environment
+        uses: ./.github/actions/setup-windows
 
-      - name: Configure with CMake
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
+      - name: Configure & Build SMaxPlus and tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
-
-      - name: Build SMaxPlus and tests
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
-        run: |
           cmake --build build -j"$(nproc)"
           ccache -s
 

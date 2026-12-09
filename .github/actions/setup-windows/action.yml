@@ -1,0 +1,81 @@
+name: Setup Windows UCRT64 Build Environment
+description: Add Windows Defender exclusions, restore unified ccache, and set up MSYS2 UCRT64 with a shared package cache.
+
+inputs:
+  save-ccache:
+    description: Whether to save updated ccache objects after the job finishes (set false on release tags).
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Add Windows Defender exclusions for MSYS2 and build paths
+      shell: pwsh
+      run: |
+        try {
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP, $env:GITHUB_WORKSPACE, 'C:\msys64' -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionProcess 'pacman.exe', 'g++.exe', 'cc1plus.exe', 'ld.exe', 'ccache.exe', 'cmake.exe', 'ninja.exe', 'windeployqt6.exe', '7z.exe' -ErrorAction SilentlyContinue
+        } catch {
+          Write-Host "Skipping Defender exclusions: $_"
+        }
+
+    - name: Cache ccache build objects
+      if: inputs.save-ccache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/smax-ccache
+        key: ccache-windows-ucrt64-release-v2-${{ github.ref_name }}-${{ github.sha }}
+        restore-keys: |
+          ccache-windows-ucrt64-release-v2-${{ github.ref_name }}-
+          ccache-windows-ucrt64-release-v2-main-
+          ccache-windows-ucrt64-release-v2-
+
+    - name: Restore ccache build objects
+      if: inputs.save-ccache != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/smax-ccache
+        key: ccache-windows-ucrt64-release-v2-${{ github.ref_name }}-${{ github.sha }}
+        restore-keys: |
+          ccache-windows-ucrt64-release-v2-${{ github.ref_name }}-
+          ccache-windows-ucrt64-release-v2-main-
+          ccache-windows-ucrt64-release-v2-
+
+    - name: Configure ccache environment
+      shell: pwsh
+      run: |
+        $ccacheDir = (Join-Path $env:RUNNER_TEMP 'smax-ccache') -replace '\\', '/'
+        $baseDir = $env:GITHUB_WORKSPACE -replace '\\', '/'
+        @(
+          "CCACHE_DIR=$ccacheDir"
+          "CCACHE_MAXSIZE=500M"
+          "CCACHE_BASEDIR=$baseDir"
+          "CCACHE_NOHASHDIR=true"
+          "CCACHE_SLOPPINESS=time_macros,locale"
+        ) | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Setup MSYS2 UCRT64 with Qt6, KF6, Gnuplot, and build tools
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        update: true
+        cache: true
+        install: >-
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-ccache
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-ninja
+          mingw-w64-ucrt-x86_64-qt6-base
+          mingw-w64-ucrt-x86_64-qt6-declarative
+          mingw-w64-ucrt-x86_64-qt6-svg
+          mingw-w64-ucrt-x86_64-qt6-tools
+          mingw-w64-ucrt-x86_64-kcoreaddons
+          mingw-w64-ucrt-x86_64-ki18n
+          mingw-w64-ucrt-x86_64-kconfig
+          mingw-w64-ucrt-x86_64-kiconthemes
+          mingw-w64-ucrt-x86_64-kirigami
+          mingw-w64-ucrt-x86_64-syntax-highlighting
+          mingw-w64-ucrt-x86_64-qqc2-desktop-style
+          mingw-w64-ucrt-x86_64-breeze-icons
+          mingw-w64-ucrt-x86_64-gnuplot

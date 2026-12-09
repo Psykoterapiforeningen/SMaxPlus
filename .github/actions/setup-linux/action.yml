@@ -1,0 +1,115 @@
+name: Setup Linux Build Environment
+description: Configure Azure APT mirror, restore unified APT and ccache caches, and install Qt6/KF6/Maxima/Gnuplot build dependencies.
+
+inputs:
+  save-ccache:
+    description: Whether to save updated ccache objects after the job finishes (set false on release tags).
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache APT package archives
+      uses: actions/cache@v6
+      with:
+        path: /var/cache/apt/archives
+        key: apt-ubuntu-26.04-v2-${{ hashFiles('.github/actions/setup-linux/action.yml') }}
+        restore-keys: |
+          apt-ubuntu-26.04-v2-
+
+    - name: Cache ccache build objects
+      if: inputs.save-ccache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: /tmp/smax-ccache
+        key: ccache-ubuntu2604-release-v2-${{ github.ref_name }}-${{ github.sha }}
+        restore-keys: |
+          ccache-ubuntu2604-release-v2-${{ github.ref_name }}-
+          ccache-ubuntu2604-release-v2-main-
+          ccache-ubuntu2604-release-v2-
+
+    - name: Restore ccache build objects
+      if: inputs.save-ccache != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: /tmp/smax-ccache
+        key: ccache-ubuntu2604-release-v2-${{ github.ref_name }}-${{ github.sha }}
+        restore-keys: |
+          ccache-ubuntu2604-release-v2-${{ github.ref_name }}-
+          ccache-ubuntu2604-release-v2-main-
+          ccache-ubuntu2604-release-v2-
+
+    - name: Configure ccache environment
+      shell: bash
+      run: |
+        {
+          echo "CCACHE_DIR=/tmp/smax-ccache"
+          echo "CCACHE_MAXSIZE=500M"
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}"
+          echo "CCACHE_NOHASHDIR=true"
+          echo "CCACHE_SLOPPINESS=time_macros,locale"
+        } >> "$GITHUB_ENV"
+
+    - name: Install Qt6, KF6, Maxima, Gnuplot, and build tools
+      shell: bash
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        # Use Azure Ubuntu mirror on GitHub-hosted Azure runners and optimize dpkg/APT for ephemeral CI containers
+        for src in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+          if [ -f "$src" ]; then
+            sed -i \
+              -e 's|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+              -e 's|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+              "$src"
+          fi
+        done
+
+        rm -f /etc/apt/apt.conf.d/docker-clean
+        cat <<'EOF' > /etc/apt/apt.conf.d/99ci-fast
+        Binary::apt::APT::Keep-Downloaded-Packages "true";
+        Acquire::Languages "none";
+        Acquire::Retries "3";
+        EOF
+        echo 'force-unsafe-io' > /etc/dpkg/dpkg.cfg.d/99unsafe-io
+
+        apt-get update -q
+        apt-get install -y -q -o Dpkg::Use-Pty=0 --no-install-recommends \
+          breeze-icon-theme \
+          ccache \
+          cmake \
+          g++ \
+          gettext \
+          gnuplot-nox \
+          libgl1-mesa-dev \
+          libkf6config-dev \
+          libkf6coreaddons-dev \
+          libkf6i18n-dev \
+          libkf6iconthemes-dev \
+          libkf6syntaxhighlighting-dev \
+          libkirigami-dev \
+          maxima \
+          maxima-doc \
+          maxima-share \
+          ninja-build \
+          pkg-config \
+          qml6-module-org-kde-breeze \
+          qml6-module-org-kde-config \
+          qml6-module-org-kde-coreaddons \
+          qml6-module-org-kde-desktop \
+          qml6-module-org-kde-iconthemes \
+          qml6-module-org-kde-ki18n \
+          qml6-module-org-kde-kirigami \
+          qml6-module-org-kde-syntaxhighlighting \
+          qml6-module-qtqml-workerscript \
+          qml6-module-qtquick \
+          qml6-module-qtquick-controls \
+          qml6-module-qtquick-dialogs \
+          qml6-module-qtquick-layouts \
+          qml6-module-qtquick-templates \
+          qml6-module-qtquick-window \
+          qt6-base-dev \
+          qt6-declarative-dev \
+          qt6-svg-dev \
+          qt6-svg-plugins

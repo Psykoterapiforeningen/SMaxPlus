@@ -85,10 +85,14 @@ SMaxPlusAI/
 │   └── dk.insanitysmp.smaxplus.svg      # Breeze-styled scalable app icon
 ├── docs/
 │   └── ARCHITECTURE.md                  # This architecture document
-├── .github/workflows/
-│   ├── pr-test.yml                      # PR CI: Ubuntu 26.04 + Windows UCRT64 tests + caching
-│   ├── main-build.yml                   # Main branch CI: Test + Linux/Windows artifact uploads
-│   └── release.yml                      # Release CI: Test + Linux/Windows packaging + GH Release upload
+├── .github/
+│   ├── actions/
+│   │   ├── setup-linux/action.yml       # Shared Ubuntu 26.04 Azure APT mirror, APT/ccache caches, Qt6/KF6 setup
+│   │   └── setup-windows/action.yml     # Shared Windows Defender exclusions, ccache, and MSYS2 UCRT64 setup
+│   └── workflows/
+│       ├── pr-test.yml                  # PR CI: Ubuntu 26.04 + Windows UCRT64 Release builds & tests
+│       ├── main-build.yml               # Main branch CI: Test + Linux/Windows artifact uploads
+│       └── release.yml                  # Release CI: Test + Linux/Windows packaging + GH Release upload
 ├── scripts/
 │   ├── install.sh                       # Linux installer (releases, prerelease fallback, main/commit artifacts)
 │   └── install.ps1                      # Windows installer (releases, prerelease fallback, main/commit artifacts)
@@ -278,19 +282,19 @@ Nine QtTest suites run via `ctest --test-dir build --output-on-failure`:
 
 ---
 
-## 9. CI/CD & Release Automation (`.github/workflows/`)
+## 9. CI/CD & Release Automation (`.github/`)
 
-Both workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub repository) and use `actions/checkout@v5`, `actions/cache@v6`, and `actions/upload-artifact@v7`:
+All three workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub repository), use `actions/checkout@v5` (`persist-credentials: false`), `actions/cache@v6`, and `actions/upload-artifact@v7`, and build with `-DCMAKE_BUILD_TYPE=Release` into `build/` so PR, `main`, and release jobs share unified ccache and package caches via two local composite actions:
 
+- **Shared Setup Actions (`.github/actions/`)**:
+  - **`setup-linux/action.yml`** (`ubuntu:26.04` container): Switches APT to `azure.archive.ubuntu.com`, disables APT translations and `dpkg` fsyncs (`force-unsafe-io`), shares one unified `/var/cache/apt/archives` cache keyed by the action file across all workflows, installs the minimal Qt6/KF6/Maxima/Gnuplot/ccache toolchain, and restores/saves a unified Release `ccache` (`CCACHE_NOHASHDIR=true`, falling back to `main`'s cache on PRs and tags).
+  - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2@v2` `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
 - **Pull Request Testing (`.github/workflows/pr-test.yml`)**:
-  - **`test-linux`** (`ubuntu:26.04` container): Caches `/var/cache/apt/archives` and `/tmp/smax-ccache`, installs Qt6/KF6 (`libkirigami-dev`, `libkf6*`, `qml6-module-org-kde-*`), `maxima`, `maxima-share`, `gnuplot-nox`, and `ccache`; builds with Ninja, runs all 4 CTest suites under `QT_QPA_PLATFORM=offscreen`, and runs an offscreen QML startup smoke test.
-  - **`test-windows`** (`windows-latest` + `msys2/setup-msys2@v2` `UCRT64` with `cache: true`): Caches MSYS2 pacman packages and `ccache`, builds with Ninja, and runs CTest under `QT_QPA_PLATFORM=offscreen`.
+  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all 9 CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the Linux offscreen QML startup smoke test.
 - **Main Branch Builds (`.github/workflows/main-build.yml`)**:
   - Triggered on `push` to `main` (plus manual `workflow_dispatch`).
-  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, uploading `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
+  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packaging Linux `.tar.gz` and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`) and uploading `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
 - **Release Testing & Packaging (`.github/workflows/release.yml`)**:
   - Triggered on `release: [published]` (plus manual `workflow_dispatch`).
-  - Gates packaging behind `test-linux` and `test-windows`.
-  - **`build-linux`**: Builds `Release`, stages `DESTDIR=... cmake --install`, packages `smaxplus-<version>-linux-x86_64.tar.gz` + `.sha256`, and attaches to the GitHub Release.
-  - **`build-windows`**: Builds `Release`, runs `windeployqt6 --qmldir src/qml`, bundles KDE QML modules, `breeze-icons.rcc`, and transitive UCRT64 DLLs via `ldd`, packages `smaxplus-<version>-windows-x86_64.zip` + `.sha256`, and attaches to the GitHub Release.
+  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` + `.sha256` checksums, and attaches all assets to the GitHub Release in **`publish-release`**.
 - **macOS Note**: Not currently included in CI because Homebrew does not provide prebuilt bottles for the full KF6/Kirigami stack; adding macOS packaging cleanly would require a KDE Craft build pipeline.
