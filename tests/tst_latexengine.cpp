@@ -1,7 +1,10 @@
 #include "engine/LatexEngine.h"
 
 #include <QColor>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -90,6 +93,78 @@ private Q_SLOTS:
         QVERIFY2(engine.renderSync(doc, dir.path(), svgPath, &err), qPrintable(err));
         QVERIFY(QFileInfo::exists(svgPath));
         QVERIFY(QFileInfo(svgPath).size() > 100);
+    }
+
+    void testTimeoutAndCancelProcessCleanup()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString hangScript = dir.filePath(QStringLiteral("hang.sh"));
+        {
+            QFile f(hangScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\nsleep 10\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        // 1. Async timeout kills & reaps without blocking ~QProcess
+        {
+            LatexEngine engine;
+            engine.setPdflatexExecutable(hangScript);
+            engine.setDvisvgmExecutable(hangScript);
+            engine.setTimeouts(150, 150);
+
+            QSignalSpy spy(&engine, &LatexEngine::renderFinished);
+            QElapsedTimer elapsed;
+            elapsed.start();
+            engine.renderAsync(QStringLiteral("t1"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("t1.svg")));
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+            QCOMPARE(spy.at(0).at(2).toString(), QStringLiteral("pdflatex timed out."));
+            // Process events to allow deleteLater() reaping and verify it never blocks
+            QTest::qWait(100);
+            QVERIFY(elapsed.elapsed() < 3000);
+        }
+
+        // 2. Sync timeout reaps killed process promptly
+        {
+            LatexEngine engine;
+            engine.setPdflatexExecutable(hangScript);
+            engine.setDvisvgmExecutable(hangScript);
+            engine.setTimeouts(150, 150);
+
+            QString err;
+            QElapsedTimer elapsed;
+            elapsed.start();
+            QVERIFY(!engine.renderSync(QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("sync.svg")), &err));
+            QCOMPARE(err, QStringLiteral("pdflatex timed out."));
+            QVERIFY(elapsed.elapsed() < 3000);
+        }
+
+        // 3. cancelAll() and destruction with running jobs complete promptly without emitting
+        {
+            int signalCount = 0;
+            QElapsedTimer elapsed;
+            elapsed.start();
+            {
+                LatexEngine engine;
+                engine.setPdflatexExecutable(hangScript);
+                engine.setDvisvgmExecutable(hangScript);
+                engine.setTimeouts(10000, 10000);
+                QObject::connect(&engine, &LatexEngine::renderFinished, [&signalCount]() {
+                    ++signalCount;
+                });
+                engine.renderAsync(QStringLiteral("c1"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("c1.svg")));
+                engine.renderAsync(QStringLiteral("c2"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("c2.svg")));
+                engine.cancelAll();
+            }
+            QVERIFY(elapsed.elapsed() < 3000);
+            QCOMPARE(signalCount, 0);
+        }
+#endif
     }
 };
 
