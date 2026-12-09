@@ -959,6 +959,83 @@ private Q_SLOTS:
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
+
+    void testWorkspaceDirtyCloseAndSaveHelpers()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QVERIFY(doc1 != nullptr);
+        QVERIFY(doc2 != nullptr);
+
+        QCOMPARE(ws.documentAt(-1), nullptr);
+        QCOMPARE(ws.documentAt(0), doc1);
+        QCOMPARE(ws.documentAt(1), doc2);
+        QCOMPARE(ws.documentAt(2), nullptr);
+        QVERIFY(!ws.containsDocument(nullptr));
+        QVERIFY(ws.containsDocument(doc1));
+        QVERIFY(ws.containsDocument(doc2));
+
+        // Freshly created notebooks are clean
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Make doc1 dirty while doc2 is active
+        QCOMPARE(ws.currentDocument(), doc2);
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^2 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        const QVariantList dirty1 = ws.dirtyDocuments();
+        QCOMPARE(dirty1.size(), 1);
+        QCOMPARE(dirty1.at(0).value<NotebookDocument *>(), doc1);
+
+        // saveDocument fails without a filePath, succeeds via saveDocumentAs even while inactive
+        QVERIFY(!ws.saveDocument(doc1));
+        const QString path1 = dir.filePath(QStringLiteral("first_notebook"));
+        QVERIFY(ws.saveDocumentAs(doc1, QUrl::fromLocalFile(path1)));
+        QVERIFY(doc1->filePath().endsWith(QStringLiteral(".smax")));
+        QVERIFY(QFileInfo::exists(doc1->filePath()));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Modify doc1 again and save via saveDocument
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^3 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        QVERIFY(ws.saveDocument(doc1));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+
+        // activateDocument switches currentIndex to doc1
+        ws.activateDocument(doc1);
+        QCOMPARE(ws.currentIndex(), 0);
+        QCOMPARE(ws.currentDocument(), doc1);
+
+        // Mark both dirty and verify dirtyDocuments() order and count
+        doc1->cellModel()->updateInput(0, QStringLiteral("a"));
+        doc2->cellModel()->updateInput(0, QStringLiteral("b"));
+        QCOMPARE(ws.dirtyDocuments().size(), 2);
+
+        // Closing doc1 leaves only doc2 dirty
+        ws.closeDocument(doc1);
+        QCOMPARE(ws.documents().size(), 1);
+        QCOMPARE(ws.indexOfDocument(doc1), -1);
+        QVERIFY(!ws.containsDocument(doc1));
+        QCOMPARE(ws.dirtyDocuments().size(), 1);
+        QCOMPARE(ws.dirtyDocuments().at(0).value<NotebookDocument *>(), doc2);
+
+        // Closing last document (doc2) auto-creates a fresh clean notebook
+        ws.closeDocument(doc2);
+        QCOMPARE(ws.documents().size(), 1);
+        QVERIFY(!ws.hasDirtyDocuments());
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)

@@ -312,6 +312,48 @@ void WorkspaceManager::closeDocument(NotebookDocument *doc)
     closeNotebook(indexOfDocument(doc));
 }
 
+NotebookDocument *WorkspaceManager::documentAt(int index) const
+{
+    if (index < 0 || index >= m_documents.size()) {
+        return nullptr;
+    }
+    return m_documents.at(index);
+}
+
+bool WorkspaceManager::containsDocument(NotebookDocument *doc) const
+{
+    return doc && indexOfDocument(doc) >= 0;
+}
+
+void WorkspaceManager::activateDocument(NotebookDocument *doc)
+{
+    const int index = indexOfDocument(doc);
+    if (index >= 0) {
+        setCurrentIndex(index);
+    }
+}
+
+bool WorkspaceManager::hasDirtyDocuments() const
+{
+    for (const NotebookDocument *doc : m_documents) {
+        if (doc && doc->isDirty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QVariantList WorkspaceManager::dirtyDocuments() const
+{
+    QVariantList list;
+    for (NotebookDocument *doc : m_documents) {
+        if (doc && doc->isDirty()) {
+            list.append(QVariant::fromValue(doc));
+        }
+    }
+    return list;
+}
+
 QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
 {
     if (url.isLocalFile()) {
@@ -388,18 +430,16 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
     return true;
 }
 
-bool WorkspaceManager::saveCurrentNotebook()
+bool WorkspaceManager::saveDocument(NotebookDocument *doc)
 {
-    NotebookDocument *doc = currentDocument();
     if (!doc || doc->filePath().isEmpty()) {
         return false;
     }
     return saveNotebook(doc);
 }
 
-bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
+bool WorkspaceManager::saveDocumentAs(NotebookDocument *doc, const QUrl &fileUrl)
 {
-    NotebookDocument *doc = currentDocument();
     if (!doc) {
         return false;
     }
@@ -408,6 +448,16 @@ bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
         return false;
     }
     return saveNotebook(doc, path);
+}
+
+bool WorkspaceManager::saveCurrentNotebook()
+{
+    return saveDocument(currentDocument());
+}
+
+bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
+{
+    return saveDocumentAs(currentDocument(), fileUrl);
 }
 
 bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
