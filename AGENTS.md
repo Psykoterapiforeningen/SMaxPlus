@@ -1,6 +1,6 @@
 # AGENTS.md
 
-See `README.md` for build/run commands and `docs/ARCHITECTURE.md` for architecture, CI, and cross-platform details.
+See `docs/developer/BUILDING.md` for build/run commands and `docs/developer/ARCHITECTURE.md` for architecture, CI, and cross-platform details.
 
 ## Verification
 
@@ -23,7 +23,7 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 ## Project-Specific Rules & Gotchas
 
 - Make sure to read CONTRIBUTING.md
-- **Documentation**: Keep `README.md`, `docs/ARCHITECTURE.md`, and the built-in `src/qml/GuidePage.qml` updated whenever adding, changing, or removing user-facing features, settings, shortcuts, or architectural subsystems.
+- **Documentation**: Keep `README.md`, `docs/developer/ARCHITECTURE.md`, `docs/developer/BUILDING.md`, and the built-in `src/qml/GuidePage.qml` updated whenever adding, changing, or removing user-facing features, settings, shortcuts, or architectural subsystems.
 - **CMake / QML**: Add non-`main.cpp` C++ files to `smaxplus_core` (so test targets link them). Add QML files to `SMAX_QML_FILES` rather than directly to `qt_add_qml_module` so the `QT_RESOURCE_ALIAS` loop exposes them at the module root.
 - **Maxima manual lookups (ECL)**: Non-interactive `describe()` calls in `MaximaReference` must bind `*standard-input*` and `*query-io*` to in-memory string streams via `--batch-string` instead of piping stdin—ECL's `clear-input` flushes buffered OS pipe input and triggers EOF.
 - **Dock views**: Adding or renaming a view requires updating `AppSettings::allKnownViews()`, `DockPanel.qml`, `Main.qml`, and `tests/tst_notebookio.cpp`. In QML helpers like `isViewCurrentlyShown()`, explicitly read the reactive `AppSettings` properties so bindings re-evaluate on `panelLayoutChanged`.

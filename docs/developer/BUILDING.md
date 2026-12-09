@@ -1,0 +1,90 @@
+# Building & Testing SMaxPlus
+
+This guide covers build dependencies, compiling from source, running the test suite, and advanced installer options for developers and contributors.
+
+For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Dependencies
+
+### Build Tools
+- **CMake** ≥ 3.24
+- **Ninja** (optional, recommended)
+- **C++20 compiler** (GCC, Clang, or MinGW-w64 / MSYS2 UCRT64 on Windows)
+
+### Libraries
+- **Qt 6**: Core, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test
+- **KDE Frameworks 6**: CoreAddons, I18n, Config, IconThemes, Kirigami, QQC2DesktopStyle, SyntaxHighlighting, Breeze Icons
+
+### Runtime Tools
+- `maxima` — symbolic computer algebra engine
+- `gnuplot` — 2D/3D plotting engine
+- `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings)
+
+## Build & Run
+
+```bash
+cmake -B build -G Ninja -DBUILD_TESTING=ON
+cmake --build build -j$(nproc)
+./build/smaxplus
+```
+
+## Running Tests
+
+Run the QtTest suite headless:
+
+```bash
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
+
+To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):
+
+```bash
+XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
+  mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+  timeout 3 ./build/smaxplus
+  test $? -eq 124
+'
+```
+
+## Install from Source
+
+```bash
+cmake --install build --prefix /usr/local
+```
+
+## Advanced Installer Options
+
+The installer scripts (`scripts/install.sh` and `scripts/install.ps1`) support installing specific releases, prereleases, or CI builds from `main` or a specific commit. If no stable release exists, they fall back to the latest prerelease with a warning.
+
+### Linux (`scripts/install.sh`)
+
+Pass options after `bash -s --` (for example, `... | bash -s -- --main`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.sh | bash -s -- [OPTIONS]
+```
+
+| Option | Description |
+| --- | --- |
+| `--system` | Install to `/usr/local` instead of `~/.local` |
+| `--prerelease` | Include prereleases when selecting the latest release |
+| `--version <tag>` | Install a specific release tag |
+| `--main` | Install the latest `main` branch CI build |
+| `--commit <sha>` | Install a CI build for a specific commit SHA |
+| `--token <token>` | GitHub token for downloading CI artifacts |
+| `--uninstall` | Remove an existing installation |
+
+### Windows (`scripts/install.ps1`)
+
+To pass parameters when running from the web, invoke the scriptblock directly (for example, `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.ps1))) -Main`), or set environment variables such as `$env:SMAXPLUS_VERSION = "main"` or `$env:SMAXPLUS_PRERELEASE = "1"`:
+
+| Parameter | Description |
+| --- | --- |
+| `-Prerelease` | Include prereleases when selecting the latest release |
+| `-Version <tag>` | Install a specific release tag |
+| `-Main` | Install the latest `main` branch CI build |
+| `-Commit <sha>` | Install a CI build for a specific commit SHA |
+| `-Token <token>` | GitHub token for downloading CI artifacts |
+| `-Uninstall` | Remove an existing installation |
+
+> **Note:** Installing from `main` or a specific commit downloads GitHub Actions build artifacts, which requires GitHub authentication (either sign in with `gh auth login`, set `GITHUB_TOKEN`, or pass `--token` / `-Token`).

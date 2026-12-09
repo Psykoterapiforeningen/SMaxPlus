@@ -77,14 +77,16 @@ flowchart TB
 ```text
 SMaxPlusAI/
 ├── CMakeLists.txt                       # Qt6/KF6 build, QML module, install rules, CTest hookup
-├── README.md                            # Feature summary and build/install instructions
+├── README.md                            # User-facing overview, installation, and quick start
 ├── .gitignore                           # Ignores build/, dist/, artifacts/, .ccache/
 ├── dk.insanitysmp.smaxplus.desktop      # XDG desktop entry
 ├── dk.insanitysmp.smaxplus.metainfo.xml # AppStream metadata
 ├── icons/
 │   └── dk.insanitysmp.smaxplus.svg      # Breeze-styled scalable app icon
 ├── docs/
-│   └── ARCHITECTURE.md                  # This architecture document
+│   └── developer/
+│       ├── ARCHITECTURE.md              # This architecture document
+│       └── BUILDING.md                  # Dependencies, build/test commands, and advanced installer options
 ├── .github/
 │   ├── actions/
 │   │   ├── setup-linux/action.yml       # Shared Ubuntu 26.04 Azure APT mirror, APT/ccache caches, Qt6/KF6 setup
