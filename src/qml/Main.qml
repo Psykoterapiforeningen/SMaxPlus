@@ -618,91 +618,101 @@ Kirigami.ApplicationWindow {
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
 
-                Item {
-                    id: mcpStatusIndicator
-                    visible: AppSettings.mcpEnabled
-                    implicitWidth: newNotebookBtn.implicitWidth
-                    implicitHeight: newNotebookBtn.implicitHeight
+                RowLayout {
+                    id: statusIndicatorsRow
+                    readonly property int edgeSpacing: Math.max(0, Math.round((newNotebookBtn.implicitWidth - Kirigami.Units.iconSizes.smallMedium) / 2))
+                    visible: mcpStatusIndicator.visible || maximaStatusIndicator.visible
+                    spacing: Kirigami.Units.smallSpacing + edgeSpacing
+                    Layout.leftMargin: edgeSpacing
+                    Layout.rightMargin: edgeSpacing
                     Layout.alignment: Qt.AlignVCenter
-                    Accessible.name: i18n("MCP: %1", McpServer.statusText)
 
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: Kirigami.Units.iconSizes.smallMedium
-                        height: Kirigami.Units.iconSizes.smallMedium
-                        radius: width / 2
-                        color: {
-                            if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
-                            if (McpServer.listening) return Kirigami.Theme.highlightColor
-                            return Kirigami.Theme.negativeTextColor
-                        }
+                    Item {
+                        id: mcpStatusIndicator
+                        visible: AppSettings.mcpEnabled
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: newNotebookBtn.implicitHeight
+                        Layout.alignment: Qt.AlignVCenter
+                        Accessible.name: i18n("MCP: %1", McpServer.statusText)
 
-                        Kirigami.Icon {
+                        Rectangle {
                             anchors.centerIn: parent
-                            width: Math.round(parent.width * 0.65)
-                            height: width
-                            source: "network-connect-symbolic"
-                            isMask: true
-                            color: Kirigami.Theme.backgroundColor
-                        }
-                    }
-
-                    MouseArea {
-                        id: mcpStatusMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: settingsDialog.open()
-                    }
-
-                    Controls.ToolTip.visible: mcpStatusMouse.containsMouse
-                    Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer.statusText)
-                }
-
-                Item {
-                    id: maximaStatusIndicator
-                    visible: Workspace.currentDocument !== null
-                    implicitWidth: newNotebookBtn.implicitWidth
-                    implicitHeight: newNotebookBtn.implicitHeight
-                    Layout.alignment: Qt.AlignVCenter
-                    Accessible.name: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: Kirigami.Units.iconSizes.smallMedium
-                        height: Kirigami.Units.iconSizes.smallMedium
-                        radius: width / 2
-                        color: {
-                            if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
-                            if (!Workspace.currentDocument) return Kirigami.Theme.disabledTextColor
-                            const st = Workspace.currentDocument.sessionStatus
-                            if (st === "Maxima crashed" || st === "Failed to start Maxima" || st === "Maxima not found") {
+                            width: Kirigami.Units.iconSizes.smallMedium
+                            height: Kirigami.Units.iconSizes.smallMedium
+                            radius: width / 2
+                            color: {
+                                if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
+                                if (McpServer.listening) return Kirigami.Theme.highlightColor
                                 return Kirigami.Theme.negativeTextColor
                             }
-                            if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
-                            if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
-                            return Kirigami.Theme.disabledTextColor
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Math.round(parent.width * 0.65)
+                                height: width
+                                source: "network-connect-symbolic"
+                                isMask: true
+                                color: Kirigami.Theme.backgroundColor
+                            }
                         }
 
-                        Kirigami.Icon {
+                        MouseArea {
+                            id: mcpStatusMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: settingsDialog.open()
+                        }
+
+                        Controls.ToolTip.visible: mcpStatusMouse.containsMouse
+                        Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer.statusText)
+                    }
+
+                    Item {
+                        id: maximaStatusIndicator
+                        visible: Workspace.currentDocument !== null
+                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitHeight: newNotebookBtn.implicitHeight
+                        Layout.alignment: Qt.AlignVCenter
+                        Accessible.name: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+
+                        Rectangle {
                             anchors.centerIn: parent
-                            width: Math.round(parent.width * 0.65)
-                            height: width
-                            source: "black_sum-symbolic"
-                            isMask: true
-                            color: Kirigami.Theme.backgroundColor
+                            width: Kirigami.Units.iconSizes.smallMedium
+                            height: Kirigami.Units.iconSizes.smallMedium
+                            radius: width / 2
+                            color: {
+                                if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
+                                if (!Workspace.currentDocument) return Kirigami.Theme.disabledTextColor
+                                const st = Workspace.currentDocument.sessionStatus
+                                if (st === "Maxima crashed" || st === "Failed to start Maxima" || st === "Maxima not found") {
+                                    return Kirigami.Theme.negativeTextColor
+                                }
+                                if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
+                                if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
+                                return Kirigami.Theme.disabledTextColor
+                            }
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: Math.round(parent.width * 0.65)
+                                height: width
+                                source: "black_sum-symbolic"
+                                isMask: true
+                                color: Kirigami.Theme.backgroundColor
+                            }
                         }
-                    }
 
-                    MouseArea {
-                        id: maximaStatusHover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.NoButton
-                    }
+                        MouseArea {
+                            id: maximaStatusHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.NoButton
+                        }
 
-                    Controls.ToolTip.visible: maximaStatusHover.containsMouse
-                    Controls.ToolTip.text: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+                        Controls.ToolTip.visible: maximaStatusHover.containsMouse
+                        Controls.ToolTip.text: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+                    }
                 }
             }
         }
