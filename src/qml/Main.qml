@@ -8,25 +8,6 @@ import dk.insanitysmp.smaxplus 1.0
 Kirigami.ApplicationWindow {
     id: root
 
-    Kirigami.Theme.inherit: AppSettings.colorScheme === "system"
-    Kirigami.Theme.backgroundColor: AppSettings.colorScheme === "dark"
-                                    ? "#2a2e32"
-                                    : (AppSettings.colorScheme === "light" ? "#eff0f1" : undefined)
-    Kirigami.Theme.alternateBackgroundColor: AppSettings.colorScheme === "dark"
-                                             ? "#232629"
-                                             : (AppSettings.colorScheme === "light" ? "#f7f7f7" : undefined)
-    Kirigami.Theme.textColor: AppSettings.colorScheme === "dark"
-                              ? "#fcfcfc"
-                              : (AppSettings.colorScheme === "light" ? "#232629" : undefined)
-    Kirigami.Theme.disabledTextColor: AppSettings.colorScheme === "dark"
-                                      ? "#7f8c8d"
-                                      : (AppSettings.colorScheme === "light" ? "#95a5a6" : undefined)
-    Kirigami.Theme.highlightColor: AppSettings.colorScheme === "system" ? undefined : "#3daee9"
-    Kirigami.Theme.highlightedTextColor: AppSettings.colorScheme === "system" ? undefined : "#fcfcfc"
-    Kirigami.Theme.linkColor: AppSettings.colorScheme === "dark"
-                              ? "#1d99f3"
-                              : (AppSettings.colorScheme === "light" ? "#2980b9" : undefined)
-
     title: {
         const doc = Workspace.currentDocument
         if (!doc) return i18n("SMaxPlus")

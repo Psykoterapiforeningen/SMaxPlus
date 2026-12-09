@@ -168,6 +168,7 @@ public:
                                              const QString &preferredStyle = QStringLiteral("breeze"),
                                              const QString &envStyleOverride = QString());
     static QPalette buildPaletteForColorScheme(const QString &scheme, const QPalette &systemPalette);
+    static QString ensureColorSchemeFile(const QString &scheme);
     static void applyColorScheme(const QString &scheme, const QPalette &systemPalette);
 
 Q_SIGNALS:

@@ -358,6 +358,16 @@ private Q_SLOTS:
 
         const QPalette darkPal = AppSettings::buildPaletteForColorScheme(QStringLiteral("dark"), sysPal);
         QVERIFY(darkPal.color(QPalette::Window).lightness() < darkPal.color(QPalette::WindowText).lightness());
+
+        // Color scheme .colors file materialization for Breeze / KColorScheme
+        QVERIFY(AppSettings::ensureColorSchemeFile(QStringLiteral("system")).isEmpty());
+        const QString lightSchemeFile = AppSettings::ensureColorSchemeFile(QStringLiteral("light"));
+        const QString darkSchemeFile = AppSettings::ensureColorSchemeFile(QStringLiteral("dark"));
+        QVERIFY(!lightSchemeFile.isEmpty());
+        QVERIFY(!darkSchemeFile.isEmpty());
+        QVERIFY(QFileInfo::exists(lightSchemeFile));
+        QVERIFY(QFileInfo::exists(darkSchemeFile));
+        QVERIFY(lightSchemeFile != darkSchemeFile);
     }
 };
 
