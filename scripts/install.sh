@@ -28,6 +28,7 @@ SMaxPlus Linux Installer
 
 Usage:
   install.sh [options]
+  curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.sh | bash -s -- [options]
 
 Options:
   --prefix <dir>    Install prefix (default: ~/.local, or /usr/local if root)
