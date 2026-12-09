@@ -12,7 +12,8 @@ Controls.ScrollView {
     signal insertSymbol(string symbolText)
 
     clip: true
-    contentWidth: availableWidth
+    contentWidth: -1
+    Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
     ColumnLayout {
         width: root.availableWidth

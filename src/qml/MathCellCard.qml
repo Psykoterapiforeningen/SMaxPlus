@@ -31,6 +31,7 @@ Kirigami.AbstractCard {
     required property bool cellCollapsed
     required property string cellSummary
     property bool isActive: false
+    property real stableCardWidth: 0
 
     readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
                                                  ? AppSettings.defaultPlotStyle
@@ -1035,11 +1036,13 @@ Kirigami.AbstractCard {
             Rectangle {
                 Layout.fillWidth: true
                 visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotSvgPath.length > 0
+                // Derive height from stableCardWidth (independent of the page scrollbar)
+                // so scrollbar toggling cannot trigger a height-oscillation loop.
                 implicitHeight: Math.max(
                     Kirigami.Units.gridUnit * 10,
                     Math.min(
                         Kirigami.Units.gridUnit * 32,
-                        Math.round((width > 0 ? width : 640) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
+                        Math.round((card.stableCardWidth > 0 ? Math.max(1, card.stableCardWidth - Kirigami.Units.largeSpacing * 2) : (width > 0 ? width : 640)) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
                     )
                 )
                 radius: Kirigami.Units.cornerRadius

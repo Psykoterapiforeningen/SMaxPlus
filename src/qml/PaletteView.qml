@@ -9,7 +9,8 @@ Controls.ScrollView {
     signal insertSnippet(string snippet)
 
     clip: true
-    contentWidth: availableWidth
+    contentWidth: -1
+    Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
     ColumnLayout {
         width: root.availableWidth

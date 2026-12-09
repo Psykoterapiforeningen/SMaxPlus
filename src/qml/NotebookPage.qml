@@ -28,6 +28,9 @@ Kirigami.ScrollablePage {
 
     title: document ? document.title : i18n("Notebook")
     padding: Kirigami.Units.largeSpacing
+    // Outer width independent of the ScrollablePage vertical scrollbar, used by
+    // plot previews so scrollbar visibility cannot trigger a height oscillation loop.
+    readonly property real stableCardWidth: Math.min(Math.max(0, page.width - page.padding * 2), Kirigami.Units.gridUnit * 58)
 
     function insertCellOfType(cellType, appendToEnd) {
         if (!document) return ""
@@ -408,6 +411,7 @@ Kirigami.ScrollablePage {
                     plotCollapsed: cellWrapper.plotCollapsed
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellRow === cellWrapper.index
                     onFocusedEditorChanged: (editorItem) => {
                         page.activeCellRow = cellWrapper.index
@@ -464,6 +468,7 @@ Kirigami.ScrollablePage {
                     boundMathCellId: cellWrapper.boundMathCellId
                     boundAutoUpdate: cellWrapper.boundAutoUpdate
                     boundPlotScript: cellWrapper.boundPlotScript
+                    stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellRow === cellWrapper.index
                     onActivated: page.activeCellRow = cellWrapper.index
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
