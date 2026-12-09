@@ -405,6 +405,27 @@ QString texSafeVerbatimBody(const QString &text)
     return s;
 }
 
+// Preserves leading horizontal spaces on the first line (critical for 2D ASCII/Unicode math alignment)
+// while trimming leading/trailing empty lines.
+QString trimBlankLinesPreserveIndent(const QString &text)
+{
+    QString s = text;
+    s.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    QStringList lines = s.split(QLatin1Char('\n'));
+    while (!lines.isEmpty() && lines.first().trimmed().isEmpty()) {
+        lines.removeFirst();
+    }
+    while (!lines.isEmpty() && lines.last().trimmed().isEmpty()) {
+        lines.removeLast();
+    }
+    for (QString &line : lines) {
+        while (!line.isEmpty() && line.back().isSpace()) {
+            line.chop(1);
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 class PdfVectorImageHandler : public QObject, public QTextObjectInterface
 {
     Q_OBJECT
@@ -743,7 +764,7 @@ QString NotebookExporter::toMarkdown(const QString &title,
             const QString latexOut = suppressPlotArtifact ? QString() : LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
             const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
             const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
-            const QString text2dOut = suppressPlotArtifact ? QString() : c.output2D.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
             const QString errOut = c.errorMessage.trimmed();
             const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
                                          && !extractedMathIds.contains(c.id);
@@ -774,12 +795,9 @@ QString NotebookExporter::toMarkdown(const QString &title,
                         out += linearOut + QStringLiteral("\n\n");
                     }
                 } else if (mode == QStringLiteral("unicode2d")) {
-                    if (!latexOut.isEmpty()) {
-                        out += QStringLiteral("$$\n%1\n$$\n\n").arg(latexOut);
-                    } else if (!text2dOut.isEmpty()) {
-                        out += QStringLiteral("```\n%1\n```\n\n").arg(text2dOut);
-                    } else if (!linearOut.isEmpty()) {
-                        out += linearOut + QStringLiteral("\n\n");
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
+                        out += QStringLiteral("```\n%1\n```\n\n").arg(block);
                     }
                 } else if (mode == QStringLiteral("linear")) {
                     const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
@@ -870,7 +888,7 @@ QString NotebookExporter::toLatex(const QString &title,
             const QString latexOut = suppressPlotArtifact ? QString() : LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
             const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
             const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
-            const QString text2dOut = suppressPlotArtifact ? QString() : c.output2D.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
             const QString errOut = c.errorMessage.trimmed();
             const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
                                          && !extractedMathIds.contains(c.id);
@@ -907,13 +925,10 @@ QString NotebookExporter::toLatex(const QString &title,
                         out += escapeLatexProse(linearOut) + QStringLiteral("\n\n");
                     }
                 } else if (mode == QStringLiteral("unicode2d")) {
-                    if (!latexOut.isEmpty()) {
-                        out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(latexOut);
-                    } else if (!text2dOut.isEmpty()) {
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
                         out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
-                                   .arg(texSafeVerbatimBody(text2dOut));
-                    } else if (!linearOut.isEmpty()) {
-                        out += escapeLatexProse(linearOut) + QStringLiteral("\n\n");
+                                   .arg(texSafeVerbatimBody(block));
                     }
                 } else if (mode == QStringLiteral("linear")) {
                     const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
@@ -1064,7 +1079,7 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
             const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
             const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
             const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
-            const QString text2dOut = suppressPlotArtifact ? QString() : c.output2D.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
             const QString errOut = c.errorMessage.trimmed();
             const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
                                          && !extractedMathIds.contains(c.id);
@@ -1081,7 +1096,7 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
                     continue;
                 }
 
-                if (mode == QStringLiteral("math2d") || mode == QStringLiteral("unicode2d")) {
+                if (mode == QStringLiteral("math2d")) {
                     if (assets.mathGraphics.contains(i) && QFile::exists(assets.mathGraphics.value(i).path)) {
                         inner += QStringLiteral("<div class='math-graphic'>%1</div>")
                                      .arg(buildImageTag(assets.mathGraphics.value(i), kPdfMaxImageWidthPx));
@@ -1089,6 +1104,11 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
                         inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(text2dOut));
                     } else if (!linearOut.isEmpty()) {
                         inner += QStringLiteral("<p class='linear-out'>%1</p>").arg(escapeHtml(linearOut));
+                    }
+                } else if (mode == QStringLiteral("unicode2d")) {
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
+                        inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(block));
                     }
                 } else if (mode == QStringLiteral("linear")) {
                     const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
@@ -1302,7 +1322,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
             const NotebookCell &c = cells.at(i);
             if (c.type == CellType::Math && !assets.mathGraphics.contains(i) && !isCapturedPlotArtifactOutput(c)) {
                 const QString mode = normalizeOutputViewMode(c.outputViewMode);
-                if ((mode == QStringLiteral("math2d") || mode == QStringLiteral("unicode2d"))
+                if (mode == QStringLiteral("math2d")
                     && !c.outputLatex.trimmed().isEmpty()) {
                     const QString pngPath = nativeAssetDir.filePath(QStringLiteral("math_%1.png").arg(i));
                     QSizeF logicalSize;

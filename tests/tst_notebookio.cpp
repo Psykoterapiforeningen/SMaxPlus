@@ -220,7 +220,7 @@ private Q_SLOTS:
         math.input = QStringLiteral("diff(sin(x), x)");
         math.outputLatex = QStringLiteral("\\cos x");
         math.outputLinear = QStringLiteral("cos(x)");
-        math.outputViewMode = QStringLiteral("unicode2d");
+        math.outputViewMode = QStringLiteral("math2d");
         cells.append(math);
 
         const QString md = NotebookExporter::toMarkdown(QStringLiteral("Export Test"), cells);
@@ -301,7 +301,7 @@ private Q_SLOTS:
         cText2d.input = QStringLiteral("diff(sin(x), x)");
         cText2d.outputLatex = QStringLiteral("\\cos x");
         cText2d.outputLinear = QStringLiteral("cos(x)");
-        cText2d.output2D = QStringLiteral("cos(x)");
+        cText2d.output2D = QStringLiteral("  2\n x\n---\n 2");
         cText2d.outputViewMode = QStringLiteral("unicode2d");
         cells.append(cText2d);
 
@@ -383,8 +383,8 @@ private Q_SLOTS:
         QVERIFY(!texDefault.contains(QStringLiteral("diff(sin(x), x)")));
         QVERIFY(!texDefault.contains(QStringLiteral("factor(x^2 - 1)")));
         QVERIFY(!texDefault.contains(QStringLiteral("never_evaluated_secret_expr")));
-        // 2D Text -> proper LaTeX math
-        QVERIFY(texDefault.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
+        // 2D Text -> preformatted 2D ASCII/Unicode plaintext (preserving leading alignment spaces)
+        QVERIFY(texDefault.contains(QStringLiteral("\\begin{verbatim}\n  2\n x\n---\n 2\n\\end{verbatim}")));
         // Linear -> normal plaintext
         QVERIFY(texDefault.contains(QStringLiteral("(x-1)*(x+1)")));
         // LaTeX -> raw TeX code in verbatim
@@ -420,6 +420,7 @@ private Q_SLOTS:
         QVERIFY(!cleanHtml.contains(QStringLiteral("maxima_plot.gp")));
         QVERIFY(!cleanHtml.contains(QStringLiteral("maxima\\_plot.gp")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<div class='math-graphic'>")));
+        QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>  2\n x\n---\n 2</pre>")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<p class='linear-out'>(x-1)*(x+1)</p>")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>\\sqrt{2}</pre>")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>f(x) := x^2 + 1;</pre>")));
@@ -445,7 +446,7 @@ private Q_SLOTS:
         QVERIFY(mdFile.open(QIODevice::ReadOnly));
         const QString mdOut = QString::fromUtf8(mdFile.readAll());
         QVERIFY(mdOut.contains(QStringLiteral("$$\n{{x^3}\\over{3}}\n$$")));
-        QVERIFY(mdOut.contains(QStringLiteral("$$\n\\cos x\n$$")));
+        QVERIFY(mdOut.contains(QStringLiteral("```\n  2\n x\n---\n 2\n```")));
         QVERIFY(mdOut.contains(QStringLiteral("(x-1)*(x+1)")));
         QVERIFY(mdOut.contains(QStringLiteral("```latex\n\\sqrt{2}\n```")));
         QVERIFY(mdOut.contains(QStringLiteral("```maxima\nf(x) := x^2 + 1;\n```")));
