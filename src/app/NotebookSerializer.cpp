@@ -123,7 +123,8 @@ QStringList stringListFromJson(const QJsonArray &arr)
 
 QByteArray NotebookSerializer::toJson(const QString &title,
                                       const QVector<NotebookCell> &cells,
-                                      const QString &latexPreamble)
+                                      const QString &latexPreamble,
+                                      const NotebookExportOptions &exportOptions)
 {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
@@ -131,6 +132,13 @@ QByteArray NotebookSerializer::toJson(const QString &title,
     root.insert(QStringLiteral("title"), title);
     if (!latexPreamble.isEmpty()) {
         root.insert(QStringLiteral("latexPreamble"), latexPreamble);
+    }
+    if (exportOptions != NotebookExportOptions{}) {
+        QJsonObject expObj;
+        expObj.insert(QStringLiteral("math2dAsLatex"), exportOptions.math2dAsLatex);
+        expObj.insert(QStringLiteral("pdfCellFrames"), exportOptions.pdfCellFrames);
+        expObj.insert(QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings);
+        root.insert(QStringLiteral("exportOptions"), expObj);
     }
 
     QJsonArray arr;
@@ -200,6 +208,13 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     const QJsonObject root = doc.object();
     out->title = root.value(QStringLiteral("title")).toString(QStringLiteral("Untitled Notebook"));
     out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
+    out->exportOptions = NotebookExportOptions{};
+    if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {
+        const QJsonObject expObj = root.value(QStringLiteral("exportOptions")).toObject();
+        out->exportOptions.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(true);
+        out->exportOptions.pdfCellFrames = expObj.value(QStringLiteral("pdfCellFrames")).toBool(false);
+        out->exportOptions.texNumberedHeadings = expObj.value(QStringLiteral("texNumberedHeadings")).toBool(true);
+    }
     out->cells.clear();
 
     const QJsonArray arr = root.value(QStringLiteral("cells")).toArray();
@@ -253,7 +268,8 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     const QString &title,
                                     const QVector<NotebookCell> &cells,
                                     QString *errorOut,
-                                    const QString &latexPreamble)
+                                    const QString &latexPreamble,
+                                    const NotebookExportOptions &exportOptions)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -262,7 +278,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
-    const QByteArray payload = toJson(title, cells, latexPreamble);
+    const QByteArray payload = toJson(title, cells, latexPreamble, exportOptions);
     if (file.write(payload) != payload.size()) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed writing notebook to %1.").arg(filePath);

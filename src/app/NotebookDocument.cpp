@@ -90,6 +90,42 @@ void NotebookDocument::loadLatexPreamble(const QString &preamble)
     Q_EMIT latexPreambleChanged();
 }
 
+NotebookExportOptions NotebookDocument::exportOptions() const { return m_exportOptions; }
+
+void NotebookDocument::loadExportOptions(const NotebookExportOptions &options)
+{
+    if (m_exportOptions == options) return;
+    m_exportOptions = options;
+    Q_EMIT exportOptionsChanged();
+}
+
+bool NotebookDocument::exportMath2dAsLatex() const { return m_exportOptions.math2dAsLatex; }
+void NotebookDocument::setExportMath2dAsLatex(bool enabled)
+{
+    if (m_exportOptions.math2dAsLatex == enabled) return;
+    m_exportOptions.math2dAsLatex = enabled;
+    setDirty(true);
+    Q_EMIT exportOptionsChanged();
+}
+
+bool NotebookDocument::exportPdfCellFrames() const { return m_exportOptions.pdfCellFrames; }
+void NotebookDocument::setExportPdfCellFrames(bool enabled)
+{
+    if (m_exportOptions.pdfCellFrames == enabled) return;
+    m_exportOptions.pdfCellFrames = enabled;
+    setDirty(true);
+    Q_EMIT exportOptionsChanged();
+}
+
+bool NotebookDocument::exportTexNumberedHeadings() const { return m_exportOptions.texNumberedHeadings; }
+void NotebookDocument::setExportTexNumberedHeadings(bool enabled)
+{
+    if (m_exportOptions.texNumberedHeadings == enabled) return;
+    m_exportOptions.texNumberedHeadings = enabled;
+    setDirty(true);
+    Q_EMIT exportOptionsChanged();
+}
+
 QString NotebookDocument::filePath() const { return m_filePath; }
 void NotebookDocument::setFilePath(const QString &path)
 {

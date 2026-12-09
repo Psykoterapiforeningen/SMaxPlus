@@ -756,10 +756,12 @@ Kirigami.AbstractCard {
             text: card.errorMessage
         }
 
-        // Evaluated output region
+        // Evaluated output / export format region
         ColumnLayout {
+            id: outputSection
+            readonly property bool hasResult: card.outputLatex.length > 0 || card.outputLinear.length > 0 || card.output2D.length > 0
             Layout.fillWidth: true
-            visible: card.outputLatex.length > 0 || card.outputLinear.length > 0 || card.output2D.length > 0
+            visible: hasResult || card.outputViewMode === "maxima" || card.cellInput.trim().length > 0
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Separator { Layout.fillWidth: true }
@@ -769,10 +771,12 @@ Kirigami.AbstractCard {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label {
-                    text: card.executionCount > 0 ? ("[%o" + card.executionCount + "]") : "[out]"
-                    font.family: Kirigami.Theme.fixedWidthFont.family
-                    font.bold: true
-                    color: Kirigami.Theme.positiveTextColor
+                    text: card.executionCount > 0
+                          ? ("[%o" + card.executionCount + "]")
+                          : (outputSection.hasResult ? "[out]" : i18n("Format:"))
+                    font.family: outputSection.hasResult ? Kirigami.Theme.fixedWidthFont.family : Kirigami.Theme.smallFont.family
+                    font.bold: outputSection.hasResult
+                    color: outputSection.hasResult ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor
                 }
 
                 Controls.ButtonGroup { id: viewModeGroup }
@@ -809,34 +813,41 @@ Kirigami.AbstractCard {
                     font: Kirigami.Theme.smallFont
                     onClicked: card.document.cells.updateOutputViewMode(card.cellRow, "latex")
                 }
+                Controls.ToolButton {
+                    Controls.ButtonGroup.group: viewModeGroup
+                    checkable: true
+                    checked: card.outputViewMode === "maxima"
+                    text: i18n("Maxima")
+                    font: Kirigami.Theme.smallFont
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Show and export plain Maxima code")
+                    onClicked: card.document.cells.updateOutputViewMode(card.cellRow, "maxima")
+                }
 
                 Item { Layout.fillWidth: true }
 
                 Controls.ToolButton {
+                    visible: outputSection.hasResult || (card.outputViewMode === "maxima" && card.cellInput.trim().length > 0)
                     icon.name: "edit-copy"
-                    text: i18n("LaTeX")
+                    text: i18n("Copy")
                     display: Controls.AbstractButton.TextBesideIcon
                     font: Kirigami.Theme.smallFont
                     Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Copy result as LaTeX")
-                    onClicked: Workspace.copyToClipboard(card.outputLatex)
-                }
-
-                Controls.ToolButton {
-                    icon.name: "edit-copy"
-                    text: i18n("Maxima")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Copy result as Maxima expression")
-                    onClicked: Workspace.copyToClipboard(card.outputLinear)
+                    Controls.ToolTip.text: {
+                        if (card.outputViewMode === "maxima") return i18n("Copy Maxima code to clipboard")
+                        if (card.outputViewMode === "latex") return i18n("Copy LaTeX to clipboard")
+                        if (card.outputViewMode === "linear") return i18n("Copy linear result to clipboard")
+                        if (card.outputViewMode === "unicode2d") return i18n("Copy 2D text result to clipboard")
+                        return i18n("Copy rendered 2D math image to clipboard")
+                    }
+                    onClicked: Workspace.copyCellOutput(card.cellRow)
                 }
             }
 
             // 2D Native Qt Math Renderer (Breeze themed)
             Flickable {
                 Layout.fillWidth: true
-                visible: card.outputViewMode === "math2d" && card.outputLatex.length > 0
+                visible: outputSection.hasResult && card.outputViewMode === "math2d" && card.outputLatex.length > 0
                 implicitHeight: Math.min(Kirigami.Units.gridUnit * 18, formulaItem.implicitHeight + Kirigami.Units.smallSpacing)
                 contentWidth: formulaItem.implicitWidth
                 contentHeight: formulaItem.implicitHeight
@@ -859,15 +870,16 @@ Kirigami.AbstractCard {
             // Automatic fallback note + Maxima 2D Unicode pretty-print when needed or selected
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                visible: card.outputViewMode === "math2d" && formulaItem.fallbackRecommended && card.output2D.length > 0
+                visible: outputSection.hasResult && card.outputViewMode === "math2d" && formulaItem.fallbackRecommended && card.output2D.length > 0
                 type: Kirigami.MessageType.Information
                 text: i18n("Showing 2D text output alongside rendered math because this expression uses unsupported formatting.")
             }
 
             Flickable {
                 Layout.fillWidth: true
-                visible: card.outputViewMode === "unicode2d"
-                         || (card.outputViewMode === "math2d" && (formulaItem.fallbackRecommended || card.outputLatex.length === 0))
+                visible: outputSection.hasResult
+                         && (card.outputViewMode === "unicode2d"
+                             || (card.outputViewMode === "math2d" && (formulaItem.fallbackRecommended || card.outputLatex.length === 0)))
                 implicitHeight: Math.min(Kirigami.Units.gridUnit * 16, unicodeLabel.implicitHeight + Kirigami.Units.smallSpacing * 2)
                 contentWidth: unicodeLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
                 contentHeight: unicodeLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
@@ -888,14 +900,17 @@ Kirigami.AbstractCard {
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
             }
 
-            // Linear or raw LaTeX text view
+            // Linear, raw LaTeX, or plain Maxima code preview
             Controls.TextArea {
                 Layout.fillWidth: true
-                visible: card.outputViewMode === "linear" || card.outputViewMode === "latex"
+                visible: (outputSection.hasResult && (card.outputViewMode === "linear" || card.outputViewMode === "latex"))
+                         || card.outputViewMode === "maxima"
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
-                text: card.outputViewMode === "linear" ? card.outputLinear : card.outputLatex
+                text: card.outputViewMode === "maxima"
+                      ? card.cellInput
+                      : (card.outputViewMode === "linear" ? card.outputLinear : card.outputLatex)
                 font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: AppSettings.editorFontSize
                 color: Kirigami.Theme.textColor

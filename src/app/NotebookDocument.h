@@ -21,6 +21,9 @@ class NotebookDocument : public QObject
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
     Q_PROPERTY(QString latexPreamble READ latexPreamble WRITE setLatexPreamble NOTIFY latexPreambleChanged)
+    Q_PROPERTY(bool exportMath2dAsLatex READ exportMath2dAsLatex WRITE setExportMath2dAsLatex NOTIFY exportOptionsChanged)
+    Q_PROPERTY(bool exportPdfCellFrames READ exportPdfCellFrames WRITE setExportPdfCellFrames NOTIFY exportOptionsChanged)
+    Q_PROPERTY(bool exportTexNumberedHeadings READ exportTexNumberedHeadings WRITE setExportTexNumberedHeadings NOTIFY exportOptionsChanged)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
     Q_PROPERTY(CellModel *cells READ cellModel CONSTANT)
@@ -47,6 +50,18 @@ public:
     QString latexPreamble() const;
     void setLatexPreamble(const QString &preamble);
     void loadLatexPreamble(const QString &preamble);
+
+    NotebookExportOptions exportOptions() const;
+    void loadExportOptions(const NotebookExportOptions &options);
+
+    bool exportMath2dAsLatex() const;
+    void setExportMath2dAsLatex(bool enabled);
+
+    bool exportPdfCellFrames() const;
+    void setExportPdfCellFrames(bool enabled);
+
+    bool exportTexNumberedHeadings() const;
+    void setExportTexNumberedHeadings(bool enabled);
 
     QString filePath() const;
     void setFilePath(const QString &path);
@@ -118,6 +133,7 @@ public:
 Q_SIGNALS:
     void titleChanged();
     void latexPreambleChanged();
+    void exportOptionsChanged();
     void filePathChanged();
     void dirtyChanged();
     void sessionStateChanged();
@@ -160,6 +176,7 @@ private:
     QString m_id;
     QString m_title = QStringLiteral("Untitled Notebook");
     QString m_latexPreamble;
+    NotebookExportOptions m_exportOptions;
     QString m_filePath;
     bool m_dirty = false;
     CellModel m_cells;

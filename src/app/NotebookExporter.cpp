@@ -1,13 +1,35 @@
 #include "NotebookExporter.h"
 #include "engine/LatexEngine.h"
 #include "math/LatexParser.h"
+#include "math/MathFormulaRenderer.h"
 
+#include <QAbstractTextDocumentLayout>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
+#include <QMarginsF>
+#include <QPageLayout>
 #include <QPageSize>
-#include <QPrinter>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QRegularExpression>
+#include <QSet>
+#include <QSvgRenderer>
+#include <QTemporaryDir>
 #include <QTextDocument>
+#include <QTextFormat>
+#include <QTextObjectInterface>
+#include <QUrl>
+#include <QtMath>
 
 namespace {
+
+constexpr qreal kMathExportFontSize = 18.0;
+constexpr qreal kMathExportScale = 5.0;
+constexpr qreal kPdfMaxImageWidthPx = 560.0;
+constexpr qreal kTexMaxFormulaWidthPt = 430.0;
 
 bool writeUtf8File(const QString &path, const QString &text, QString *errorOut)
 {
@@ -27,30 +49,708 @@ QString escapeHtml(const QString &s)
     return s.toHtmlEscaped();
 }
 
+QString escapeLatexChar(QChar ch)
+{
+    switch (ch.unicode()) {
+    case '\\': return QStringLiteral("\\textbackslash{}");
+    case '&':  return QStringLiteral("\\&");
+    case '%':  return QStringLiteral("\\%");
+    case '$':  return QStringLiteral("\\$");
+    case '#':  return QStringLiteral("\\#");
+    case '_':  return QStringLiteral("\\_");
+    case '{':  return QStringLiteral("\\{");
+    case '}':  return QStringLiteral("\\}");
+    case '~':  return QStringLiteral("\\textasciitilde{}");
+    case '^':  return QStringLiteral("\\textasciicircum{}");
+    default:   return QString(ch);
+    }
+}
+
 QString escapeLatexProse(const QString &s)
 {
-    QString out = s;
-    out.replace(QLatin1Char('\\'), QStringLiteral("\\textbackslash{}"));
-    out.replace(QLatin1Char('&'), QStringLiteral("\\&"));
-    out.replace(QLatin1Char('%'), QStringLiteral("\\%"));
-    out.replace(QLatin1Char('$'), QStringLiteral("\\$"));
-    out.replace(QLatin1Char('#'), QStringLiteral("\\#"));
-    out.replace(QLatin1Char('_'), QStringLiteral("\\_"));
-    out.replace(QLatin1Char('{'), QStringLiteral("\\{"));
-    out.replace(QLatin1Char('}'), QStringLiteral("\\}"));
+    QString out;
+    out.reserve(s.size() + s.size() / 8);
+    for (const QChar ch : s) {
+        out += escapeLatexChar(ch);
+    }
     return out;
 }
 
+QString escapeLatexUrl(const QString &url)
+{
+    QString out = url.trimmed();
+    out.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    out.replace(QLatin1Char('#'), QStringLiteral("\\#"));
+    return out;
+}
+
+QString normalizeOutputViewMode(const QString &mode)
+{
+    if (mode == QStringLiteral("unicode2d")
+        || mode == QStringLiteral("linear")
+        || mode == QStringLiteral("latex")
+        || mode == QStringLiteral("maxima")) {
+        return mode;
+    }
+    return QStringLiteral("math2d");
+}
+
+QSet<QString> collectExtractedMathCellIds(const QVector<NotebookCell> &cells)
+{
+    QSet<QString> ids;
+    for (const NotebookCell &c : cells) {
+        if (c.type == CellType::Plot && !c.boundMathCellId.isEmpty()) {
+            ids.insert(c.boundMathCellId);
+        }
+    }
+    return ids;
+}
+
+bool isWordChar(QChar ch)
+{
+    return ch.isLetterOrNumber();
+}
+
+QString convertMarkdownInlineToLatex(const QString &text)
+{
+    QString out;
+    out.reserve(text.size() + text.size() / 4);
+    const int n = text.size();
+    int i = 0;
+
+    while (i < n) {
+        const QChar ch = text.at(i);
+
+        // Backslash escape of ASCII punctuation (e.g. \*, \_, \$, \`, \\)
+        if (ch == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = text.at(i + 1);
+            if (QStringLiteral("\\`*_{}[]()#+-.!$~^&%").contains(next)) {
+                out += escapeLatexChar(next);
+                i += 2;
+                continue;
+            }
+        }
+
+        // Inline code spans: `...` or ``...``
+        if (ch == QLatin1Char('`')) {
+            int tickCount = 0;
+            while (i + tickCount < n && text.at(i + tickCount) == QLatin1Char('`')) {
+                ++tickCount;
+            }
+            const QString delim(tickCount, QLatin1Char('`'));
+            const int end = text.indexOf(delim, i + tickCount);
+            if (end != -1) {
+                QString code = text.mid(i + tickCount, end - (i + tickCount));
+                if (tickCount > 1 && code.startsWith(QLatin1Char(' ')) && code.endsWith(QLatin1Char(' ')) && code.size() >= 2) {
+                    code = code.mid(1, code.size() - 2);
+                }
+                out += QStringLiteral("\\texttt{%1}").arg(escapeLatexProse(code));
+                i = end + tickCount;
+                continue;
+            }
+        }
+
+        // Inline display math $$...$$
+        if (ch == QLatin1Char('$') && i + 1 < n && text.at(i + 1) == QLatin1Char('$')) {
+            const int end = text.indexOf(QStringLiteral("$$"), i + 2);
+            if (end != -1 && end > i + 2) {
+                const QString mathBody = text.mid(i + 2, end - (i + 2)).trimmed();
+                out += QStringLiteral("\\[%1\\]").arg(mathBody);
+                i = end + 2;
+                continue;
+            }
+        }
+
+        // Inline math $...$
+        if (ch == QLatin1Char('$') && i + 1 < n && !text.at(i + 1).isSpace()) {
+            int end = -1;
+            for (int j = i + 1; j < n; ++j) {
+                if (text.at(j) == QLatin1Char('\\') && j + 1 < n) {
+                    ++j;
+                    continue;
+                }
+                if (text.at(j) == QLatin1Char('$')) {
+                    if (j > i + 1 && !text.at(j - 1).isSpace()) {
+                        end = j;
+                    }
+                    break;
+                }
+            }
+            if (end != -1) {
+                out += text.mid(i, end - i + 1);
+                i = end + 1;
+                continue;
+            }
+        }
+
+        // Markdown link: [label](url)
+        if (ch == QLatin1Char('[')) {
+            int closeBracket = -1;
+            int depth = 0;
+            for (int j = i; j < n; ++j) {
+                if (text.at(j) == QLatin1Char('\\') && j + 1 < n) {
+                    ++j;
+                    continue;
+                }
+                if (text.at(j) == QLatin1Char('[')) {
+                    ++depth;
+                } else if (text.at(j) == QLatin1Char(']')) {
+                    --depth;
+                    if (depth == 0) {
+                        closeBracket = j;
+                        break;
+                    }
+                }
+            }
+            if (closeBracket != -1 && closeBracket + 1 < n && text.at(closeBracket + 1) == QLatin1Char('(')) {
+                const int closeParen = text.indexOf(QLatin1Char(')'), closeBracket + 2);
+                if (closeParen != -1) {
+                    const QString label = text.mid(i + 1, closeBracket - (i + 1));
+                    const QString url = text.mid(closeBracket + 2, closeParen - (closeBracket + 2)).trimmed();
+                    out += QStringLiteral("\\href{%1}{%2}")
+                               .arg(escapeLatexUrl(url), convertMarkdownInlineToLatex(label));
+                    i = closeParen + 1;
+                    continue;
+                }
+            }
+        }
+
+        // Bold+italic: ***...***
+        if (ch == QLatin1Char('*') && i + 2 < n && text.at(i + 1) == QLatin1Char('*') && text.at(i + 2) == QLatin1Char('*')) {
+            const int end = text.indexOf(QStringLiteral("***"), i + 3);
+            if (end != -1 && end > i + 3) {
+                out += QStringLiteral("\\textbf{\\textit{%1}}")
+                           .arg(convertMarkdownInlineToLatex(text.mid(i + 3, end - (i + 3))));
+                i = end + 3;
+                continue;
+            }
+        }
+
+        // Bold: **...** or __...__
+        if ((ch == QLatin1Char('*') || ch == QLatin1Char('_')) && i + 1 < n && text.at(i + 1) == ch) {
+            const bool underscore = (ch == QLatin1Char('_'));
+            const bool okStart = !underscore || (i == 0 || !isWordChar(text.at(i - 1)));
+            if (okStart) {
+                const QString delim(2, ch);
+                int searchFrom = i + 2;
+                int end = -1;
+                while (searchFrom < n) {
+                    const int pos = text.indexOf(delim, searchFrom);
+                    if (pos == -1) break;
+                    const bool okEnd = !underscore || (pos + 2 >= n || !isWordChar(text.at(pos + 2)));
+                    if (pos > i + 2 && okEnd) {
+                        end = pos;
+                        break;
+                    }
+                    searchFrom = pos + 1;
+                }
+                if (end != -1) {
+                    out += QStringLiteral("\\textbf{%1}")
+                               .arg(convertMarkdownInlineToLatex(text.mid(i + 2, end - (i + 2))));
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
+        // Italic: *...* or _..._
+        if ((ch == QLatin1Char('*') || ch == QLatin1Char('_')) && i + 1 < n && !text.at(i + 1).isSpace()) {
+            const bool underscore = (ch == QLatin1Char('_'));
+            const bool okStart = !underscore || (i == 0 || !isWordChar(text.at(i - 1)));
+            if (okStart) {
+                int end = -1;
+                for (int j = i + 1; j < n; ++j) {
+                    if (text.at(j) == QLatin1Char('\\') && j + 1 < n) {
+                        ++j;
+                        continue;
+                    }
+                    if (text.at(j) == ch && (j + 1 >= n || text.at(j + 1) != ch) && !text.at(j - 1).isSpace()) {
+                        const bool okEnd = !underscore || (j + 1 >= n || !isWordChar(text.at(j + 1)));
+                        if (okEnd) {
+                            end = j;
+                            break;
+                        }
+                    }
+                }
+                if (end != -1) {
+                    out += QStringLiteral("\\textit{%1}")
+                               .arg(convertMarkdownInlineToLatex(text.mid(i + 1, end - (i + 1))));
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+
+        out += escapeLatexChar(ch);
+        ++i;
+    }
+
+    return out;
+}
+
+bool isHorizontalRuleLine(const QString &trimmed)
+{
+    if (trimmed.size() < 3) {
+        return false;
+    }
+    QChar ruleChar;
+    int count = 0;
+    for (const QChar ch : trimmed) {
+        if (ch.isSpace()) continue;
+        if (ch != QLatin1Char('-') && ch != QLatin1Char('*') && ch != QLatin1Char('_')) {
+            return false;
+        }
+        if (ruleChar.isNull()) {
+            ruleChar = ch;
+        } else if (ch != ruleChar) {
+            return false;
+        }
+        ++count;
+    }
+    return count >= 3;
+}
+
+QString extractBodyHtml(const QString &fullHtml)
+{
+    static const QRegularExpression kBodyRe(
+        QStringLiteral(R"(<body[^>]*>([\s\S]*?)</body>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = kBodyRe.match(fullHtml);
+    if (m.hasMatch()) {
+        return m.captured(1).trimmed();
+    }
+    return fullHtml;
+}
+
+QString resolveLocalImagePath(const QString &name)
+{
+    if (name.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
+        const QString local = QUrl(name).toLocalFile();
+        if (!local.isEmpty()) {
+            return local;
+        }
+    }
+    return name;
+}
+
+QSizeF intrinsicImageSize(const QString &localPath)
+{
+    if (localPath.isEmpty() || !QFileInfo::exists(localPath)) {
+        return {};
+    }
+    if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+        QSvgRenderer renderer(localPath);
+        if (renderer.isValid()) {
+            const QRectF vb = renderer.viewBoxF();
+            if (vb.width() > 0.0 && vb.height() > 0.0) {
+                return vb.size();
+            }
+            const QSize def = renderer.defaultSize();
+            if (def.isValid()) {
+                return QSizeF(def);
+            }
+        }
+        return {};
+    }
+    QImageReader reader(localPath);
+    const QSize sz = reader.size();
+    return sz.isValid() ? QSizeF(sz) : QSizeF();
+}
+
+QString buildImageTag(const ExportAssetRef &asset, qreal maxWidthPx, qreal defaultWidthPx = 0.0)
+{
+    QString src = asset.path;
+    if (!src.startsWith(QStringLiteral("file://"))) {
+        src = (src.startsWith(QLatin1Char('/')) ? QStringLiteral("file://") : QStringLiteral("file:///")) + src;
+    }
+
+    qreal targetWidth = asset.logicalWidth;
+    qreal targetHeight = asset.logicalHeight;
+    const QSizeF nativeSize = intrinsicImageSize(asset.path);
+
+    if ((targetWidth <= 0.0 || targetHeight <= 0.0) && nativeSize.width() > 0.0 && nativeSize.height() > 0.0) {
+        targetWidth = nativeSize.width();
+        targetHeight = nativeSize.height();
+    }
+    if (targetWidth <= 0.0 && defaultWidthPx > 0.0) {
+        targetWidth = defaultWidthPx;
+        if (nativeSize.width() > 0.0 && nativeSize.height() > 0.0) {
+            targetHeight = targetWidth * (nativeSize.height() / nativeSize.width());
+        }
+    }
+    if (targetWidth > maxWidthPx && targetWidth > 0.0) {
+        const qreal ratio = maxWidthPx / targetWidth;
+        targetWidth = maxWidthPx;
+        if (targetHeight > 0.0) {
+            targetHeight *= ratio;
+        }
+    }
+
+    if (targetWidth > 0.0 && targetHeight > 0.0) {
+        return QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%3\"/>")
+            .arg(escapeHtml(src))
+            .arg(qMax(1, qRound(targetWidth)))
+            .arg(qMax(1, qRound(targetHeight)));
+    }
+    if (targetWidth > 0.0) {
+        return QStringLiteral("<img src=\"%1\" width=\"%2\"/>")
+            .arg(escapeHtml(src))
+            .arg(qMax(1, qRound(targetWidth)));
+    }
+    return QStringLiteral("<img src=\"%1\"/>").arg(escapeHtml(src));
+}
+
+QString texSafeVerbatimBody(const QString &text)
+{
+    QString s = text;
+    s.replace(QStringLiteral("\\end{verbatim}"), QStringLiteral("\\end {verbatim}"));
+    return s;
+}
+
+// Preserves leading horizontal spaces on the first line (critical for 2D ASCII/Unicode math alignment)
+// while trimming leading/trailing empty lines.
+QString trimBlankLinesPreserveIndent(const QString &text)
+{
+    QString s = text;
+    s.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    QStringList lines = s.split(QLatin1Char('\n'));
+    while (!lines.isEmpty() && lines.first().trimmed().isEmpty()) {
+        lines.removeFirst();
+    }
+    while (!lines.isEmpty() && lines.last().trimmed().isEmpty()) {
+        lines.removeLast();
+    }
+    for (QString &line : lines) {
+        while (!line.isEmpty() && line.back().isSpace()) {
+            line.chop(1);
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+class PdfVectorImageHandler : public QObject, public QTextObjectInterface
+{
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
+
+public:
+    explicit PdfVectorImageHandler(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+
+    QSizeF intrinsicSize(QTextDocument * /*doc*/, int /*posInDocument*/, const QTextFormat &format) override
+    {
+        const QTextImageFormat imgFmt = format.toImageFormat();
+        qreal w = imgFmt.hasProperty(QTextFormat::ImageWidth) ? imgFmt.width() : 0.0;
+        qreal h = imgFmt.hasProperty(QTextFormat::ImageHeight) ? imgFmt.height() : 0.0;
+        if (w > 0.0 && h > 0.0) {
+            return QSizeF(w, h);
+        }
+        const QSizeF nativeSz = intrinsicImageSize(resolveLocalImagePath(imgFmt.name()));
+        if (nativeSz.width() > 0.0 && nativeSz.height() > 0.0) {
+            if (w > 0.0) {
+                return QSizeF(w, w * (nativeSz.height() / nativeSz.width()));
+            }
+            if (h > 0.0) {
+                return QSizeF(h * (nativeSz.width() / nativeSz.height()), h);
+            }
+            return nativeSz;
+        }
+        return QSizeF(qMax(1.0, w), qMax(1.0, h));
+    }
+
+    void drawObject(QPainter *painter,
+                    const QRectF &rect,
+                    QTextDocument * /*doc*/,
+                    int /*posInDocument*/,
+                    const QTextFormat &format) override
+    {
+        if (!painter || !rect.isValid()) {
+            return;
+        }
+        const QTextImageFormat imgFmt = format.toImageFormat();
+        const QString localPath = resolveLocalImagePath(imgFmt.name());
+        if (localPath.isEmpty() || !QFileInfo::exists(localPath)) {
+            return;
+        }
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+            QFile svgFile(localPath);
+            QByteArray svgBytes;
+            if (svgFile.open(QIODevice::ReadOnly)) {
+                svgBytes = svgFile.readAll();
+            }
+            QSvgRenderer renderer;
+            const bool loaded = !svgBytes.isEmpty() ? renderer.load(svgBytes) : renderer.load(localPath);
+            if (loaded) {
+                // dvisvgm emits filled glyph <use> paths without stroke attributes; Qt's PDF paint engine
+                // inflates default strokes on those paths at high printer DPI, making math glyphs look bold.
+                // Rasterize dvisvgm SVGs at 6x (576 DPI) for razor-thin authentic Computer Modern glyphs,
+                // while keeping other SVGs (such as Gnuplot plots) as direct vector paths.
+                if (svgBytes.contains("dvisvgm")) {
+                    constexpr qreal kSvgRasterScale = 6.0;
+                    const int imgW = qMax(1, qCeil(rect.width() * kSvgRasterScale));
+                    const int imgH = qMax(1, qCeil(rect.height() * kSvgRasterScale));
+                    QImage img(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
+                    img.fill(Qt::transparent);
+                    QPainter imgPainter(&img);
+                    imgPainter.setRenderHint(QPainter::Antialiasing, true);
+                    imgPainter.setRenderHint(QPainter::TextAntialiasing, true);
+                    imgPainter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                    renderer.render(&imgPainter, QRectF(0.0, 0.0, imgW, imgH));
+                    imgPainter.end();
+                    painter->drawImage(rect, img);
+                } else {
+                    painter->setPen(Qt::NoPen);
+                    painter->setBrush(Qt::NoBrush);
+                    renderer.render(painter, rect);
+                }
+                painter->restore();
+                return;
+            }
+        }
+
+        QImage image(localPath);
+        if (!image.isNull()) {
+            painter->drawImage(rect, image);
+        }
+        painter->restore();
+    }
+};
+
 } // namespace
 
-QString NotebookExporter::toMarkdown(const QString &title, const QVector<NotebookCell> &cells)
+bool NotebookExporter::isCapturedPlotArtifactOutput(const NotebookCell &cell)
 {
+    if (cell.type != CellType::Math || cell.capturedPlotScript.trimmed().isEmpty()) {
+        return false;
+    }
+    const QString lin = cell.outputLinear.trimmed();
+    const QString tex = cell.outputLatex.trimmed();
+    const QString t2d = cell.output2D.trimmed();
+    return lin.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive)
+        || tex.contains(QStringLiteral("maxima\\_plot.gp"), Qt::CaseInsensitive)
+        || tex.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive)
+        || t2d.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive);
+}
+
+int NotebookExporter::countUnevaluatedMathCells(const QVector<NotebookCell> &cells)
+{
+    int count = 0;
+    for (const NotebookCell &c : cells) {
+        if (c.type != CellType::Math) {
+            continue;
+        }
+        if (c.input.trimmed().isEmpty()) {
+            continue;
+        }
+        if (normalizeOutputViewMode(c.outputViewMode) == QStringLiteral("maxima")) {
+            continue;
+        }
+        const bool hasOutput = !c.outputLatex.trimmed().isEmpty()
+            || !c.outputLinear.trimmed().isEmpty()
+            || !c.output2D.trimmed().isEmpty()
+            || !c.errorMessage.trimmed().isEmpty()
+            || !c.capturedPlotScript.trimmed().isEmpty();
+        if (!hasOutput) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
+{
+    const QStringList lines = markdown.split(QLatin1Char('\n'));
+    QString out;
+    const QString star = numberedHeadings ? QString() : QStringLiteral("*");
+
+    static const QRegularExpression kHeadingRe(QStringLiteral(R"(^(#{1,6})\s+(.*)$)"));
+    static const QRegularExpression kUnorderedRe(QStringLiteral(R"(^(\s*)[-*+]\s+(.*)$)"));
+    static const QRegularExpression kOrderedRe(QStringLiteral(R"(^(\s*)\d+[.)]\s+(.*)$)"));
+
+    QStringList paragraphLines;
+    auto flushParagraph = [&]() {
+        if (paragraphLines.isEmpty()) return;
+        const QString joined = paragraphLines.join(QLatin1Char(' ')).trimmed();
+        if (!joined.isEmpty()) {
+            out += convertMarkdownInlineToLatex(joined) + QStringLiteral("\n\n");
+        }
+        paragraphLines.clear();
+    };
+
+    int i = 0;
+    const int total = lines.size();
+    while (i < total) {
+        const QString &rawLine = lines.at(i);
+        const QString trimmed = rawLine.trimmed();
+
+        // Blank line flushes paragraph
+        if (trimmed.isEmpty()) {
+            flushParagraph();
+            ++i;
+            continue;
+        }
+
+        // Fenced code block ``` or ~~~
+        if (trimmed.startsWith(QStringLiteral("```")) || trimmed.startsWith(QStringLiteral("~~~"))) {
+            flushParagraph();
+            const QString fence = trimmed.startsWith(QStringLiteral("```"))
+                                      ? QStringLiteral("```")
+                                      : QStringLiteral("~~~");
+            QStringList codeLines;
+            ++i;
+            while (i < total && !lines.at(i).trimmed().startsWith(fence)) {
+                codeLines.append(lines.at(i));
+                ++i;
+            }
+            if (i < total) {
+                ++i; // skip closing fence
+            }
+            out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                       .arg(texSafeVerbatimBody(codeLines.join(QLatin1Char('\n'))));
+            continue;
+        }
+
+        // Display math block $$...$$
+        if (trimmed.startsWith(QStringLiteral("$$"))) {
+            flushParagraph();
+            if (trimmed.size() > 4 && trimmed.endsWith(QStringLiteral("$$"))) {
+                const QString body = trimmed.mid(2, trimmed.size() - 4).trimmed();
+                out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(body);
+                ++i;
+                continue;
+            }
+            QStringList mathLines;
+            const QString afterOpen = trimmed.mid(2).trimmed();
+            if (!afterOpen.isEmpty()) {
+                mathLines.append(afterOpen);
+            }
+            ++i;
+            while (i < total) {
+                const QString t = lines.at(i).trimmed();
+                if (t == QStringLiteral("$$")) {
+                    ++i;
+                    break;
+                }
+                if (t.endsWith(QStringLiteral("$$"))) {
+                    const QString beforeClose = t.left(t.size() - 2).trimmed();
+                    if (!beforeClose.isEmpty()) {
+                        mathLines.append(beforeClose);
+                    }
+                    ++i;
+                    break;
+                }
+                mathLines.append(lines.at(i));
+                ++i;
+            }
+            out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(mathLines.join(QLatin1Char('\n')).trimmed());
+            continue;
+        }
+
+        // ATX heading
+        if (const auto hm = kHeadingRe.match(trimmed); hm.hasMatch()) {
+            flushParagraph();
+            const int level = hm.captured(1).size();
+            const QString headingText = convertMarkdownInlineToLatex(hm.captured(2).trimmed());
+            if (level == 1) {
+                out += QStringLiteral("\\section%1{%2}\n\n").arg(star, headingText);
+            } else if (level == 2) {
+                out += QStringLiteral("\\subsection%1{%2}\n\n").arg(star, headingText);
+            } else if (level == 3) {
+                out += QStringLiteral("\\subsubsection%1{%2}\n\n").arg(star, headingText);
+            } else {
+                out += QStringLiteral("\\paragraph%1{%2}\n\n").arg(star, headingText);
+            }
+            ++i;
+            continue;
+        }
+
+        // Horizontal rule
+        if (isHorizontalRuleLine(trimmed)) {
+            flushParagraph();
+            out += QStringLiteral("\\noindent\\rule{\\linewidth}{0.4pt}\n\n");
+            ++i;
+            continue;
+        }
+
+        // Blockquote
+        if (trimmed.startsWith(QLatin1Char('>'))) {
+            flushParagraph();
+            QStringList quoteLines;
+            while (i < total && lines.at(i).trimmed().startsWith(QLatin1Char('>'))) {
+                QString q = lines.at(i).trimmed().mid(1);
+                if (q.startsWith(QLatin1Char(' '))) {
+                    q.remove(0, 1);
+                }
+                quoteLines.append(q);
+                ++i;
+            }
+            const QString innerTex = markdownToLatex(quoteLines.join(QLatin1Char('\n')), numberedHeadings).trimmed();
+            out += QStringLiteral("\\begin{quote}\n%1\n\\end{quote}\n\n").arg(innerTex);
+            continue;
+        }
+
+        // Unordered list
+        if (kUnorderedRe.match(rawLine).hasMatch()) {
+            flushParagraph();
+            out += QStringLiteral("\\begin{itemize}\n");
+            while (i < total) {
+                const auto um = kUnorderedRe.match(lines.at(i));
+                if (!um.hasMatch()) break;
+                out += QStringLiteral("\\item %1\n").arg(convertMarkdownInlineToLatex(um.captured(2).trimmed()));
+                ++i;
+            }
+            out += QStringLiteral("\\end{itemize}\n\n");
+            continue;
+        }
+
+        // Ordered list
+        if (kOrderedRe.match(rawLine).hasMatch()) {
+            flushParagraph();
+            out += QStringLiteral("\\begin{enumerate}\n");
+            while (i < total) {
+                const auto om = kOrderedRe.match(lines.at(i));
+                if (!om.hasMatch()) break;
+                out += QStringLiteral("\\item %1\n").arg(convertMarkdownInlineToLatex(om.captured(2).trimmed()));
+                ++i;
+            }
+            out += QStringLiteral("\\end{enumerate}\n\n");
+            continue;
+        }
+
+        paragraphLines.append(trimmed);
+        ++i;
+    }
+
+    flushParagraph();
+    return out;
+}
+
+QString NotebookExporter::toMarkdown(const QString &title,
+                                     const QVector<NotebookCell> &cells,
+                                     const NotebookExportOptions &options,
+                                     const NotebookExportAssets &assets)
+{
+    const QSet<QString> extractedMathIds = collectExtractedMathCellIds(cells);
+
     QString out;
     out += QStringLiteral("# %1\n\n").arg(title);
 
-    for (const NotebookCell &c : cells) {
+    for (int i = 0; i < cells.size(); ++i) {
+        const NotebookCell &c = cells.at(i);
+
         if (c.type == CellType::Markdown) {
-            out += c.input.trimmed() + QStringLiteral("\n\n");
+            const QString body = c.input.trimmed();
+            if (!body.isEmpty()) {
+                out += body + QStringLiteral("\n\n");
+            }
         } else if (c.type == CellType::Latex) {
             const QString body = c.input.trimmed();
             if (!body.isEmpty()) {
@@ -61,27 +761,83 @@ QString NotebookExporter::toMarkdown(const QString &title, const QVector<Noteboo
                 }
             }
         } else if (c.type == CellType::Math) {
-            out += QStringLiteral("```maxima\n%1\n```\n\n").arg(c.input.trimmed());
-            if (!c.outputLatex.trimmed().isEmpty()) {
-                out += QStringLiteral("$$\n%1\n$$\n\n").arg(LatexParser::preprocessMaximaLatex(c.outputLatex));
-            } else if (!c.outputLinear.trimmed().isEmpty()) {
-                out += QStringLiteral("```\n%1\n```\n\n").arg(c.outputLinear.trimmed());
+            const QString mode = normalizeOutputViewMode(c.outputViewMode);
+            const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
+            const QString latexOut = suppressPlotArtifact ? QString() : LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
+            const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
+            const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
+            const QString errOut = c.errorMessage.trimmed();
+            const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
+                                         && !extractedMathIds.contains(c.id);
+
+            if (mode == QStringLiteral("maxima")) {
+                const QString code = c.input.trimmed();
+                if (!code.isEmpty()) {
+                    out += QStringLiteral("```maxima\n%1\n```\n\n").arg(code);
+                }
+            } else {
+                const bool hasAnyOutput = !rawLatexOut.isEmpty() || !linearOut.isEmpty() || !text2dOut.isEmpty();
+                if (!hasAnyOutput && errOut.isEmpty() && !hasCapturedPlot) {
+                    continue;
+                }
+
+                if (mode == QStringLiteral("math2d")) {
+                    if (options.math2dAsLatex) {
+                        if (!latexOut.isEmpty()) {
+                            out += QStringLiteral("$$\n%1\n$$\n\n").arg(latexOut);
+                        } else if (!linearOut.isEmpty()) {
+                            out += linearOut + QStringLiteral("\n\n");
+                        }
+                    } else if (assets.mathGraphics.contains(i)) {
+                        out += QStringLiteral("![Math Result](%1)\n\n").arg(assets.mathGraphics.value(i).path);
+                    } else if (!latexOut.isEmpty()) {
+                        out += QStringLiteral("$$\n%1\n$$\n\n").arg(latexOut);
+                    } else if (!linearOut.isEmpty()) {
+                        out += linearOut + QStringLiteral("\n\n");
+                    }
+                } else if (mode == QStringLiteral("unicode2d")) {
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
+                        out += QStringLiteral("```\n%1\n```\n\n").arg(block);
+                    }
+                } else if (mode == QStringLiteral("linear")) {
+                    const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
+                    if (!plain.isEmpty()) {
+                        out += plain + QStringLiteral("\n\n");
+                    }
+                } else if (mode == QStringLiteral("latex")) {
+                    if (!rawLatexOut.isEmpty()) {
+                        out += QStringLiteral("```latex\n%1\n```\n\n").arg(rawLatexOut);
+                    }
+                }
             }
-            if (!c.errorMessage.trimmed().isEmpty()) {
-                out += QStringLiteral("> **Error:** `%1`\n\n").arg(c.errorMessage.trimmed());
+
+            if (!errOut.isEmpty()) {
+                out += QStringLiteral("> **Error:** `%1`\n\n").arg(errOut);
+            }
+
+            if (hasCapturedPlot && assets.capturedPlotGraphics.contains(i)) {
+                out += QStringLiteral("![Plot](%1)\n\n").arg(assets.capturedPlotGraphics.value(i).path);
             }
         } else if (c.type == CellType::Plot) {
-            const QString heading = c.plot.title.trimmed().isEmpty()
-                                        ? QStringLiteral("Gnuplot (%1)").arg(c.plot.mode)
-                                        : c.plot.title.trimmed();
-            out += QStringLiteral("### %1\n\n").arg(heading);
-            if (c.plot.mode == QStringLiteral("script")) {
-                out += QStringLiteral("```gnuplot\n%1\n```\n\n").arg(c.plot.rawScript.trimmed());
+            const QString plotTitle = c.plot.title.trimmed();
+            if (assets.plotGraphics.contains(i)) {
+                const QString alt = plotTitle.isEmpty() ? QStringLiteral("Plot") : plotTitle;
+                out += QStringLiteral("![%1](%2)\n\n").arg(alt, assets.plotGraphics.value(i).path);
             } else {
-                out += QStringLiteral("- **Mode:** `%1`\n- **Expressions:** `%2`\n- **X Range:** `[%3, %4]`\n\n")
-                           .arg(c.plot.mode, c.plot.expressions)
-                           .arg(c.plot.xMin)
-                           .arg(c.plot.xMax);
+                const QString heading = plotTitle.isEmpty()
+                                            ? QStringLiteral("Gnuplot (%1)").arg(c.plot.mode)
+                                            : plotTitle;
+                out += QStringLiteral("### %1\n\n").arg(heading);
+                if (c.plot.mode == QStringLiteral("script")) {
+                    out += QStringLiteral("```gnuplot\n%1\n```\n\n").arg(c.plot.rawScript.trimmed());
+                } else {
+                    out += QStringLiteral("- **Mode:** `%1`\n- **Expressions:** `%2`\n- **X Range:** `[%3, %4]`\n\n")
+                               .arg(c.plot.mode, c.plot.expressions)
+                               .arg(c.plot.xMin)
+                               .arg(c.plot.xMax);
+                }
             }
         }
     }
@@ -90,14 +846,19 @@ QString NotebookExporter::toMarkdown(const QString &title, const QVector<Noteboo
 
 QString NotebookExporter::toLatex(const QString &title,
                                   const QVector<NotebookCell> &cells,
-                                  const QString &latexPreamble)
+                                  const QString &latexPreamble,
+                                  const NotebookExportOptions &options,
+                                  const NotebookExportAssets &assets)
 {
+    const QSet<QString> extractedMathIds = collectExtractedMathCellIds(cells);
+
     QString out;
     out += QStringLiteral(
         "\\documentclass[11pt,a4paper]{article}\n"
         "\\usepackage[utf8]{inputenc}\n"
         "\\usepackage{amsmath,amssymb,mathtools,xcolor}\n"
-        "\\usepackage{listings}\n"
+        "\\usepackage{graphicx}\n"
+        "\\usepackage[hidelinks]{hyperref}\n"
         "\\usepackage{geometry}\n"
         "\\geometry{margin=2.2cm}\n");
     if (!latexPreamble.trimmed().isEmpty()) {
@@ -109,20 +870,11 @@ QString NotebookExporter::toLatex(const QString &title,
         "\\begin{document}\n"
         "\\maketitle\n\n").arg(escapeLatexProse(title));
 
-    for (const NotebookCell &c : cells) {
+    for (int i = 0; i < cells.size(); ++i) {
+        const NotebookCell &c = cells.at(i);
+
         if (c.type == CellType::Markdown) {
-            for (const QString &line : c.input.split(QLatin1Char('\n'))) {
-                const QString t = line.trimmed();
-                if (t.startsWith(QStringLiteral("### "))) {
-                    out += QStringLiteral("\\subsubsection*{%1}\n").arg(escapeLatexProse(t.mid(4)));
-                } else if (t.startsWith(QStringLiteral("## "))) {
-                    out += QStringLiteral("\\subsection*{%1}\n").arg(escapeLatexProse(t.mid(3)));
-                } else if (t.startsWith(QStringLiteral("# "))) {
-                    out += QStringLiteral("\\section*{%1}\n").arg(escapeLatexProse(t.mid(2)));
-                } else if (!t.isEmpty()) {
-                    out += escapeLatexProse(t) + QStringLiteral("\n\n");
-                }
-            }
+            out += markdownToLatex(c.input, options.texNumberedHeadings);
         } else if (c.type == CellType::Latex) {
             const QString body = c.input.trimmed();
             if (!body.isEmpty()) {
@@ -133,17 +885,101 @@ QString NotebookExporter::toLatex(const QString &title,
                 }
             }
         } else if (c.type == CellType::Math) {
-            out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n").arg(c.input.trimmed());
-            if (!c.outputLatex.trimmed().isEmpty()) {
-                out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(LatexParser::preprocessMaximaLatex(c.outputLatex));
+            const QString mode = normalizeOutputViewMode(c.outputViewMode);
+            const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
+            const QString latexOut = suppressPlotArtifact ? QString() : LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
+            const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
+            const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
+            const QString errOut = c.errorMessage.trimmed();
+            const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
+                                         && !extractedMathIds.contains(c.id);
+
+            if (mode == QStringLiteral("maxima")) {
+                const QString code = c.input.trimmed();
+                if (!code.isEmpty()) {
+                    out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                               .arg(texSafeVerbatimBody(code));
+                }
+            } else {
+                const bool hasAnyOutput = !rawLatexOut.isEmpty() || !linearOut.isEmpty() || !text2dOut.isEmpty();
+                if (!hasAnyOutput && errOut.isEmpty() && !hasCapturedPlot) {
+                    continue;
+                }
+
+                if (mode == QStringLiteral("math2d")) {
+                    if (options.math2dAsLatex) {
+                        if (!latexOut.isEmpty()) {
+                            out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(latexOut);
+                        } else if (!linearOut.isEmpty()) {
+                            out += escapeLatexProse(linearOut) + QStringLiteral("\n\n");
+                        }
+                    } else if (assets.mathGraphics.contains(i)) {
+                        const ExportAssetRef &ref = assets.mathGraphics.value(i);
+                        const QString widthSpec = (ref.logicalWidth > 0.0 && ref.logicalWidth <= kTexMaxFormulaWidthPt)
+                                                      ? QStringLiteral("width=%1pt").arg(QString::number(ref.logicalWidth, 'f', 1))
+                                                      : QStringLiteral("width=\\linewidth");
+                        out += QStringLiteral("\\begin{center}\n\\includegraphics[%1]{%2}\n\\end{center}\n\n")
+                                   .arg(widthSpec, ref.path);
+                    } else if (!latexOut.isEmpty()) {
+                        out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(latexOut);
+                    } else if (!linearOut.isEmpty()) {
+                        out += escapeLatexProse(linearOut) + QStringLiteral("\n\n");
+                    }
+                } else if (mode == QStringLiteral("unicode2d")) {
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
+                        out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                                   .arg(texSafeVerbatimBody(block));
+                    }
+                } else if (mode == QStringLiteral("linear")) {
+                    const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
+                    if (!plain.isEmpty()) {
+                        out += escapeLatexProse(plain) + QStringLiteral("\n\n");
+                    }
+                } else if (mode == QStringLiteral("latex")) {
+                    if (!rawLatexOut.isEmpty()) {
+                        out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                                   .arg(texSafeVerbatimBody(rawLatexOut));
+                    }
+                }
+            }
+
+            if (!errOut.isEmpty()) {
+                out += QStringLiteral("\\noindent\\textcolor{red}{\\texttt{%1}}\n\n")
+                           .arg(escapeLatexProse(errOut));
+            }
+
+            if (hasCapturedPlot && assets.capturedPlotGraphics.contains(i)) {
+                const ExportAssetRef &ref = assets.capturedPlotGraphics.value(i);
+                out += QStringLiteral("\\begin{center}\n\\includegraphics[width=0.85\\linewidth]{%1}\n\\end{center}\n\n")
+                           .arg(ref.path);
             }
         } else if (c.type == CellType::Plot) {
-            const QString heading = c.plot.title.trimmed().isEmpty()
-                                        ? QStringLiteral("Plot")
-                                        : c.plot.title.trimmed();
-            out += QStringLiteral("\\paragraph{%1}\n").arg(escapeLatexProse(heading));
-            out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
-                       .arg(c.plotGeneratedScript.trimmed().isEmpty() ? c.plot.expressions : c.plotGeneratedScript.trimmed());
+            const QString plotTitle = c.plot.title.trimmed();
+            if (assets.plotGraphics.contains(i)) {
+                const ExportAssetRef &ref = assets.plotGraphics.value(i);
+                if (!plotTitle.isEmpty()) {
+                    out += QStringLiteral(
+                               "\\begin{figure}[htbp]\n"
+                               "\\centering\n"
+                               "\\includegraphics[width=0.85\\linewidth]{%1}\n"
+                               "\\caption{%2}\n"
+                               "\\end{figure}\n\n")
+                               .arg(ref.path, escapeLatexProse(plotTitle));
+                } else {
+                    out += QStringLiteral("\\begin{center}\n\\includegraphics[width=0.85\\linewidth]{%1}\n\\end{center}\n\n")
+                               .arg(ref.path);
+                }
+            } else {
+                const QString heading = plotTitle.isEmpty() ? QStringLiteral("Plot") : plotTitle;
+                out += QStringLiteral("\\paragraph*{%1}\n").arg(escapeLatexProse(heading));
+                const QString script = c.plotGeneratedScript.trimmed().isEmpty()
+                                           ? (c.plot.mode == QStringLiteral("script") ? c.plot.rawScript.trimmed() : c.plot.expressions)
+                                           : c.plotGeneratedScript.trimmed();
+                out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                           .arg(texSafeVerbatimBody(script));
+            }
         }
     }
 
@@ -186,21 +1022,283 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
     return out;
 }
 
+QString NotebookExporter::buildPdfHtml(const QString &title,
+                                       const QVector<NotebookCell> &cells,
+                                       const NotebookExportOptions &options,
+                                       const NotebookExportAssets &assets)
+{
+    const QSet<QString> extractedMathIds = collectExtractedMathCellIds(cells);
+    const bool framed = options.pdfCellFrames;
+
+    QString html;
+    html += QStringLiteral(
+        "<html><head><style>"
+        "body { font-family: 'Noto Sans', 'DejaVu Sans', sans-serif; color: #232629; font-size: 10.5pt; line-height: 1.45; }"
+        "h1.doc-title { color: #1d6fa5; border-bottom: 2px solid #3daee9; padding-bottom: 4px; margin-bottom: 14px; }"
+        ".block { margin: 10px 0; }"
+        ".cell { border: 1px solid #d3dae3; border-radius: 6px; padding: 10px; margin: 10px 0; background: #fcfcfc; }"
+        ".badge { color: #3daee9; font-weight: bold; font-family: monospace; font-size: 9pt; margin-bottom: 6px; }"
+        ".math-graphic { text-align: center; margin: 8px 0; line-height: 100%; }"
+        ".plot-block { text-align: center; margin: 10px 0; line-height: 100%; }"
+        ".caption { text-align: center; color: #555e66; font-size: 9.5pt; margin-top: 4px; }"
+        ".linear-out { margin: 6px 0; }"
+        "pre.code-out { background: #f4f5f7; padding: 8px 10px; border-radius: 4px; font-family: monospace; font-size: 9.5pt; white-space: pre-wrap; }"
+        ".err { color: #da4453; font-family: monospace; font-size: 9.5pt; margin: 6px 0; }"
+        "</style></head><body>");
+    html += QStringLiteral("<h1 class='doc-title'>%1</h1>").arg(escapeHtml(title));
+
+    const QString containerClass = framed ? QStringLiteral("cell") : QStringLiteral("block");
+
+    for (int i = 0; i < cells.size(); ++i) {
+        const NotebookCell &c = cells.at(i);
+
+        if (c.type == CellType::Markdown) {
+            if (c.input.trimmed().isEmpty()) {
+                continue;
+            }
+            QTextDocument mdDoc;
+            mdDoc.setMarkdown(c.input);
+            html += QStringLiteral("<div class='%1'>%2</div>").arg(containerClass, extractBodyHtml(mdDoc.toHtml()));
+        } else if (c.type == CellType::Latex) {
+            if (c.input.trimmed().isEmpty()) {
+                continue;
+            }
+            html += QStringLiteral("<div class='%1'>").arg(containerClass);
+            if (assets.latexGraphics.contains(i) && QFile::exists(assets.latexGraphics.value(i).path)) {
+                html += QStringLiteral("<div class='math-graphic'>%1</div>")
+                            .arg(buildImageTag(assets.latexGraphics.value(i), kPdfMaxImageWidthPx));
+            } else if (!c.latexSvgPath.isEmpty() && QFile::exists(c.latexSvgPath)) {
+                ExportAssetRef ref;
+                ref.path = c.latexSvgPath;
+                html += QStringLiteral("<div class='math-graphic'>%1</div>")
+                            .arg(buildImageTag(ref, kPdfMaxImageWidthPx));
+            } else {
+                html += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(c.input.trimmed()));
+            }
+            html += QStringLiteral("</div>");
+        } else if (c.type == CellType::Math) {
+            const QString mode = normalizeOutputViewMode(c.outputViewMode);
+            const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
+            const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
+            const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : trimBlankLinesPreserveIndent(c.output2D);
+            const QString errOut = c.errorMessage.trimmed();
+            const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
+                                         && !extractedMathIds.contains(c.id);
+
+            QString inner;
+            if (mode == QStringLiteral("maxima")) {
+                const QString code = c.input.trimmed();
+                if (!code.isEmpty()) {
+                    inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(code));
+                }
+            } else {
+                const bool hasAnyOutput = !rawLatexOut.isEmpty() || !linearOut.isEmpty() || !text2dOut.isEmpty();
+                if (!hasAnyOutput && errOut.isEmpty() && !hasCapturedPlot) {
+                    continue;
+                }
+
+                if (mode == QStringLiteral("math2d")) {
+                    if (assets.mathGraphics.contains(i) && QFile::exists(assets.mathGraphics.value(i).path)) {
+                        inner += QStringLiteral("<div class='math-graphic'>%1</div>")
+                                     .arg(buildImageTag(assets.mathGraphics.value(i), kPdfMaxImageWidthPx));
+                    } else if (!text2dOut.isEmpty()) {
+                        inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(text2dOut));
+                    } else if (!linearOut.isEmpty()) {
+                        inner += QStringLiteral("<p class='linear-out'>%1</p>").arg(escapeHtml(linearOut));
+                    }
+                } else if (mode == QStringLiteral("unicode2d")) {
+                    const QString block = !text2dOut.isEmpty() ? text2dOut : linearOut;
+                    if (!block.isEmpty()) {
+                        inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(block));
+                    }
+                } else if (mode == QStringLiteral("linear")) {
+                    const QString plain = !linearOut.isEmpty() ? linearOut : text2dOut;
+                    if (!plain.isEmpty()) {
+                        inner += QStringLiteral("<p class='linear-out'>%1</p>").arg(escapeHtml(plain));
+                    }
+                } else if (mode == QStringLiteral("latex")) {
+                    if (!rawLatexOut.isEmpty()) {
+                        inner += QStringLiteral("<pre class='code-out'>%1</pre>").arg(escapeHtml(rawLatexOut));
+                    }
+                }
+            }
+
+            if (!errOut.isEmpty()) {
+                inner += QStringLiteral("<div class='err'>%1</div>").arg(escapeHtml(errOut));
+            }
+
+            if (hasCapturedPlot) {
+                if (assets.capturedPlotGraphics.contains(i) && QFile::exists(assets.capturedPlotGraphics.value(i).path)) {
+                    inner += QStringLiteral("<div class='plot-block'>%1</div>")
+                                 .arg(buildImageTag(assets.capturedPlotGraphics.value(i), kPdfMaxImageWidthPx, 500.0));
+                } else if (!c.capturedPlotSvgPath.isEmpty() && QFile::exists(c.capturedPlotSvgPath)) {
+                    ExportAssetRef ref;
+                    ref.path = c.capturedPlotSvgPath;
+                    inner += QStringLiteral("<div class='plot-block'>%1</div>")
+                                 .arg(buildImageTag(ref, kPdfMaxImageWidthPx, 500.0));
+                }
+            }
+
+            if (inner.isEmpty()) {
+                continue;
+            }
+
+            html += QStringLiteral("<div class='%1'>").arg(containerClass);
+            if (framed) {
+                html += QStringLiteral("<div class='badge'>[%1] Maxima</div>")
+                            .arg(c.executionCount > 0 ? QString::number(c.executionCount) : QStringLiteral(" "));
+            }
+            html += inner;
+            html += QStringLiteral("</div>");
+        } else if (c.type == CellType::Plot) {
+            html += QStringLiteral("<div class='%1'>").arg(containerClass);
+            const QString plotTitle = c.plot.title.trimmed();
+            if (framed) {
+                const QString heading = plotTitle.isEmpty() ? c.plot.expressions : plotTitle;
+                html += QStringLiteral("<div class='badge'>Gnuplot (%1) — %2</div>")
+                            .arg(escapeHtml(c.plot.mode), escapeHtml(heading));
+            }
+            if (assets.plotGraphics.contains(i) && QFile::exists(assets.plotGraphics.value(i).path)) {
+                html += QStringLiteral("<div class='plot-block'>%1</div>")
+                            .arg(buildImageTag(assets.plotGraphics.value(i), kPdfMaxImageWidthPx, 500.0));
+            } else if (!c.plotSvgPath.isEmpty() && QFile::exists(c.plotSvgPath)) {
+                ExportAssetRef ref;
+                ref.path = c.plotSvgPath;
+                html += QStringLiteral("<div class='plot-block'>%1</div>")
+                            .arg(buildImageTag(ref, kPdfMaxImageWidthPx, 500.0));
+            } else {
+                html += QStringLiteral("<pre class='code-out'>%1</pre>")
+                            .arg(escapeHtml(c.plot.mode == QStringLiteral("script") ? c.plot.rawScript : c.plot.expressions));
+            }
+            html += QStringLiteral("</div>");
+        }
+    }
+    html += QStringLiteral("</body></html>");
+    return html;
+}
+
 bool NotebookExporter::exportMarkdown(const QString &filePath,
                                       const QString &title,
                                       const QVector<NotebookCell> &cells,
-                                      QString *errorOut)
+                                      QString *errorOut,
+                                      const NotebookExportOptions &options,
+                                      const NotebookExportAssets *preRenderedAssets)
 {
-    return writeUtf8File(filePath, toMarkdown(title, cells), errorOut);
+    NotebookExportAssets assets = preRenderedAssets ? *preRenderedAssets : NotebookExportAssets{};
+
+    const QFileInfo fi(filePath);
+    const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+    const QString assetDirAbs = fi.dir().filePath(assetDirName);
+    bool createdAssetDir = false;
+
+    auto ensureAssetDir = [&]() -> bool {
+        if (createdAssetDir) return true;
+        QDir d(assetDirAbs);
+        if (d.exists() || d.mkpath(QStringLiteral("."))) {
+            createdAssetDir = true;
+            return true;
+        }
+        return false;
+    };
+
+    if (!options.math2dAsLatex) {
+        for (int i = 0; i < cells.size(); ++i) {
+            const NotebookCell &c = cells.at(i);
+            if (c.type != CellType::Math || assets.mathGraphics.contains(i)) {
+                continue;
+            }
+            if (normalizeOutputViewMode(c.outputViewMode) != QStringLiteral("math2d")) {
+                continue;
+            }
+            if (isCapturedPlotArtifactOutput(c) || c.outputLatex.trimmed().isEmpty()) {
+                continue;
+            }
+            if (!ensureAssetDir()) {
+                continue;
+            }
+            const QString fileName = QStringLiteral("math_%1.png").arg(i + 1);
+            const QString absPath = QDir(assetDirAbs).filePath(fileName);
+            QSizeF logicalSize;
+            if (MathFormulaRenderer::renderToPngFile(
+                    c.outputLatex,
+                    absPath,
+                    kMathExportFontSize,
+                    QColor(QStringLiteral("#232629")),
+                    kMathExportScale,
+                    &logicalSize)) {
+                ExportAssetRef ref;
+                ref.path = assetDirName + QLatin1Char('/') + fileName;
+                ref.logicalWidth = logicalSize.width();
+                ref.logicalHeight = logicalSize.height();
+                assets.mathGraphics.insert(i, ref);
+            }
+        }
+    }
+
+    return writeUtf8File(filePath, toMarkdown(title, cells, options, assets), errorOut);
 }
 
 bool NotebookExporter::exportLatex(const QString &filePath,
                                    const QString &title,
                                    const QVector<NotebookCell> &cells,
                                    QString *errorOut,
-                                   const QString &latexPreamble)
+                                   const QString &latexPreamble,
+                                   const NotebookExportOptions &options,
+                                   const NotebookExportAssets *preRenderedAssets)
 {
-    return writeUtf8File(filePath, toLatex(title, cells, latexPreamble), errorOut);
+    NotebookExportAssets assets = preRenderedAssets ? *preRenderedAssets : NotebookExportAssets{};
+
+    const QFileInfo fi(filePath);
+    const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+    const QString assetDirAbs = fi.dir().filePath(assetDirName);
+    bool createdAssetDir = false;
+
+    auto ensureAssetDir = [&]() -> bool {
+        if (createdAssetDir) return true;
+        QDir d(assetDirAbs);
+        if (d.exists() || d.mkpath(QStringLiteral("."))) {
+            createdAssetDir = true;
+            return true;
+        }
+        return false;
+    };
+
+    if (!options.math2dAsLatex) {
+        for (int i = 0; i < cells.size(); ++i) {
+            const NotebookCell &c = cells.at(i);
+            if (c.type != CellType::Math || assets.mathGraphics.contains(i)) {
+                continue;
+            }
+            if (normalizeOutputViewMode(c.outputViewMode) != QStringLiteral("math2d")) {
+                continue;
+            }
+            if (isCapturedPlotArtifactOutput(c) || c.outputLatex.trimmed().isEmpty()) {
+                continue;
+            }
+            if (!ensureAssetDir()) {
+                continue;
+            }
+            const QString fileName = QStringLiteral("math_%1.png").arg(i + 1);
+            const QString absPath = QDir(assetDirAbs).filePath(fileName);
+            QSizeF logicalSize;
+            if (MathFormulaRenderer::renderToPngFile(
+                    c.outputLatex,
+                    absPath,
+                    kMathExportFontSize,
+                    QColor(QStringLiteral("#232629")),
+                    kMathExportScale,
+                    &logicalSize)) {
+                ExportAssetRef ref;
+                ref.path = assetDirName + QLatin1Char('/') + fileName;
+                ref.logicalWidth = logicalSize.width() * 0.75; // 96 px/in -> 72 pt/in
+                ref.logicalHeight = logicalSize.height() * 0.75;
+                assets.mathGraphics.insert(i, ref);
+            }
+        }
+    }
+
+    return writeUtf8File(filePath, toLatex(title, cells, latexPreamble, options, assets), errorOut);
 }
 
 bool NotebookExporter::exportMaximaScript(const QString &filePath,
@@ -214,74 +1312,95 @@ bool NotebookExporter::exportMaximaScript(const QString &filePath,
 bool NotebookExporter::exportPdf(const QString &filePath,
                                  const QString &title,
                                  const QVector<NotebookCell> &cells,
-                                 QString *errorOut)
+                                 QString *errorOut,
+                                 const NotebookExportOptions &options,
+                                 const NotebookExportAssets *preRenderedAssets)
 {
-    QString html;
-    html += QStringLiteral(
-        "<html><head><style>"
-        "body { font-family: 'Noto Sans', sans-serif; color: #232629; font-size: 10.5pt; }"
-        "h1 { color: #1d6fa5; border-bottom: 2px solid #3daee9; padding-bottom: 4px; }"
-        ".cell { border: 1px solid #d3dae3; border-radius: 6px; padding: 10px; margin: 10px 0; background: #fcfcfc; }"
-        ".badge { color: #3daee9; font-weight: bold; font-family: monospace; font-size: 9pt; }"
-        "pre.in { background: #eff0f1; padding: 8px; border-radius: 4px; font-family: monospace; }"
-        "pre.out { background: #ffffff; padding: 8px; border-left: 3px solid #3daee9; font-family: monospace; }"
-        ".err { color: #da4453; font-family: monospace; }"
-        "</style></head><body>");
-    html += QStringLiteral("<h1>%1</h1>").arg(escapeHtml(title));
+    NotebookExportAssets assets = preRenderedAssets ? *preRenderedAssets : NotebookExportAssets{};
+    QTemporaryDir nativeAssetDir;
 
-    for (const NotebookCell &c : cells) {
-        if (c.type == CellType::Markdown) {
-            QTextDocument mdDoc;
-            mdDoc.setMarkdown(c.input);
-            html += QStringLiteral("<div class='cell'>%1</div>").arg(mdDoc.toHtml());
-        } else if (c.type == CellType::Latex) {
-            html += QStringLiteral("<div class='cell'>");
-            if (!c.latexSvgPath.isEmpty() && QFile::exists(c.latexSvgPath)) {
-                html += QStringLiteral("<p><img src=\"file://%1\"/></p>").arg(escapeHtml(c.latexSvgPath));
-            } else {
-                html += QStringLiteral("<pre class='out'>%1</pre>").arg(escapeHtml(c.input.trimmed()));
+    if (nativeAssetDir.isValid()) {
+        for (int i = 0; i < cells.size(); ++i) {
+            const NotebookCell &c = cells.at(i);
+            if (c.type == CellType::Math && !assets.mathGraphics.contains(i) && !isCapturedPlotArtifactOutput(c)) {
+                const QString mode = normalizeOutputViewMode(c.outputViewMode);
+                if (mode == QStringLiteral("math2d")
+                    && !c.outputLatex.trimmed().isEmpty()) {
+                    const QString pngPath = nativeAssetDir.filePath(QStringLiteral("math_%1.png").arg(i));
+                    QSizeF logicalSize;
+                    if (MathFormulaRenderer::renderToPngFile(
+                            c.outputLatex,
+                            pngPath,
+                            kMathExportFontSize,
+                            QColor(QStringLiteral("#232629")),
+                            kMathExportScale,
+                            &logicalSize)) {
+                        assets.mathGraphics.insert(i, {pngPath, logicalSize.width(), logicalSize.height()});
+                    }
+                }
+            } else if (c.type == CellType::Latex
+                       && !assets.latexGraphics.contains(i)
+                       && (c.latexSvgPath.isEmpty() || !QFile::exists(c.latexSvgPath))
+                       && !c.input.trimmed().isEmpty()) {
+                const QString stripped = LatexEngine::stripMathDelimitersForFallback(c.input);
+                if (LatexEngine::isLikelyBareMath(stripped)) {
+                    const QString pngPath = nativeAssetDir.filePath(QStringLiteral("latex_fallback_%1.png").arg(i));
+                    QSizeF logicalSize;
+                    if (MathFormulaRenderer::renderToPngFile(
+                            stripped,
+                            pngPath,
+                            kMathExportFontSize,
+                            QColor(QStringLiteral("#232629")),
+                            kMathExportScale,
+                            &logicalSize)) {
+                        assets.latexGraphics.insert(i, {pngPath, logicalSize.width(), logicalSize.height()});
+                    }
+                }
             }
-            html += QStringLiteral("</div>");
-        } else if (c.type == CellType::Math) {
-            html += QStringLiteral("<div class='cell'>");
-            html += QStringLiteral("<div class='badge'>[%1] Maxima</div>").arg(c.executionCount > 0 ? QString::number(c.executionCount) : QStringLiteral(" "));
-            html += QStringLiteral("<pre class='in'>%1</pre>").arg(escapeHtml(c.input));
-            if (!c.output2D.trimmed().isEmpty()) {
-                html += QStringLiteral("<pre class='out'>%1</pre>").arg(escapeHtml(c.output2D));
-            } else if (!c.outputLinear.trimmed().isEmpty()) {
-                html += QStringLiteral("<pre class='out'>%1</pre>").arg(escapeHtml(c.outputLinear));
-            }
-            if (!c.errorMessage.trimmed().isEmpty()) {
-                html += QStringLiteral("<div class='err'>%1</div>").arg(escapeHtml(c.errorMessage));
-            }
-            if (!c.capturedPlotSvgPath.isEmpty() && QFile::exists(c.capturedPlotSvgPath)) {
-                html += QStringLiteral("<p><img src=\"file://%1\" width=\"500\"/></p>").arg(escapeHtml(c.capturedPlotSvgPath));
-            }
-            html += QStringLiteral("</div>");
-        } else if (c.type == CellType::Plot) {
-            html += QStringLiteral("<div class='cell'>");
-            const QString heading = c.plot.title.trimmed().isEmpty() ? c.plot.expressions : c.plot.title;
-            html += QStringLiteral("<div class='badge'>Gnuplot (%1) — %2</div>")
-                        .arg(escapeHtml(c.plot.mode), escapeHtml(heading));
-            if (!c.plotSvgPath.isEmpty() && QFile::exists(c.plotSvgPath)) {
-                html += QStringLiteral("<p><img src=\"file://%1\" width=\"500\"/></p>").arg(escapeHtml(c.plotSvgPath));
-            } else {
-                html += QStringLiteral("<pre class='in'>%1</pre>")
-                            .arg(escapeHtml(c.plot.mode == QStringLiteral("script") ? c.plot.rawScript : c.plot.expressions));
-            }
-            html += QStringLiteral("</div>");
         }
     }
-    html += QStringLiteral("</body></html>");
 
-    QPrinter printer(QPrinter::HighResolution);
-    printer.setOutputFormat(QPrinter::PdfFormat);
-    printer.setPageSize(QPageSize(QPageSize::A4));
-    printer.setOutputFileName(filePath);
+    const QString html = buildPdfHtml(title, cells, options, assets);
 
+    QPdfWriter pdfWriter(filePath);
+    pdfWriter.setPageSize(QPageSize(QPageSize::A4));
+    pdfWriter.setPageMargins(QMarginsF(14.0, 14.0, 14.0, 14.0), QPageLayout::Millimeter);
+    pdfWriter.setResolution(600);
+    pdfWriter.setTitle(title);
+
+    QPainter painter(&pdfWriter);
+    if (!painter.isActive()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed to initialize PDF writer for %1.").arg(filePath);
+        }
+        return false;
+    }
+
+    const qreal scale = static_cast<qreal>(pdfWriter.resolution()) / 96.0;
+    const QRectF paintRectPx = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution());
+    const QSizeF logicalPageSize(paintRectPx.width() / scale, paintRectPx.height() / scale);
+
+    PdfVectorImageHandler imageHandler;
     QTextDocument doc;
+    doc.documentLayout()->registerHandler(QTextFormat::ImageObject, &imageHandler);
+    doc.setPageSize(logicalPageSize);
     doc.setHtml(html);
-    doc.print(&printer);
+
+    painter.scale(scale, scale);
+    const int pageCount = qMax(1, doc.pageCount());
+    for (int page = 0; page < pageCount; ++page) {
+        if (page > 0) {
+            pdfWriter.newPage();
+        }
+        painter.save();
+        const qreal yOffset = page * logicalPageSize.height();
+        painter.translate(0.0, -yOffset);
+        const QRectF clip(0.0, yOffset, logicalPageSize.width(), logicalPageSize.height());
+        doc.drawContents(&painter, clip);
+        painter.restore();
+    }
+    painter.end();
+    doc.documentLayout()->unregisterHandler(QTextFormat::ImageObject, &imageHandler);
 
     if (!QFile::exists(filePath)) {
         if (errorOut) {
@@ -291,3 +1410,5 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     }
     return true;
 }
+
+#include "NotebookExporter.moc"
