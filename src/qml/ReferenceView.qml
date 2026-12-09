@@ -320,14 +320,16 @@ Item {
 
         // TOPIC DETAIL MODE
         Controls.ScrollView {
+            id: detailScrollView
             visible: root.selectedTopic.length > 0 && root.detailEntry !== null
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            contentWidth: -1
+            Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
             ColumnLayout {
-                width: parent.width
+                width: detailScrollView.availableWidth
                 spacing: Kirigami.Units.mediumSpacing
 
                 // Top navigation & title bar

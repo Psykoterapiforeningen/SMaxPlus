@@ -18,7 +18,7 @@ Controls.ScrollView {
     signal selectCell(int row)
 
     clip: true
-    contentWidth: availableWidth
+    contentWidth: -1
     Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
     readonly property int targetRow: {
@@ -448,11 +448,13 @@ Controls.ScrollView {
             // Plot preview canvas
             Rectangle {
                 Layout.fillWidth: true
+                // Derive height from the outer ScrollView width (not availableWidth / this.width)
+                // so toggling the vertical scrollbar cannot shrink the preview and cause a size-flashing loop.
                 implicitHeight: Math.max(
                     Kirigami.Units.gridUnit * 10,
                     Math.min(
                         Kirigami.Units.gridUnit * 22,
-                        Math.round((width > 0 ? width : 320) * (root.effectivePlotHeight / Math.max(1, root.effectivePlotWidth)))
+                        Math.round((root.width > 0 ? Math.max(1, root.width - Kirigami.Units.smallSpacing * 2) : 320) * (root.effectivePlotHeight / Math.max(1, root.effectivePlotWidth)))
                     )
                 )
                 radius: Kirigami.Units.cornerRadius
