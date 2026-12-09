@@ -1380,8 +1380,8 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     const QRectF paintRectPx = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution());
     const QSizeF logicalPageSize(paintRectPx.width() / scale, paintRectPx.height() / scale);
 
-    QTextDocument doc;
     PdfVectorImageHandler imageHandler;
+    QTextDocument doc;
     doc.documentLayout()->registerHandler(QTextFormat::ImageObject, &imageHandler);
     doc.setPageSize(logicalPageSize);
     doc.setHtml(html);
@@ -1400,6 +1400,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
         painter.restore();
     }
     painter.end();
+    doc.documentLayout()->unregisterHandler(QTextFormat::ImageObject, &imageHandler);
 
     if (!QFile::exists(filePath)) {
         if (errorOut) {
