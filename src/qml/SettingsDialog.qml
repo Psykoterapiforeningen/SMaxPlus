@@ -214,7 +214,7 @@ Kirigami.Dialog {
         }
 
         Controls.CheckBox {
-            Kirigami.FormData.label: i18n("Plot inspector:")
+            Kirigami.FormData.label: i18n("Inspector:")
             text: i18n("Automatically re-render plots when configuration changes")
             checked: AppSettings.plotConfigAutoUpdate
             onToggled: AppSettings.plotConfigAutoUpdate = checked

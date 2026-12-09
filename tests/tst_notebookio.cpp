@@ -5,6 +5,8 @@
 #include "app/WorkspaceManager.h"
 #include "math/MathFormulaRenderer.h"
 
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -537,9 +539,9 @@ private Q_SLOTS:
         settings.resetPanelLayout();
 
         QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("symbols")}));
         QVERIFY(settings.isViewShown(QStringLiteral("palette")));
-        QVERIFY(settings.isViewShown(QStringLiteral("plot")));
+        QVERIFY(settings.isViewShown(QStringLiteral("inspector")));
 
         // Reorder tabs within the same left panel
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
@@ -550,23 +552,23 @@ private Q_SLOTS:
         QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
 
         // Reorder tabs within the right panel while "reference" is hidden
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 1);
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("symbols"), QStringLiteral("plot")}));
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 0);
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("right"), 1);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("symbols"), QStringLiteral("inspector")}));
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("right"), 0);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("symbols")}));
 
-        // Move "plot" tab from right panel to left panel at visible index 1 (between palette and outline)
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("left"));
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("plot"), QStringLiteral("outline")}));
-        QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("plot")));
-        QCOMPARE(settings.activeLeftView(), QStringLiteral("plot"));
+        // Move "inspector" tab from right panel to left panel at visible index 1 (between palette and outline)
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("left"), 1);
+        QCOMPARE(settings.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+        QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("inspector")));
+        QCOMPARE(settings.activeLeftView(), QStringLiteral("inspector"));
 
         // Reorder a 3-tab panel: move first to last and last to middle
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 2);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("outline"), QStringLiteral("palette")}));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("palette")}));
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("palette"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("palette"), QStringLiteral("outline")}));
 
         // Toggle "symbols" off -> right panel becomes empty and auto-hides
         settings.toggleView(QStringLiteral("symbols"));
@@ -579,7 +581,26 @@ private Q_SLOTS:
         QVERIFY(settings.rightPanelVisible());
 
         settings.resetPanelLayout();
-        QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("right"));
+        QCOMPARE(settings.panelForView(QStringLiteral("inspector")), QStringLiteral("right"));
+
+        // Legacy "plot" dock view ID migrates cleanly to "inspector" on load
+        {
+            auto cfg = KSharedConfig::openConfig();
+            KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+            layout.writeEntry(QStringLiteral("LeftPanelViews"),
+                              QStringList{QStringLiteral("palette"), QStringLiteral("plot"), QStringLiteral("outline")});
+            layout.writeEntry(QStringLiteral("RightPanelViews"),
+                              QStringList{QStringLiteral("symbols"), QStringLiteral("reference")});
+            layout.writeEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("plot"));
+            cfg->sync();
+
+            AppSettings migrated;
+            QCOMPARE(migrated.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
+            QCOMPARE(migrated.visibleLeftPanelViews(),
+                     QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+            QCOMPARE(migrated.activeLeftView(), QStringLiteral("inspector"));
+            migrated.resetPanelLayout();
+        }
 
         // Reference panel is hidden by default until explicitly opened
         QCOMPARE(settings.panelForView(QStringLiteral("reference")), QStringLiteral("right"));

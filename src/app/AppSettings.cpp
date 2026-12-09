@@ -28,7 +28,7 @@ QStringList AppSettings::allKnownViews()
     return {
         QStringLiteral("palette"),
         QStringLiteral("outline"),
-        QStringLiteral("plot"),
+        QStringLiteral("inspector"),
         QStringLiteral("symbols"),
         QStringLiteral("reference"),
     };
@@ -173,17 +173,26 @@ void AppSettings::load()
     m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
 
     const KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
-    m_leftPanelViews = layout.readEntry(QStringLiteral("LeftPanelViews"),
-                                        QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
-    m_rightPanelViews = layout.readEntry(QStringLiteral("RightPanelViews"),
-                                         QStringList{QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")});
-    m_hiddenViews = layout.readEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")});
+    auto migrateViewId = [](const QString &id) -> QString {
+        return id == QStringLiteral("plot") ? QStringLiteral("inspector") : id;
+    };
+    auto migrateViewList = [&](QStringList list) -> QStringList {
+        for (QString &v : list) {
+            v = migrateViewId(v);
+        }
+        return list;
+    };
+    m_leftPanelViews = migrateViewList(layout.readEntry(QStringLiteral("LeftPanelViews"),
+                                                        QStringList{QStringLiteral("palette"), QStringLiteral("outline")}));
+    m_rightPanelViews = migrateViewList(layout.readEntry(QStringLiteral("RightPanelViews"),
+                                                         QStringList{QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")}));
+    m_hiddenViews = migrateViewList(layout.readEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")}));
     m_leftPanelVisible = layout.readEntry(QStringLiteral("LeftPanelVisible"), true);
     m_rightPanelVisible = layout.readEntry(QStringLiteral("RightPanelVisible"), true);
     m_leftPanelWidth = layout.readEntry(QStringLiteral("LeftPanelWidth"), 270);
     m_rightPanelWidth = layout.readEntry(QStringLiteral("RightPanelWidth"), 360);
-    m_activeLeftView = layout.readEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("palette"));
-    m_activeRightView = layout.readEntry(QStringLiteral("ActiveRightView"), QStringLiteral("plot"));
+    m_activeLeftView = migrateViewId(layout.readEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("palette")));
+    m_activeRightView = migrateViewId(layout.readEntry(QStringLiteral("ActiveRightView"), QStringLiteral("inspector")));
 
     ensureValidLayout();
 }
@@ -783,14 +792,14 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
 void AppSettings::resetPanelLayout()
 {
     m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
-    m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};
+    m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     m_hiddenViews = {QStringLiteral("reference")};
     m_leftPanelVisible = true;
     m_rightPanelVisible = true;
     m_leftPanelWidth = 270;
     m_rightPanelWidth = 360;
     m_activeLeftView = QStringLiteral("palette");
-    m_activeRightView = QStringLiteral("plot");
+    m_activeRightView = QStringLiteral("inspector");
     ensureValidLayout();
     save();
     Q_EMIT panelLayoutChanged();

@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
     Connections {
         target: Workspace
         function onInspectorRequested() {
-            AppSettings.showAndFocusView("plot")
+            AppSettings.showAndFocusView("inspector")
         }
         function onReferenceRequested() {
             AppSettings.showAndFocusView("reference")
@@ -416,11 +416,11 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("outline")
                         }
                         Controls.Action {
-                            text: i18n("Plot &Workbench")
-                            icon.name: "office-chart-line"
+                            text: i18n("&Inspector")
+                            icon.name: "document-properties"
                             checkable: true
-                            checked: root.isViewCurrentlyShown("plot")
-                            onTriggered: AppSettings.toggleView("plot")
+                            checked: root.isViewCurrentlyShown("inspector")
+                            onTriggered: AppSettings.toggleView("inspector")
                         }
                         Controls.Action {
                             text: i18n("Variables & &Symbols")
@@ -460,12 +460,12 @@ Kirigami.ApplicationWindow {
                             }
                             Controls.MenuSeparator {}
                             Controls.Action {
-                                text: i18n("Plot Workbench → Left Panel")
-                                onTriggered: AppSettings.moveViewToPanel("plot", "left")
+                                text: i18n("Inspector → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("inspector", "left")
                             }
                             Controls.Action {
-                                text: i18n("Plot Workbench → Right Panel")
-                                onTriggered: AppSettings.moveViewToPanel("plot", "right")
+                                text: i18n("Inspector → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("inspector", "right")
                             }
                             Controls.MenuSeparator {}
                             Controls.Action {
@@ -848,7 +848,7 @@ Kirigami.ApplicationWindow {
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
                 onRequestOpenSettings: settingsDialog.open()
                 onRequestOpenNotebookConfig: notebookConfigDialog.open()
-                onRequestToggleInspector: AppSettings.toggleView("plot")
+                onRequestToggleInspector: AppSettings.toggleView("inspector")
             }
 
             // Right Dock Panel (identical dockable/resizable/hideable panel to Left)

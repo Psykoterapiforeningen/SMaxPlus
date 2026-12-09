@@ -79,6 +79,7 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text);
     Q_INVOKABLE bool copyCellOutput(int row);
     Q_INVOKABLE void clearNotification();
+    Q_INVOKABLE void openCellInInspector(const QString &cellId);
     Q_INVOKABLE void openPlotInInspector(const QString &cellId);
     Q_INVOKABLE void openReference(const QString &query = QString(), bool exact = true);
 

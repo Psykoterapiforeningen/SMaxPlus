@@ -50,6 +50,7 @@ Kirigami.ScrollablePage {
             newId = document.addLatexCell(insertRow)
         } else if (cellType === "image") {
             newId = document.addImageCell(insertRow)
+            Workspace.setInspectorCellId(newId)
         }
         if (newId.length === 0) return ""
 
@@ -498,7 +499,10 @@ Kirigami.ScrollablePage {
                     boundPlotScript: cellWrapper.boundPlotScript
                     stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellRow === cellWrapper.index
-                    onActivated: page.activeCellRow = cellWrapper.index
+                    onActivated: {
+                        page.activeCellRow = cellWrapper.index
+                        Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
                     onJumpToCell: (targetId) => {
                         if (!page.document) return
@@ -549,6 +553,7 @@ Kirigami.ScrollablePage {
                 ImageCellCard {
                     document: page.document
                     cellRow: cellWrapper.index
+                    cellId: cellWrapper.cellId
                     imageEmbedded: cellWrapper.imageEmbedded
                     imageMimeType: cellWrapper.imageMimeType
                     imageFilePath: cellWrapper.imageFilePath
@@ -566,7 +571,10 @@ Kirigami.ScrollablePage {
                     cellSummary: cellWrapper.cellSummary
                     stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellRow === cellWrapper.index
-                    onActivated: page.activeCellRow = cellWrapper.index
+                    onActivated: {
+                        page.activeCellRow = cellWrapper.index
+                        Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
                 }
             }
         }

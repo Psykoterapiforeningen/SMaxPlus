@@ -30,7 +30,7 @@ Rectangle {
     function viewTitle(id) {
         if (id === "palette") return i18n("Palette")
         if (id === "outline") return i18n("Outline")
-        if (id === "plot") return i18n("Plot")
+        if (id === "inspector") return i18n("Inspector")
         if (id === "symbols") return i18n("Symbols")
         if (id === "reference") return i18n("Reference")
         return id
@@ -39,7 +39,7 @@ Rectangle {
     function viewIcon(id) {
         if (id === "palette") return "accessories-calculator"
         if (id === "outline") return "view-list-tree"
-        if (id === "plot") return "office-chart-line"
+        if (id === "inspector") return "document-properties"
         if (id === "symbols") return "code-variable"
         if (id === "reference") return "help-contents"
         return "view-list-details"
@@ -275,7 +275,7 @@ Rectangle {
             sourceComponent: {
                 if (panel.activeViewId === "palette") return paletteComp
                 if (panel.activeViewId === "outline") return outlineComp
-                if (panel.activeViewId === "plot") return plotComp
+                if (panel.activeViewId === "inspector") return inspectorComp
                 if (panel.activeViewId === "symbols") return symbolsComp
                 if (panel.activeViewId === "reference") return referenceComp
                 return null
@@ -469,8 +469,8 @@ Rectangle {
     }
 
     Component {
-        id: plotComp
-        PlotWorkbenchView {
+        id: inspectorComp
+        InspectorView {
             document: panel.document
             cellId: panel.inspectorCellId
             onRequestExportPlot: (r, fmt) => panel.requestExportPlot(r, fmt)

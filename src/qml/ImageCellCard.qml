@@ -10,6 +10,7 @@ Kirigami.AbstractCard {
 
     required property NotebookDocument document
     required property int cellRow
+    required property string cellId
     required property bool imageEmbedded
     required property string imageMimeType
     required property string imageFilePath
@@ -28,7 +29,6 @@ Kirigami.AbstractCard {
     required property real stableCardWidth
     property bool isActive: false
 
-    property bool showSettings: false
     property bool pendingLinkMode: false
 
     signal activated()
@@ -161,16 +161,15 @@ Kirigami.AbstractCard {
             Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
-                visible: !card.cellCollapsed && card.imageHasContent
-                icon.name: "configure"
-                checkable: true
-                checked: card.showSettings
-                display: Controls.AbstractButton.IconOnly
+                visible: !card.cellCollapsed
+                icon.name: "view-right-new"
+                text: i18n("Inspector")
+                display: Controls.AbstractButton.TextBesideIcon
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Image display & storage settings")
+                Controls.ToolTip.text: i18n("Open in Inspector")
                 onClicked: {
                     card.activated()
-                    card.showSettings = !card.showSettings
+                    Workspace.openCellInInspector(card.cellId)
                 }
             }
 
@@ -225,183 +224,6 @@ Kirigami.AbstractCard {
                 icon.name: "edit-delete"
                 display: Controls.AbstractButton.IconOnly
                 onClicked: card.document.removeCell(card.cellRow)
-            }
-        }
-
-        // Collapsible display & storage settings bar
-        Rectangle {
-            Layout.fillWidth: true
-            visible: !card.cellCollapsed && card.showSettings && card.imageHasContent
-            implicitHeight: settingsCol.implicitHeight + Kirigami.Units.mediumSpacing * 2
-            radius: Kirigami.Units.cornerRadius
-            color: Kirigami.Theme.alternateBackgroundColor
-            border.width: 1
-            border.color: Kirigami.Theme.disabledTextColor
-
-            ColumnLayout {
-                id: settingsCol
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.mediumSpacing
-                spacing: Kirigami.Units.smallSpacing
-
-                // Caption
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Controls.Label {
-                        text: i18n("Caption:")
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
-                    }
-
-                    Controls.TextField {
-                        id: captionField
-                        Layout.fillWidth: true
-                        placeholderText: i18n("Optional caption shown below the image and in exports")
-                        text: card.imageCaption
-                        onTextEdited: {
-                            if (card.document) {
-                                card.document.setImageCaption(card.cellRow, text)
-                            }
-                        }
-                        Connections {
-                            target: card
-                            function onImageCaptionChanged() {
-                                if (captionField.text !== card.imageCaption) {
-                                    captionField.text = card.imageCaption
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Width & Alignment
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.mediumSpacing
-
-                    Controls.Label {
-                        text: i18n("Width:")
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
-                    }
-
-                    Controls.CheckBox {
-                        id: autoWidthCheck
-                        text: i18n("Auto")
-                        checked: card.imageWidthPercent === 0
-                        onToggled: {
-                            if (card.document) {
-                                card.document.setImageWidthPercent(card.cellRow, checked ? 0 : 75)
-                            }
-                        }
-                    }
-
-                    Controls.Slider {
-                        Layout.fillWidth: true
-                        enabled: card.imageWidthPercent > 0
-                        from: 10
-                        to: 100
-                        stepSize: 5
-                        value: card.imageWidthPercent > 0 ? card.imageWidthPercent : 100
-                        onMoved: {
-                            if (card.document) {
-                                card.document.setImageWidthPercent(card.cellRow, Math.round(value))
-                            }
-                        }
-                    }
-
-                    Controls.SpinBox {
-                        enabled: card.imageWidthPercent > 0
-                        from: 10
-                        to: 100
-                        stepSize: 5
-                        value: card.imageWidthPercent > 0 ? card.imageWidthPercent : 100
-                        textFromValue: function(val) { return val + "%" }
-                        valueFromText: function(txt) { return parseInt(txt) || 100 }
-                        onValueModified: {
-                            if (card.document) {
-                                card.document.setImageWidthPercent(card.cellRow, value)
-                            }
-                        }
-                    }
-
-                    Controls.Label {
-                        text: i18n("Align:")
-                    }
-
-                    RowLayout {
-                        spacing: 2
-                        Controls.ToolButton {
-                            icon.name: "format-justify-left"
-                            checkable: true
-                            checked: card.imageAlignment === "left"
-                            display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
-                            Controls.ToolTip.text: i18n("Align left")
-                            onClicked: if (card.document) card.document.setImageAlignment(card.cellRow, "left")
-                        }
-                        Controls.ToolButton {
-                            icon.name: "format-justify-center"
-                            checkable: true
-                            checked: card.imageAlignment !== "left" && card.imageAlignment !== "right"
-                            display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
-                            Controls.ToolTip.text: i18n("Align center")
-                            onClicked: if (card.document) card.document.setImageAlignment(card.cellRow, "center")
-                        }
-                        Controls.ToolButton {
-                            icon.name: "format-justify-right"
-                            checkable: true
-                            checked: card.imageAlignment === "right"
-                            display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
-                            Controls.ToolTip.text: i18n("Align right")
-                            onClicked: if (card.document) card.document.setImageAlignment(card.cellRow, "right")
-                        }
-                    }
-                }
-
-                // Storage mode (Embedded <-> Linked)
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Controls.Label {
-                        text: i18n("Storage:")
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
-                    }
-
-                    Controls.Label {
-                        Layout.fillWidth: true
-                        elide: Text.ElideMiddle
-                        font: Kirigami.Theme.smallFont
-                        color: Kirigami.Theme.disabledTextColor
-                        text: card.imageEmbedded
-                              ? i18n("Embedded in notebook (%1)", card.formatByteSize(card.imageByteSize))
-                              : i18n("Linked file: %1", card.imageFilePath)
-                    }
-
-                    Controls.Button {
-                        visible: !card.imageEmbedded
-                        text: i18n("Reload")
-                        icon.name: "view-refresh"
-                        onClicked: if (card.document) card.document.refreshImageCell(card.cellRow)
-                    }
-
-                    Controls.Button {
-                        visible: !card.imageEmbedded
-                        text: i18n("Embed in Notebook")
-                        icon.name: "document-import"
-                        onClicked: if (card.document) card.document.convertImageToEmbedded(card.cellRow)
-                    }
-
-                    Controls.Button {
-                        visible: card.imageEmbedded
-                        text: i18n("Link to File…")
-                        icon.name: "insert-link"
-                        onClicked: linkSaveDialog.open()
-                    }
-                }
             }
         }
 
@@ -481,7 +303,7 @@ Kirigami.AbstractCard {
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !card.imageHasContent
-                    implicitHeight: placeholderCol.implicitHeight + Kirigami.Units.largeSpacing * 2
+                    implicitHeight: (placeholderCol.implicitHeight + Kirigami.Units.largeSpacing * 2) * 2
                     radius: Kirigami.Units.cornerRadius
                     color: dropArea.containsDrag
                            ? Qt.rgba(Kirigami.Theme.highlightColor.r,

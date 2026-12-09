@@ -111,10 +111,15 @@ void WorkspaceManager::clearNotification()
     Q_EMIT notificationChanged();
 }
 
-void WorkspaceManager::openPlotInInspector(const QString &cellId)
+void WorkspaceManager::openCellInInspector(const QString &cellId)
 {
     setInspectorCellId(cellId);
     Q_EMIT inspectorRequested();
+}
+
+void WorkspaceManager::openPlotInInspector(const QString &cellId)
+{
+    openCellInInspector(cellId);
 }
 
 void WorkspaceManager::openReference(const QString &query, bool exact)
@@ -178,9 +183,9 @@ void WorkspaceManager::createWelcomeNotebook()
     plotIntro.type = CellType::Markdown;
     plotIntro.editing = false;
     plotIntro.input = QStringLiteral(
-        "### Plotting & Plot Inspector\n"
+        "### Plotting & Inspector\n"
         "Run `plot2d(...)` or `plot3d(...)` in a Math cell to render an inline plot, then click **Extract to Plot Cell** to turn it into a linked Gnuplot cell. "
-        "Select any Plot cell to configure ranges, styles, and **Copy / Export SVG or PNG** in the **Plot** inspector.");
+        "Select any Plot or Image cell to configure its options in the **Inspector** panel.");
     cells.append(plotIntro);
 
     NotebookCell inlinePlotCell;

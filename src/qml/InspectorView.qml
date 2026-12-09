@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -13,6 +14,7 @@ Controls.ScrollView {
     property bool configExpanded: true
     property bool scriptExpanded: false
     property string lastSyncedCellId: ""
+    property bool pendingImageLinkMode: false
 
     signal requestExportPlot(int row, string format)
     signal selectCell(int row)
@@ -26,13 +28,19 @@ Controls.ScrollView {
         if (!document) return -1
         if (cellId.length > 0) {
             const idx = document.cells.count > 0 ? Workspace.inspectorCellRow : -1
-            if (idx >= 0) return idx
+            if (idx >= 0) {
+                const selected = document.cells.getCellMap(idx)
+                if (selected.cellType === 1 || selected.cellType === 4
+                        || (selected.cellType === 0 && selected.capturedPlotScript && selected.capturedPlotScript.length > 0)) {
+                    return idx
+                }
+            }
         }
         const n = document.cells.count
         let fallbackMathRow = -1
         for (let i = 0; i < n; ++i) {
             const m = document.cells.getCellMap(i)
-            if (m.cellType === 1) {
+            if (m.cellType === 1 || m.cellType === 4) {
                 return i
             }
             if (m.capturedPlotScript && m.capturedPlotScript.length > 0) {
@@ -54,8 +62,10 @@ Controls.ScrollView {
     }
 
     readonly property bool isPlotCell: targetCell !== null && targetCell.cellType === 1
+    readonly property bool isImageCell: targetCell !== null && targetCell.cellType === 4
     readonly property bool isCapturedMaximaPlot: targetCell !== null && targetCell.cellType === 0
                                                  && Boolean(targetCell.capturedPlotScript && targetCell.capturedPlotScript.length > 0)
+    readonly property bool isPlotInspectable: isPlotCell || isCapturedMaximaPlot
     readonly property bool isBoundToMaxima: isPlotCell && Boolean(targetCell.boundMathCellId && targetCell.boundMathCellId.length > 0)
     readonly property bool isRawScriptMode: isPlotCell && !isBoundToMaxima && targetCell.plotMode === "script"
     readonly property bool is3DPlot: targetCell !== null && targetCell.plotMode === "plot3d"
@@ -115,6 +125,32 @@ Controls.ScrollView {
         return Number(Number(val).toFixed(4)).toString()
     }
 
+    function formatByteSize(bytes) {
+        if (bytes < 1024) return i18n("%1 B", Math.round(bytes))
+        if (bytes < 1024 * 1024) return i18n("%1 KB", (bytes / 1024).toFixed(1))
+        return i18n("%1 MB", (bytes / (1024 * 1024)).toFixed(1))
+    }
+
+    function imageDefaultSuffix() {
+        const mime = root.targetCell ? (root.targetCell.imageMimeType || "") : ""
+        if (mime === "image/jpeg") return "jpg"
+        if (mime === "image/svg+xml") return "svg"
+        if (mime === "image/webp") return "webp"
+        if (mime === "image/gif") return "gif"
+        if (mime === "image/bmp") return "bmp"
+        return "png"
+    }
+
+    function imageFormatLabel(mime) {
+        if (mime === "image/jpeg") return "JPEG"
+        if (mime === "image/svg+xml") return "SVG"
+        if (mime === "image/webp") return "WebP"
+        if (mime === "image/gif") return "GIF"
+        if (mime === "image/bmp") return "BMP"
+        if (mime === "image/png") return "PNG"
+        return mime || ""
+    }
+
     function syncFieldsFromModel(forceAll) {
         const c = root.targetCell
         if (!c) {
@@ -123,6 +159,13 @@ Controls.ScrollView {
         }
         const cellChanged = forceAll || (lastSyncedCellId !== c.cellId)
         lastSyncedCellId = c.cellId
+
+        if (c.cellType === 4) {
+            if (cellChanged || !imageCaptionField.activeFocus) {
+                imageCaptionField.text = c.imageCaption || ""
+            }
+            return
+        }
 
         if (cellChanged || !titleField.activeFocus) titleField.text = c.plotTitle || ""
         if (cellChanged || !xLabelField.activeFocus) xLabelField.text = c.plotXLabel || ""
@@ -230,6 +273,59 @@ Controls.ScrollView {
         function onCountChanged() { root.refreshTick++ }
     }
 
+    FileDialog {
+        id: openImageDialog
+        title: root.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [
+            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
+            i18n("PNG (*.png)"),
+            i18n("JPEG (*.jpg *.jpeg)"),
+            i18n("SVG (*.svg)"),
+            i18n("WebP (*.webp)"),
+            i18n("GIF (*.gif)"),
+            i18n("BMP (*.bmp)"),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                root.document.setImageFromUrl(root.targetRow, selectedFile, !root.pendingImageLinkMode)
+            }
+        }
+    }
+
+    FileDialog {
+        id: linkImageSaveDialog
+        title: i18n("Save and Link Image")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: root.imageDefaultSuffix()
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                root.document.convertImageToLinkedUrl(root.targetRow, selectedFile)
+            }
+        }
+    }
+
+    FileDialog {
+        id: exportImageDialog
+        title: i18n("Save Image As")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: root.imageDefaultSuffix()
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (root.targetRow >= 0 && root.isImageCell) {
+                Workspace.exportCellImageUrl(root.targetRow, selectedFile)
+            }
+        }
+    }
+
     ColumnLayout {
         width: root.availableWidth
         spacing: Kirigami.Units.mediumSpacing
@@ -238,9 +334,9 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.gridUnit * 3
             visible: root.targetCell === null
-            icon.name: "office-chart-line"
-            text: i18n("No Plot Selected")
-            explanation: i18n("Add a Gnuplot cell or run plot2d/plot3d in a Math cell to inspect and configure it here.")
+            icon.name: "document-properties"
+            text: i18n("No Cell Selected")
+            explanation: i18n("Select a Gnuplot cell, an Image cell, or run plot2d/plot3d in a Math cell to inspect and configure it here.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Gnuplot Cell")
                 icon.name: "list-add"
@@ -253,10 +349,350 @@ Controls.ScrollView {
             }
         }
 
+        // Image Cell Inspector
         ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.targetCell !== null
+            visible: root.isImageCell
+            spacing: Kirigami.Units.smallSpacing
+
+            // Header bar
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 4
+                    elide: Text.ElideRight
+                    text: {
+                        if (!root.targetCell) return ""
+                        const cap = (root.targetCell.imageCaption || "").trim()
+                        return cap.length > 0 ? cap : i18n("Image Cell")
+                    }
+                }
+                Controls.ToolButton {
+                    visible: root.targetCell !== null && Boolean(root.targetCell.imageHasContent) && !Boolean(root.targetCell.imageEmbedded)
+                    icon.name: "view-refresh"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Reload linked image from disk")
+                    onClicked: if (root.document && root.targetRow >= 0) root.document.refreshImageCell(root.targetRow)
+                }
+            }
+
+            // Empty image cell actions
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: root.targetCell !== null && !Boolean(root.targetCell.imageHasContent)
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("This image cell is empty. Choose a file, link an external image, or paste from the clipboard.")
+                }
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "document-open"
+                    text: i18n("Choose Image…")
+                    onClicked: {
+                        root.pendingImageLinkMode = false
+                        openImageDialog.open()
+                    }
+                }
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "insert-link"
+                    text: i18n("Link File…")
+                    onClicked: {
+                        root.pendingImageLinkMode = true
+                        openImageDialog.open()
+                    }
+                }
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "edit-paste"
+                    text: i18n("Paste from Clipboard")
+                    onClicked: if (root.document && root.targetRow >= 0) root.document.pasteImageFromClipboard(root.targetRow)
+                }
+            }
+
+            // Populated image cell actions & options
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: root.targetCell !== null && Boolean(root.targetCell.imageHasContent)
+                spacing: Kirigami.Units.smallSpacing
+
+                // Copy & Save row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        icon.name: "edit-copy"
+                        text: i18n("Copy Image")
+                        enabled: root.targetCell !== null && Boolean(root.targetCell.imagePreviewPath && root.targetCell.imagePreviewPath.length > 0)
+                        onClicked: Workspace.copyCellImage(root.targetRow)
+                    }
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        icon.name: "document-save"
+                        text: i18n("Save Image…")
+                        enabled: root.targetCell !== null && Boolean(root.targetCell.imagePreviewPath && root.targetCell.imagePreviewPath.length > 0)
+                        onClicked: exportImageDialog.open()
+                    }
+                }
+
+                // Replace & Paste row
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        icon.name: "document-open"
+                        text: i18n("Replace…")
+                        onClicked: {
+                            root.pendingImageLinkMode = root.targetCell ? !Boolean(root.targetCell.imageEmbedded) : false
+                            openImageDialog.open()
+                        }
+                    }
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        icon.name: "edit-paste"
+                        text: i18n("Paste")
+                        onClicked: if (root.document && root.targetRow >= 0) root.document.pasteImageFromClipboard(root.targetRow)
+                    }
+                }
+
+                // Image metadata summary
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: imageMetaLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.Theme.alternateBackgroundColor
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.disabledTextColor.r, Kirigami.Theme.disabledTextColor.g, Kirigami.Theme.disabledTextColor.b, 0.35)
+
+                    Controls.Label {
+                        id: imageMetaLabel
+                        anchors.fill: parent
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.disabledTextColor
+                        wrapMode: Text.WordWrap
+                        text: {
+                            if (!root.targetCell) return ""
+                            const parts = []
+                            const fmt = root.imageFormatLabel(root.targetCell.imageMimeType || "")
+                            if (fmt.length > 0) parts.push(fmt)
+                            const w = Number(root.targetCell.imageNaturalWidth || 0)
+                            const h = Number(root.targetCell.imageNaturalHeight || 0)
+                            if (w > 0 && h > 0) parts.push(i18n("%1 × %2 px", w, h))
+                            const sz = Number(root.targetCell.imageByteSize || 0)
+                            if (sz > 0) parts.push(root.formatByteSize(sz))
+                            return parts.join(" · ")
+                        }
+                    }
+                }
+
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                }
+
+                // Display section
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 5
+                    text: i18n("Display")
+                }
+
+                Controls.Label {
+                    text: i18n("Caption:")
+                    font: Kirigami.Theme.smallFont
+                }
+
+                Controls.TextField {
+                    id: imageCaptionField
+                    Layout.fillWidth: true
+                    placeholderText: i18n("Optional caption shown below the image and in exports")
+                    onTextEdited: {
+                        if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                            root.document.setImageCaption(root.targetRow, text)
+                        }
+                    }
+                    Keys.onPressed: (event) => root.handleUndoRedoKey(event)
+                }
+
+                // Width controls
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Label {
+                        text: i18n("Width:")
+                        font: Kirigami.Theme.smallFont
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Controls.CheckBox {
+                        text: i18n("Auto")
+                        checked: root.targetCell ? (Number(root.targetCell.imageWidthPercent || 0) === 0) : true
+                        onToggled: {
+                            if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                                root.document.setImageWidthPercent(root.targetRow, checked ? 0 : 75)
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Slider {
+                        Layout.fillWidth: true
+                        enabled: root.targetCell !== null && Number(root.targetCell.imageWidthPercent || 0) > 0
+                        from: 10
+                        to: 100
+                        stepSize: 5
+                        value: (root.targetCell && Number(root.targetCell.imageWidthPercent || 0) > 0)
+                               ? Number(root.targetCell.imageWidthPercent)
+                               : 100
+                        onMoved: {
+                            if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                                root.document.setImageWidthPercent(root.targetRow, Math.round(value))
+                            }
+                        }
+                    }
+
+                    Controls.SpinBox {
+                        enabled: root.targetCell !== null && Number(root.targetCell.imageWidthPercent || 0) > 0
+                        from: 10
+                        to: 100
+                        stepSize: 5
+                        value: (root.targetCell && Number(root.targetCell.imageWidthPercent || 0) > 0)
+                               ? Number(root.targetCell.imageWidthPercent)
+                               : 100
+                        textFromValue: function(val) { return val + "%" }
+                        valueFromText: function(txt) { return parseInt(txt) || 100 }
+                        onValueModified: {
+                            if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                                root.document.setImageWidthPercent(root.targetRow, value)
+                            }
+                        }
+                    }
+                }
+
+                // Alignment controls
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Label {
+                        text: i18n("Alignment:")
+                        font: Kirigami.Theme.smallFont
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    RowLayout {
+                        spacing: 2
+                        Controls.ToolButton {
+                            icon.name: "format-justify-left"
+                            checkable: true
+                            checked: root.targetCell !== null && root.targetCell.imageAlignment === "left"
+                            display: Controls.AbstractButton.IconOnly
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Align left")
+                            onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "left")
+                        }
+                        Controls.ToolButton {
+                            icon.name: "format-justify-center"
+                            checkable: true
+                            checked: root.targetCell !== null && root.targetCell.imageAlignment !== "left" && root.targetCell.imageAlignment !== "right"
+                            display: Controls.AbstractButton.IconOnly
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Align center")
+                            onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "center")
+                        }
+                        Controls.ToolButton {
+                            icon.name: "format-justify-right"
+                            checkable: true
+                            checked: root.targetCell !== null && root.targetCell.imageAlignment === "right"
+                            display: Controls.AbstractButton.IconOnly
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Align right")
+                            onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "right")
+                        }
+                    }
+                }
+
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                }
+
+                // Storage section
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 5
+                    text: i18n("Storage")
+                }
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WrapAnywhere
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                    text: {
+                        if (!root.targetCell) return ""
+                        return Boolean(root.targetCell.imageEmbedded)
+                               ? i18n("Embedded in notebook (%1)", root.formatByteSize(Number(root.targetCell.imageByteSize || 0)))
+                               : i18n("Linked file: %1", root.targetCell.imageFilePath || "")
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: root.targetCell !== null && !Boolean(root.targetCell.imageEmbedded)
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        text: i18n("Reload")
+                        icon.name: "view-refresh"
+                        onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.refreshImageCell(root.targetRow)
+                    }
+                    Controls.Button {
+                        Layout.fillWidth: true
+                        text: i18n("Embed")
+                        icon.name: "document-import"
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Embed image inside the notebook file")
+                        onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.convertImageToEmbedded(root.targetRow)
+                    }
+                }
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    visible: root.targetCell !== null && Boolean(root.targetCell.imageEmbedded)
+                    text: i18n("Link to File…")
+                    icon.name: "insert-link"
+                    onClicked: linkImageSaveDialog.open()
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            visible: root.isPlotInspectable
             spacing: Kirigami.Units.smallSpacing
 
             // Header bar

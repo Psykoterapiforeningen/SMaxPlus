@@ -137,7 +137,7 @@ set(SMAX_QML_FILES
     src/qml/DockPanel.qml
     src/qml/PaletteView.qml
     src/qml/OutlineView.qml
-    src/qml/PlotWorkbenchView.qml
+    src/qml/InspectorView.qml
     src/qml/SymbolsView.qml
     src/qml/ReferenceView.qml
     src/qml/GuidePage.qml
