@@ -186,14 +186,21 @@ Controls.ScrollView {
         }
     }
 
-    function commitNumericField(fieldName, textVal, currentVal) {
+    property bool rangeAcceptedHandled: false
+
+    function commitNumericField(fieldName, textVal, currentVal, fieldItem) {
         const parsed = parseFloat(textVal)
-        if (!isNaN(parsed) && Math.abs(parsed - Number(currentVal)) > 1e-9) {
-            root.document.cells.updatePlotField(root.targetRow, fieldName, parsed)
+        if (!isNaN(parsed)) {
+            if (Math.abs(parsed - Number(currentVal)) > 1e-9) {
+                root.document.cells.updatePlotField(root.targetRow, fieldName, parsed)
+            }
+        } else if (fieldItem) {
+            fieldItem.text = formatRangeNumber(currentVal)
         }
     }
 
     function applyAndRender() {
+        autoRenderTimer.stop()
         if (!root.document || root.targetRow < 0 || !root.targetCell) return
         const c = root.targetCell
 
@@ -205,16 +212,16 @@ Controls.ScrollView {
                 commitFieldIfChanged("zLabel", zLabelField.text, c.plotZLabel || "")
             }
             if (root.isParametricOrPolar) {
-                commitNumericField("tMin", tMinField.text, c.plotTMin)
-                commitNumericField("tMax", tMaxField.text, c.plotTMax)
+                commitNumericField("tMin", tMinField.text, c.plotTMin, tMinField)
+                commitNumericField("tMax", tMaxField.text, c.plotTMax, tMaxField)
             }
             if (!root.isParametricOrPolar || !c.plotAutoY) {
-                commitNumericField("xMin", xMinField.text, c.plotXMin)
-                commitNumericField("xMax", xMaxField.text, c.plotXMax)
+                commitNumericField("xMin", xMinField.text, c.plotXMin, xMinField)
+                commitNumericField("xMax", xMaxField.text, c.plotXMax, xMaxField)
             }
             if (!c.plotAutoY) {
-                commitNumericField("yMin", yMinField.text, c.plotYMin)
-                commitNumericField("yMax", yMaxField.text, c.plotYMax)
+                commitNumericField("yMin", yMinField.text, c.plotYMin, yMinField)
+                commitNumericField("yMax", yMaxField.text, c.plotYMax, yMaxField)
             }
             if (root.isPlotCell && !root.isBoundToMaxima) {
                 commitFieldIfChanged("samples", samplesSpin.value, c.plotSamples)
@@ -1276,11 +1283,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("tMin", text, root.targetCell.plotTMin)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("tMin", text, root.targetCell.plotTMin, tMinField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
@@ -1288,11 +1305,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("tMax", text, root.targetCell.plotTMax)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("tMax", text, root.targetCell.plotTMax, tMaxField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                     }
 
@@ -1312,11 +1339,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("xMin", text, root.targetCell.plotXMin)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("xMin", text, root.targetCell.plotXMin, xMinField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
@@ -1324,11 +1361,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("xMax", text, root.targetCell.plotXMax)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("xMax", text, root.targetCell.plotXMax, xMaxField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                     }
 
@@ -1359,11 +1406,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("yMin", text, root.targetCell.plotYMin)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("yMin", text, root.targetCell.plotYMin, yMinField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                         Controls.Label { text: "…" }
                         Controls.TextField {
@@ -1371,11 +1428,21 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("yMax", text, root.targetCell.plotYMax)
-                                root.triggerAutoRenderNow()
+                            onEditingFinished: {
+                                if (root.rangeAcceptedHandled) {
+                                    root.rangeAcceptedHandled = false
+                                    return
+                                }
+                                if (root.targetCell) {
+                                    root.commitNumericField("yMax", text, root.targetCell.plotYMax, yMaxField)
+                                    root.triggerAutoRenderNow()
+                                }
                             }
-                            onAccepted: root.applyAndRender()
+                            onAccepted: {
+                                root.rangeAcceptedHandled = true
+                                root.applyAndRender()
+                            }
+                            Keys.onPressed: (event) => root.handleUndoRedoKey(event)
                         }
                     }
 

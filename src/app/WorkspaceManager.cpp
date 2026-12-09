@@ -432,7 +432,7 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
     QVector<NotebookCell> cellsToSave = doc->cellModel()->cells();
     if (changingPath) {
         for (NotebookCell &c : cellsToSave) {
-            if (c.type != CellType::Image || c.image.embedded || c.image.filePath.isEmpty()) {
+            if (c.type != CellType::Image || c.image.filePath.isEmpty()) {
                 continue;
             }
             const QString absPath = NotebookDocument::resolveImagePath(c.image.filePath, oldPath);

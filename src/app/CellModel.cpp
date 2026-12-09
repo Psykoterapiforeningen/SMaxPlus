@@ -173,6 +173,7 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
         if (c.outputViewMode == value.toString()) return false;
         c.outputViewMode = value.toString();
         Q_EMIT dataChanged(index, index, {OutputViewModeRole});
+        Q_EMIT nonUndoableStateChanged();
         return true;
     case EditingRole:
         if (c.editing == value.toBool()) return false;
@@ -183,6 +184,7 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
         if (c.collapsed == value.toBool()) return false;
         c.collapsed = value.toBool();
         Q_EMIT dataChanged(index, index, {CollapsedRole});
+        Q_EMIT nonUndoableStateChanged();
         return true;
     default:
         return false;
@@ -529,6 +531,21 @@ void CellModel::restoreImageState(int row, const ImageSpec &spec)
     Q_EMIT cellsModified();
 }
 
+void CellModel::restoreImageMetadata(int row, const QString &caption, int widthPercent, const QString &alignment)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return;
+    }
+    ImageSpec &img = m_cells[row].image;
+    img.caption = caption;
+    img.widthPercent = widthPercent;
+    img.alignment = alignment;
+    notifyCellChanged(row, {
+        ImageCaptionRole, ImageWidthPercentRole, ImageAlignmentRole, SummaryRole,
+    });
+    Q_EMIT cellsModified();
+}
+
 void CellModel::updatePlotField(int row, const QString &field, const QVariant &value)
 {
     if (row < 0 || row >= m_cells.size()) {
@@ -697,8 +714,12 @@ bool CellModel::applyPlotFieldDirect(int row, const QString &field, const QVaria
     const bool changed = applyPlotFieldToCell(m_cells[row], field, value, &roles);
     if (!roles.isEmpty()) {
         notifyCellChanged(row, roles);
-        if (field != QStringLiteral("collapsed") && changed) {
-            Q_EMIT cellsModified();
+        if (changed) {
+            if (field == QStringLiteral("collapsed")) {
+                Q_EMIT nonUndoableStateChanged();
+            } else {
+                Q_EMIT cellsModified();
+            }
         }
     }
     return changed;
