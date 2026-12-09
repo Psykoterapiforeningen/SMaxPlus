@@ -382,6 +382,7 @@ void NotebookDocument::evaluateCell(int row)
 
     const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
+    m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     m_maxima.evaluate(cell->id, cell->input, preferFloat, precision);
 }
 
@@ -408,14 +409,18 @@ GnuplotTheme NotebookDocument::resolvedThemeForPlot(const PlotSpec &spec) const
 {
     const QString appDefault = m_settings ? m_settings->defaultPlotStyle() : QStringLiteral("breeze");
     const QString effectiveStyle = GnuplotEngine::resolvePlotStyle(spec.style, appDefault);
-    return GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
+    GnuplotTheme theme = GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
+    theme.formatSymbols = m_settings ? m_settings->formatMaximaSymbols() : true;
+    return theme;
 }
 
 GnuplotTheme NotebookDocument::resolvedThemeForPlotExport(const PlotSpec &spec) const
 {
     const QString appDefault = m_settings ? m_settings->defaultExportPlotStyle() : QStringLiteral("gnuplot");
     const QString effectiveStyle = GnuplotEngine::resolvePlotStyle(spec.exportStyle, appDefault);
-    return GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
+    GnuplotTheme theme = GnuplotEngine::resolveThemeForStyle(effectiveStyle, m_theme);
+    theme.formatSymbols = m_settings ? m_settings->formatMaximaSymbols() : true;
+    return theme;
 }
 
 QSize NotebookDocument::resolvedSizeForPlot(const PlotSpec &spec) const
@@ -491,6 +496,7 @@ void NotebookDocument::evaluateExpression(const QString &requestId, const QStrin
     syncToolPaths();
     const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
+    m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     m_maxima.evaluate(requestId, code, preferFloat, precision);
 }
 

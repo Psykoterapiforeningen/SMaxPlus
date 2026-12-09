@@ -37,6 +37,9 @@ public:
     void setMaximaExecutable(const QString &path);
     QString maximaExecutable() const;
 
+    void setFormatSymbols(bool enabled);
+    bool formatSymbols() const;
+
     bool isRunning() const;
     bool isBusy() const;
     QString statusText() const;
@@ -82,6 +85,7 @@ private:
     void setStatusText(const QString &text);
 
     QString m_executable;
+    bool m_formatSymbols = true;
     QProcess *m_process = nullptr;
     QTemporaryDir m_tempDir;
     QQueue<PendingRequest> m_queue;

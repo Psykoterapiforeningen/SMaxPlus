@@ -116,6 +116,7 @@ void AppSettings::load()
 
     const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
+    m_formatMaximaSymbols = appearance.readEntry(QStringLiteral("FormatMaximaSymbols"), true);
     const QString rawOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
     if (rawOutputView == QStringLiteral("math2d")
         || rawOutputView == QStringLiteral("unicode2d")
@@ -202,6 +203,7 @@ void AppSettings::save()
     KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     appearance.writeEntry(QStringLiteral("EditorFontSize"), m_editorFontSize);
     appearance.writeEntry(QStringLiteral("DefaultOutputView"), m_defaultOutputView);
+    appearance.writeEntry(QStringLiteral("FormatMaximaSymbols"), m_formatMaximaSymbols);
     appearance.writeEntry(QStringLiteral("UiStyle"), m_uiStyle);
     appearance.writeEntry(QStringLiteral("ColorScheme"), m_colorScheme);
 
@@ -274,6 +276,7 @@ void AppSettings::resetToDefaults()
     setDefaultExportPlotStyle(QStringLiteral("gnuplot"));
     setPlotConfigAutoUpdate(true);
     setDefaultOutputView(QStringLiteral("math2d"));
+    setFormatMaximaSymbols(true);
     setInlineCompletionEnabled(true);
     setParameterHintsEnabled(true);
     setCompletionMinPrefixLength(2);
@@ -486,6 +489,17 @@ void AppSettings::setDefaultOutputView(const QString &view)
     m_defaultOutputView = normalized;
     save();
     Q_EMIT defaultOutputViewChanged();
+}
+
+bool AppSettings::formatMaximaSymbols() const { return m_formatMaximaSymbols; }
+void AppSettings::setFormatMaximaSymbols(bool enabled)
+{
+    if (m_formatMaximaSymbols == enabled) {
+        return;
+    }
+    m_formatMaximaSymbols = enabled;
+    save();
+    Q_EMIT formatMaximaSymbolsChanged();
 }
 
 bool AppSettings::inlineCompletionEnabled() const { return m_inlineCompletionEnabled; }

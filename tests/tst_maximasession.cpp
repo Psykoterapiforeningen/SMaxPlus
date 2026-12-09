@@ -81,6 +81,13 @@ private Q_SLOTS:
         QVERIFY(rSym.pretty2D.contains(QStringLiteral("π")));
         QVERIFY(!rSym.pretty2D.contains(QStringLiteral("%pi")));
 
+        // 6. Disabling symbol formatting leaves 2D text with raw Maxima symbols
+        session.setFormatSymbols(false);
+        const MaximaEvalResult rSymOff = evalAndWait(QStringLiteral("c7"), QStringLiteral("%pi / 2"));
+        QVERIFY2(rSymOff.success, qPrintable(rSymOff.errorMessage));
+        QVERIFY(rSymOff.pretty2D.contains(QStringLiteral("%pi")));
+        session.setFormatSymbols(true);
+
         session.stop();
     }
 };

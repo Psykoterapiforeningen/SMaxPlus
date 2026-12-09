@@ -380,6 +380,18 @@ private Q_SLOTS:
         QVERIFY(restyled.contains(QStringLiteral("set xlabel \"π x\"")));
         QVERIFY(restyled.contains(QStringLiteral("set title \"Test π and e\"")));
         QVERIFY(restyled.contains(QStringLiteral("'-' title \"sin(π*x)\"")));
+
+        // 4. Disabling formatSymbols preserves raw Maxima symbols in labels and legends
+        GnuplotTheme rawTheme = theme;
+        rawTheme.formatSymbols = false;
+        const QString gpRaw = GnuplotEngine::buildScript(
+            spec, rawTheme, QStringLiteral("/tmp/sym_raw.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(gpRaw.contains(QStringLiteral("set title \"Plot of %pi and alpha\"")));
+        QVERIFY(gpRaw.contains(QStringLiteral("title \"sin(%pi*x)\"")));
+        const QString restyledRaw = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, rawTheme, QStringLiteral("/tmp/restyle_raw.svg"), QStringLiteral("svg"), 700, 420);
+        QVERIFY(restyledRaw.contains(QStringLiteral("set xlabel \"%pi x\"")));
+        QVERIFY(restyledRaw.contains(QStringLiteral("'-' title \"sin(%pi*x)\"")));
     }
 };
 

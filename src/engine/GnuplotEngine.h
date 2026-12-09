@@ -17,6 +17,7 @@ struct GnuplotTheme {
     QString fontFamily = QStringLiteral("Noto Sans");
     int fontSize = 10;
     bool useBreezeStyle = true;
+    bool formatSymbols = true;
 };
 
 struct MaximaPlotMetadata {

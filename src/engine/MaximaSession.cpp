@@ -45,6 +45,16 @@ QString MaximaSession::maximaExecutable() const
     return m_executable;
 }
 
+void MaximaSession::setFormatSymbols(bool enabled)
+{
+    m_formatSymbols = enabled;
+}
+
+bool MaximaSession::formatSymbols() const
+{
+    return m_formatSymbols;
+}
+
 bool MaximaSession::isRunning() const
 {
     return m_process && m_process->state() == QProcess::Running;
@@ -535,7 +545,8 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
                 }
             }
         }
-        res.pretty2D = MaximaSymbolFormatter::format2DText(lines.join(QLatin1Char('\n')));
+        const QString joined2D = lines.join(QLatin1Char('\n'));
+        res.pretty2D = m_formatSymbols ? MaximaSymbolFormatter::format2DText(joined2D) : joined2D;
 
         // Parse variables
         const QString varsSection = sliceBetween(varsMarker, funcsMarker);

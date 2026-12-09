@@ -39,6 +39,7 @@ class AppSettings : public QObject
     Q_PROPERTY(QString defaultExportPlotStyle READ defaultExportPlotStyle WRITE setDefaultExportPlotStyle NOTIFY defaultExportPlotStyleChanged)
     Q_PROPERTY(bool plotConfigAutoUpdate READ plotConfigAutoUpdate WRITE setPlotConfigAutoUpdate NOTIFY plotConfigAutoUpdateChanged)
     Q_PROPERTY(QString defaultOutputView READ defaultOutputView WRITE setDefaultOutputView NOTIFY defaultOutputViewChanged)
+    Q_PROPERTY(bool formatMaximaSymbols READ formatMaximaSymbols WRITE setFormatMaximaSymbols NOTIFY formatMaximaSymbolsChanged)
 
     // Editor Assistance (inline autocompletion & parameter hints)
     Q_PROPERTY(bool inlineCompletionEnabled READ inlineCompletionEnabled WRITE setInlineCompletionEnabled NOTIFY editorAssistanceChanged)
@@ -134,6 +135,9 @@ public:
     QString defaultOutputView() const;
     void setDefaultOutputView(const QString &view);
 
+    bool formatMaximaSymbols() const;
+    void setFormatMaximaSymbols(bool enabled);
+
     bool inlineCompletionEnabled() const;
     void setInlineCompletionEnabled(bool enabled);
 
@@ -217,6 +221,7 @@ Q_SIGNALS:
     void defaultExportPlotStyleChanged();
     void plotConfigAutoUpdateChanged();
     void defaultOutputViewChanged();
+    void formatMaximaSymbolsChanged();
     void editorAssistanceChanged();
     void mcpSettingsChanged();
     void panelLayoutChanged();
@@ -251,6 +256,7 @@ private:
     QString m_defaultExportPlotStyle = QStringLiteral("gnuplot"); // "gnuplot", "breeze", "breeze_light", "breeze_dark"
     bool m_plotConfigAutoUpdate = true;
     QString m_defaultOutputView = QStringLiteral("math2d");
+    bool m_formatMaximaSymbols = true;
 
     bool m_inlineCompletionEnabled = true;
     bool m_parameterHintsEnabled = true;
