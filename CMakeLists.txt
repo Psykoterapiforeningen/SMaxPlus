@@ -132,6 +132,7 @@ set(SMAX_QML_FILES
     src/qml/PlotCellCard.qml
     src/qml/MarkdownCellCard.qml
     src/qml/LatexCellCard.qml
+    src/qml/ImageCellCard.qml
     src/qml/NotebookConfigDialog.qml
     src/qml/DockPanel.qml
     src/qml/PaletteView.qml

@@ -338,6 +338,7 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
     doc->setDirty(false);
+    doc->refreshAllImageCells();
     doc->renderAllLatexCells();
     attachDocument(doc);
 
@@ -735,5 +736,36 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
     }
     cb->setImage(image);
     showNotification(QStringLiteral("Copied plot PNG to clipboard"), 0);
+    return true;
+}
+
+bool WorkspaceManager::exportCellImageUrl(int row, const QUrl &fileUrl)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) return false;
+    QString path = localPathFromUrl(fileUrl);
+    if (path.isEmpty()) return false;
+    if (const NotebookCell *cell = doc->cellModel()->cellAt(row)) {
+        if (QFileInfo(path).suffix().isEmpty() && !cell->image.mimeType.isEmpty()) {
+            path += QLatin1Char('.') + NotebookDocument::extensionForMimeType(cell->image.mimeType);
+        }
+    }
+    if (!doc->exportImageCell(row, path)) {
+        showNotification(doc->lastError(), 3);
+        return false;
+    }
+    showNotification(i18n("Exported image to %1", QFileInfo(path).fileName()), 1);
+    return true;
+}
+
+bool WorkspaceManager::copyCellImage(int row)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) return false;
+    if (!doc->copyImageCellToClipboard(row)) {
+        showNotification(i18n("Could not copy image to clipboard"), 3);
+        return false;
+    }
+    showNotification(i18n("Copied image to clipboard"), 0);
     return true;
 }

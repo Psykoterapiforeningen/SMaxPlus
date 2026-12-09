@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUuid>
+#include <algorithm>
 
 namespace {
 
@@ -15,6 +16,7 @@ QString typeToJsonString(CellType t)
     case CellType::Plot: return QStringLiteral("plot");
     case CellType::Markdown: return QStringLiteral("markdown");
     case CellType::Latex: return QStringLiteral("latex");
+    case CellType::Image: return QStringLiteral("image");
     }
     return QStringLiteral("math");
 }
@@ -24,6 +26,7 @@ CellType typeFromJsonString(const QString &s)
     if (s == QStringLiteral("plot")) return CellType::Plot;
     if (s == QStringLiteral("markdown")) return CellType::Markdown;
     if (s == QStringLiteral("latex")) return CellType::Latex;
+    if (s == QStringLiteral("image")) return CellType::Image;
     return CellType::Math;
 }
 
@@ -97,6 +100,53 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
                            : QStringLiteral("auto");
     plot.rawScript = p.value(QStringLiteral("rawScript")).toString();
     return plot;
+}
+
+QJsonObject imageSpecToJson(const ImageSpec &img)
+{
+    QJsonObject o;
+    o.insert(QStringLiteral("embedded"), img.embedded);
+    if (!img.mimeType.isEmpty()) {
+        o.insert(QStringLiteral("mimeType"), img.mimeType);
+    }
+    if (img.embedded && !img.data.isEmpty()) {
+        o.insert(QStringLiteral("dataBase64"), QString::fromLatin1(img.data.toBase64()));
+    }
+    if (!img.filePath.isEmpty()) {
+        o.insert(QStringLiteral("filePath"), img.filePath);
+    }
+    if (!img.caption.isEmpty()) {
+        o.insert(QStringLiteral("caption"), img.caption);
+    }
+    if (img.widthPercent > 0) {
+        o.insert(QStringLiteral("widthPercent"), img.widthPercent);
+    }
+    if (!img.alignment.isEmpty() && img.alignment != QStringLiteral("center")) {
+        o.insert(QStringLiteral("alignment"), img.alignment);
+    }
+    return o;
+}
+
+ImageSpec imageSpecFromJson(const QJsonObject &o)
+{
+    ImageSpec img;
+    img.embedded = o.value(QStringLiteral("embedded")).toBool(true);
+    img.mimeType = o.value(QStringLiteral("mimeType")).toString();
+    if (img.embedded) {
+        const QString b64 = o.value(QStringLiteral("dataBase64")).toString();
+        if (!b64.isEmpty()) {
+            img.data = QByteArray::fromBase64(b64.toLatin1());
+        }
+    }
+    img.filePath = o.value(QStringLiteral("filePath")).toString();
+    img.caption = o.value(QStringLiteral("caption")).toString();
+    const int wp = o.value(QStringLiteral("widthPercent")).toInt(0);
+    img.widthPercent = (wp <= 0) ? 0 : std::clamp(wp, 10, 100);
+    const QString align = o.value(QStringLiteral("alignment")).toString(QStringLiteral("center"));
+    img.alignment = (align == QStringLiteral("left") || align == QStringLiteral("right"))
+                        ? align
+                        : QStringLiteral("center");
+    return img;
 }
 
 QJsonArray stringListToJson(const QStringList &list)
@@ -183,6 +233,8 @@ QByteArray NotebookSerializer::toJson(const QString &title,
                     obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
                 }
             }
+        } else if (c.type == CellType::Image) {
+            obj.insert(QStringLiteral("image"), imageSpecToJson(c.image));
         }
         arr.append(obj);
     }
@@ -258,6 +310,8 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             }
         } else if (c.type == CellType::Markdown || c.type == CellType::Latex) {
             c.editing = false;
+        } else if (c.type == CellType::Image) {
+            c.image = imageSpecFromJson(obj.value(QStringLiteral("image")).toObject());
         }
         out->cells.append(std::move(c));
     }

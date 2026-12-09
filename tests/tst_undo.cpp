@@ -266,6 +266,60 @@ private Q_SLOTS:
         doc->redo();
         QVERIFY(!doc->isDirty());
     }
+
+    void testImageCellUndoRedo()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("tiny.png"));
+        QImage img(16, 16, QImage::Format_ARGB32);
+        img.fill(Qt::red);
+        QVERIFY(img.save(pngPath, "PNG"));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+
+        const QString id = doc->addImageCell();
+        const int row = doc->cellModel()->indexOfId(id);
+        QVERIFY(row >= 0);
+
+        QVERIFY(doc->setImageFromFile(row, pngPath, true));
+        QVERIFY(!doc->cellModel()->cellAt(row)->image.data.isEmpty());
+
+        doc->setImageCaption(row, QStringLiteral("Fig 1"));
+        doc->setImageWidthPercent(row, 50);
+        doc->setImageAlignment(row, QStringLiteral("right"));
+
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.caption, QStringLiteral("Fig 1"));
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.widthPercent, 50);
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.alignment, QStringLiteral("right"));
+
+        // Undo alignment -> width -> caption -> setImage -> addImageCell
+        doc->undo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.alignment, QStringLiteral("center"));
+        doc->undo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.widthPercent, 0);
+        doc->undo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->image.caption, QString());
+        doc->undo();
+        QVERIFY(doc->cellModel()->cellAt(row)->image.data.isEmpty());
+        doc->undo();
+        QCOMPARE(doc->cellModel()->indexOfId(id), -1);
+
+        // Redo all back
+        for (int i = 0; i < 5; ++i) {
+            doc->redo();
+        }
+        const int restoredRow = doc->cellModel()->indexOfId(id);
+        QVERIFY(restoredRow >= 0);
+        QVERIFY(!doc->cellModel()->cellAt(restoredRow)->image.data.isEmpty());
+        QVERIFY(QFileInfo::exists(doc->cellModel()->cellAt(restoredRow)->imagePreviewPath));
+        QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.caption, QStringLiteral("Fig 1"));
+        QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.widthPercent, 50);
+        QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.alignment, QStringLiteral("right"));
+    }
 };
 
 QTEST_MAIN(TestUndo)

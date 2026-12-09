@@ -1,5 +1,6 @@
 #include "CellModel.h"
 
+#include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
 
@@ -27,6 +28,8 @@ QString CellModel::cellTypeToString(CellType type)
         return QStringLiteral("markdown");
     case CellType::Latex:
         return QStringLiteral("latex");
+    case CellType::Image:
+        return QStringLiteral("image");
     }
     return QStringLiteral("math");
 }
@@ -100,6 +103,19 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case LatexBusyRole: return c.latexBusy;
     case LatexRevisionRole: return c.latexRevision;
     case LatexFallbackRole: return c.latexFallback;
+    case ImageEmbeddedRole: return c.image.embedded;
+    case ImageMimeTypeRole: return c.image.mimeType;
+    case ImageFilePathRole: return c.image.filePath;
+    case ImageCaptionRole: return c.image.caption;
+    case ImageWidthPercentRole: return c.image.widthPercent;
+    case ImageAlignmentRole: return c.image.alignment;
+    case ImagePreviewPathRole: return c.imagePreviewPath;
+    case ImageErrorRole: return c.imageError;
+    case ImageRevisionRole: return c.imageRevision;
+    case ImageNaturalWidthRole: return c.imageNaturalWidth;
+    case ImageNaturalHeightRole: return c.imageNaturalHeight;
+    case ImageByteSizeRole: return static_cast<qint64>(c.image.data.size());
+    case ImageHasContentRole: return c.image.embedded ? !c.image.data.isEmpty() : !c.image.filePath.trimmed().isEmpty();
     case CollapsedRole: return c.collapsed;
     case SummaryRole: {
         QString s;
@@ -107,6 +123,12 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
             s = !c.plot.title.trimmed().isEmpty()
                     ? c.plot.title.trimmed()
                     : (c.plot.mode == QStringLiteral("script") ? QStringLiteral("Custom Gnuplot") : c.plot.expressions.trimmed());
+        } else if (c.type == CellType::Image) {
+            if (!c.image.caption.trimmed().isEmpty()) {
+                s = c.image.caption.trimmed().section(QLatin1Char('\n'), 0, 0);
+            } else if (!c.image.filePath.trimmed().isEmpty()) {
+                s = QFileInfo(c.image.filePath).fileName();
+            }
         } else {
             s = c.input.trimmed().section(QLatin1Char('\n'), 0, 0);
             if (c.type == CellType::Markdown) {
@@ -120,6 +142,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
             return c.type == CellType::Math ? QStringLiteral("Empty Math Cell")
                  : c.type == CellType::Plot ? QStringLiteral("Plot Cell")
                  : c.type == CellType::Latex ? QStringLiteral("LaTeX Cell")
+                 : c.type == CellType::Image ? QStringLiteral("Image Cell")
                                              : QStringLiteral("Markdown Note");
         }
         return s.left(42);
@@ -225,6 +248,19 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {LatexBusyRole, "latexBusy"},
         {LatexRevisionRole, "latexRevision"},
         {LatexFallbackRole, "latexFallback"},
+        {ImageEmbeddedRole, "imageEmbedded"},
+        {ImageMimeTypeRole, "imageMimeType"},
+        {ImageFilePathRole, "imageFilePath"},
+        {ImageCaptionRole, "imageCaption"},
+        {ImageWidthPercentRole, "imageWidthPercent"},
+        {ImageAlignmentRole, "imageAlignment"},
+        {ImagePreviewPathRole, "imagePreviewPath"},
+        {ImageErrorRole, "imageError"},
+        {ImageRevisionRole, "imageRevision"},
+        {ImageNaturalWidthRole, "imageNaturalWidth"},
+        {ImageNaturalHeightRole, "imageNaturalHeight"},
+        {ImageByteSizeRole, "imageByteSize"},
+        {ImageHasContentRole, "imageHasContent"},
         {CollapsedRole, "cellCollapsed"},
         {SummaryRole, "cellSummary"},
     };
@@ -475,6 +511,20 @@ void CellModel::restorePlotState(int row, const PlotSpec &spec, const QStringLis
         PlotViewRotXRole, PlotViewRotZRole, PlotWidthRole, PlotHeightRole,
         PlotStyleRole, PlotExportStyleRole, PlotRawScriptRole,
         BoundAutoUpdateRole, SummaryRole,
+    });
+    Q_EMIT cellsModified();
+}
+
+void CellModel::restoreImageState(int row, const ImageSpec &spec)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return;
+    }
+    m_cells[row].image = spec;
+    notifyCellChanged(row, {
+        ImageEmbeddedRole, ImageMimeTypeRole, ImageFilePathRole,
+        ImageCaptionRole, ImageWidthPercentRole, ImageAlignmentRole,
+        ImageByteSizeRole, ImageHasContentRole, SummaryRole,
     });
     Q_EMIT cellsModified();
 }

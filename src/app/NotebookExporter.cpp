@@ -1,4 +1,5 @@
 #include "NotebookExporter.h"
+#include "NotebookDocument.h"
 #include "engine/LatexEngine.h"
 #include "math/LatexParser.h"
 #include "math/MathFormulaRenderer.h"
@@ -524,6 +525,100 @@ public:
     }
 };
 
+bool readImageCellBytes(const NotebookCell &c, QByteArray *bytesOut, QString *mimeOut)
+{
+    if (!bytesOut || !mimeOut || c.type != CellType::Image) {
+        return false;
+    }
+    if (c.image.embedded) {
+        if (c.image.data.isEmpty()) {
+            return false;
+        }
+        *bytesOut = c.image.data;
+        *mimeOut = !c.image.mimeType.isEmpty()
+                       ? c.image.mimeType
+                       : NotebookDocument::detectImageMimeType(c.image.filePath, c.image.data);
+        return true;
+    }
+    QString srcPath = c.imagePreviewPath;
+    if (srcPath.isEmpty() || !QFileInfo::exists(srcPath)) {
+        srcPath = c.image.filePath;
+    }
+    if (srcPath.isEmpty() || !QFileInfo::exists(srcPath)) {
+        return false;
+    }
+    QFile f(srcPath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    *bytesOut = f.readAll();
+    if (bytesOut->isEmpty()) {
+        return false;
+    }
+    *mimeOut = !c.image.mimeType.isEmpty()
+                   ? c.image.mimeType
+                   : NotebookDocument::detectImageMimeType(srcPath, *bytesOut);
+    return true;
+}
+
+bool writeLatexCompatibleImageFile(const QByteArray &bytes,
+                                   const QString &mimeType,
+                                   const QString &dirAbs,
+                                   const QString &baseName,
+                                   QString *writtenFileNameOut)
+{
+    if (bytes.isEmpty() || !writtenFileNameOut) {
+        return false;
+    }
+    if (mimeType == QStringLiteral("image/png") || mimeType == QStringLiteral("image/jpeg")) {
+        const QString ext = NotebookDocument::extensionForMimeType(mimeType);
+        const QString fileName = baseName + QLatin1Char('.') + ext;
+        QFile f(QDir(dirAbs).filePath(fileName));
+        if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) {
+            return false;
+        }
+        *writtenFileNameOut = fileName;
+        return true;
+    }
+
+    // Convert SVG, WebP, GIF, BMP to PNG for pdflatex compatibility
+    const QString fileName = baseName + QStringLiteral(".png");
+    const QString absPath = QDir(dirAbs).filePath(fileName);
+    if (mimeType == QStringLiteral("image/svg+xml")) {
+        QSvgRenderer svg(bytes);
+        if (!svg.isValid()) {
+            return false;
+        }
+        QSize sz = svg.defaultSize();
+        if (!sz.isValid() || sz.isEmpty()) {
+            sz = QSize(800, 600);
+        }
+        constexpr qreal kSvgScale = 3.0;
+        const int w = qMax(1, qCeil(sz.width() * kSvgScale));
+        const int h = qMax(1, qCeil(sz.height() * kSvgScale));
+        QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        svg.render(&p, QRectF(0.0, 0.0, w, h));
+        p.end();
+        if (!img.save(absPath, "PNG")) {
+            return false;
+        }
+        *writtenFileNameOut = fileName;
+        return true;
+    }
+
+    QImage img;
+    if (!img.loadFromData(bytes) || !img.save(absPath, "PNG")) {
+        return false;
+    }
+    *writtenFileNameOut = fileName;
+    return true;
+}
+
 } // namespace
 
 bool NotebookExporter::isCapturedPlotArtifactOutput(const NotebookCell &cell)
@@ -839,6 +934,16 @@ QString NotebookExporter::toMarkdown(const QString &title,
                                .arg(c.plot.xMax);
                 }
             }
+        } else if (c.type == CellType::Image) {
+            if (assets.imageGraphics.contains(i)) {
+                QString alt = c.image.caption.trimmed();
+                if (alt.isEmpty()) {
+                    alt = QStringLiteral("Image");
+                }
+                alt.replace(QLatin1Char('['), QStringLiteral("\\["));
+                alt.replace(QLatin1Char(']'), QStringLiteral("\\]"));
+                out += QStringLiteral("![%1](%2)\n\n").arg(alt, assets.imageGraphics.value(i).path);
+            }
         }
     }
     return out;
@@ -980,6 +1085,41 @@ QString NotebookExporter::toLatex(const QString &title,
                 out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
                            .arg(texSafeVerbatimBody(script));
             }
+        } else if (c.type == CellType::Image) {
+            if (assets.imageGraphics.contains(i)) {
+                const ExportAssetRef &ref = assets.imageGraphics.value(i);
+                const double frac = (c.image.widthPercent >= 10 && c.image.widthPercent <= 100)
+                                        ? (static_cast<double>(c.image.widthPercent) / 100.0)
+                                        : 0.85;
+                const QString widthSpec = QStringLiteral("width=%1\\linewidth").arg(QString::number(frac, 'f', 2));
+                const QString caption = c.image.caption.trimmed();
+                const QString align = c.image.alignment;
+                if (!caption.isEmpty()) {
+                    const QString alignCmd = (align == QStringLiteral("left"))
+                                                 ? QStringLiteral("\\raggedright")
+                                                 : (align == QStringLiteral("right")
+                                                        ? QStringLiteral("\\raggedleft")
+                                                        : QStringLiteral("\\centering"));
+                    out += QStringLiteral(
+                               "\\begin{figure}[htbp]\n"
+                               "%1\n"
+                               "\\includegraphics[%2]{%3}\n"
+                               "\\caption{%4}\n"
+                               "\\end{figure}\n\n")
+                               .arg(alignCmd, widthSpec, ref.path, escapeLatexProse(caption));
+                } else {
+                    const QString env = (align == QStringLiteral("left"))
+                                            ? QStringLiteral("flushleft")
+                                            : (align == QStringLiteral("right")
+                                                   ? QStringLiteral("flushright")
+                                                   : QStringLiteral("center"));
+                    out += QStringLiteral(
+                               "\\begin{%1}\n"
+                               "\\includegraphics[%2]{%3}\n"
+                               "\\end{%1}\n\n")
+                               .arg(env, widthSpec, ref.path);
+                }
+            }
         }
     }
 
@@ -1016,6 +1156,15 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
                            .arg(c.plot.expressions)
                            .arg(c.plot.xMin)
                            .arg(c.plot.xMax);
+            }
+        } else if (c.type == CellType::Image) {
+            QString label = c.image.caption.trimmed();
+            if (label.isEmpty() && !c.image.filePath.trimmed().isEmpty()) {
+                label = QFileInfo(c.image.filePath).fileName();
+            }
+            if (!label.isEmpty()) {
+                label.replace(QStringLiteral("*/"), QStringLiteral("* /"));
+                out += QStringLiteral("/* Image: %1 */\n\n").arg(label);
             }
         }
     }
@@ -1172,6 +1321,39 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
                             .arg(escapeHtml(c.plot.mode == QStringLiteral("script") ? c.plot.rawScript : c.plot.expressions));
             }
             html += QStringLiteral("</div>");
+        } else if (c.type == CellType::Image) {
+            ExportAssetRef ref;
+            if (assets.imageGraphics.contains(i) && QFile::exists(assets.imageGraphics.value(i).path)) {
+                ref = assets.imageGraphics.value(i);
+            } else if (!c.imagePreviewPath.isEmpty() && QFile::exists(c.imagePreviewPath)) {
+                ref.path = c.imagePreviewPath;
+            }
+            if (!ref.path.isEmpty()) {
+                const QString align = (c.image.alignment == QStringLiteral("left") || c.image.alignment == QStringLiteral("right"))
+                                          ? c.image.alignment
+                                          : QStringLiteral("center");
+                qreal maxW = kPdfMaxImageWidthPx;
+                if (c.image.widthPercent >= 10 && c.image.widthPercent <= 100) {
+                    const qreal targetW = kPdfMaxImageWidthPx * (static_cast<qreal>(c.image.widthPercent) / 100.0);
+                    const QSizeF nativeSz = intrinsicImageSize(ref.path);
+                    if (nativeSz.width() > 0.0 && nativeSz.height() > 0.0) {
+                        ref.logicalWidth = targetW;
+                        ref.logicalHeight = targetW * (nativeSz.height() / nativeSz.width());
+                    } else {
+                        ref.logicalWidth = targetW;
+                    }
+                    maxW = targetW;
+                }
+                html += QStringLiteral("<div class='%1'>").arg(containerClass);
+                html += QStringLiteral("<div style='text-align: %1; margin: 10px 0; line-height: 100%;'>%2</div>")
+                            .arg(align, buildImageTag(ref, maxW, 650.0));
+                const QString caption = c.image.caption.trimmed();
+                if (!caption.isEmpty()) {
+                    html += QStringLiteral("<div class='caption' style='text-align: %1;'>%2</div>")
+                                .arg(align, escapeHtml(caption));
+                }
+                html += QStringLiteral("</div>");
+            }
         }
     }
     html += QStringLiteral("</body></html>");
@@ -1233,6 +1415,26 @@ bool NotebookExporter::exportMarkdown(const QString &filePath,
                 ref.logicalHeight = logicalSize.height();
                 assets.mathGraphics.insert(i, ref);
             }
+        }
+    }
+
+    for (int i = 0; i < cells.size(); ++i) {
+        const NotebookCell &c = cells.at(i);
+        if (c.type != CellType::Image || assets.imageGraphics.contains(i)) {
+            continue;
+        }
+        QByteArray bytes;
+        QString mime;
+        if (!readImageCellBytes(c, &bytes, &mime) || !ensureAssetDir()) {
+            continue;
+        }
+        const QString ext = NotebookDocument::extensionForMimeType(mime);
+        const QString fileName = QStringLiteral("image_%1.%2").arg(i + 1).arg(ext);
+        QFile out(QDir(assetDirAbs).filePath(fileName));
+        if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) {
+            ExportAssetRef ref;
+            ref.path = assetDirName + QLatin1Char('/') + fileName;
+            assets.imageGraphics.insert(i, ref);
         }
     }
 
@@ -1298,6 +1500,24 @@ bool NotebookExporter::exportLatex(const QString &filePath,
         }
     }
 
+    for (int i = 0; i < cells.size(); ++i) {
+        const NotebookCell &c = cells.at(i);
+        if (c.type != CellType::Image || assets.imageGraphics.contains(i)) {
+            continue;
+        }
+        QByteArray bytes;
+        QString mime;
+        if (!readImageCellBytes(c, &bytes, &mime) || !ensureAssetDir()) {
+            continue;
+        }
+        QString writtenName;
+        if (writeLatexCompatibleImageFile(bytes, mime, assetDirAbs, QStringLiteral("image_%1").arg(i + 1), &writtenName)) {
+            ExportAssetRef ref;
+            ref.path = assetDirName + QLatin1Char('/') + writtenName;
+            assets.imageGraphics.insert(i, ref);
+        }
+    }
+
     return writeUtf8File(filePath, toLatex(title, cells, latexPreamble, options, assets), errorOut);
 }
 
@@ -1354,6 +1574,17 @@ bool NotebookExporter::exportPdf(const QString &filePath,
                             kMathExportScale,
                             &logicalSize)) {
                         assets.latexGraphics.insert(i, {pngPath, logicalSize.width(), logicalSize.height()});
+                    }
+                }
+            } else if (c.type == CellType::Image && !assets.imageGraphics.contains(i)) {
+                QByteArray bytes;
+                QString mime;
+                if (readImageCellBytes(c, &bytes, &mime)) {
+                    const QString ext = NotebookDocument::extensionForMimeType(mime);
+                    const QString tempPath = nativeAssetDir.filePath(QStringLiteral("image_%1.%2").arg(i).arg(ext));
+                    QFile out(tempPath);
+                    if (out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size()) {
+                        assets.imageGraphics.insert(i, {tempPath, 0.0, 0.0});
                     }
                 }
             }

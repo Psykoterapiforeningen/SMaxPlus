@@ -17,6 +17,7 @@ struct NotebookExportAssets {
     QHash<int, ExportAssetRef> latexGraphics;
     QHash<int, ExportAssetRef> plotGraphics;
     QHash<int, ExportAssetRef> capturedPlotGraphics;
+    QHash<int, ExportAssetRef> imageGraphics;
 };
 
 class NotebookExporter

@@ -347,6 +347,13 @@ Kirigami.ApplicationWindow {
                             enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
                             onTriggered: if (notebookPage) notebookPage.insertLatexCell(false)
                         }
+                        Controls.Action {
+                            text: i18n("Insert &Image Cell")
+                            icon.name: "insert-image"
+                            shortcut: "Ctrl+Shift+I"
+                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            onTriggered: if (notebookPage) notebookPage.insertImageCell(false)
+                        }
                         Controls.MenuSeparator {}
                         Controls.Action {
                             text: i18n("C&lear Outputs")

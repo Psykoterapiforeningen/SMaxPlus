@@ -33,7 +33,9 @@ ListView {
                    ? "accessories-calculator"
                    : (cellType === 1
                       ? "office-chart-line"
-                      : (cellType === 3 ? "dblatex-symbolic" : "document-edit"))
+                      : (cellType === 3
+                         ? "dblatex-symbolic"
+                         : (cellType === 4 ? "insert-image" : "document-edit")))
         onClicked: root.selectCell(index)
     }
 }

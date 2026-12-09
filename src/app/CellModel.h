@@ -11,6 +11,19 @@ enum class CellType {
     Plot = 1,
     Markdown = 2,
     Latex = 3,
+    Image = 4,
+};
+
+struct ImageSpec {
+    bool embedded = true;                          // true = base64 bytes in .smax; false = external file path
+    QByteArray data;                               // raw encoded image bytes when embedded
+    QString mimeType;                              // e.g. "image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif", "image/bmp"
+    QString filePath;                              // stored path (relative to .smax when saved, or absolute) when linked; also remembers original source filename/path
+    QString caption;                               // optional caption displayed below image & used in exports/outline
+    int widthPercent = 0;                          // 0 = auto/fit; 10..100 = explicit % of card/page width
+    QString alignment = QStringLiteral("center");  // "left", "center", "right"
+
+    bool operator==(const ImageSpec &) const = default;
 };
 
 struct PlotSpec {
@@ -96,7 +109,15 @@ struct NotebookCell {
     int latexRevision = 0;
     bool latexFallback = false;
 
-    // Whole-cell collapse state (applies to Math, Plot, Markdown, and LaTeX cells)
+    // Image cell state
+    ImageSpec image;
+    QString imagePreviewPath; // runtime file path for QML Image (temp file for embedded, or resolved absolute path for linked)
+    QString imageError;
+    int imageRevision = 0;
+    int imageNaturalWidth = 0;
+    int imageNaturalHeight = 0;
+
+    // Whole-cell collapse state (applies to Math, Plot, Markdown, LaTeX, and Image cells)
     bool collapsed = false;
 };
 
@@ -163,6 +184,19 @@ public:
         LatexBusyRole,
         LatexRevisionRole,
         LatexFallbackRole,
+        ImageEmbeddedRole,
+        ImageMimeTypeRole,
+        ImageFilePathRole,
+        ImageCaptionRole,
+        ImageWidthPercentRole,
+        ImageAlignmentRole,
+        ImagePreviewPathRole,
+        ImageErrorRole,
+        ImageRevisionRole,
+        ImageNaturalWidthRole,
+        ImageNaturalHeightRole,
+        ImageByteSizeRole,
+        ImageHasContentRole,
         CollapsedRole,
         SummaryRole,
     };
@@ -201,6 +235,7 @@ public:
                                      const QVariant &value,
                                      QVector<int> *rolesOut = nullptr);
     void restorePlotState(int row, const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate);
+    void restoreImageState(int row, const ImageSpec &spec);
 
     Q_INVOKABLE QVariantMap getCellMap(int row) const;
     Q_INVOKABLE int rowOfId(const QString &id) const;

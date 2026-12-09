@@ -118,6 +118,24 @@ QJsonObject plotSpecSchema()
     return makeObjectSchema(props);
 }
 
+QJsonObject imageSpecSchema()
+{
+    QJsonObject props{
+        {QStringLiteral("filePath"), schemaProp(QStringLiteral("string"), QStringLiteral("Local image file path (PNG, JPEG, SVG, WebP, GIF, or BMP) to load."))},
+        {QStringLiteral("embed"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Embed image bytes inside the notebook (true, default) or link to the external file (false)."))},
+        {QStringLiteral("caption"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional caption shown below the image and in exports."))},
+        {QStringLiteral("widthPercent"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("integer")},
+            {QStringLiteral("description"), QStringLiteral("Display width as percentage of card/page width (0 = auto/fit, or 10-100).")},
+            {QStringLiteral("minimum"), 0},
+            {QStringLiteral("maximum"), 100},
+        }},
+        {QStringLiteral("alignment"), schemaEnum({QStringLiteral("left"), QStringLiteral("center"), QStringLiteral("right")},
+                                                 QStringLiteral("Horizontal alignment of the image (left, center, or right)."))},
+    };
+    return makeObjectSchema(props);
+}
+
 bool validateAbsolutePath(const QString &path, QString *error)
 {
     if (path.trimmed().isEmpty()) {
@@ -151,6 +169,8 @@ QString cellTypeString(CellType type)
         return QStringLiteral("markdown");
     case CellType::Latex:
         return QStringLiteral("latex");
+    case CellType::Image:
+        return QStringLiteral("image");
     }
     return QStringLiteral("math");
 }
@@ -424,8 +444,85 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int row, bool includeOut
             obj.insert(QStringLiteral("error"), c->latexError);
             obj.insert(QStringLiteral("revision"), c->latexRevision);
         }
+    } else if (c->type == CellType::Image) {
+        const bool hasContent = c->image.embedded ? !c->image.data.isEmpty() : !c->image.filePath.trimmed().isEmpty();
+        QJsonObject imgObj{
+            {QStringLiteral("embedded"), c->image.embedded},
+            {QStringLiteral("mimeType"), c->image.mimeType},
+            {QStringLiteral("filePath"), c->image.filePath},
+            {QStringLiteral("caption"), c->image.caption},
+            {QStringLiteral("widthPercent"), c->image.widthPercent},
+            {QStringLiteral("alignment"), c->image.alignment},
+            {QStringLiteral("hasContent"), hasContent},
+            {QStringLiteral("byteSize"), static_cast<qint64>(c->image.data.size())},
+            {QStringLiteral("naturalWidth"), c->imageNaturalWidth},
+            {QStringLiteral("naturalHeight"), c->imageNaturalHeight},
+        };
+        if (includeOutputs) {
+            imgObj.insert(QStringLiteral("error"), c->imageError);
+            imgObj.insert(QStringLiteral("revision"), c->imageRevision);
+        }
+        obj.insert(QStringLiteral("image"), imgObj);
     }
     return obj;
+}
+
+bool McpTools::applyImageFields(NotebookDocument *doc, int row, const QJsonObject &image, QString *error) const
+{
+    const NotebookCell *cell = doc->cellModel()->cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        if (error) *error = QStringLiteral("Target cell is not an image cell.");
+        return false;
+    }
+    if (image.contains(QStringLiteral("alignment"))) {
+        const QString align = image.value(QStringLiteral("alignment")).toString();
+        if (align != QStringLiteral("left") && align != QStringLiteral("center") && align != QStringLiteral("right")) {
+            if (error) *error = QStringLiteral("Invalid image alignment: %1 (expected left, center, or right).").arg(align);
+            return false;
+        }
+    }
+    if (image.contains(QStringLiteral("widthPercent"))) {
+        const int wp = image.value(QStringLiteral("widthPercent")).toInt(-1);
+        if (wp != 0 && (wp < 10 || wp > 100)) {
+            if (error) *error = QStringLiteral("Invalid widthPercent: %1 (expected 0 for auto, or 10..100).").arg(wp);
+            return false;
+        }
+    }
+
+    if (image.contains(QStringLiteral("filePath"))) {
+        const QString path = image.value(QStringLiteral("filePath")).toString();
+        const bool embed = image.contains(QStringLiteral("embed"))
+                               ? image.value(QStringLiteral("embed")).toBool(true)
+                               : cell->image.embedded;
+        if (!doc->setImageFromFile(row, path, embed)) {
+            if (error) *error = doc->lastError().isEmpty() ? QStringLiteral("Failed to load image file.") : doc->lastError();
+            return false;
+        }
+    } else if (image.contains(QStringLiteral("embed"))) {
+        const bool wantEmbed = image.value(QStringLiteral("embed")).toBool(true);
+        if (wantEmbed && !cell->image.embedded) {
+            if (!doc->convertImageToEmbedded(row)) {
+                if (error) *error = doc->lastError().isEmpty() ? QStringLiteral("Failed to embed linked image.") : doc->lastError();
+                return false;
+            }
+        } else if (!wantEmbed && cell->image.embedded) {
+            if (!doc->convertImageToLinked(row)) {
+                if (error) *error = doc->lastError().isEmpty() ? QStringLiteral("Failed to link embedded image.") : doc->lastError();
+                return false;
+            }
+        }
+    }
+
+    if (image.contains(QStringLiteral("caption"))) {
+        doc->setImageCaption(row, image.value(QStringLiteral("caption")).toString());
+    }
+    if (image.contains(QStringLiteral("widthPercent"))) {
+        doc->setImageWidthPercent(row, image.value(QStringLiteral("widthPercent")).toInt(0));
+    }
+    if (image.contains(QStringLiteral("alignment"))) {
+        doc->setImageAlignment(row, image.value(QStringLiteral("alignment")).toString());
+    }
+    return true;
 }
 
 bool McpTools::applyPlotFields(NotebookDocument *doc, int row, const QJsonObject &plot, QString *error) const
@@ -1008,15 +1105,16 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("add_cell"),
         QStringLiteral("Add Cell"),
-        QStringLiteral("Insert a new math, plot, markdown, or latex cell into a notebook."),
+        QStringLiteral("Insert a new math, plot, markdown, latex, or image cell into a notebook."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex")},
+            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex"), QStringLiteral("image")},
                                                 QStringLiteral("Cell type to add."))},
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, or latex cells)."))},
             {QStringLiteral("position"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based insertion index. Omit to append at the end."))},
             {QStringLiteral("after_cell_id"), schemaProp(QStringLiteral("string"), QStringLiteral("Insert immediately after this cell ID (alternative to position)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
+            {QStringLiteral("image"), imageSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
                                                         QStringLiteral("linear"), QStringLiteral("latex"),
                                                         QStringLiteral("maxima")},
@@ -1036,8 +1134,9 @@ void McpTools::registerCellTools()
             if (typeStr != QStringLiteral("math")
                 && typeStr != QStringLiteral("plot")
                 && typeStr != QStringLiteral("markdown")
-                && typeStr != QStringLiteral("latex")) {
-                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, markdown, or latex).").arg(typeStr)));
+                && typeStr != QStringLiteral("latex")
+                && typeStr != QStringLiteral("image")) {
+                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, markdown, latex, or image).").arg(typeStr)));
                 return;
             }
             if (args.contains(QStringLiteral("output_view"))) {
@@ -1073,12 +1172,14 @@ void McpTools::registerCellTools()
                 newId = doc->addPlotCell(insertRow);
             } else if (typeStr == QStringLiteral("latex")) {
                 newId = doc->addLatexCell(insertRow);
+            } else if (typeStr == QStringLiteral("image")) {
+                newId = doc->addImageCell(insertRow);
             } else {
                 newId = doc->addMarkdownCell(insertRow);
             }
 
             const int row = doc->cellModel()->indexOfId(newId);
-            if (args.contains(QStringLiteral("input")) && typeStr != QStringLiteral("plot")) {
+            if (args.contains(QStringLiteral("input")) && typeStr != QStringLiteral("plot") && typeStr != QStringLiteral("image")) {
                 doc->cellModel()->updateInput(row, args.value(QStringLiteral("input")).toString());
                 if (typeStr == QStringLiteral("markdown")) {
                     doc->cellModel()->setEditing(row, false);
@@ -1096,6 +1197,13 @@ void McpTools::registerCellTools()
                     return;
                 }
             }
+            if (args.contains(QStringLiteral("image")) && typeStr == QStringLiteral("image")) {
+                if (!applyImageFields(doc, row, args.value(QStringLiteral("image")).toObject(), &err)) {
+                    doc->removeCell(row);
+                    done(errorResult(err));
+                    return;
+                }
+            }
 
             QJsonObject out = cellToJson(doc, row, true);
             out.insert(QStringLiteral("notebook_id"), doc->id());
@@ -1106,12 +1214,13 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("update_cell"),
         QStringLiteral("Update Cell"),
-        QStringLiteral("Update a cell's input text, plot specification fields, output view mode, or markdown editing state."),
+        QStringLiteral("Update a cell's input text, plot or image fields, output view mode, or markdown/latex editing state."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, markdown, or latex cells)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
+            {QStringLiteral("image"), imageSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
                                                         QStringLiteral("linear"), QStringLiteral("latex"),
                                                         QStringLiteral("maxima")},
@@ -1147,6 +1256,10 @@ void McpTools::registerCellTools()
                     done(errorResult(QStringLiteral("Plot cells use the 'plot' object rather than 'input'.")));
                     return;
                 }
+                if (cell->type == CellType::Image) {
+                    done(errorResult(QStringLiteral("Image cells use the 'image' object rather than 'input'.")));
+                    return;
+                }
                 doc->cellModel()->updateInput(row, args.value(QStringLiteral("input")).toString());
             }
             if (args.contains(QStringLiteral("editing"))
@@ -1159,6 +1272,16 @@ void McpTools::registerCellTools()
                     return;
                 }
                 if (!applyPlotFields(doc, row, args.value(QStringLiteral("plot")).toObject(), &err)) {
+                    done(errorResult(err));
+                    return;
+                }
+            }
+            if (args.contains(QStringLiteral("image"))) {
+                if (cell->type != CellType::Image) {
+                    done(errorResult(QStringLiteral("Only image cells accept 'image' fields.")));
+                    return;
+                }
+                if (!applyImageFields(doc, row, args.value(QStringLiteral("image")).toObject(), &err)) {
                     done(errorResult(err));
                     return;
                 }

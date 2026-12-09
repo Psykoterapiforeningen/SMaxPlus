@@ -65,6 +65,7 @@ Kirigami.ScrollablePage {
                     "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Plot Inspector configuration, and SVG/PNG export.\n" +
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
                     "- **LaTeX Cells**: Write bare display math or full LaTeX prose and environments (`align`, tables, custom macros). Uses `pdflatex` + `dvisvgm` when installed (configurable in Settings) and falls back automatically to the built-in math renderer. Customize per-notebook packages and macros via **Notebook → Notebook Settings…** or the **Preamble** button.\n" +
+                    "- **Image Cells**: Add images (PNG, JPEG, SVG, WebP, GIF, or BMP) by choosing a file, dragging and dropping onto the cell, or pasting from the clipboard (`Ctrl+V`). Images are embedded in your `.smax` file by default or can be linked to external files, with optional captions, width scaling, alignment, and full export to PDF, LaTeX, and Markdown.\n" +
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
@@ -73,7 +74,7 @@ Kirigami.ScrollablePage {
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
-                    "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell\n" +
+                    "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` / `Ctrl+Shift+I` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell / Image cell\n" +
                     "- `Ctrl+Shift+,` — Notebook Settings (title, PDF/TeX export options, and custom LaTeX preamble)\n" +
                     "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +
                     "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +

@@ -309,6 +309,78 @@ private Q_SLOTS:
         });
         QVERIFY(badPathRes.value(QStringLiteral("isError")).toBool());
     }
+
+    void testImageCellTools()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("mcp_sample.png"));
+        QImage img(32, 24, QImage::Format_ARGB32);
+        img.fill(Qt::blue);
+        QVERIFY(img.save(pngPath, "PNG"));
+
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+
+        // Add embedded image cell via MCP
+        const QJsonObject addRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("image")},
+            {QStringLiteral("image"), QJsonObject{
+                {QStringLiteral("filePath"), pngPath},
+                {QStringLiteral("embed"), true},
+                {QStringLiteral("caption"), QStringLiteral("MCP Sample")},
+                {QStringLiteral("widthPercent"), 80},
+                {QStringLiteral("alignment"), QStringLiteral("left")},
+            }},
+        });
+        QVERIFY(!addRes.value(QStringLiteral("isError")).toBool());
+        const QJsonObject added = payloadOf(addRes);
+        const QString cellId = added.value(QStringLiteral("cell_id")).toString();
+        QCOMPARE(added.value(QStringLiteral("type")).toString(), QStringLiteral("image"));
+        const QJsonObject imgObj = added.value(QStringLiteral("image")).toObject();
+        QCOMPARE(imgObj.value(QStringLiteral("embedded")).toBool(), true);
+        QCOMPARE(imgObj.value(QStringLiteral("mimeType")).toString(), QStringLiteral("image/png"));
+        QCOMPARE(imgObj.value(QStringLiteral("caption")).toString(), QStringLiteral("MCP Sample"));
+        QCOMPARE(imgObj.value(QStringLiteral("widthPercent")).toInt(), 80);
+        QCOMPARE(imgObj.value(QStringLiteral("alignment")).toString(), QStringLiteral("left"));
+        QCOMPARE(imgObj.value(QStringLiteral("naturalWidth")).toInt(), 32);
+        QCOMPARE(imgObj.value(QStringLiteral("naturalHeight")).toInt(), 24);
+        QVERIFY(imgObj.value(QStringLiteral("byteSize")).toInteger() > 0);
+        QVERIFY(!imgObj.contains(QStringLiteral("dataBase64")));
+
+        // Update caption, width, alignment, and convert to linked
+        const QJsonObject updRes = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("image"), QJsonObject{
+                {QStringLiteral("embed"), false},
+                {QStringLiteral("caption"), QStringLiteral("Updated Caption")},
+                {QStringLiteral("widthPercent"), 0},
+                {QStringLiteral("alignment"), QStringLiteral("center")},
+            }},
+        });
+        QVERIFY(!updRes.value(QStringLiteral("isError")).toBool());
+        const QJsonObject updImg = payloadOf(updRes).value(QStringLiteral("image")).toObject();
+        QCOMPARE(updImg.value(QStringLiteral("embedded")).toBool(), false);
+        QCOMPARE(updImg.value(QStringLiteral("caption")).toString(), QStringLiteral("Updated Caption"));
+        QCOMPARE(updImg.value(QStringLiteral("widthPercent")).toInt(), 0);
+        QCOMPARE(updImg.value(QStringLiteral("alignment")).toString(), QStringLiteral("center"));
+
+        // Reject invalid alignment and 'input' on image cells
+        const QJsonObject badAlign = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("image"), QJsonObject{{QStringLiteral("alignment"), QStringLiteral("justify")}}},
+        });
+        QVERIFY(badAlign.value(QStringLiteral("isError")).toBool());
+
+        const QJsonObject badInput = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("input"), QStringLiteral("nope")},
+        });
+        QVERIFY(badInput.value(QStringLiteral("isError")).toBool());
+    }
 };
 
 QTEST_MAIN(TestMcpTools)
