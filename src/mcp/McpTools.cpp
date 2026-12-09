@@ -520,6 +520,7 @@ QJsonObject McpTools::settingsToJson() const
         {QStringLiteral("default_export_plot_style"), m_settings->defaultExportPlotStyle()},
         {QStringLiteral("plot_config_auto_update"), m_settings->plotConfigAutoUpdate()},
         {QStringLiteral("default_output_view"), m_settings->defaultOutputView()},
+        {QStringLiteral("format_maxima_symbols"), m_settings->formatMaximaSymbols()},
         {QStringLiteral("inline_completion_enabled"), m_settings->inlineCompletionEnabled()},
         {QStringLiteral("parameter_hints_enabled"), m_settings->parameterHintsEnabled()},
         {QStringLiteral("completion_min_prefix_length"), m_settings->completionMinPrefixLength()},
@@ -2195,6 +2196,7 @@ void McpTools::registerSettingsTools()
                                                                 QStringLiteral("linear"), QStringLiteral("latex"),
                                                                 QStringLiteral("maxima")},
                                                                QStringLiteral("Default math output display mode."))},
+            {QStringLiteral("format_maxima_symbols"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Format Maxima symbols (such as %pi -> π) in 2D text output and Gnuplot labels."))},
             {QStringLiteral("inline_completion_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable inline ghost-text completions."))},
             {QStringLiteral("parameter_hints_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable function signature calltips."))},
             {QStringLiteral("completion_min_prefix_length"), schemaProp(QStringLiteral("integer"), QStringLiteral("Minimum prefix length for completion (1-4)."))},
@@ -2291,6 +2293,9 @@ void McpTools::registerSettingsTools()
             }
             if (args.contains(QStringLiteral("default_output_view"))) {
                 m_settings->setDefaultOutputView(args.value(QStringLiteral("default_output_view")).toString());
+            }
+            if (args.contains(QStringLiteral("format_maxima_symbols"))) {
+                m_settings->setFormatMaximaSymbols(args.value(QStringLiteral("format_maxima_symbols")).toBool());
             }
             if (args.contains(QStringLiteral("inline_completion_enabled"))) {
                 m_settings->setInlineCompletionEnabled(args.value(QStringLiteral("inline_completion_enabled")).toBool());

@@ -1,5 +1,6 @@
 #include "MaximaSession.h"
 #include "MaximaReference.h"
+#include "math/MaximaSymbolFormatter.h"
 
 #include <QDir>
 #include <QFile>
@@ -42,6 +43,16 @@ void MaximaSession::setMaximaExecutable(const QString &path)
 QString MaximaSession::maximaExecutable() const
 {
     return m_executable;
+}
+
+void MaximaSession::setFormatSymbols(bool enabled)
+{
+    m_formatSymbols = enabled;
+}
+
+bool MaximaSession::formatSymbols() const
+{
+    return m_formatSymbols;
 }
 
 bool MaximaSession::isRunning() const
@@ -534,7 +545,8 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
                 }
             }
         }
-        res.pretty2D = lines.join(QLatin1Char('\n'));
+        const QString joined2D = lines.join(QLatin1Char('\n'));
+        res.pretty2D = m_formatSymbols ? MaximaSymbolFormatter::format2DText(joined2D) : joined2D;
 
         // Parse variables
         const QString varsSection = sliceBetween(varsMarker, funcsMarker);

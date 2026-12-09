@@ -332,6 +332,67 @@ private Q_SLOTS:
         QVERIFY2(engine.renderScriptSync(maxBreezeScript, svgMaxBreeze, &err), qPrintable(err));
         QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
     }
+
+    void testMaximaSymbolFormattingInPlots()
+    {
+        GnuplotTheme theme;
+        theme.useBreezeStyle = true;
+
+        // 1. Structured 2D plot: math expression uses Gnuplot pi, visible labels use Unicode π / α / θ
+        PlotSpec spec;
+        spec.mode = QStringLiteral("plot2d");
+        spec.expressions = QStringLiteral("sin(%pi*x), %e^(-x)");
+        spec.title = QStringLiteral("Plot of %pi and alpha");
+        spec.xLabel = QStringLiteral("theta (%pi)");
+        spec.yLabel = QStringLiteral("f(theta)");
+        const QString gp = GnuplotEngine::buildScript(
+            spec, theme, QStringLiteral("/tmp/sym.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(gp.contains(QStringLiteral("set title \"Plot of π and α\"")));
+        QVERIFY(gp.contains(QStringLiteral("set xlabel \"θ (π)\"")));
+        QVERIFY(gp.contains(QStringLiteral("set ylabel \"f(θ)\"")));
+        QVERIFY(gp.contains(QStringLiteral("sin(pi*x) with lines lt 1 title \"sin(π*x)\"")));
+        QVERIFY(gp.contains(QStringLiteral("exp(1)**(-x) with lines lt 2 title \"e^(-x)\"")));
+
+        // 2. Raw user script mode formats quoted strings while preserving set format / expressions
+        PlotSpec scriptSpec;
+        scriptSpec.mode = QStringLiteral("script");
+        scriptSpec.rawScript = QStringLiteral(
+            "set format y \"%.2e\"\n"
+            "set title \"Custom %pi\"\n"
+            "plot sin(pi*x) title \"sin(%pi*x)\"\n");
+        const QString rawGp = GnuplotEngine::buildScript(
+            scriptSpec, theme, QStringLiteral("/tmp/raw.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(rawGp.contains(QStringLiteral("set format y \"%.2e\"")));
+        QVERIFY(rawGp.contains(QStringLiteral("set title \"Custom π\"")));
+        QVERIFY(rawGp.contains(QStringLiteral("title \"sin(π*x)\"")));
+
+        // 3. Restyled Maxima captured plot script formats pass-through titles and legends
+        const QString maximaGp = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set xlabel \"%pi x\"\n"
+            "set title \"Test %pi and %e\"\n"
+            "plot [-3:3] '-' title \"sin(%pi*x)\" with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+        const QString restyled = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, theme, QStringLiteral("/tmp/restyle_sym.svg"), QStringLiteral("svg"), 700, 420);
+        QVERIFY(restyled.contains(QStringLiteral("set xlabel \"π x\"")));
+        QVERIFY(restyled.contains(QStringLiteral("set title \"Test π and e\"")));
+        QVERIFY(restyled.contains(QStringLiteral("'-' title \"sin(π*x)\"")));
+
+        // 4. Disabling formatSymbols preserves raw Maxima symbols in labels and legends
+        GnuplotTheme rawTheme = theme;
+        rawTheme.formatSymbols = false;
+        const QString gpRaw = GnuplotEngine::buildScript(
+            spec, rawTheme, QStringLiteral("/tmp/sym_raw.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(gpRaw.contains(QStringLiteral("set title \"Plot of %pi and alpha\"")));
+        QVERIFY(gpRaw.contains(QStringLiteral("title \"sin(%pi*x)\"")));
+        const QString restyledRaw = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, rawTheme, QStringLiteral("/tmp/restyle_raw.svg"), QStringLiteral("svg"), 700, 420);
+        QVERIFY(restyledRaw.contains(QStringLiteral("set xlabel \"%pi x\"")));
+        QVERIFY(restyledRaw.contains(QStringLiteral("'-' title \"sin(%pi*x)\"")));
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

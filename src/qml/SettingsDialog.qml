@@ -180,6 +180,13 @@ Kirigami.Dialog {
             onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
         }
 
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Symbol formatting:")
+            text: i18n("Format Maxima symbols (e.g. %pi → π) in 2D text and plots")
+            checked: AppSettings.formatMaximaSymbols
+            onToggled: AppSettings.formatMaximaSymbols = checked
+        }
+
         Controls.ComboBox {
             Kirigami.FormData.label: i18n("Editor plot styling:")
             readonly property var styleIds: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]

@@ -78,6 +78,33 @@ private Q_SLOTS:
         QCOMPARE(r3.root->kind, MathAst::NodeKind::Matrix);
         QCOMPARE(r3.root->matrixRows.size(), 2);
     }
+
+    void testUprightPiAndNonGreekSymbols()
+    {
+        auto rPi = LatexParser::parse(QStringLiteral("\\pi"));
+        QVERIFY(rPi.ok);
+        QCOMPARE(rPi.root->kind, MathAst::NodeKind::Text);
+        QCOMPARE(rPi.root->text, QStringLiteral("π"));
+        QCOMPARE(rPi.root->italic, false);
+
+        auto rInf = LatexParser::parse(QStringLiteral("\\infty"));
+        QVERIFY(rInf.ok);
+        QCOMPARE(rInf.root->kind, MathAst::NodeKind::Text);
+        QCOMPARE(rInf.root->text, QStringLiteral("∞"));
+        QCOMPARE(rInf.root->italic, false);
+
+        auto rPartial = LatexParser::parse(QStringLiteral("\\partial"));
+        QVERIFY(rPartial.ok);
+        QCOMPARE(rPartial.root->kind, MathAst::NodeKind::Text);
+        QCOMPARE(rPartial.root->text, QStringLiteral("∂"));
+        QCOMPARE(rPartial.root->italic, false);
+
+        auto rAlpha = LatexParser::parse(QStringLiteral("\\alpha"));
+        QVERIFY(rAlpha.ok);
+        QCOMPARE(rAlpha.root->kind, MathAst::NodeKind::Text);
+        QCOMPARE(rAlpha.root->text, QStringLiteral("α"));
+        QCOMPARE(rAlpha.root->italic, true);
+    }
 };
 
 QTEST_MAIN(TestLatexParser)

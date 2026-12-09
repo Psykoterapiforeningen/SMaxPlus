@@ -74,6 +74,20 @@ private Q_SLOTS:
         QVERIFY(!rPlot.capturedPlotScript.isEmpty());
         QVERIFY(rPlot.capturedPlotScript.contains(QStringLiteral("plot")));
 
+        // 5. 2D text formats Maxima symbols while Linear keeps raw Maxima syntax
+        const MaximaEvalResult rSym = evalAndWait(QStringLiteral("c6"), QStringLiteral("%pi / 2"));
+        QVERIFY2(rSym.success, qPrintable(rSym.errorMessage));
+        QCOMPARE(rSym.linear, QStringLiteral("%pi/2"));
+        QVERIFY(rSym.pretty2D.contains(QStringLiteral("π")));
+        QVERIFY(!rSym.pretty2D.contains(QStringLiteral("%pi")));
+
+        // 6. Disabling symbol formatting leaves 2D text with raw Maxima symbols
+        session.setFormatSymbols(false);
+        const MaximaEvalResult rSymOff = evalAndWait(QStringLiteral("c7"), QStringLiteral("%pi / 2"));
+        QVERIFY2(rSymOff.success, qPrintable(rSymOff.errorMessage));
+        QVERIFY(rSymOff.pretty2D.contains(QStringLiteral("%pi")));
+        session.setFormatSymbols(true);
+
         session.stop();
     }
 };

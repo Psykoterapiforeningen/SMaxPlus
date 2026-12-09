@@ -116,7 +116,8 @@ SMaxPlusAI/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
 │   │   ├── MathFormulaRenderer.h / .cpp # Reusable QPainter 2D math box layout, painter & high-DPI image renderer
-│   │   └── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem wrapper around MathFormulaRenderer
+│   │   ├── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem wrapper around MathFormulaRenderer
+│   │   └── MaximaSymbolFormatter.h/.cpp # Unicode formatter for Maxima symbols in 2D text & Gnuplot labels
 │   └── qml/
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
@@ -155,7 +156,7 @@ SMaxPlusAI/
 ### 4.2 Settings & Dock Layout Persistence (`AppSettings`)
 Persists all user preferences in `KSharedConfig::openConfig()` across five groups:
 - **`Engines`**: `MaximaPath`, `GnuplotPath`, `NumericPrecision` (4–64), `PreferFloatOutput` (`numer`).
-- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), `UiStyle` (`breeze`, `fusion`), `ColorScheme` (`system`, `light`, `dark`).
+- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), `FormatMaximaSymbols`, `UiStyle` (`breeze`, `fusion`), `ColorScheme` (`system`, `light`, `dark`).
 - **`Plotting`**: `PlotWidth`, `PlotHeight`, `DefaultPlotStyle` (`breeze` [default], `breeze_light`, `breeze_dark`, `gnuplot`), `DefaultExportPlotStyle` (`gnuplot` [default], `breeze`, `breeze_light`, `breeze_dark`), `PlotConfigAutoUpdate` (default `true`), and legacy `SyncPlotThemeWithBreeze`.
 - **`EditorAssistance`**: `InlineCompletionEnabled`, `ParameterHintsEnabled`, `CompletionMinPrefixLength`, `CompletionInsertMode`.
 - **`PanelLayout`**: `LeftPanelViews`, `RightPanelViews`, `HiddenViews`, `LeftPanelVisible`, `RightPanelVisible`, `LeftPanelWidth`, `RightPanelWidth`, `ActiveLeftView`, `ActiveRightView`.
