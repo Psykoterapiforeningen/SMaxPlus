@@ -627,7 +627,6 @@ Kirigami.AbstractCard {
                     visible: card.imagePreviewPath.length > 0 && card.imageCaption.trim().length > 0
                     text: card.imageCaption
                     wrapMode: Text.WordWrap
-                    font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                     horizontalAlignment: card.imageAlignment === "left"
                                          ? Text.AlignLeft
