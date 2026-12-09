@@ -959,6 +959,158 @@ private Q_SLOTS:
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
+
+    void testExportPathsAndEscaping()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // 1. PDF image tags: paths with spaces, '#', '?', '&', and '%' must use QUrl::fromLocalFile
+        //    and single-pass .arg() so %20/%23/%3F are not corrupted by width/height substitution.
+        const QString trickySubDir = dir.filePath(QStringLiteral("my dir #1"));
+        QVERIFY(QDir().mkpath(trickySubDir));
+        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
+        {
+            QImage img(120, 80, QImage::Format_ARGB32);
+            img.fill(Qt::red);
+            QVERIFY(img.save(trickyPng, "PNG"));
+        }
+
+        QVector<NotebookCell> pdfCells;
+        NotebookCell mathCell;
+        mathCell.id = QStringLiteral("m1");
+        mathCell.type = CellType::Math;
+        mathCell.input = QStringLiteral("x^2");
+        mathCell.outputLatex = QStringLiteral("x^2");
+        mathCell.outputLinear = QStringLiteral("x^2");
+        mathCell.outputViewMode = QStringLiteral("math2d");
+        pdfCells.append(mathCell);
+
+        NotebookExportAssets pdfAssets;
+        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
+
+        const QString pdfHtml = NotebookExporter::buildPdfHtml(
+            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, pdfAssets);
+        const QString expectedUrl = QUrl::fromLocalFile(trickyPng).toString(QUrl::FullyEncoded).toHtmlEscaped();
+        QVERIFY2(pdfHtml.contains(QStringLiteral("<img src=\"%1\" width=\"120\" height=\"80\"/>").arg(expectedUrl)),
+                 qPrintable(pdfHtml));
+        // Specifically verify %20 was not corrupted into "1200" or "800"
+        QVERIFY(pdfHtml.contains(QStringLiteral("%20")));
+        QVERIFY(pdfHtml.contains(QStringLiteral("%23")));
+        QVERIFY(pdfHtml.contains(QStringLiteral("%3F")));
+        QVERIFY(pdfHtml.contains(QStringLiteral("%25")));
+
+        QString err;
+        const QString pdfPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus #1.pdf"));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Path Test"), pdfCells, &err, NotebookExportOptions{}, &pdfAssets),
+                 qPrintable(err));
+        QVERIFY(QFileInfo(pdfPath).size() > 500);
+
+        // 2. Markdown export: destinations with spaces or parentheses must be wrapped in <...>
+        QVector<NotebookCell> mdCells;
+        NotebookCell mdMath;
+        mdMath.id = QStringLiteral("mdm1");
+        mdMath.type = CellType::Math;
+        mdMath.input = QStringLiteral("x^2");
+        mdMath.outputLatex = QStringLiteral("x^2");
+        mdMath.outputLinear = QStringLiteral("x^2");
+        mdMath.outputViewMode = QStringLiteral("math2d");
+        mdMath.capturedPlotScript = QStringLiteral("plot sin(x)\n");
+        mdCells.append(mdMath);
+
+        NotebookCell mdPlot;
+        mdPlot.id = QStringLiteral("mdp1");
+        mdPlot.type = CellType::Plot;
+        mdPlot.plot.title = QStringLiteral("Wave [1]");
+        mdCells.append(mdPlot);
+
+        NotebookCell mdImg;
+        mdImg.id = QStringLiteral("mdi1");
+        mdImg.type = CellType::Image;
+        mdImg.image.embedded = true;
+        mdImg.image.mimeType = QStringLiteral("image/png");
+        mdImg.image.caption = QStringLiteral("Sample");
+        {
+            QFile pngFile(trickyPng);
+            QVERIFY(pngFile.open(QIODevice::ReadOnly));
+            mdImg.image.data = pngFile.readAll();
+        }
+        mdCells.append(mdImg);
+
+        NotebookExportAssets mdAssets;
+        mdAssets.mathGraphics.insert(0, {QStringLiteral("Welcome to SMaxPlus_assets/math_1.png"), 0.0, 0.0});
+        mdAssets.capturedPlotGraphics.insert(0, {QStringLiteral("Welcome to SMaxPlus_assets/captured_plot_1.png"), 0.0, 0.0});
+        mdAssets.plotGraphics.insert(1, {QStringLiteral("Welcome to SMaxPlus_assets/plot_2.png"), 0.0, 0.0});
+        mdAssets.imageGraphics.insert(2, {QStringLiteral("lab (1)_assets/image_3.png"), 0.0, 0.0});
+
+        NotebookExportOptions graphicOpts;
+        graphicOpts.math2dAsLatex = false;
+        const QString mdOut = NotebookExporter::toMarkdown(QStringLiteral("Welcome"), mdCells, graphicOpts, mdAssets);
+        QVERIFY(mdOut.contains(QStringLiteral("![Math Result](<Welcome to SMaxPlus_assets/math_1.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Plot](<Welcome to SMaxPlus_assets/captured_plot_1.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Wave \\[1\\]](<Welcome to SMaxPlus_assets/plot_2.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Sample](<lab (1)_assets/image_3.png>)")));
+
+        const QString spacedMdPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus.md"));
+        QVERIFY2(NotebookExporter::exportMarkdown(spacedMdPath, QStringLiteral("Welcome"), mdCells, &err, graphicOpts), qPrintable(err));
+        {
+            QFile f(spacedMdPath);
+            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+            const QString text = QString::fromUtf8(f.readAll());
+            QVERIFY(text.contains(QStringLiteral("![Math Result](<Welcome to SMaxPlus_assets/math_1.png>)")));
+            QVERIFY(text.contains(QStringLiteral("![Sample](<Welcome to SMaxPlus_assets/image_3.png>)")));
+        }
+
+        // 3. LaTeX export: asset directory name is sanitized for TeX-special characters
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/report.tex")),
+                 QStringLiteral("report_assets"));
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/50% Lab #1 & {Notes} ~v2.tex")),
+                 QStringLiteral("50_Lab_1_Notes_v2_assets"));
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/%%%###.tex")),
+                 QStringLiteral("notebook_assets"));
+
+        const QString specialTexPath = dir.filePath(QStringLiteral("50% Lab #1 & {Notes} ~v2.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(specialTexPath, QStringLiteral("Special"), mdCells, &err, QString(), graphicOpts), qPrintable(err));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("50_Lab_1_Notes_v2_assets/math_1.png"))));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("50_Lab_1_Notes_v2_assets/image_3.png"))));
+        {
+            QFile f(specialTexPath);
+            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+            const QString tex = QString::fromUtf8(f.readAll());
+            QVERIFY(tex.contains(QStringLiteral("50_Lab_1_Notes_v2_assets/math_1.png")));
+            QVERIFY(tex.contains(QStringLiteral("50_Lab_1_Notes_v2_assets/image_3.png")));
+            QVERIFY(!tex.contains(QStringLiteral("50% Lab #1")));
+        }
+
+        // 3b. markdownToLatex: single-line $$...$$ followed by text must not swallow the rest of the cell
+        const QString inlineDisplayMd = QStringLiteral(
+            "$$x^2 + 1$$ is a polynomial.\n\n"
+            "Following paragraph stays intact.\n\n"
+            "$$a$$ and $$b$$ on one line.\n\n"
+            "$$E = mc^2$$\n");
+        const QString inlineDisplayTex = NotebookExporter::markdownToLatex(inlineDisplayMd, true);
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[x^2 + 1\\] is a polynomial.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("Following paragraph stays intact.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[a\\] and \\[b\\] on one line.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[\nE = mc^2\n\\]")), qPrintable(inlineDisplayTex));
+
+        // 4. Maxima script export: plot3d uses yMin/yMax, and */ in title/expressions is escaped
+        QVector<NotebookCell> macCells;
+        NotebookCell plot3dCell;
+        plot3dCell.id = QStringLiteral("p3d");
+        plot3dCell.type = CellType::Plot;
+        plot3dCell.plot.mode = QStringLiteral("plot3d");
+        plot3dCell.plot.expressions = QStringLiteral("sin(x)*cos(y)");
+        plot3dCell.plot.xMin = -3.0;
+        plot3dCell.plot.xMax = 3.0;
+        plot3dCell.plot.yMin = -5.0;
+        plot3dCell.plot.yMax = 7.0;
+        macCells.append(plot3dCell);
+
+        const QString macOut = NotebookExporter::toMaximaScript(QStringLiteral("Lab */ /* Test"), macCells);
+        QVERIFY2(macOut.contains(QStringLiteral("/* SMaxPlus Maxima Export: Lab * / / * Test */")), qPrintable(macOut));
+        QVERIFY2(macOut.contains(QStringLiteral("plot3d(sin(x)*cos(y), [x, -3, 3], [y, -5, 7]);")), qPrintable(macOut));
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)
