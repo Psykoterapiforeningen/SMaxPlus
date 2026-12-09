@@ -292,14 +292,14 @@ Controls.ScrollView {
 
                 Controls.Button {
                     Layout.fillWidth: true
-                    icon.name: "edit-copy"
+                    icon.name: "document-export"
                     text: i18n("Copy SVG")
                     enabled: AppSettings.gnuplotAvailable
                     onClicked: Workspace.copyCellPlot(root.targetRow, "svg")
                 }
                 Controls.Button {
                     Layout.fillWidth: true
-                    icon.name: "edit-copy"
+                    icon.name: "image-x-generic"
                     text: i18n("Copy PNG")
                     enabled: AppSettings.gnuplotAvailable
                     onClicked: Workspace.copyCellPlot(root.targetRow, "png")
