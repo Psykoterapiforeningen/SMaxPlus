@@ -86,6 +86,8 @@ add_library(smaxplus_core STATIC
     src/math/MathFormulaRenderer.cpp
     src/math/MathFormulaItem.h
     src/math/MathFormulaItem.cpp
+    src/math/MaximaSymbolFormatter.h
+    src/math/MaximaSymbolFormatter.cpp
     src/mcp/McpTools.h
     src/mcp/McpTools.cpp
     src/mcp/McpProtocol.h

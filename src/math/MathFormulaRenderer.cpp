@@ -19,6 +19,9 @@ QFont MathFormulaRenderer::makeFont(qreal pxSize, bool italic, bool bold)
     f.setStyleHint(QFont::Serif);
     f.setFamilies({
         QStringLiteral("STIX Two Math"),
+        QStringLiteral("DejaVu Math TeX Gyre"),
+        QStringLiteral("Latin Modern Math"),
+        QStringLiteral("Cambria Math"),
         QStringLiteral("DejaVu Serif"),
         QStringLiteral("Liberation Serif"),
         QStringLiteral("Noto Serif"),

@@ -1,5 +1,6 @@
 #include "MaximaSession.h"
 #include "MaximaReference.h"
+#include "math/MaximaSymbolFormatter.h"
 
 #include <QDir>
 #include <QFile>
@@ -534,7 +535,7 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
                 }
             }
         }
-        res.pretty2D = lines.join(QLatin1Char('\n'));
+        res.pretty2D = MaximaSymbolFormatter::format2DText(lines.join(QLatin1Char('\n')));
 
         // Parse variables
         const QString varsSection = sliceBetween(varsMarker, funcsMarker);

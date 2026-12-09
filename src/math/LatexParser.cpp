@@ -80,6 +80,22 @@ const QHash<QString, QString> &symbolMap()
     return map;
 }
 
+const QSet<QString> &italicGreekSymbols()
+{
+    static const QSet<QString> syms = {
+        QStringLiteral("alpha"),   QStringLiteral("beta"),       QStringLiteral("gamma"),
+        QStringLiteral("delta"),   QStringLiteral("epsilon"),    QStringLiteral("varepsilon"),
+        QStringLiteral("zeta"),    QStringLiteral("eta"),        QStringLiteral("theta"),
+        QStringLiteral("vartheta"),QStringLiteral("iota"),       QStringLiteral("kappa"),
+        QStringLiteral("lambda"),  QStringLiteral("mu"),         QStringLiteral("nu"),
+        QStringLiteral("xi"),      QStringLiteral("varpi"),      QStringLiteral("rho"),
+        QStringLiteral("sigma"),   QStringLiteral("tau"),        QStringLiteral("upsilon"),
+        QStringLiteral("phi"),     QStringLiteral("varphi"),     QStringLiteral("chi"),
+        QStringLiteral("psi"),     QStringLiteral("omega"),
+    };
+    return syms;
+}
+
 const QHash<QString, QString> &operatorMap()
 {
     static const QHash<QString, QString> map = {
@@ -694,8 +710,8 @@ private:
                 return row;
             }
             if (symbolMap().contains(cmd)) {
-                const bool isGreek = cmd.at(0).isLower();
-                return Node::makeText(symbolMap().value(cmd), isGreek && !forceRoman, forceBold);
+                const bool italic = italicGreekSymbols().contains(cmd) && !forceRoman;
+                return Node::makeText(symbolMap().value(cmd), italic, forceBold);
             }
             if (operatorMap().contains(cmd)) {
                 return Node::makeOperator(operatorMap().value(cmd));

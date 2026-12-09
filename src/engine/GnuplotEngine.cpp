@@ -1,4 +1,5 @@
 #include "GnuplotEngine.h"
+#include "math/MaximaSymbolFormatter.h"
 
 #include <QDir>
 #include <QFile>
@@ -887,7 +888,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
 
     if (spec.mode == QStringLiteral("script")) {
         s += QStringLiteral("\n# User Gnuplot Script\n");
-        s += spec.rawScript;
+        s += MaximaSymbolFormatter::formatGnuplotScriptStrings(spec.rawScript);
         if (!s.endsWith(QLatin1Char('\n'))) {
             s += QLatin1Char('\n');
         }
@@ -897,19 +898,19 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
 
     if (!spec.title.trimmed().isEmpty()) {
         s += QStringLiteral("set title \"%1\"%2\n")
-                 .arg(escapeGnuplotString(spec.title.trimmed()), tcSuffix);
+                 .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(spec.title.trimmed())), tcSuffix);
     }
     if (!spec.xLabel.trimmed().isEmpty()) {
         s += QStringLiteral("set xlabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(spec.xLabel.trimmed()), tcSuffix);
+                 .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(spec.xLabel.trimmed())), tcSuffix);
     }
     if (!spec.yLabel.trimmed().isEmpty()) {
         s += QStringLiteral("set ylabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(spec.yLabel.trimmed()), tcSuffix);
+                 .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(spec.yLabel.trimmed())), tcSuffix);
     }
     if (spec.mode == QStringLiteral("plot3d") && !spec.zLabel.trimmed().isEmpty()) {
         s += QStringLiteral("set zlabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(spec.zLabel.trimmed()), tcSuffix);
+                 .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(spec.zLabel.trimmed())), tcSuffix);
     }
 
     if (spec.showGrid) {
@@ -955,7 +956,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         for (int i = 0; i < rawExprs.size(); ++i) {
             const QString gpExpr = convertPowersToGnuplot(rawExprs.at(i));
             clauses.append(QStringLiteral("%1 with pm3d title \"%2\"")
-                               .arg(gpExpr, escapeGnuplotString(rawExprs.at(i))));
+                               .arg(gpExpr, escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.at(i)))));
         }
         s += QStringLiteral("splot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("parametric")) {
@@ -974,14 +975,14 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1, %2 with lines%3 title \"(%4, %5)\"")
                                .arg(fx, fy, ltClause,
-                                    escapeGnuplotString(rawExprs.at(i)),
-                                    escapeGnuplotString(rawExprs.at(i + 1))));
+                                    escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.at(i))),
+                                    escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.at(i + 1)))));
         }
         if (clauses.isEmpty()) {
             const QString f = convertPowersToGnuplot(rawExprs.first());
             const QString ltClause = breeze ? QStringLiteral(" lt 1") : QString();
             clauses.append(QStringLiteral("cos(t), %1 with lines%2 title \"(cos(t), %3)\"")
-                               .arg(f, ltClause, escapeGnuplotString(rawExprs.first())));
+                               .arg(f, ltClause, escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.first()))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("polar")) {
@@ -997,7 +998,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             const int lt = (i % kBreezeSeriesColors.size()) + 1;
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1 with lines%2 title \"%3\"")
-                               .arg(gpExpr, ltClause, escapeGnuplotString(rawExprs.at(i))));
+                               .arg(gpExpr, ltClause, escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.at(i)))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else {
@@ -1012,7 +1013,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             const int lt = (i % kBreezeSeriesColors.size()) + 1;
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1 with lines%2 title \"%3\"")
-                               .arg(gpExpr, ltClause, escapeGnuplotString(rawExprs.at(i))));
+                               .arg(gpExpr, ltClause, escapeGnuplotString(MaximaSymbolFormatter::formatInline(rawExprs.at(i)))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     }
@@ -1102,26 +1103,26 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
             if (overrideSpec) {
                 if (!overrideSpec->title.trimmed().isEmpty()) {
                     out += QStringLiteral("set title \"%1\"%2\n")
-                               .arg(escapeGnuplotString(overrideSpec->title.trimmed()), tcSuffix);
+                               .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(overrideSpec->title.trimmed())), tcSuffix);
                 } else {
                     out += QStringLiteral("unset title\n");
                 }
                 if (!overrideSpec->xLabel.trimmed().isEmpty()) {
                     out += QStringLiteral("set xlabel \"%1\"%2\n")
-                               .arg(escapeGnuplotString(overrideSpec->xLabel.trimmed()), tcSuffix);
+                               .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(overrideSpec->xLabel.trimmed())), tcSuffix);
                 } else {
                     out += QStringLiteral("unset xlabel\n");
                 }
                 if (!overrideSpec->yLabel.trimmed().isEmpty()) {
                     out += QStringLiteral("set ylabel \"%1\"%2\n")
-                               .arg(escapeGnuplotString(overrideSpec->yLabel.trimmed()), tcSuffix);
+                               .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(overrideSpec->yLabel.trimmed())), tcSuffix);
                 } else {
                     out += QStringLiteral("unset ylabel\n");
                 }
                 if (is3DLine) {
                     if (!overrideSpec->zLabel.trimmed().isEmpty()) {
                         out += QStringLiteral("set zlabel \"%1\"%2\n")
-                                   .arg(escapeGnuplotString(overrideSpec->zLabel.trimmed()), tcSuffix);
+                                   .arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(overrideSpec->zLabel.trimmed())), tcSuffix);
                     } else {
                         out += QStringLiteral("unset zlabel\n");
                     }
@@ -1154,10 +1155,11 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                 if (overrideSpec->showLegend && !overrideSpec->expressions.trimmed().isEmpty()
                     && line.contains(QStringLiteral("'-' notitle"))) {
                     line.replace(QStringLiteral("'-' notitle"),
-                                 QStringLiteral("'-' title \"%1\"").arg(escapeGnuplotString(overrideSpec->expressions.trimmed())));
+                                 QStringLiteral("'-' title \"%1\"").arg(escapeGnuplotString(MaximaSymbolFormatter::formatInline(overrideSpec->expressions.trimmed()))));
                 }
             }
 
+            line = MaximaSymbolFormatter::formatGnuplotLineStrings(line);
             if (breeze) {
                 line.replace(QStringLiteral("rgb \"#0000ff\""), QStringLiteral("rgb \"%1\"").arg(accent));
                 line.replace(QStringLiteral("rgb \"#ffffff\""), QStringLiteral("rgb \"%1\"").arg(bg));
@@ -1166,6 +1168,8 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
             pastPlotCmd = true;
             continue;
         }
+
+        line = MaximaSymbolFormatter::formatGnuplotLineStrings(line);
 
         if (breeze) {
             // Adapt Maxima's hardcoded #0000ff curve to Breeze Plasma Blue on dark/light themes

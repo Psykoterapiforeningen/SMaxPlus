@@ -116,7 +116,8 @@ SMaxPlusAI/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
 │   │   ├── MathFormulaRenderer.h / .cpp # Reusable QPainter 2D math box layout, painter & high-DPI image renderer
-│   │   └── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem wrapper around MathFormulaRenderer
+│   │   ├── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem wrapper around MathFormulaRenderer
+│   │   └── MaximaSymbolFormatter.h/.cpp # Unicode formatter for Maxima symbols in 2D text & Gnuplot labels
 │   └── qml/
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
