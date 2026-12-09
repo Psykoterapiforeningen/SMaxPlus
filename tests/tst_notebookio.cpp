@@ -293,6 +293,81 @@ private Q_SLOTS:
         QCOMPARE(settings.completionInsertMode(), QStringLiteral("name"));
         settings.setCompletionInsertMode(QStringLiteral("invalid_mode"));
         QCOMPARE(settings.completionInsertMode(), QStringLiteral("parens"));
+
+        // UI style & color scheme defaults, validation, and reset
+        QCOMPARE(settings.uiStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.colorScheme(), QStringLiteral("system"));
+        settings.setUiStyle(QStringLiteral("fusion"));
+        QCOMPARE(settings.uiStyle(), QStringLiteral("fusion"));
+        settings.setUiStyle(QStringLiteral("invalid_style"));
+        QCOMPARE(settings.uiStyle(), QStringLiteral("breeze"));
+        settings.setColorScheme(QStringLiteral("dark"));
+        QCOMPARE(settings.colorScheme(), QStringLiteral("dark"));
+        settings.setColorScheme(QStringLiteral("light"));
+        QCOMPARE(settings.colorScheme(), QStringLiteral("light"));
+        settings.setColorScheme(QStringLiteral("invalid_scheme"));
+        QCOMPARE(settings.colorScheme(), QStringLiteral("system"));
+        settings.setUiStyle(QStringLiteral("fusion"));
+        settings.setColorScheme(QStringLiteral("dark"));
+        settings.resetToDefaults();
+        QCOMPARE(settings.uiStyle(), QStringLiteral("breeze"));
+        QCOMPARE(settings.colorScheme(), QStringLiteral("system"));
+    }
+
+    void testQuickControlsStyleFallback()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        // Without org.kde.desktop present, breeze falls back to Fusion
+        const QStringList emptyPaths = {tempDir.path()};
+        QVERIFY(!AppSettings::hasQmlModule(QStringLiteral("org.kde.desktop"), emptyPaths));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("breeze")),
+                 QStringLiteral("Fusion"));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("fusion")),
+                 QStringLiteral("Fusion"));
+
+        // Explicit environment override is always respected
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("breeze"), QStringLiteral("Material")),
+                 QStringLiteral("Material"));
+
+        // Create a mock org/kde/desktop/qmldir module
+        const QString desktopDir = tempDir.filePath(QStringLiteral("org/kde/desktop"));
+        QVERIFY(QDir().mkpath(desktopDir));
+        QFile qmldir(QDir(desktopDir).filePath(QStringLiteral("qmldir")));
+        QVERIFY(qmldir.open(QIODevice::WriteOnly));
+        qmldir.write("module org.kde.desktop\n");
+        qmldir.close();
+
+        QVERIFY(AppSettings::hasQmlModule(QStringLiteral("org.kde.desktop"), emptyPaths));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("breeze")),
+                 QStringLiteral("org.kde.desktop"));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("fusion")),
+                 QStringLiteral("Fusion"));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("breeze"), QStringLiteral("Basic")),
+                 QStringLiteral("Basic"));
+
+        // Color scheme palette generation
+        QPalette sysPal;
+        sysPal.setColor(QPalette::Window, QColor(QStringLiteral("#123456")));
+        QCOMPARE(AppSettings::buildPaletteForColorScheme(QStringLiteral("system"), sysPal).color(QPalette::Window),
+                 QColor(QStringLiteral("#123456")));
+
+        const QPalette lightPal = AppSettings::buildPaletteForColorScheme(QStringLiteral("light"), sysPal);
+        QVERIFY(lightPal.color(QPalette::Window).lightness() > lightPal.color(QPalette::WindowText).lightness());
+
+        const QPalette darkPal = AppSettings::buildPaletteForColorScheme(QStringLiteral("dark"), sysPal);
+        QVERIFY(darkPal.color(QPalette::Window).lightness() < darkPal.color(QPalette::WindowText).lightness());
+
+        // Color scheme .colors file materialization for Breeze / KColorScheme
+        QVERIFY(AppSettings::ensureColorSchemeFile(QStringLiteral("system")).isEmpty());
+        const QString lightSchemeFile = AppSettings::ensureColorSchemeFile(QStringLiteral("light"));
+        const QString darkSchemeFile = AppSettings::ensureColorSchemeFile(QStringLiteral("dark"));
+        QVERIFY(!lightSchemeFile.isEmpty());
+        QVERIFY(!darkSchemeFile.isEmpty());
+        QVERIFY(QFileInfo::exists(lightSchemeFile));
+        QVERIFY(QFileInfo::exists(darkSchemeFile));
+        QVERIFY(lightSchemeFile != darkSchemeFile);
     }
 };
 

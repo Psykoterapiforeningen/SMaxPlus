@@ -3,9 +3,17 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QApplication>
+#include <QColor>
+#include <QCoreApplication>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QSet>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <algorithm>
 
 AppSettings::AppSettings(QObject *parent)
@@ -106,6 +114,14 @@ void AppSettings::load()
     const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
     m_defaultOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
+    const QString rawUiStyle = appearance.readEntry(QStringLiteral("UiStyle"), QStringLiteral("breeze")).trimmed().toLower();
+    m_uiStyle = (rawUiStyle == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    const QString rawColorScheme = appearance.readEntry(QStringLiteral("ColorScheme"), QStringLiteral("system")).trimmed().toLower();
+    if (rawColorScheme == QStringLiteral("light") || rawColorScheme == QStringLiteral("dark")) {
+        m_colorScheme = rawColorScheme;
+    } else {
+        m_colorScheme = QStringLiteral("system");
+    }
 
     const KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
@@ -171,6 +187,8 @@ void AppSettings::save()
     KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     appearance.writeEntry(QStringLiteral("EditorFontSize"), m_editorFontSize);
     appearance.writeEntry(QStringLiteral("DefaultOutputView"), m_defaultOutputView);
+    appearance.writeEntry(QStringLiteral("UiStyle"), m_uiStyle);
+    appearance.writeEntry(QStringLiteral("ColorScheme"), m_colorScheme);
 
     KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
@@ -222,6 +240,8 @@ void AppSettings::resetToDefaults()
     setNumericPrecision(16);
     setPreferFloatOutput(false);
     setEditorFontSize(11);
+    setUiStyle(QStringLiteral("breeze"));
+    setColorScheme(QStringLiteral("system"));
     setPlotWidth(760);
     setPlotHeight(440);
     setDefaultPlotStyle(QStringLiteral("breeze"));
@@ -707,4 +727,543 @@ void AppSettings::setMcpAllowSettingsChanges(bool allow)
     m_mcpAllowSettingsChanges = allow;
     save();
     Q_EMIT mcpSettingsChanged();
+}
+
+bool AppSettings::hasQmlModule(const QString &moduleUri, const QStringList &importPaths)
+{
+    const QString trimmedUri = moduleUri.trimmed();
+    if (trimmedUri.isEmpty()) {
+        return false;
+    }
+
+    QString relativePath = trimmedUri;
+    relativePath.replace(QLatin1Char('.'), QLatin1Char('/'));
+    relativePath.append(QStringLiteral("/qmldir"));
+
+    for (const QString &rawBase : importPaths) {
+        QString base = rawBase.trimmed();
+        if (base.isEmpty()) {
+            continue;
+        }
+        if (base.startsWith(QStringLiteral("qrc:/"))) {
+            base = QStringLiteral(":") + base.mid(4);
+        }
+        const QFileInfo qmldirInfo(QDir(base).filePath(relativePath));
+        if (qmldirInfo.exists() && qmldirInfo.isFile()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString AppSettings::uiStyle() const { return m_uiStyle; }
+void AppSettings::setUiStyle(const QString &style)
+{
+    const QString lower = style.trimmed().toLower();
+    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    if (m_uiStyle == normalized) {
+        return;
+    }
+    m_uiStyle = normalized;
+    save();
+    Q_EMIT uiStyleChanged();
+}
+
+QString AppSettings::activeUiStyle() const { return m_activeUiStyle; }
+void AppSettings::setActiveUiStyle(const QString &style)
+{
+    const QString lower = style.trimmed().toLower();
+    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    if (m_activeUiStyle == normalized) {
+        return;
+    }
+    m_activeUiStyle = normalized;
+    Q_EMIT activeUiStyleChanged();
+}
+
+bool AppSettings::breezeStyleAvailable() const { return m_breezeStyleAvailable; }
+void AppSettings::setBreezeStyleAvailable(bool available)
+{
+    if (m_breezeStyleAvailable == available) {
+        return;
+    }
+    m_breezeStyleAvailable = available;
+    Q_EMIT breezeStyleAvailableChanged();
+}
+
+QString AppSettings::colorScheme() const { return m_colorScheme; }
+void AppSettings::setColorScheme(const QString &scheme)
+{
+    const QString lower = scheme.trimmed().toLower();
+    QString normalized = QStringLiteral("system");
+    if (lower == QStringLiteral("light") || lower == QStringLiteral("dark")) {
+        normalized = lower;
+    }
+    if (m_colorScheme == normalized) {
+        return;
+    }
+    m_colorScheme = normalized;
+    save();
+    Q_EMIT colorSchemeChanged();
+}
+
+QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths,
+                                               const QString &preferredStyle,
+                                               const QString &envStyleOverride)
+{
+    const QString overrideStyle = envStyleOverride.trimmed();
+    if (!overrideStyle.isEmpty()) {
+        return overrideStyle;
+    }
+    if (preferredStyle.trimmed().compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Fusion");
+    }
+    if (hasQmlModule(QStringLiteral("org.kde.desktop"), importPaths)) {
+        return QStringLiteral("org.kde.desktop");
+    }
+    return QStringLiteral("Fusion");
+}
+
+QPalette AppSettings::buildPaletteForColorScheme(const QString &scheme, const QPalette &systemPalette)
+{
+    const QString lower = scheme.trimmed().toLower();
+    if (lower == QStringLiteral("light")) {
+        QPalette pal;
+        const QColor window(QStringLiteral("#eff0f1"));
+        const QColor windowText(QStringLiteral("#232629"));
+        const QColor base(QStringLiteral("#fcfcfc"));
+        const QColor altBase(QStringLiteral("#f7f7f7"));
+        const QColor button(QStringLiteral("#eff0f1"));
+        const QColor highlight(QStringLiteral("#3daee9"));
+        const QColor highlightedText(QStringLiteral("#fcfcfc"));
+        const QColor disabledText(QStringLiteral("#95a5a6"));
+        const QColor link(QStringLiteral("#2980b9"));
+
+        pal.setColor(QPalette::Window, window);
+        pal.setColor(QPalette::WindowText, windowText);
+        pal.setColor(QPalette::Base, base);
+        pal.setColor(QPalette::AlternateBase, altBase);
+        pal.setColor(QPalette::ToolTipBase, base);
+        pal.setColor(QPalette::ToolTipText, windowText);
+        pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#7f8c8d")));
+        pal.setColor(QPalette::Text, windowText);
+        pal.setColor(QPalette::Button, button);
+        pal.setColor(QPalette::ButtonText, windowText);
+        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Link, link);
+        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#7f8c8d")));
+        pal.setColor(QPalette::Highlight, highlight);
+        pal.setColor(QPalette::HighlightedText, highlightedText);
+        pal.setColor(QPalette::Light, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#f6f7f7")));
+        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#bdc3c7")));
+        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#888e93")));
+        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#474a4c")));
+
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#bdc3c7")));
+        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(QStringLiteral("#7f8c8d")));
+        return pal;
+    }
+
+    if (lower == QStringLiteral("dark")) {
+        QPalette pal;
+        const QColor window(QStringLiteral("#2a2e32"));
+        const QColor windowText(QStringLiteral("#fcfcfc"));
+        const QColor base(QStringLiteral("#1b1e20"));
+        const QColor altBase(QStringLiteral("#232629"));
+        const QColor button(QStringLiteral("#31363b"));
+        const QColor highlight(QStringLiteral("#3daee9"));
+        const QColor highlightedText(QStringLiteral("#fcfcfc"));
+        const QColor disabledText(QStringLiteral("#7f8c8d"));
+        const QColor link(QStringLiteral("#1d99f3"));
+
+        pal.setColor(QPalette::Window, window);
+        pal.setColor(QPalette::WindowText, windowText);
+        pal.setColor(QPalette::Base, base);
+        pal.setColor(QPalette::AlternateBase, altBase);
+        pal.setColor(QPalette::ToolTipBase, button);
+        pal.setColor(QPalette::ToolTipText, windowText);
+        pal.setColor(QPalette::PlaceholderText, disabledText);
+        pal.setColor(QPalette::Text, windowText);
+        pal.setColor(QPalette::Button, button);
+        pal.setColor(QPalette::ButtonText, windowText);
+        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Link, link);
+        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#9b59b6")));
+        pal.setColor(QPalette::Highlight, highlight);
+        pal.setColor(QPalette::HighlightedText, highlightedText);
+        pal.setColor(QPalette::Light, QColor(QStringLiteral("#4d5257")));
+        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#3b4045")));
+        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#232629")));
+        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#1b1e20")));
+        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#121416")));
+
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#4d5257")));
+        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
+        return pal;
+    }
+
+    return systemPalette;
+}
+
+QString AppSettings::ensureColorSchemeFile(const QString &scheme)
+{
+    const QString lower = scheme.trimmed().toLower();
+    if (lower != QStringLiteral("light") && lower != QStringLiteral("dark")) {
+        return QString();
+    }
+
+    const QString systemFile = QStandardPaths::locate(
+        QStandardPaths::GenericDataLocation,
+        lower == QStringLiteral("light")
+            ? QStringLiteral("color-schemes/BreezeLight.colors")
+            : QStringLiteral("color-schemes/BreezeDark.colors"));
+    if (!systemFile.isEmpty()) {
+        return systemFile;
+    }
+
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (dataDir.isEmpty()) {
+        return QString();
+    }
+
+    const QString schemesDir = QDir(dataDir).filePath(QStringLiteral("color-schemes"));
+    if (!QDir().mkpath(schemesDir)) {
+        return QString();
+    }
+
+    const QString targetPath = QDir(schemesDir).filePath(
+        lower == QStringLiteral("light")
+            ? QStringLiteral("SMaxPlusBreezeLight.colors")
+            : QStringLiteral("SMaxPlusBreezeDark.colors"));
+
+    static const char kBreezeLightColors[] = R"([General]
+ColorScheme=BreezeLight
+Name=Breeze Light
+
+[KDE]
+contrast=4
+
+[ColorEffects:Disabled]
+Color=56,56,56
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0.65
+ContrastEffect=1
+IntensityAmount=0.1
+IntensityEffect=2
+
+[ColorEffects:Inactive]
+ChangeSelectionColor=true
+Color=112,111,110
+ColorAmount=0.025
+ColorEffect=2
+ContrastAmount=0.1
+ContrastEffect=2
+Enable=false
+IntensityAmount=0
+IntensityEffect=0
+
+[Colors:Button]
+BackgroundAlternate=189,195,199
+BackgroundNormal=252,252,252
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Complementary]
+BackgroundAlternate=30,87,116
+BackgroundNormal=42,46,50
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Header]
+BackgroundAlternate=239,240,241
+BackgroundNormal=222,224,226
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Header][Inactive]
+BackgroundAlternate=227,229,231
+BackgroundNormal=239,240,241
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Selection]
+BackgroundAlternate=163,212,250
+BackgroundNormal=61,174,233
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=252,252,252
+ForegroundInactive=112,125,138
+ForegroundLink=253,188,75
+ForegroundNegative=176,55,69
+ForegroundNeutral=198,92,0
+ForegroundNormal=255,255,255
+ForegroundPositive=23,104,57
+ForegroundVisited=155,89,182
+
+[Colors:Tooltip]
+BackgroundAlternate=239,240,241
+BackgroundNormal=247,247,247
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:View]
+BackgroundAlternate=247,247,247
+BackgroundNormal=255,255,255
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Window]
+BackgroundAlternate=227,229,231
+BackgroundNormal=239,240,241
+DecorationFocus=61,174,233
+DecorationHover=147,206,233
+ForegroundActive=61,174,233
+ForegroundInactive=112,125,138
+ForegroundLink=41,128,185
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=35,38,41
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+)";
+
+    static const char kBreezeDarkColors[] = R"([General]
+ColorScheme=BreezeDark
+Name=Breeze Dark
+
+[KDE]
+contrast=4
+
+[ColorEffects:Disabled]
+Color=56,56,56
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0.65
+ContrastEffect=1
+IntensityAmount=0.1
+IntensityEffect=2
+
+[ColorEffects:Inactive]
+ChangeSelectionColor=true
+Color=112,111,110
+ColorAmount=0.025
+ColorEffect=2
+ContrastAmount=0.1
+ContrastEffect=2
+Enable=false
+IntensityAmount=0
+IntensityEffect=0
+
+[Colors:Button]
+BackgroundAlternate=30,87,116
+BackgroundNormal=49,54,59
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Complementary]
+BackgroundAlternate=30,87,116
+BackgroundNormal=42,46,50
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Header]
+BackgroundAlternate=35,38,41
+BackgroundNormal=49,54,59
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Header][Inactive]
+BackgroundAlternate=49,54,59
+BackgroundNormal=42,46,50
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Selection]
+BackgroundAlternate=29,153,243
+BackgroundNormal=61,174,233
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=252,252,252
+ForegroundInactive=161,169,177
+ForegroundLink=253,188,75
+ForegroundNegative=176,55,69
+ForegroundNeutral=198,92,0
+ForegroundNormal=252,252,252
+ForegroundPositive=23,104,57
+ForegroundVisited=155,89,182
+
+[Colors:Tooltip]
+BackgroundAlternate=49,54,59
+BackgroundNormal=49,54,59
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:View]
+BackgroundAlternate=35,38,41
+BackgroundNormal=27,30,32
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Window]
+BackgroundAlternate=49,54,59
+BackgroundNormal=42,46,50
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+)";
+
+    const QByteArray desired = (lower == QStringLiteral("light"))
+        ? QByteArray(kBreezeLightColors)
+        : QByteArray(kBreezeDarkColors);
+
+    QFile f(targetPath);
+    if (!f.exists() || f.size() != desired.size()) {
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            return QString();
+        }
+        f.write(desired);
+        f.close();
+    }
+    return targetPath;
+}
+
+void AppSettings::applyColorScheme(const QString &scheme, const QPalette &systemPalette)
+{
+    if (!qApp) {
+        return;
+    }
+
+    const QString lower = scheme.trimmed().toLower();
+    const QString kdeScheme = ensureColorSchemeFile(lower);
+    qApp->setProperty("KDE_COLOR_SCHEME_PATH", kdeScheme.isEmpty() ? QVariant() : QVariant(kdeScheme));
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (auto *hints = QGuiApplication::styleHints()) {
+        if (lower == QStringLiteral("light")) {
+            hints->setColorScheme(Qt::ColorScheme::Light);
+        } else if (lower == QStringLiteral("dark")) {
+            hints->setColorScheme(Qt::ColorScheme::Dark);
+        } else {
+            hints->unsetColorScheme();
+        }
+    }
+#endif
+
+    QApplication::setPalette(buildPaletteForColorScheme(lower, systemPalette));
+
+    // Explicitly notify Kirigami/qqc2-desktop-style and Breeze to reload KDE_COLOR_SCHEME_PATH
+    // even if QStyleHints::setColorScheme() already mutated the palette.
+    QEvent paletteEvent(QEvent::ApplicationPaletteChange);
+    QCoreApplication::sendEvent(qApp, &paletteEvent);
 }

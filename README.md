@@ -1,6 +1,6 @@
 # SMaxPlus (`dk.insanitysmp.smaxplus`)
 
-A KDE Kirigami mathematical notebook application written in C++20 and QML, adhering to the [KDE Human Interface Guidelines](https://develop.kde.org/hig/) and styled with **KDE Breeze** (`org.kde.desktop` / `KF6QQC2DesktopStyle`).
+A KDE Kirigami mathematical notebook application written in C++20 and QML, adhering to the [KDE Human Interface Guidelines](https://develop.kde.org/hig/) with configurable **Breeze** (`org.kde.desktop`) / **Fusion** interface styles and **System / Light / Dark** color schemes.
 
 ## Features
 

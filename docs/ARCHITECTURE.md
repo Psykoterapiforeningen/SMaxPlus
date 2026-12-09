@@ -140,7 +140,7 @@ SMaxPlusAI/
 
 ### 4.1 Application Bootstrap & Breeze Styling (`src/main.cpp`)
 - Calls `KIconTheme::initTheme()` before `QApplication` initialization so Breeze icons resolve cleanly even outside Plasma (e.g., Hyprland/Wayland or Windows).
-- Enforces KDE Breeze in Kirigami by setting `QQuickStyle::setStyle("org.kde.desktop")` (when `QT_QUICK_CONTROLS_STYLE` is unset) and `QApplication::setStyle("Breeze")` when available.
+- Applies the configured interface style (`AppSettings::uiStyle`: `breeze` via `org.kde.desktop`, or `fusion`) with automatic fallback to `Fusion` when `org.kde.desktop` is missing (unless `QT_QUICK_CONTROLS_STYLE` is explicitly set), mirrors the choice for Qt Widgets dialogs via `QApplication::setStyle`, and applies the configured `AppSettings::colorScheme` (`system`, `light`, `dark`) live via `AppSettings::applyColorScheme()`. Also adds `<appDir>/qml` to the QML import path when present for bundled builds.
 - Configures `KAboutData` (`dk.insanitysmp.smaxplus`, GPLv3) and `KLocalization::setupLocalizedContext(&engine)` from `KF6::I18nQml`.
 - Parses positional CLI arguments to open `.smax` notebooks on startup; otherwise creates a sample Welcome Notebook via `WorkspaceManager::createWelcomeNotebook()`.
 - Registers `MathFormulaItem` under `dk.insanitysmp.smaxplus 1.0` and exposes `AppSettings`, `Workspace`, and `AboutData` as QML root context properties.
@@ -148,7 +148,7 @@ SMaxPlusAI/
 ### 4.2 Settings & Dock Layout Persistence (`AppSettings`)
 Persists all user preferences in `KSharedConfig::openConfig()` across five groups:
 - **`Engines`**: `MaximaPath`, `GnuplotPath`, `NumericPrecision` (4–64), `PreferFloatOutput` (`numer`).
-- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`).
+- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`), `UiStyle` (`breeze`, `fusion`), `ColorScheme` (`system`, `light`, `dark`).
 - **`Plotting`**: `PlotWidth`, `PlotHeight`, `DefaultPlotStyle` (`breeze` [default], `breeze_light`, `breeze_dark`, `gnuplot`), `DefaultExportPlotStyle` (`gnuplot` [default], `breeze`, `breeze_light`, `breeze_dark`), `PlotConfigAutoUpdate` (default `true`), and legacy `SyncPlotThemeWithBreeze`.
 - **`EditorAssistance`**: `InlineCompletionEnabled`, `ParameterHintsEnabled`, `CompletionMinPrefixLength`, `CompletionInsertMode`.
 - **`PanelLayout`**: `LeftPanelViews`, `RightPanelViews`, `HiddenViews`, `LeftPanelVisible`, `RightPanelVisible`, `LeftPanelWidth`, `RightPanelWidth`, `ActiveLeftView`, `ActiveRightView`.

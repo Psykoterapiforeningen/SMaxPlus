@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPalette>
 #include <QString>
 #include <QStringList>
 
@@ -18,6 +19,10 @@ class AppSettings : public QObject
     Q_PROPERTY(int numericPrecision READ numericPrecision WRITE setNumericPrecision NOTIFY numericPrecisionChanged)
     Q_PROPERTY(bool preferFloatOutput READ preferFloatOutput WRITE setPreferFloatOutput NOTIFY preferFloatOutputChanged)
     Q_PROPERTY(int editorFontSize READ editorFontSize WRITE setEditorFontSize NOTIFY editorFontSizeChanged)
+    Q_PROPERTY(QString uiStyle READ uiStyle WRITE setUiStyle NOTIFY uiStyleChanged)
+    Q_PROPERTY(QString activeUiStyle READ activeUiStyle NOTIFY activeUiStyleChanged)
+    Q_PROPERTY(bool breezeStyleAvailable READ breezeStyleAvailable NOTIFY breezeStyleAvailableChanged)
+    Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY colorSchemeChanged)
     Q_PROPERTY(int plotWidth READ plotWidth WRITE setPlotWidth NOTIFY plotWidthChanged)
     Q_PROPERTY(int plotHeight READ plotHeight WRITE setPlotHeight NOTIFY plotHeightChanged)
     Q_PROPERTY(bool syncPlotThemeWithBreeze READ syncPlotThemeWithBreeze WRITE setSyncPlotThemeWithBreeze NOTIFY syncPlotThemeWithBreezeChanged)
@@ -71,6 +76,18 @@ public:
 
     int editorFontSize() const;
     void setEditorFontSize(int size);
+
+    QString uiStyle() const;
+    void setUiStyle(const QString &style);
+
+    QString activeUiStyle() const;
+    void setActiveUiStyle(const QString &style);
+
+    bool breezeStyleAvailable() const;
+    void setBreezeStyleAvailable(bool available);
+
+    QString colorScheme() const;
+    void setColorScheme(const QString &scheme);
 
     int plotWidth() const;
     void setPlotWidth(int width);
@@ -146,6 +163,14 @@ public:
     Q_INVOKABLE void refreshToolStatus();
     Q_INVOKABLE void resetToDefaults();
 
+    static bool hasQmlModule(const QString &moduleUri, const QStringList &importPaths);
+    static QString resolveQuickControlsStyle(const QStringList &importPaths,
+                                             const QString &preferredStyle = QStringLiteral("breeze"),
+                                             const QString &envStyleOverride = QString());
+    static QPalette buildPaletteForColorScheme(const QString &scheme, const QPalette &systemPalette);
+    static QString ensureColorSchemeFile(const QString &scheme);
+    static void applyColorScheme(const QString &scheme, const QPalette &systemPalette);
+
 Q_SIGNALS:
     void maximaPathChanged();
     void gnuplotPathChanged();
@@ -153,6 +178,10 @@ Q_SIGNALS:
     void numericPrecisionChanged();
     void preferFloatOutputChanged();
     void editorFontSizeChanged();
+    void uiStyleChanged();
+    void activeUiStyleChanged();
+    void breezeStyleAvailableChanged();
+    void colorSchemeChanged();
     void plotWidthChanged();
     void plotHeightChanged();
     void syncPlotThemeWithBreezeChanged();
@@ -178,6 +207,10 @@ private:
     int m_numericPrecision = 16;
     bool m_preferFloatOutput = false;
     int m_editorFontSize = 11;
+    QString m_uiStyle = QStringLiteral("breeze"); // "breeze", "fusion"
+    QString m_activeUiStyle = QStringLiteral("breeze");
+    bool m_breezeStyleAvailable = true;
+    QString m_colorScheme = QStringLiteral("system"); // "system", "light", "dark"
     int m_plotWidth = 760;
     int m_plotHeight = 440;
     bool m_syncPlotThemeWithBreeze = true;

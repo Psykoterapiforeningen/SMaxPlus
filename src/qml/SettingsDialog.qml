@@ -86,6 +86,39 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Appearance & Plotting")
         }
 
+        ColumnLayout {
+            Kirigami.FormData.label: i18n("Interface style:")
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.ComboBox {
+                readonly property var ids: ["breeze", "fusion"]
+                model: [i18n("Breeze"), i18n("Fusion")]
+                currentIndex: Math.max(0, ids.indexOf(AppSettings.uiStyle))
+                onActivated: (idx) => AppSettings.uiStyle = ids[idx]
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: AppSettings.uiStyle !== AppSettings.activeUiStyle
+                         || (AppSettings.uiStyle === "breeze" && !AppSettings.breezeStyleAvailable)
+                text: AppSettings.uiStyle !== AppSettings.activeUiStyle
+                      ? i18n("Restart SMaxPlus to apply the new interface style.")
+                      : i18n("Breeze style is not installed on this system; using Fusion instead.")
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        Controls.ComboBox {
+            Kirigami.FormData.label: i18n("Color scheme:")
+            readonly property var ids: ["system", "light", "dark"]
+            model: [i18n("System"), i18n("Light"), i18n("Dark")]
+            currentIndex: Math.max(0, ids.indexOf(AppSettings.colorScheme))
+            onActivated: (idx) => AppSettings.colorScheme = ids[idx]
+        }
+
         Controls.SpinBox {
             Kirigami.FormData.label: i18n("Editor font size (pt):")
             from: 8

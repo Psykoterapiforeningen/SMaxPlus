@@ -58,6 +58,11 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
+        target: AppSettings
+        function onColorSchemeChanged() { Qt.callLater(root.syncThemeToBackend) }
+    }
+
+    Connections {
         target: Workspace
         function onInspectorRequested() {
             AppSettings.showAndFocusView("plot")
