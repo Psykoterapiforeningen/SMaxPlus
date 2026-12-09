@@ -393,6 +393,16 @@ private Q_SLOTS:
         QVERIFY(restyledRaw.contains(QStringLiteral("set xlabel \"%pi x\"")));
         QVERIFY(restyledRaw.contains(QStringLiteral("'-' title \"sin(%pi*x)\"")));
     }
+
+    void testNestedCommentsInMaximaPlotCall()
+    {
+        const QString cmd = QStringLiteral(
+            "plot2d(sin(x), [x, -3, 3]); /* outer /* inner */ plot2d(cos(x), [x, -1, 1]) */");
+        const MaximaPlotMetadata meta = GnuplotEngine::parseMaximaPlot(cmd, QString());
+        QVERIFY(meta.hasStructuredExpressions);
+        QCOMPARE(meta.mode, QStringLiteral("plot2d"));
+        QCOMPARE(meta.expressions, QStringLiteral("sin(x)"));
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

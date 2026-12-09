@@ -15,6 +15,65 @@ private Q_SLOTS:
                  QStringLiteral("x^2 + 1"));
         QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 2; b: 3; a + b;")),
                  QStringLiteral("(a: 2, b: 3, a + b)"));
+
+        // Trailing and standalone comments
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("x: 1; /* note */")),
+                 QStringLiteral("x: 1"));
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("/* comment only */")),
+                 QString());
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("/* outer /* inner */ still */")),
+                 QString());
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 1; /* mid */; b: 2;")),
+                 QStringLiteral("(a: 1, b: 2)"));
+
+        // Nested comments containing semicolons
+        QCOMPARE(MaximaSession::normalizeExpression(
+                     QStringLiteral("/* outer /* inner ; */ still ; comment */ x: 1; /* tail */")),
+                 QStringLiteral("/* outer /* inner ; */ still ; comment */ x: 1"));
+
+        // Multi-statement ev shorthand
+        QCOMPARE(MaximaSession::normalizeExpression(
+                     QStringLiteral("n: 5; sum(k^2, k, 1, n), simpsum;")),
+                 QStringLiteral("(n: 5, ev(sum(k^2, k, 1, n), simpsum))"));
+        QCOMPARE(MaximaSession::normalizeExpression(
+                     QStringLiteral("a: 2; x^2 + a, x = 3, numer;")),
+                 QStringLiteral("(a: 2, ev(x^2 + a, x = 3, numer))"));
+
+        // Single-statement ev shorthand stays unwrapped
+        QCOMPARE(MaximaSession::normalizeExpression(
+                     QStringLiteral("sum(k^2, k, 1, 5), simpsum;")),
+                 QStringLiteral("sum(k^2, k, 1, 5), simpsum"));
+
+        // Commas inside sets, lists, calls, strings, or comments must not trigger ev(...)
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 1; {1, 2, 3};")),
+                 QStringLiteral("(a: 1, {1, 2, 3})"));
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 1; \"x, y\";")),
+                 QStringLiteral("(a: 1, \"x, y\")"));
+        QCOMPARE(MaximaSession::normalizeExpression(QStringLiteral("a: 1; /* x, y */ b: 2;")),
+                 QStringLiteral("(a: 1, /* x, y */ b: 2)"));
+    }
+
+    void testEscapeForMaximaString()
+    {
+        QCOMPARE(MaximaSession::escapeForMaximaString(QStringLiteral("s: \"line1\nline2\"")),
+                 QStringLiteral("s: \\\"line1\nline2\\\""));
+        QCOMPARE(MaximaSession::escapeForMaximaString(QStringLiteral("a\r\nb\\c")),
+                 QStringLiteral("a\nb\\\\c"));
+    }
+
+    void testFormatInteractivePromptError()
+    {
+        const QString eqMsg = MaximaSession::formatInteractivePromptError(QStringLiteral("Is n equal to -1?"));
+        QVERIFY(eqMsg.contains(QStringLiteral("Is n equal to -1?")));
+        QVERIFY(eqMsg.contains(QStringLiteral("assume(notequal")));
+
+        const QString signMsg = MaximaSession::formatInteractivePromptError(QStringLiteral("Is a positive, negative or zero?"));
+        QVERIFY(signMsg.contains(QStringLiteral("Is a positive, negative or zero?")));
+        QVERIFY(signMsg.contains(QStringLiteral("assume(")));
+
+        const QString intMsg = MaximaSession::formatInteractivePromptError(QStringLiteral("Is n an integer?"));
+        QVERIFY(intMsg.contains(QStringLiteral("Is n an integer?")));
+        QVERIFY(intMsg.contains(QStringLiteral("declare(")));
     }
 
     void testLiveMaximaEvaluationAndRecovery()
@@ -87,6 +146,40 @@ private Q_SLOTS:
         QVERIFY2(rSymOff.success, qPrintable(rSymOff.errorMessage));
         QVERIFY(rSymOff.pretty2D.contains(QStringLiteral("%pi")));
         session.setFormatSymbols(true);
+
+        // 7. Trailing comments, nested comments, multi-statement ev shorthand, and multi-line strings
+        const MaximaEvalResult rTrail = evalAndWait(QStringLiteral("c8"), QStringLiteral("x_trail: 11; /* note */"));
+        QVERIFY2(rTrail.success, qPrintable(rTrail.errorMessage));
+        QCOMPARE(rTrail.linear, QStringLiteral("11"));
+
+        const MaximaEvalResult rNested = evalAndWait(
+            QStringLiteral("c9"), QStringLiteral("/* outer /* inner ; */ still comment */ 3 + 4;"));
+        QVERIFY2(rNested.success, qPrintable(rNested.errorMessage));
+        QCOMPARE(rNested.linear, QStringLiteral("7"));
+
+        const MaximaEvalResult rEv = evalAndWait(
+            QStringLiteral("c10"), QStringLiteral("n_ev: 5; sum(k^2, k, 1, n_ev), simpsum;"));
+        QVERIFY2(rEv.success, qPrintable(rEv.errorMessage));
+        QCOMPARE(rEv.linear, QStringLiteral("55"));
+
+        const MaximaEvalResult rMultiLineStr = evalAndWait(
+            QStringLiteral("c11"), QStringLiteral("s_ml: \"line1\nline2\"; slength(s_ml);"));
+        QVERIFY2(rMultiLineStr.success, qPrintable(rMultiLineStr.errorMessage));
+        QCOMPARE(rMultiLineStr.linear, QStringLiteral("11"));
+
+        // 8. Interactive asksign prompt fails cleanly without hanging or wiping session variables
+        QElapsedTimer promptTimer;
+        promptTimer.start();
+        const MaximaEvalResult rAsk = evalAndWait(QStringLiteral("c12"), QStringLiteral("integrate(x^n_ask, x)"));
+        QVERIFY(!rAsk.success);
+        QVERIFY2(promptTimer.elapsed() < 5000, "Interactive prompt should fail immediately without timing out");
+        QVERIFY2(rAsk.errorMessage.contains(QStringLiteral("Is n_ask equal to -1?")), qPrintable(rAsk.errorMessage));
+        QVERIFY2(rAsk.errorMessage.contains(QStringLiteral("assume(")), qPrintable(rAsk.errorMessage));
+
+        // Verify user variable `k` from earlier cell is still intact (session was NOT restarted)
+        const MaximaEvalResult rStillAlive = evalAndWait(QStringLiteral("c13"), QStringLiteral("k * 6"));
+        QVERIFY2(rStillAlive.success, qPrintable(rStillAlive.errorMessage));
+        QCOMPARE(rStillAlive.linear, QStringLiteral("42"));
 
         session.stop();
     }

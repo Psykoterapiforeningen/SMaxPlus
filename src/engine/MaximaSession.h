@@ -56,6 +56,7 @@ public:
 
     static QString normalizeExpression(const QString &expr);
     static QString escapeForMaximaString(const QString &str);
+    static QString formatInteractivePromptError(const QString &question);
 
 Q_SIGNALS:
     void runningChanged();

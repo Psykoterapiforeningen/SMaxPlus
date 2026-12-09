@@ -228,6 +228,24 @@ private Q_SLOTS:
         }
         QVERIFY(hasHeading && hasSig && hasPara && hasCode);
     }
+
+    void testNestedComments()
+    {
+        const QString code = QStringLiteral("/* outer /* inner */ still_comment */ integrate(x, x)");
+        const int innerWordPos = code.indexOf(QStringLiteral("still_comment")) + 3;
+        const MaximaToken tokInside = MaximaReference::extractTokenAtCursor(code, innerWordPos);
+        QVERIFY(tokInside.inStringOrComment);
+
+        const int outerWordPos = code.indexOf(QStringLiteral("integrate")) + 3;
+        const MaximaToken tokOutside = MaximaReference::extractTokenAtCursor(code, outerWordPos);
+        QVERIFY(!tokOutside.inStringOrComment);
+        QCOMPARE(tokOutside.fullWord, QStringLiteral("integrate"));
+
+        const QString callInComment = QStringLiteral("/* outer /* inner */ integrate(x, ");
+        MaximaReference ref;
+        const QVariantMap ctx = ref.calltipContext(callInComment, callInComment.size(), {});
+        QCOMPARE(ctx.value(QStringLiteral("active")).toBool(), false);
+    }
 };
 
 QTEST_MAIN(TestMaximaReference)

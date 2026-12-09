@@ -165,7 +165,7 @@ QString renameIdentifierOutsideQuotes(const QString &expr, const QString &fromVa
 bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QString *argsOut)
 {
     bool inString = false;
-    bool inComment = false;
+    int commentDepth = 0;
     int lastStart = -1;
     QString lastName;
 
@@ -173,9 +173,12 @@ bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QStri
     for (int i = 0; i < n; ++i) {
         const QChar ch = input.at(i);
         const QChar next = (i + 1 < n) ? input.at(i + 1) : QChar();
-        if (inComment) {
-            if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
-                inComment = false;
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
                 ++i;
             }
             continue;
@@ -189,7 +192,7 @@ bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QStri
             continue;
         }
         if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
-            inComment = true;
+            commentDepth = 1;
             ++i;
             continue;
         }
@@ -222,13 +225,16 @@ bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QStri
     // Match balanced parentheses from lastStart
     int depth = 0;
     inString = false;
-    inComment = false;
+    commentDepth = 0;
     for (int i = lastStart; i < n; ++i) {
         const QChar ch = input.at(i);
         const QChar next = (i + 1 < n) ? input.at(i + 1) : QChar();
-        if (inComment) {
-            if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
-                inComment = false;
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
                 ++i;
             }
             continue;
@@ -242,7 +248,7 @@ bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QStri
             continue;
         }
         if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
-            inComment = true;
+            commentDepth = 1;
             ++i;
             continue;
         }
