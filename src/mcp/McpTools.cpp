@@ -832,7 +832,7 @@ void McpTools::registerWorkspaceTools()
             NotebookDocument *doc = m_workspace->createNotebook();
             const QString title = args.value(QStringLiteral("title")).toString().trimmed();
             if (!title.isEmpty()) {
-                doc->setTitle(title);
+                doc->loadTitle(title);
             }
             QJsonObject out = notebookSummary(doc);
             QJsonArray cells;
