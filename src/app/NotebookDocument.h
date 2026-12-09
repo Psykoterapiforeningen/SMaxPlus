@@ -47,6 +47,8 @@ public:
     QString id() const;
     QString title() const;
     void setTitle(const QString &title);
+    void loadTitle(const QString &title);
+    static bool isPlaceholderTitle(const QString &title);
 
     QString latexPreamble() const;
     void setLatexPreamble(const QString &preamble);

@@ -133,7 +133,7 @@ void WorkspaceManager::openReference(const QString &query, bool exact)
 void WorkspaceManager::createWelcomeNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(QStringLiteral("Welcome to SMaxPlus"));
+    doc->loadTitle(QStringLiteral("Welcome to SMaxPlus"));
     doc->applyTheme(m_currentTheme);
 
     QVector<NotebookCell> cells;
@@ -265,7 +265,7 @@ QString WorkspaceManager::pathWithExtension(const QString &path, const QString &
 NotebookDocument *WorkspaceManager::createNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
+    doc->loadTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
     doc->applyTheme(m_currentTheme);
     doc->addMathCell();
     doc->clearUndoStack();
@@ -377,10 +377,12 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     }
 
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(loaded.title);
+    doc->setFilePath(path);
+    if (!NotebookDocument::isPlaceholderTitle(loaded.title)) {
+        doc->loadTitle(loaded.title);
+    }
     doc->loadLatexPreamble(loaded.latexPreamble);
     doc->loadExportOptions(loaded.exportOptions);
-    doc->setFilePath(path);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
@@ -407,23 +409,41 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         if (errorOut) *errorOut = QStringLiteral("No notebook to save.");
         return false;
     }
-    if (!path.isEmpty()) {
-        doc->setFilePath(path);
-    }
-    if (doc->filePath().isEmpty()) {
+    const QString oldPath = doc->filePath();
+    const QString targetPath = !path.isEmpty() ? path : oldPath;
+    if (targetPath.isEmpty()) {
         if (errorOut) *errorOut = QStringLiteral("The notebook has no file path yet; use Save As.");
         return false;
     }
+    const bool changingPath = !path.isEmpty() && targetPath != oldPath;
+    const QString targetTitle = (changingPath && NotebookDocument::isPlaceholderTitle(doc->title()))
+        ? QFileInfo(targetPath).completeBaseName()
+        : doc->title();
+
+    QVector<NotebookCell> cellsToSave = doc->cellModel()->cells();
+    if (changingPath) {
+        for (NotebookCell &c : cellsToSave) {
+            if (c.type != CellType::Image || c.image.embedded || c.image.filePath.isEmpty()) {
+                continue;
+            }
+            const QString absPath = NotebookDocument::resolveImagePath(c.image.filePath, oldPath);
+            c.image.filePath = NotebookDocument::makeStoredImagePath(absPath, targetPath);
+        }
+    }
+
     QString err;
-    if (!NotebookSerializer::saveToFile(doc->filePath(),
-                                        doc->title(),
-                                        doc->cellModel()->cells(),
+    if (!NotebookSerializer::saveToFile(targetPath,
+                                        targetTitle,
+                                        cellsToSave,
                                         &err,
                                         doc->latexPreamble(),
                                         doc->exportOptions())) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;
+    }
+    if (changingPath) {
+        doc->setFilePath(targetPath);
     }
     doc->setDirty(false);
     showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
