@@ -104,7 +104,7 @@ jobs:
       - name: Resolve build version label
         id: meta
         run: |
-          SHORT_SHA="${GITHUB_SHA:0:7}"
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
           echo "version=main-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Configure & Build Release binary with tests
@@ -220,7 +220,7 @@ jobs:
       - name: Resolve build version label
         id: meta
         run: |
-          SHORT_SHA="${GITHUB_SHA:0:7}"
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
           echo "version=main-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Configure & Build Release binary with tests
