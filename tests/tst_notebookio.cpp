@@ -294,6 +294,34 @@ private Q_SLOTS:
         settings.setCompletionInsertMode(QStringLiteral("invalid_mode"));
         QCOMPARE(settings.completionInsertMode(), QStringLiteral("parens"));
     }
+
+    void testQuickControlsStyleFallback()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        // Without org.kde.desktop present, falls back to Fusion
+        const QStringList emptyPaths = {tempDir.path()};
+        QVERIFY(!AppSettings::hasQmlModule(QStringLiteral("org.kde.desktop"), emptyPaths));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths), QStringLiteral("Fusion"));
+
+        // Explicit environment override is always respected
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("Material")),
+                 QStringLiteral("Material"));
+
+        // Create a mock org/kde/desktop/qmldir module
+        const QString desktopDir = tempDir.filePath(QStringLiteral("org/kde/desktop"));
+        QVERIFY(QDir().mkpath(desktopDir));
+        QFile qmldir(QDir(desktopDir).filePath(QStringLiteral("qmldir")));
+        QVERIFY(qmldir.open(QIODevice::WriteOnly));
+        qmldir.write("module org.kde.desktop\n");
+        qmldir.close();
+
+        QVERIFY(AppSettings::hasQmlModule(QStringLiteral("org.kde.desktop"), emptyPaths));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths), QStringLiteral("org.kde.desktop"));
+        QCOMPARE(AppSettings::resolveQuickControlsStyle(emptyPaths, QStringLiteral("Basic")),
+                 QStringLiteral("Basic"));
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)

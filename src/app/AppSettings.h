@@ -146,6 +146,10 @@ public:
     Q_INVOKABLE void refreshToolStatus();
     Q_INVOKABLE void resetToDefaults();
 
+    static bool hasQmlModule(const QString &moduleUri, const QStringList &importPaths);
+    static QString resolveQuickControlsStyle(const QStringList &importPaths,
+                                             const QString &envStyleOverride = QString());
+
 Q_SIGNALS:
     void maximaPathChanged();
     void gnuplotPathChanged();

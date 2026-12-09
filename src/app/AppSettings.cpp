@@ -3,6 +3,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QDir>
 #include <QFileInfo>
 #include <QSet>
 #include <QStandardPaths>
@@ -707,4 +708,43 @@ void AppSettings::setMcpAllowSettingsChanges(bool allow)
     m_mcpAllowSettingsChanges = allow;
     save();
     Q_EMIT mcpSettingsChanged();
+}
+
+bool AppSettings::hasQmlModule(const QString &moduleUri, const QStringList &importPaths)
+{
+    const QString trimmedUri = moduleUri.trimmed();
+    if (trimmedUri.isEmpty()) {
+        return false;
+    }
+
+    QString relativePath = trimmedUri;
+    relativePath.replace(QLatin1Char('.'), QLatin1Char('/'));
+    relativePath.append(QStringLiteral("/qmldir"));
+
+    for (const QString &rawBase : importPaths) {
+        QString base = rawBase.trimmed();
+        if (base.isEmpty()) {
+            continue;
+        }
+        if (base.startsWith(QStringLiteral("qrc:/"))) {
+            base = QStringLiteral(":") + base.mid(4);
+        }
+        const QFileInfo qmldirInfo(QDir(base).filePath(relativePath));
+        if (qmldirInfo.exists() && qmldirInfo.isFile()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths, const QString &envStyleOverride)
+{
+    const QString overrideStyle = envStyleOverride.trimmed();
+    if (!overrideStyle.isEmpty()) {
+        return overrideStyle;
+    }
+    if (hasQmlModule(QStringLiteral("org.kde.desktop"), importPaths)) {
+        return QStringLiteral("org.kde.desktop");
+    }
+    return QStringLiteral("Fusion");
 }

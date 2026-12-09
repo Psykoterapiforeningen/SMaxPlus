@@ -140,7 +140,7 @@ SMaxPlusAI/
 
 ### 4.1 Application Bootstrap & Breeze Styling (`src/main.cpp`)
 - Calls `KIconTheme::initTheme()` before `QApplication` initialization so Breeze icons resolve cleanly even outside Plasma (e.g., Hyprland/Wayland or Windows).
-- Enforces KDE Breeze in Kirigami by setting `QQuickStyle::setStyle("org.kde.desktop")` (when `QT_QUICK_CONTROLS_STYLE` is unset) and `QApplication::setStyle("Breeze")` when available.
+- Prefers KDE Breeze in Kirigami by setting `QQuickStyle::setStyle("org.kde.desktop")` when the `org.kde.desktop` QML module is installed (with `Fusion` as fallback when `org.kde.desktop` is missing, unless `QT_QUICK_CONTROLS_STYLE` is explicitly set) and `QApplication::setStyle("Breeze")` when available. Also adds `<appDir>/qml` to the QML import path when present for bundled builds.
 - Configures `KAboutData` (`dk.insanitysmp.smaxplus`, GPLv3) and `KLocalization::setupLocalizedContext(&engine)` from `KF6::I18nQml`.
 - Parses positional CLI arguments to open `.smax` notebooks on startup; otherwise creates a sample Welcome Notebook via `WorkspaceManager::createWelcomeNotebook()`.
 - Registers `MathFormulaItem` under `dk.insanitysmp.smaxplus 1.0` and exposes `AppSettings`, `Workspace`, and `AboutData` as QML root context properties.
