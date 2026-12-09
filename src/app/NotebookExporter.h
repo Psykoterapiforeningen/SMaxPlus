@@ -23,6 +23,7 @@ class NotebookExporter
 {
 public:
     static bool isCapturedPlotArtifactOutput(const NotebookCell &cell);
+    static int countUnevaluatedMathCells(const QVector<NotebookCell> &cells);
     static QString markdownToLatex(const QString &markdown, bool numberedHeadings = true);
 
     static QString toMarkdown(const QString &title, const QVector<NotebookCell> &cells);

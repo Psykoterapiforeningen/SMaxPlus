@@ -4,6 +4,7 @@
 #include "engine/LatexEngine.h"
 #include "math/LatexParser.h"
 
+#include <KLocalizedString>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -545,7 +546,18 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         if (errorOut) *errorOut = msg;
         return false;
     }
-    showNotification(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()), 1);
+    const bool isReportFormat = (format == QStringLiteral("pdf") || format == QStringLiteral("tex"));
+    const int skippedMath = isReportFormat ? NotebookExporter::countUnevaluatedMathCells(cells) : 0;
+    if (skippedMath > 0) {
+        showNotification(
+            i18np("Exported %2 — 1 unevaluated Math cell was skipped. Evaluate all cells (Ctrl+Shift+Enter) to include it.",
+                  "Exported %2 — %1 unevaluated Math cells were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.",
+                  skippedMath,
+                  QFileInfo(path).fileName()),
+            2);
+    } else {
+        showNotification(i18n("Exported %1", QFileInfo(path).fileName()), 1);
+    }
     return true;
 }
 

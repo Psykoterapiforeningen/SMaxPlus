@@ -350,6 +350,8 @@ private Q_SLOTS:
 
         QVERIFY(NotebookExporter::isCapturedPlotArtifactOutput(cPlotArtifact));
         QVERIFY(!NotebookExporter::isCapturedPlotArtifactOutput(cMath2d));
+        // Only cUneval (non-Maxima, non-empty input, no output) counts as unevaluated
+        QCOMPARE(NotebookExporter::countUnevaluatedMathCells(cells), 1);
 
         // Verify native MathFormulaRenderer produces crisp high-DPI image
         QSizeF logicalSize;
@@ -439,6 +441,74 @@ private Q_SLOTS:
         const QString pdfPath = dir.filePath(QStringLiteral("report.pdf"));
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Lab Report"), cells, &err, NotebookExportOptions{}, &pdfAssets), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
+    }
+
+    void testExportUnevaluatedMathWarning()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+        QVERIFY(doc != nullptr);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // Blank math cell + unevaluated Maxima-mode cell -> no warning (type 1 = success)
+        QVector<NotebookCell> noWarnCells;
+        NotebookCell blank;
+        blank.id = QStringLiteral("b1");
+        blank.type = CellType::Math;
+        blank.input = QStringLiteral("   ");
+        noWarnCells.append(blank);
+
+        NotebookCell maximaCode;
+        maximaCode.id = QStringLiteral("m1");
+        maximaCode.type = CellType::Math;
+        maximaCode.input = QStringLiteral("f(x) := x^2;");
+        maximaCode.outputViewMode = QStringLiteral("maxima");
+        noWarnCells.append(maximaCode);
+
+        NotebookCell evaluated;
+        evaluated.id = QStringLiteral("e1");
+        evaluated.type = CellType::Math;
+        evaluated.input = QStringLiteral("1 + 1");
+        evaluated.outputLinear = QStringLiteral("2");
+        evaluated.outputLatex = QStringLiteral("2");
+        noWarnCells.append(evaluated);
+
+        QCOMPARE(NotebookExporter::countUnevaluatedMathCells(noWarnCells), 0);
+        doc->cellModel()->setCells(noWarnCells);
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("clean.tex")), QStringLiteral("tex")));
+        QCOMPARE(ws.notificationType(), 1);
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("clean.pdf")), QStringLiteral("pdf")));
+        QCOMPARE(ws.notificationType(), 1);
+
+        // Add 1 unevaluated Math cell -> warning banner (type 2) on both TeX and PDF
+        NotebookCell uneval1;
+        uneval1.id = QStringLiteral("u1");
+        uneval1.type = CellType::Math;
+        uneval1.input = QStringLiteral("integrate(sin(x), x)");
+        uneval1.outputViewMode = QStringLiteral("math2d");
+        doc->cellModel()->insertCell(uneval1);
+
+        QCOMPARE(NotebookExporter::countUnevaluatedMathCells(doc->cellModel()->cells()), 1);
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn1.tex")), QStringLiteral("tex")));
+        QCOMPARE(ws.notificationType(), 2);
+        QVERIFY(ws.notificationText().contains(QStringLiteral("1 unevaluated")));
+
+        // Add a 2nd unevaluated Math cell -> plural warning banner on PDF
+        NotebookCell uneval2;
+        uneval2.id = QStringLiteral("u2");
+        uneval2.type = CellType::Math;
+        uneval2.input = QStringLiteral("diff(cos(x), x)");
+        uneval2.outputViewMode = QStringLiteral("linear");
+        doc->cellModel()->insertCell(uneval2);
+
+        QCOMPARE(NotebookExporter::countUnevaluatedMathCells(doc->cellModel()->cells()), 2);
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn2.pdf")), QStringLiteral("pdf")));
+        QCOMPARE(ws.notificationType(), 2);
+        QVERIFY(ws.notificationText().contains(QStringLiteral("2 unevaluated")));
     }
 
     void testDockPanelLayoutOperations()

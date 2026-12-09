@@ -517,6 +517,31 @@ bool NotebookExporter::isCapturedPlotArtifactOutput(const NotebookCell &cell)
         || t2d.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive);
 }
 
+int NotebookExporter::countUnevaluatedMathCells(const QVector<NotebookCell> &cells)
+{
+    int count = 0;
+    for (const NotebookCell &c : cells) {
+        if (c.type != CellType::Math) {
+            continue;
+        }
+        if (c.input.trimmed().isEmpty()) {
+            continue;
+        }
+        if (normalizeOutputViewMode(c.outputViewMode) == QStringLiteral("maxima")) {
+            continue;
+        }
+        const bool hasOutput = !c.outputLatex.trimmed().isEmpty()
+            || !c.outputLinear.trimmed().isEmpty()
+            || !c.output2D.trimmed().isEmpty()
+            || !c.errorMessage.trimmed().isEmpty()
+            || !c.capturedPlotScript.trimmed().isEmpty();
+        if (!hasOutput) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
 {
     const QStringList lines = markdown.split(QLatin1Char('\n'));
