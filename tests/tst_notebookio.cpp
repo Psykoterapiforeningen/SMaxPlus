@@ -225,8 +225,8 @@ private Q_SLOTS:
 
         const QString md = NotebookExporter::toMarkdown(QStringLiteral("Export Test"), cells);
         QVERIFY(md.contains(QStringLiteral("# Export Test")));
-        QVERIFY(md.contains(QStringLiteral("```maxima")));
-        QVERIFY(md.contains(QStringLiteral("\\cos x")));
+        QVERIFY(!md.contains(QStringLiteral("```maxima")));
+        QVERIFY(md.contains(QStringLiteral("$$\n\\cos x\n$$")));
 
         const QString tex = NotebookExporter::toLatex(QStringLiteral("Export Test"), cells);
         QVERIFY(tex.contains(QStringLiteral("\\documentclass")));
@@ -438,6 +438,21 @@ private Q_SLOTS:
         svgFile.close();
         pdfAssets.capturedPlotGraphics.insert(6, {sampleSvgPath, 0.0, 0.0});
 
+        // 5. Markdown export follows the same per-cell output formats and hides maxima_plot.gp
+        const QString mdPath = dir.filePath(QStringLiteral("report.md"));
+        QVERIFY2(NotebookExporter::exportMarkdown(mdPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+        QFile mdFile(mdPath);
+        QVERIFY(mdFile.open(QIODevice::ReadOnly));
+        const QString mdOut = QString::fromUtf8(mdFile.readAll());
+        QVERIFY(mdOut.contains(QStringLiteral("$$\n{{x^3}\\over{3}}\n$$")));
+        QVERIFY(mdOut.contains(QStringLiteral("$$\n\\cos x\n$$")));
+        QVERIFY(mdOut.contains(QStringLiteral("(x-1)*(x+1)")));
+        QVERIFY(mdOut.contains(QStringLiteral("```latex\n\\sqrt{2}\n```")));
+        QVERIFY(mdOut.contains(QStringLiteral("```maxima\nf(x) := x^2 + 1;\n```")));
+        QVERIFY(!mdOut.contains(QStringLiteral("integrate(x^2, x)")));
+        QVERIFY(!mdOut.contains(QStringLiteral("maxima_plot.gp")));
+        QVERIFY(!mdOut.contains(QStringLiteral("never_evaluated_secret_expr")));
+
         const QString pdfPath = dir.filePath(QStringLiteral("report.pdf"));
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Lab Report"), cells, &err, NotebookExportOptions{}, &pdfAssets), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
@@ -507,6 +522,9 @@ private Q_SLOTS:
 
         QCOMPARE(NotebookExporter::countUnevaluatedMathCells(doc->cellModel()->cells()), 2);
         QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn2.pdf")), QStringLiteral("pdf")));
+        QCOMPARE(ws.notificationType(), 2);
+        QVERIFY(ws.notificationText().contains(QStringLiteral("2 unevaluated")));
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn2.md")), QStringLiteral("md")));
         QCOMPARE(ws.notificationType(), 2);
         QVERIFY(ws.notificationText().contains(QStringLiteral("2 unevaluated")));
     }

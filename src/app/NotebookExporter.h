@@ -26,7 +26,10 @@ public:
     static int countUnevaluatedMathCells(const QVector<NotebookCell> &cells);
     static QString markdownToLatex(const QString &markdown, bool numberedHeadings = true);
 
-    static QString toMarkdown(const QString &title, const QVector<NotebookCell> &cells);
+    static QString toMarkdown(const QString &title,
+                              const QVector<NotebookCell> &cells,
+                              const NotebookExportOptions &options = {},
+                              const NotebookExportAssets &assets = {});
     static QString toLatex(const QString &title,
                            const QVector<NotebookCell> &cells,
                            const QString &latexPreamble = QString(),
@@ -41,7 +44,9 @@ public:
     static bool exportMarkdown(const QString &filePath,
                                const QString &title,
                                const QVector<NotebookCell> &cells,
-                               QString *errorOut = nullptr);
+                               QString *errorOut = nullptr,
+                               const NotebookExportOptions &options = {},
+                               const NotebookExportAssets *preRenderedAssets = nullptr);
 
     static bool exportLatex(const QString &filePath,
                             const QString &title,

@@ -429,10 +429,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         return ids;
     };
 
-    if (format == QStringLiteral("md")) {
-        ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err);
-    } else if (format == QStringLiteral("tex")) {
-        NotebookExportAssets texAssets;
+    auto renderCompanionPlotAssets = [&](NotebookExportAssets &assets) {
         const QSet<QString> extracted = extractedMathIds();
         const QFileInfo fi(path);
         const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
@@ -458,7 +455,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                         const QString fileName = QStringLiteral("plot_%1.png").arg(i + 1);
                         const QString absOut = QDir(assetDirAbs).filePath(fileName);
                         if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
-                            texAssets.plotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
+                            assets.plotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
                             ++exportedPlots;
                         }
                     }
@@ -469,7 +466,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                         const QString fileName = QStringLiteral("captured_plot_%1.png").arg(i + 1);
                         const QString absOut = QDir(assetDirAbs).filePath(fileName);
                         if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
-                            texAssets.capturedPlotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
+                            assets.capturedPlotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
                             ++exportedPlots;
                         }
                     }
@@ -479,7 +476,15 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         if (dirCreatedByUs && !dirExistedBefore && exportedPlots == 0) {
             QDir().rmdir(assetDirAbs);
         }
+    };
 
+    if (format == QStringLiteral("md")) {
+        NotebookExportAssets mdAssets;
+        renderCompanionPlotAssets(mdAssets);
+        ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err, exportOpts, &mdAssets);
+    } else if (format == QStringLiteral("tex")) {
+        NotebookExportAssets texAssets;
+        renderCompanionPlotAssets(texAssets);
         ok = NotebookExporter::exportLatex(path, doc->title(), cells, &err, doc->latexPreamble(), exportOpts, &texAssets);
     } else if (format == QStringLiteral("mac")) {
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), cells, &err);
@@ -546,7 +551,9 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         if (errorOut) *errorOut = msg;
         return false;
     }
-    const bool isReportFormat = (format == QStringLiteral("pdf") || format == QStringLiteral("tex"));
+    const bool isReportFormat = (format == QStringLiteral("pdf")
+                                 || format == QStringLiteral("tex")
+                                 || format == QStringLiteral("md"));
     const int skippedMath = isReportFormat ? NotebookExporter::countUnevaluatedMathCells(cells) : 0;
     if (skippedMath > 0) {
         showNotification(
