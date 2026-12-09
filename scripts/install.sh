@@ -138,6 +138,15 @@ if [[ -z "$PREFIX" ]]; then
     fi
 fi
 
+if [[ "$PREFIX" == *$'\n'* || "$PREFIX" == *$'\r'* ]]; then
+    echo "Error: Install prefix cannot contain newline characters." >&2
+    exit 1
+fi
+
+while [[ "$PREFIX" != "/" && "$PREFIX" == */ ]]; do
+    PREFIX="${PREFIX%/}"
+done
+
 needs_sudo() {
     if [[ "$(id -u)" -eq 0 ]]; then
         return 1
@@ -433,16 +442,25 @@ except Exception:
 
 resolve_latest_stable_tag() {
     local effective_url=""
+    local redirect_ok=0
     if command -v curl >/dev/null 2>&1; then
-        effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' -H "User-Agent: smaxplus-installer" "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+        if effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' -H "User-Agent: smaxplus-installer" "https://github.com/${REPO}/releases/latest" 2>/dev/null)"; then
+            redirect_ok=1
+        else
+            effective_url=""
+        fi
     elif command -v wget >/dev/null 2>&1; then
-        effective_url="$(wget --spider --max-redirect=5 -S "https://github.com/${REPO}/releases/latest" 2>&1 | awk 'tolower($1) == "location:" { loc=$2 } END { print loc }' | tr -d '\r' || true)"
+        local wget_out=""
+        if wget_out="$(wget --spider --max-redirect=5 -S "https://github.com/${REPO}/releases/latest" 2>&1)"; then
+            redirect_ok=1
+            effective_url="$(printf '%s\n' "$wget_out" | awk 'tolower($1) == "location:" { loc=$2 } END { print loc }' | tr -d '\r' || true)"
+        fi
     else
         echo "Error: Neither curl nor wget is installed." >&2
         exit 1
     fi
 
-    if [[ "$effective_url" == *"/releases/tag/"* ]]; then
+    if [[ "$redirect_ok" -eq 1 && "$effective_url" == *"/releases/tag/"* ]]; then
         local tag="${effective_url##*/releases/tag/}"
         tag="${tag%%[?#]*}"
         tag="${tag%/}"
@@ -453,7 +471,7 @@ resolve_latest_stable_tag() {
     fi
 
     # If the redirect check failed outright (rather than redirecting to /releases), try the API.
-    if [[ -z "$effective_url" ]]; then
+    if [[ "$redirect_ok" -eq 0 || -z "$effective_url" ]]; then
         local json=""
         local tag=""
         if json="$(fetch_url "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null)"; then
@@ -496,8 +514,44 @@ resolve_latest_prerelease_tag() {
     printf '%s\n' "$tag"
 }
 
-TMPDIR="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR"' EXIT
+format_desktop_exec_path() {
+    local path="$1"
+    # Escape literal '%' as '%%' per the Desktop Entry specification.
+    path="${path//%/%%}"
+    if [[ "$path" =~ [^A-Za-z0-9_./+:@,-] ]]; then
+        # Step 1: Quote and escape Exec-level special characters inside "...".
+        path="${path//\\/\\\\}"
+        path="${path//\"/\\\"}"
+        path="${path//\$/\\\$}"
+        path="${path//\`/\\\`}"
+        path="\"${path}\""
+        # Step 2: Escape backslashes for the Desktop Entry string value parser.
+        path="${path//\\/\\\\}"
+    fi
+    printf '%s\n' "$path"
+}
+
+rewrite_desktop_exec() {
+    local src="$1"
+    local dst="$2"
+    local exec_path="$3"
+    local formatted_path=""
+    formatted_path="$(format_desktop_exec_path "$exec_path")"
+
+    local line="" suffix=""
+    : > "$dst"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == Exec=smaxplus || "$line" == Exec=smaxplus[[:space:]]* ]]; then
+            suffix="${line#Exec=smaxplus}"
+            printf 'Exec=%s%s\n' "$formatted_path" "$suffix" >> "$dst"
+        else
+            printf '%s\n' "$line" >> "$dst"
+        fi
+    done < "$src"
+}
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 ARCHIVE_PATH=""
 SHA_PATH=""
@@ -549,8 +603,8 @@ if [[ "$INSTALL_MAIN" -eq 1 || -n "$COMMIT" ]]; then
         VERSION="commit-${SHORT_SHA}"
     fi
 
-    ARTIFACT_ZIP="${TMPDIR}/artifact.zip"
-    ARTIFACT_DIR="${TMPDIR}/artifact"
+    ARTIFACT_ZIP="${WORK_DIR}/artifact.zip"
+    ARTIFACT_DIR="${WORK_DIR}/artifact"
     echo "Downloading SMaxPlus ${VERSION} build artifact (${ARTIFACT_NAME})..."
     download_github_artifact "$ARTIFACT_ID" "$ARTIFACT_ZIP"
     extract_zip "$ARTIFACT_ZIP" "$ARTIFACT_DIR"
@@ -590,13 +644,13 @@ else
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
     ARCHIVE_URL="${BASE_URL}/${ARCHIVE}"
     SHA_URL="${BASE_URL}/${ARCHIVE}.sha256"
-    ARCHIVE_PATH="${TMPDIR}/${ARCHIVE}"
+    ARCHIVE_PATH="${WORK_DIR}/${ARCHIVE}"
 
     echo "Downloading SMaxPlus ${VERSION} (${ARCHIVE})..."
     download_file "$ARCHIVE_URL" "$ARCHIVE_PATH"
 
-    if download_file "$SHA_URL" "${TMPDIR}/${ARCHIVE}.sha256" 2>/dev/null; then
-        SHA_PATH="${TMPDIR}/${ARCHIVE}.sha256"
+    if download_file "$SHA_URL" "${WORK_DIR}/${ARCHIVE}.sha256" 2>/dev/null; then
+        SHA_PATH="${WORK_DIR}/${ARCHIVE}.sha256"
     fi
 fi
 
@@ -614,9 +668,9 @@ else
 fi
 
 echo "Extracting ${ARCHIVE}..."
-tar -xzf "$ARCHIVE_PATH" -C "$TMPDIR"
+tar -xzf "$ARCHIVE_PATH" -C "$WORK_DIR"
 
-STAGE_DIR="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -type d -name 'smaxplus-*' | head -n 1)"
+STAGE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 1 -type d -name 'smaxplus-*' | head -n 1)"
 if [[ -z "$STAGE_DIR" || ! -f "${STAGE_DIR}/usr/bin/smaxplus" ]]; then
     echo "Error: Unexpected archive layout; could not find usr/bin/smaxplus." >&2
     exit 1
@@ -626,10 +680,14 @@ echo "Installing SMaxPlus ${VERSION} to ${PREFIX}..."
 $SUDO install -Dm755 "${STAGE_DIR}/usr/bin/smaxplus" "${PREFIX}/bin/smaxplus"
 
 if [[ -f "${STAGE_DIR}/usr/share/applications/dk.insanitysmp.smaxplus.desktop" ]]; then
-    DESKTOP_TMP="${TMPDIR}/dk.insanitysmp.smaxplus.desktop"
-    cp "${STAGE_DIR}/usr/share/applications/dk.insanitysmp.smaxplus.desktop" "$DESKTOP_TMP"
+    DESKTOP_TMP="${WORK_DIR}/dk.insanitysmp.smaxplus.desktop"
     if [[ "$PREFIX" != "/usr" && "$PREFIX" != "/usr/local" ]]; then
-        sed -i "s|^Exec=smaxplus|Exec=${PREFIX}/bin/smaxplus|" "$DESKTOP_TMP"
+        rewrite_desktop_exec \
+            "${STAGE_DIR}/usr/share/applications/dk.insanitysmp.smaxplus.desktop" \
+            "$DESKTOP_TMP" \
+            "${PREFIX%/}/bin/smaxplus"
+    else
+        cp "${STAGE_DIR}/usr/share/applications/dk.insanitysmp.smaxplus.desktop" "$DESKTOP_TMP"
     fi
     $SUDO install -Dm644 "$DESKTOP_TMP" "${PREFIX}/share/applications/dk.insanitysmp.smaxplus.desktop"
 fi

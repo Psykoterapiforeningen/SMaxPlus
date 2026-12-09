@@ -117,9 +117,9 @@ function Remove-FromUserPath {
     $currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if ([string]::IsNullOrWhiteSpace($currentPath)) { return }
     $normalizedTarget = $Dir.TrimEnd('\')
-    $parts = $currentPath -split ';' | Where-Object {
+    $parts = @($currentPath -split ';' | Where-Object {
         -not [string]::IsNullOrWhiteSpace($_) -and ($_.TrimEnd('\') -ine $normalizedTarget)
-    }
+    })
     [Environment]::SetEnvironmentVariable("Path", ($parts -join ';'), "User")
 }
 
@@ -129,10 +129,10 @@ function Add-ToUserPath {
     $normalizedTarget = $Dir.TrimEnd('\')
     $parts = @()
     if (-not [string]::IsNullOrWhiteSpace($currentPath)) {
-        $parts = $currentPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        $parts = @($currentPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
-    $alreadyPresent = $parts | Where-Object { $_.TrimEnd('\') -ieq $normalizedTarget }
-    if (-not $alreadyPresent) {
+    $alreadyPresent = @($parts | Where-Object { $_.TrimEnd('\') -ieq $normalizedTarget })
+    if ($alreadyPresent.Count -eq 0) {
         $newPath = ($parts + $Dir) -join ';'
         [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
         if (($env:Path -split ';') -notcontains $Dir) {
