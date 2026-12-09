@@ -3,6 +3,15 @@ name: Main Branch Build & Artifacts
 on:
   push:
     branches: [main]
+    paths:
+      - CMakeLists.txt
+      - src/**
+      - tests/**
+      - icons/**
+      - dk.insanitysmp.smaxplus.desktop
+      - dk.insanitysmp.smaxplus.metainfo.xml
+      - .github/workflows/main-build.yml
+      - .github/actions/**
   workflow_dispatch:
 
 permissions:
