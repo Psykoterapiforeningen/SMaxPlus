@@ -320,6 +320,69 @@ private Q_SLOTS:
         QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.widthPercent, 50);
         QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.alignment, QStringLiteral("right"));
     }
+
+    void testInspectorCellRowTracksStructuralChanges()
+    {
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QCOMPARE(ws.currentDocument(), doc2);
+
+        const QString plotA = doc2->addPlotCell(); // row 1
+        const QString plotB = doc2->addPlotCell(); // row 2
+        QCOMPARE(doc2->cellModel()->rowCount(), 3);
+
+        QSignalSpy spy(&ws, &WorkspaceManager::inspectorCellChanged);
+        ws.setInspectorCellId(plotB);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(ws.inspectorCellRow(), 2);
+
+        // Moving the inspected cell updates inspectorCellRow and re-emits inspectorCellChanged
+        doc2->moveCellUp(2);
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 2);
+
+        // Undo/redo move keeps inspectorCellRow synchronized
+        doc2->undo();
+        QCOMPARE(ws.inspectorCellRow(), 2);
+        QCOMPARE(spy.count(), 3);
+
+        doc2->redo();
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 4);
+
+        // Inserting/removing a cell before the inspected cell shifts inspectorCellRow
+        doc2->addMathCell(0);
+        QCOMPARE(ws.inspectorCellRow(), 2);
+        QCOMPARE(spy.count(), 5);
+
+        doc2->removeCell(0);
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 6);
+
+        // Model reset (setCells) also re-emits inspectorCellChanged
+        QVector<NotebookCell> reordered;
+        reordered.append(*doc2->cellModel()->cellAt(1)); // plotB -> row 0
+        reordered.append(*doc2->cellModel()->cellAt(2)); // plotA -> row 1
+        reordered.append(*doc2->cellModel()->cellAt(0)); // math  -> row 2
+        doc2->cellModel()->setCells(std::move(reordered));
+        QCOMPARE(ws.inspectorCellRow(), 0);
+        QCOMPARE(spy.count(), 7);
+
+        // Structural changes in an inactive document must not emit inspectorCellChanged
+        doc1->addPlotCell();
+        doc1->moveCellUp(1);
+        QCOMPARE(spy.count(), 7);
+
+        // Zero 3D view rotation angles persist accurately without snapping back to defaults
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("mode"), QStringLiteral("plot3d"));
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("viewRotX"), 0.0);
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("viewRotZ"), 0.0);
+        const QVariantMap cellMap = doc2->cellModel()->getCellMap(0);
+        QCOMPARE(cellMap.value(QStringLiteral("plotViewRotX")).toDouble(), 0.0);
+        QCOMPARE(cellMap.value(QStringLiteral("plotViewRotZ")).toDouble(), 0.0);
+    }
 };
 
 QTEST_MAIN(TestUndo)

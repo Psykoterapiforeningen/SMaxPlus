@@ -27,7 +27,7 @@ Controls.ScrollView {
         void(refreshTick)
         if (!document) return -1
         if (cellId.length > 0) {
-            const idx = document.cells.count > 0 ? Workspace.inspectorCellRow : -1
+            const idx = document.cells.count > 0 ? document.cells.rowOfId(cellId) : -1
             if (idx >= 0) {
                 const selected = document.cells.getCellMap(idx)
                 if (selected.cellType === 1 || selected.cellType === 4
@@ -271,6 +271,8 @@ Controls.ScrollView {
         target: root.document ? root.document.cells : null
         function onDataChanged() { root.refreshTick++ }
         function onCountChanged() { root.refreshTick++ }
+        function onRowsMoved() { root.refreshTick++ }
+        function onModelReset() { root.refreshTick++ }
     }
 
     FileDialog {
@@ -1442,7 +1444,9 @@ Controls.ScrollView {
                         to: 180
                         stepSize: 5
                         editable: true
-                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotX || 60) : 60
+                        value: (root.targetCell && root.targetCell.plotViewRotX !== undefined)
+                               ? Math.round(root.targetCell.plotViewRotX)
+                               : 60
                         Controls.ToolTip.visible: hovered
                         Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
                         onValueModified: if (root.document && root.targetRow >= 0) {
@@ -1465,7 +1469,9 @@ Controls.ScrollView {
                         to: 360
                         stepSize: 10
                         editable: true
-                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotZ || 30) : 30
+                        value: (root.targetCell && root.targetCell.plotViewRotZ !== undefined)
+                               ? Math.round(root.targetCell.plotViewRotZ)
+                               : 30
                         Controls.ToolTip.visible: hovered
                         Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
                         onValueModified: if (root.document && root.targetRow >= 0) {
