@@ -3,24 +3,30 @@
 #include "math/LatexParser.h"
 #include "math/MathFormulaRenderer.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QImageReader>
 #include <QPageSize>
+#include <QPainter>
 #include <QPrinter>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QTextFormat>
+#include <QTextObjectInterface>
+#include <QUrl>
 #include <QtMath>
 
 namespace {
 
 constexpr qreal kMathExportFontSize = 18.0;
-constexpr qreal kMathExportScale = 3.0;
-constexpr qreal kPdfMaxImageWidthPx = 520.0;
+constexpr qreal kMathExportScale = 5.0;
+constexpr qreal kPdfMaxImageWidthPx = 560.0;
 constexpr qreal kTexMaxFormulaWidthPt = 430.0;
 
 bool writeUtf8File(const QString &path, const QString &text, QString *errorOut)
@@ -314,6 +320,41 @@ QString extractBodyHtml(const QString &fullHtml)
     return fullHtml;
 }
 
+QString resolveLocalImagePath(const QString &name)
+{
+    if (name.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
+        const QString local = QUrl(name).toLocalFile();
+        if (!local.isEmpty()) {
+            return local;
+        }
+    }
+    return name;
+}
+
+QSizeF intrinsicImageSize(const QString &localPath)
+{
+    if (localPath.isEmpty() || !QFileInfo::exists(localPath)) {
+        return {};
+    }
+    if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+        QSvgRenderer renderer(localPath);
+        if (renderer.isValid()) {
+            const QRectF vb = renderer.viewBoxF();
+            if (vb.width() > 0.0 && vb.height() > 0.0) {
+                return vb.size();
+            }
+            const QSize def = renderer.defaultSize();
+            if (def.isValid()) {
+                return QSizeF(def);
+            }
+        }
+        return {};
+    }
+    QImageReader reader(localPath);
+    const QSize sz = reader.size();
+    return sz.isValid() ? QSizeF(sz) : QSizeF();
+}
+
 QString buildImageTag(const ExportAssetRef &asset, qreal maxWidthPx, qreal defaultWidthPx = 0.0)
 {
     QString src = asset.path;
@@ -322,31 +363,37 @@ QString buildImageTag(const ExportAssetRef &asset, qreal maxWidthPx, qreal defau
     }
 
     qreal targetWidth = asset.logicalWidth;
-    if (targetWidth <= 0.0 && QFileInfo::exists(asset.path)) {
-        if (asset.path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
-            QSvgRenderer renderer(asset.path);
-            if (renderer.isValid()) {
-                targetWidth = renderer.defaultSize().width();
-            }
-        } else {
-            QImageReader reader(asset.path);
-            const QSize sz = reader.size();
-            if (sz.isValid()) {
-                targetWidth = sz.width();
-            }
+    qreal targetHeight = asset.logicalHeight;
+    const QSizeF nativeSize = intrinsicImageSize(asset.path);
+
+    if ((targetWidth <= 0.0 || targetHeight <= 0.0) && nativeSize.width() > 0.0 && nativeSize.height() > 0.0) {
+        targetWidth = nativeSize.width();
+        targetHeight = nativeSize.height();
+    }
+    if (targetWidth <= 0.0 && defaultWidthPx > 0.0) {
+        targetWidth = defaultWidthPx;
+        if (nativeSize.width() > 0.0 && nativeSize.height() > 0.0) {
+            targetHeight = targetWidth * (nativeSize.height() / nativeSize.width());
         }
     }
-    if (targetWidth <= 0.0) {
-        targetWidth = defaultWidthPx;
-    }
-    if (targetWidth > maxWidthPx) {
+    if (targetWidth > maxWidthPx && targetWidth > 0.0) {
+        const qreal ratio = maxWidthPx / targetWidth;
         targetWidth = maxWidthPx;
+        if (targetHeight > 0.0) {
+            targetHeight *= ratio;
+        }
     }
 
+    if (targetWidth > 0.0 && targetHeight > 0.0) {
+        return QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%3\"/>")
+            .arg(escapeHtml(src))
+            .arg(qMax(1, qRound(targetWidth)))
+            .arg(qMax(1, qRound(targetHeight)));
+    }
     if (targetWidth > 0.0) {
         return QStringLiteral("<img src=\"%1\" width=\"%2\"/>")
             .arg(escapeHtml(src))
-            .arg(qRound(targetWidth));
+            .arg(qMax(1, qRound(targetWidth)));
     }
     return QStringLiteral("<img src=\"%1\"/>").arg(escapeHtml(src));
 }
@@ -358,7 +405,92 @@ QString texSafeVerbatimBody(const QString &text)
     return s;
 }
 
+class PdfVectorImageHandler : public QObject, public QTextObjectInterface
+{
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
+
+public:
+    explicit PdfVectorImageHandler(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+
+    QSizeF intrinsicSize(QTextDocument * /*doc*/, int /*posInDocument*/, const QTextFormat &format) override
+    {
+        const QTextImageFormat imgFmt = format.toImageFormat();
+        qreal w = imgFmt.hasProperty(QTextFormat::ImageWidth) ? imgFmt.width() : 0.0;
+        qreal h = imgFmt.hasProperty(QTextFormat::ImageHeight) ? imgFmt.height() : 0.0;
+        if (w > 0.0 && h > 0.0) {
+            return QSizeF(w, h);
+        }
+        const QSizeF nativeSz = intrinsicImageSize(resolveLocalImagePath(imgFmt.name()));
+        if (nativeSz.width() > 0.0 && nativeSz.height() > 0.0) {
+            if (w > 0.0) {
+                return QSizeF(w, w * (nativeSz.height() / nativeSz.width()));
+            }
+            if (h > 0.0) {
+                return QSizeF(h * (nativeSz.width() / nativeSz.height()), h);
+            }
+            return nativeSz;
+        }
+        return QSizeF(qMax(1.0, w), qMax(1.0, h));
+    }
+
+    void drawObject(QPainter *painter,
+                    const QRectF &rect,
+                    QTextDocument * /*doc*/,
+                    int /*posInDocument*/,
+                    const QTextFormat &format) override
+    {
+        if (!painter || !rect.isValid()) {
+            return;
+        }
+        const QTextImageFormat imgFmt = format.toImageFormat();
+        const QString localPath = resolveLocalImagePath(imgFmt.name());
+        if (localPath.isEmpty() || !QFileInfo::exists(localPath)) {
+            return;
+        }
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+        if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+            QSvgRenderer renderer(localPath);
+            if (renderer.isValid()) {
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(Qt::NoBrush);
+                renderer.render(painter, rect);
+                painter->restore();
+                return;
+            }
+        }
+
+        QImage image(localPath);
+        if (!image.isNull()) {
+            painter->drawImage(rect, image);
+        }
+        painter->restore();
+    }
+};
+
 } // namespace
+
+bool NotebookExporter::isCapturedPlotArtifactOutput(const NotebookCell &cell)
+{
+    if (cell.type != CellType::Math || cell.capturedPlotScript.trimmed().isEmpty()) {
+        return false;
+    }
+    const QString lin = cell.outputLinear.trimmed();
+    const QString tex = cell.outputLatex.trimmed();
+    const QString t2d = cell.output2D.trimmed();
+    return lin.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive)
+        || tex.contains(QStringLiteral("maxima\\_plot.gp"), Qt::CaseInsensitive)
+        || tex.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive)
+        || t2d.contains(QStringLiteral("maxima_plot.gp"), Qt::CaseInsensitive);
+}
 
 QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
 {
@@ -615,10 +747,11 @@ QString NotebookExporter::toLatex(const QString &title,
             }
         } else if (c.type == CellType::Math) {
             const QString mode = normalizeOutputViewMode(c.outputViewMode);
-            const QString latexOut = LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
-            const QString rawLatexOut = c.outputLatex.trimmed();
-            const QString linearOut = c.outputLinear.trimmed();
-            const QString text2dOut = c.output2D.trimmed();
+            const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
+            const QString latexOut = suppressPlotArtifact ? QString() : LatexParser::preprocessMaximaLatex(c.outputLatex).trimmed();
+            const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
+            const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : c.output2D.trimmed();
             const QString errOut = c.errorMessage.trimmed();
             const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
                                          && !extractedMathIds.contains(c.id);
@@ -769,8 +902,8 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
         ".block { margin: 10px 0; }"
         ".cell { border: 1px solid #d3dae3; border-radius: 6px; padding: 10px; margin: 10px 0; background: #fcfcfc; }"
         ".badge { color: #3daee9; font-weight: bold; font-family: monospace; font-size: 9pt; margin-bottom: 6px; }"
-        ".math-graphic { text-align: center; margin: 8px 0; }"
-        ".plot-block { text-align: center; margin: 10px 0; }"
+        ".math-graphic { text-align: center; margin: 8px 0; line-height: 100%; }"
+        ".plot-block { text-align: center; margin: 10px 0; line-height: 100%; }"
         ".caption { text-align: center; color: #555e66; font-size: 9.5pt; margin-top: 4px; }"
         ".linear-out { margin: 6px 0; }"
         "pre.code-out { background: #f4f5f7; padding: 8px 10px; border-radius: 4px; font-family: monospace; font-size: 9.5pt; white-space: pre-wrap; }"
@@ -809,9 +942,10 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
             html += QStringLiteral("</div>");
         } else if (c.type == CellType::Math) {
             const QString mode = normalizeOutputViewMode(c.outputViewMode);
-            const QString rawLatexOut = c.outputLatex.trimmed();
-            const QString linearOut = c.outputLinear.trimmed();
-            const QString text2dOut = c.output2D.trimmed();
+            const bool suppressPlotArtifact = isCapturedPlotArtifactOutput(c);
+            const QString rawLatexOut = suppressPlotArtifact ? QString() : c.outputLatex.trimmed();
+            const QString linearOut = suppressPlotArtifact ? QString() : c.outputLinear.trimmed();
+            const QString text2dOut = suppressPlotArtifact ? QString() : c.output2D.trimmed();
             const QString errOut = c.errorMessage.trimmed();
             const bool hasCapturedPlot = !c.capturedPlotScript.trimmed().isEmpty()
                                          && !extractedMathIds.contains(c.id);
@@ -887,17 +1021,11 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
             if (assets.plotGraphics.contains(i) && QFile::exists(assets.plotGraphics.value(i).path)) {
                 html += QStringLiteral("<div class='plot-block'>%1</div>")
                             .arg(buildImageTag(assets.plotGraphics.value(i), kPdfMaxImageWidthPx, 500.0));
-                if (!framed && !plotTitle.isEmpty()) {
-                    html += QStringLiteral("<div class='caption'>%1</div>").arg(escapeHtml(plotTitle));
-                }
             } else if (!c.plotSvgPath.isEmpty() && QFile::exists(c.plotSvgPath)) {
                 ExportAssetRef ref;
                 ref.path = c.plotSvgPath;
                 html += QStringLiteral("<div class='plot-block'>%1</div>")
                             .arg(buildImageTag(ref, kPdfMaxImageWidthPx, 500.0));
-                if (!framed && !plotTitle.isEmpty()) {
-                    html += QStringLiteral("<div class='caption'>%1</div>").arg(escapeHtml(plotTitle));
-                }
             } else {
                 html += QStringLiteral("<pre class='code-out'>%1</pre>")
                             .arg(escapeHtml(c.plot.mode == QStringLiteral("script") ? c.plot.rawScript : c.plot.expressions));
@@ -951,7 +1079,7 @@ bool NotebookExporter::exportLatex(const QString &filePath,
             if (normalizeOutputViewMode(c.outputViewMode) != QStringLiteral("math2d")) {
                 continue;
             }
-            if (c.outputLatex.trimmed().isEmpty()) {
+            if (isCapturedPlotArtifactOutput(c) || c.outputLatex.trimmed().isEmpty()) {
                 continue;
             }
             if (!ensureAssetDir()) {
@@ -1000,7 +1128,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     if (nativeAssetDir.isValid()) {
         for (int i = 0; i < cells.size(); ++i) {
             const NotebookCell &c = cells.at(i);
-            if (c.type == CellType::Math && !assets.mathGraphics.contains(i)) {
+            if (c.type == CellType::Math && !assets.mathGraphics.contains(i) && !isCapturedPlotArtifactOutput(c)) {
                 const QString mode = normalizeOutputViewMode(c.outputViewMode);
                 if ((mode == QStringLiteral("math2d") || mode == QStringLiteral("unicode2d"))
                     && !c.outputLatex.trimmed().isEmpty()) {
@@ -1045,9 +1173,38 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     printer.setPageSize(QPageSize(QPageSize::A4));
     printer.setOutputFileName(filePath);
 
+    QPainter painter(&printer);
+    if (!painter.isActive()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed to initialize PDF printer for %1.").arg(filePath);
+        }
+        return false;
+    }
+
+    const qreal scale = static_cast<qreal>(printer.resolution()) / 96.0;
+    const QRectF paintRectPx = printer.pageLayout().paintRectPixels(printer.resolution());
+    const QSizeF logicalPageSize(paintRectPx.width() / scale, paintRectPx.height() / scale);
+
     QTextDocument doc;
+    PdfVectorImageHandler imageHandler;
+    doc.documentLayout()->registerHandler(QTextFormat::ImageObject, &imageHandler);
+    doc.setPageSize(logicalPageSize);
     doc.setHtml(html);
-    doc.print(&printer);
+
+    painter.scale(scale, scale);
+    const int pageCount = qMax(1, doc.pageCount());
+    for (int page = 0; page < pageCount; ++page) {
+        if (page > 0) {
+            printer.newPage();
+        }
+        painter.save();
+        const qreal yOffset = page * logicalPageSize.height();
+        painter.translate(0.0, -yOffset);
+        const QRectF clip(0.0, yOffset, logicalPageSize.width(), logicalPageSize.height());
+        doc.drawContents(&painter, clip);
+        painter.restore();
+    }
+    painter.end();
 
     if (!QFile::exists(filePath)) {
         if (errorOut) {
@@ -1057,3 +1214,5 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     }
     return true;
 }
+
+#include "NotebookExporter.moc"

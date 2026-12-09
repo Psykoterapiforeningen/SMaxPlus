@@ -211,7 +211,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     out->exportOptions = NotebookExportOptions{};
     if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {
         const QJsonObject expObj = root.value(QStringLiteral("exportOptions")).toObject();
-        out->exportOptions.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(false);
+        out->exportOptions.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(true);
         out->exportOptions.pdfCellFrames = expObj.value(QStringLiteral("pdfCellFrames")).toBool(false);
         out->exportOptions.texNumberedHeadings = expObj.value(QStringLiteral("texNumberedHeadings")).toBool(true);
     }

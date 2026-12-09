@@ -67,7 +67,7 @@ private Q_SLOTS:
 
         const QString preamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
         NotebookExportOptions exportOpts;
-        exportOpts.math2dAsLatex = true;
+        exportOpts.math2dAsLatex = false;
         exportOpts.pdfCellFrames = true;
         exportOpts.texNumberedHeadings = false;
         const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells, preamble, exportOpts);
@@ -76,7 +76,7 @@ private Q_SLOTS:
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
         QCOMPARE(loaded.title, QStringLiteral("Physics Lab"));
         QCOMPARE(loaded.latexPreamble, preamble);
-        QCOMPARE(loaded.exportOptions.math2dAsLatex, true);
+        QCOMPARE(loaded.exportOptions.math2dAsLatex, false);
         QCOMPARE(loaded.exportOptions.pdfCellFrames, true);
         QCOMPARE(loaded.exportOptions.texNumberedHeadings, false);
         QCOMPARE(loaded.cells.size(), 4);
@@ -337,54 +337,75 @@ private Q_SLOTS:
         cUneval.outputViewMode = QStringLiteral("math2d");
         cells.append(cUneval);
 
+        NotebookCell cPlotArtifact;
+        cPlotArtifact.id = QStringLiteral("c7");
+        cPlotArtifact.type = CellType::Math;
+        cPlotArtifact.input = QStringLiteral("plot2d([sin(x), cos(x)], [x, -%pi, %pi])");
+        cPlotArtifact.outputLatex = QStringLiteral("\\left[ \\mbox{ \"/tmp/smaxplus-QuFbeB/maxima\\_plot.gp\" } \\right]");
+        cPlotArtifact.outputLinear = QStringLiteral("[\"/tmp/smaxplus-QuFbeB/maxima_plot.gp\"]");
+        cPlotArtifact.output2D = QStringLiteral("[ /tmp/smaxplus-QuFbeB/maxima_plot.gp ]");
+        cPlotArtifact.capturedPlotScript = QStringLiteral("plot sin(x)\n");
+        cPlotArtifact.outputViewMode = QStringLiteral("math2d");
+        cells.append(cPlotArtifact);
+
+        QVERIFY(NotebookExporter::isCapturedPlotArtifactOutput(cPlotArtifact));
+        QVERIFY(!NotebookExporter::isCapturedPlotArtifactOutput(cMath2d));
+
         // Verify native MathFormulaRenderer produces crisp high-DPI image
         QSizeF logicalSize;
-        const QImage rendered = MathFormulaRenderer::renderToImage(cMath2d.outputLatex, 18.0, QColor(QStringLiteral("#232629")), 3.0, &logicalSize);
+        const QImage rendered = MathFormulaRenderer::renderToImage(cMath2d.outputLatex, 18.0, QColor(QStringLiteral("#232629")), 5.0, &logicalSize);
         QVERIFY(!rendered.isNull());
         QVERIFY(logicalSize.width() > 10.0);
-        QVERIFY(rendered.width() >= qFloor(logicalSize.width() * 3.0));
+        QVERIFY(rendered.width() >= qFloor(logicalSize.width() * 5.0));
 
-        // 1. TeX export with default options: 2D Math -> companion PNG graphic, 2D Text -> LaTeX, Linear -> plain, LaTeX -> verbatim, Maxima -> verbatim input
+        // Default export option has math2dAsLatex = true
+        QVERIFY(NotebookExportOptions{}.math2dAsLatex);
+
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString texPath = dir.filePath(QStringLiteral("report.tex"));
         QString err;
-        QVERIFY2(NotebookExporter::exportLatex(texPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+
+        // 1. TeX export with default options (math2dAsLatex = true): 2D Math -> proper LaTeX, no PNGs created, plot artifact hidden
+        const QString texDefaultPath = dir.filePath(QStringLiteral("report_default.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(texDefaultPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_default_assets"))));
+
+        QFile texDefaultFile(texDefaultPath);
+        QVERIFY(texDefaultFile.open(QIODevice::ReadOnly));
+        const QString texDefault = QString::fromUtf8(texDefaultFile.readAll());
+        QVERIFY(texDefault.contains(QStringLiteral("\\[\n{{x^3}\\over{3}}\n\\]")));
+        QVERIFY(!texDefault.contains(QStringLiteral("maxima_plot.gp")));
+        QVERIFY(!texDefault.contains(QStringLiteral("maxima\\_plot.gp")));
+        // Maxima inputs hidden for non-Maxima cells
+        QVERIFY(!texDefault.contains(QStringLiteral("integrate(x^2, x)")));
+        QVERIFY(!texDefault.contains(QStringLiteral("diff(sin(x), x)")));
+        QVERIFY(!texDefault.contains(QStringLiteral("factor(x^2 - 1)")));
+        QVERIFY(!texDefault.contains(QStringLiteral("never_evaluated_secret_expr")));
+        // 2D Text -> proper LaTeX math
+        QVERIFY(texDefault.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
+        // Linear -> normal plaintext
+        QVERIFY(texDefault.contains(QStringLiteral("(x-1)*(x+1)")));
+        // LaTeX -> raw TeX code in verbatim
+        QVERIFY(texDefault.contains(QStringLiteral("\\begin{verbatim}\n\\sqrt{2}\n\\end{verbatim}")));
+        // Maxima -> plain Maxima code in verbatim (even when unevaluated)
+        QVERIFY(texDefault.contains(QStringLiteral("\\begin{verbatim}\nf(x) := x^2 + 1;\n\\end{verbatim}")));
+
+        // 2. TeX export with math2dAsLatex = false: 2D Math -> companion PNG graphic in report_assets/math_1.png
+        NotebookExportOptions graphicMathOpts;
+        graphicMathOpts.math2dAsLatex = false;
+        const QString texPath = dir.filePath(QStringLiteral("report.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(texPath, QStringLiteral("Lab Report"), cells, &err, QString(), graphicMathOpts), qPrintable(err));
 
         QFile texFile(texPath);
         QVERIFY(texFile.open(QIODevice::ReadOnly));
         const QString tex = QString::fromUtf8(texFile.readAll());
-
-        // 2D Math exported as graphic in report_assets/math_1.png
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("report_assets/math_1.png"))));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_assets/math_7.png"))));
         QVERIFY(tex.contains(QStringLiteral("report_assets/math_1.png")));
         QVERIFY(tex.contains(QStringLiteral("\\includegraphics[")));
-        // Maxima inputs hidden for non-Maxima cells
-        QVERIFY(!tex.contains(QStringLiteral("integrate(x^2, x)")));
-        QVERIFY(!tex.contains(QStringLiteral("diff(sin(x), x)")));
-        QVERIFY(!tex.contains(QStringLiteral("factor(x^2 - 1)")));
-        QVERIFY(!tex.contains(QStringLiteral("never_evaluated_secret_expr")));
-        // 2D Text -> proper LaTeX math
-        QVERIFY(tex.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
-        // Linear -> normal plaintext
-        QVERIFY(tex.contains(QStringLiteral("(x-1)*(x+1)")));
-        // LaTeX -> raw TeX code in verbatim
-        QVERIFY(tex.contains(QStringLiteral("\\begin{verbatim}\n\\sqrt{2}\n\\end{verbatim}")));
-        // Maxima -> plain Maxima code in verbatim (even when unevaluated)
-        QVERIFY(tex.contains(QStringLiteral("\\begin{verbatim}\nf(x) := x^2 + 1;\n\\end{verbatim}")));
+        QVERIFY(!tex.contains(QStringLiteral("maxima_plot.gp")));
 
-        // 2. TeX export with math2dAsLatex = true: 2D Math exports as proper LaTeX instead of PNG
-        NotebookExportOptions latexMathOpts;
-        latexMathOpts.math2dAsLatex = true;
-        const QString texLatexPath = dir.filePath(QStringLiteral("report_latex_math.tex"));
-        QVERIFY2(NotebookExporter::exportLatex(texLatexPath, QStringLiteral("Lab Report"), cells, &err, QString(), latexMathOpts), qPrintable(err));
-        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_latex_math_assets"))));
-        QFile texLatexFile(texLatexPath);
-        QVERIFY(texLatexFile.open(QIODevice::ReadOnly));
-        const QString texLatex = QString::fromUtf8(texLatexFile.readAll());
-        QVERIFY(texLatex.contains(QStringLiteral("\\[\n{{x^3}\\over{3}}\n\\]")));
-
-        // 3. PDF export HTML (clean document style vs notebook cell frames)
+        // 3. PDF export HTML (clean document style vs notebook cell frames, suppressing maxima_plot.gp artifact)
         NotebookExportAssets pdfAssets;
         pdfAssets.mathGraphics.insert(0, {dir.filePath(QStringLiteral("report_assets/math_1.png")), logicalSize.width(), logicalSize.height()});
         pdfAssets.mathGraphics.insert(1, {dir.filePath(QStringLiteral("report_assets/math_1.png")), logicalSize.width(), logicalSize.height()});
@@ -394,6 +415,8 @@ private Q_SLOTS:
         QVERIFY(!cleanHtml.contains(QStringLiteral("class='cell'")));
         QVERIFY(!cleanHtml.contains(QStringLiteral("integrate(x^2, x)")));
         QVERIFY(!cleanHtml.contains(QStringLiteral("never_evaluated_secret_expr")));
+        QVERIFY(!cleanHtml.contains(QStringLiteral("maxima_plot.gp")));
+        QVERIFY(!cleanHtml.contains(QStringLiteral("maxima\\_plot.gp")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<div class='math-graphic'>")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<p class='linear-out'>(x-1)*(x+1)</p>")));
         QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>\\sqrt{2}</pre>")));
@@ -405,9 +428,16 @@ private Q_SLOTS:
         QVERIFY(framedHtml.contains(QStringLiteral("class='badge'")));
         QVERIFY(framedHtml.contains(QStringLiteral("class='cell'")));
 
-        // 4. Actual PDF file generation
+        // 4. Actual PDF file generation (with both vector SVG and high-DPI PNG images)
+        const QString sampleSvgPath = dir.filePath(QStringLiteral("sample_plot.svg"));
+        QFile svgFile(sampleSvgPath);
+        QVERIFY(svgFile.open(QIODevice::WriteOnly));
+        svgFile.write("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 100\" width=\"200\" height=\"100\"><line x1=\"0\" y1=\"50\" x2=\"200\" y2=\"50\" stroke=\"#1d6fa5\" stroke-width=\"2\"/></svg>");
+        svgFile.close();
+        pdfAssets.capturedPlotGraphics.insert(6, {sampleSvgPath, 0.0, 0.0});
+
         const QString pdfPath = dir.filePath(QStringLiteral("report.pdf"));
-        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Lab Report"), cells, &err, NotebookExportOptions{}, &pdfAssets), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 

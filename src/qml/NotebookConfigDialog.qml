@@ -25,7 +25,7 @@ Kirigami.Dialog {
         } else {
             titleField.text = ""
             preambleEditor.text = ""
-            math2dAsLatexCheck.checked = false
+            math2dAsLatexCheck.checked = true
             pdfCellFramesCheck.checked = false
             texNumberedHeadingsCheck.checked = true
         }

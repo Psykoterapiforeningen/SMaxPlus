@@ -43,7 +43,7 @@ struct PlotSpec {
 };
 
 struct NotebookExportOptions {
-    bool math2dAsLatex = false;       // Export 2D Math cells as proper LaTeX instead of a graphic
+    bool math2dAsLatex = true;        // Export 2D Math cells as proper LaTeX instead of a graphic
     bool pdfCellFrames = false;       // Show notebook-style cell frames and execution badges in PDF export
     bool texNumberedHeadings = true;  // Use numbered section headings (\section) vs unnumbered (\section*) in TeX export
 

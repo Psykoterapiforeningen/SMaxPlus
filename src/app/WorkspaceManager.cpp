@@ -508,9 +508,10 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                             pdfAssets.capturedPlotGraphics.insert(i, {svgOut, 0.0, 0.0});
                         }
                     }
-                    const bool wantsLatexRender = (cell.outputViewMode == QStringLiteral("unicode2d"))
-                                                  || ((cell.outputViewMode == QStringLiteral("math2d") || cell.outputViewMode.isEmpty())
-                                                      && exportOpts.math2dAsLatex);
+                    const bool wantsLatexRender = !NotebookExporter::isCapturedPlotArtifactOutput(cell)
+                                                  && ((cell.outputViewMode == QStringLiteral("unicode2d"))
+                                                      || ((cell.outputViewMode == QStringLiteral("math2d") || cell.outputViewMode.isEmpty())
+                                                          && exportOpts.math2dAsLatex));
                     if (usePdflatex && wantsLatexRender && !cell.outputLatex.trimmed().isEmpty()) {
                         const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_math_latex_%1.svg").arg(i));
                         const QString body = LatexParser::preprocessMaximaLatex(cell.outputLatex).trimmed();
