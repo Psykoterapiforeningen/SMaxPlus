@@ -80,6 +80,7 @@ public:
     static QString selectErrorMessage(const QString &preErr,
                                       const QString &postErr,
                                       const QString &stderrText = {});
+    static QString formatInteractivePromptError(const QString &question);
     static MaximaEvalResult parseEvalBlock(const QString &rawBlock,
                                            const QString &stderrText,
                                            const QString &token,

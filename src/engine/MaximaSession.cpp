@@ -14,6 +14,86 @@
 #include <csignal>
 #endif
 
+namespace {
+
+bool isCommentOrWhitespaceOnly(const QString &fragment)
+{
+    int commentDepth = 0;
+    const int n = fragment.size();
+    for (int i = 0; i < n; ++i) {
+        const QChar ch = fragment.at(i);
+        const QChar next = (i + 1 < n) ? fragment.at(i + 1) : QChar();
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
+                ++i;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+            commentDepth = 1;
+            ++i;
+            continue;
+        }
+        if (!ch.isSpace()) {
+            return false;
+        }
+    }
+    return commentDepth == 0;
+}
+
+bool hasTopLevelComma(const QString &stmt)
+{
+    int depth = 0;
+    int commentDepth = 0;
+    bool inString = false;
+    const int n = stmt.size();
+    for (int i = 0; i < n; ++i) {
+        const QChar ch = stmt.at(i);
+        const QChar next = (i + 1 < n) ? stmt.at(i + 1) : QChar();
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
+                ++i;
+            }
+            continue;
+        }
+        if (inString) {
+            if (ch == QLatin1Char('\\') && i + 1 < n) {
+                ++i;
+            } else if (ch == QLatin1Char('"')) {
+                inString = false;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+            commentDepth = 1;
+            ++i;
+            continue;
+        }
+        if (ch == QLatin1Char('"')) {
+            inString = true;
+            continue;
+        }
+        if (ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{')) {
+            ++depth;
+        } else if (ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}')) {
+            depth = qMax(0, depth - 1);
+        } else if (depth == 0 && ch == QLatin1Char(',')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 MaximaSession::MaximaSession(QObject *parent)
     : QObject(parent)
 {
@@ -118,14 +198,24 @@ bool MaximaSession::start()
         return false;
     }
 
-    // Configure initial Maxima display & plot capture defaults
+    // Configure initial Maxima display, plot capture, and non-blocking interactive prompt handler.
+    // Overriding Lisp `retrieve` converts asksign/askinteger/askequal prompts into a clean error
+    // caught by errcatch(), avoiding 30s timeouts and preserving all user variables/functions.
     const QString initCmd = QStringLiteral(
         "linel: 96$\n"
         "display2d: false$\n"
         "file_output_append: false$\n"
         "set_plot_option([plot_format, gnuplot])$\n"
         "set_plot_option([run_viewer, false])$\n"
-        "set_plot_option([gnuplot_out_file, \"%1\"])$\n")
+        "set_plot_option([gnuplot_out_file, \"%1\"])$\n"
+        ":lisp (progn (defun retrieve (msg flag &aux (print? nil)) "
+        "(declare (ignore flag print?)) "
+        "(let* (($display2d nil) "
+        "(s (with-output-to-string (*standard-output*) "
+        "(if (and (consp msg) (consp (car msg)) (eq (caar msg) (quote mtext))) "
+        "(displa msg) (princ msg))))) "
+        "(merror \"@@SMAX_PROMPT@@~a\" (string-trim (list #\\Space #\\Newline #\\Return #\\Tab) s)))) "
+        "(values))\n")
                                 .arg(escapeForMaximaString(m_plotFilePath));
     m_process->write(initCmd.toUtf8());
 
@@ -199,36 +289,31 @@ void MaximaSession::interrupt()
 
 QString MaximaSession::normalizeExpression(const QString &expr)
 {
-    QString trimmed = expr.trimmed();
+    const QString trimmed = expr.trimmed();
     if (trimmed.isEmpty()) {
         return {};
     }
 
-    // Remove trailing terminators
-    while (trimmed.endsWith(QLatin1Char(';')) || trimmed.endsWith(QLatin1Char('$'))) {
-        trimmed.chop(1);
-        trimmed = trimmed.trimmed();
-    }
-    if (trimmed.isEmpty()) {
-        return {};
-    }
-
-    // Split top-level statements separated by ';' or '$' outside quotes/parens/brackets/comments
+    // Split top-level statements separated by ';' or '$' outside quotes/parens/brackets/braces/comments
     QStringList statements;
     QString current;
     int depth = 0;
+    int commentDepth = 0;
     bool inString = false;
-    bool inComment = false;
     for (int i = 0; i < trimmed.size(); ++i) {
         const QChar ch = trimmed.at(i);
         const QChar next = (i + 1 < trimmed.size()) ? trimmed.at(i + 1) : QChar();
 
-        if (inComment) {
+        if (commentDepth > 0) {
             current.append(ch);
-            if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
                 current.append(next);
                 ++i;
-                inComment = false;
+                ++commentDepth;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                current.append(next);
+                ++i;
+                --commentDepth;
             }
             continue;
         }
@@ -247,7 +332,7 @@ QString MaximaSession::normalizeExpression(const QString &expr)
             current.append(ch);
             current.append(next);
             ++i;
-            inComment = true;
+            commentDepth = 1;
             continue;
         }
         if (ch == QLatin1Char('"')) {
@@ -255,19 +340,19 @@ QString MaximaSession::normalizeExpression(const QString &expr)
             current.append(ch);
             continue;
         }
-        if (ch == QLatin1Char('(') || ch == QLatin1Char('[')) {
+        if (ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{')) {
             ++depth;
             current.append(ch);
             continue;
         }
-        if (ch == QLatin1Char(')') || ch == QLatin1Char(']')) {
+        if (ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}')) {
             depth = qMax(0, depth - 1);
             current.append(ch);
             continue;
         }
         if (depth == 0 && (ch == QLatin1Char(';') || ch == QLatin1Char('$'))) {
             const QString piece = current.trimmed();
-            if (!piece.isEmpty()) {
+            if (!piece.isEmpty() && !isCommentOrWhitespaceOnly(piece)) {
                 statements.append(piece);
             }
             current.clear();
@@ -276,12 +361,21 @@ QString MaximaSession::normalizeExpression(const QString &expr)
         current.append(ch);
     }
     const QString lastPiece = current.trimmed();
-    if (!lastPiece.isEmpty()) {
+    if (!lastPiece.isEmpty() && !isCommentOrWhitespaceOnly(lastPiece)) {
         statements.append(lastPiece);
     }
 
-    if (statements.size() <= 1) {
-        return statements.isEmpty() ? QString() : statements.first();
+    if (statements.isEmpty()) {
+        return {};
+    }
+    if (statements.size() == 1) {
+        return statements.first();
+    }
+
+    for (QString &stmt : statements) {
+        if (hasTopLevelComma(stmt)) {
+            stmt = QStringLiteral("ev(") + stmt + QStringLiteral(")");
+        }
     }
     return QStringLiteral("(") + statements.join(QStringLiteral(", ")) + QStringLiteral(")");
 }
@@ -295,8 +389,6 @@ QString MaximaSession::escapeForMaximaString(const QString &str)
             out.append(QStringLiteral("\\\\"));
         } else if (ch == QLatin1Char('"')) {
             out.append(QStringLiteral("\\\""));
-        } else if (ch == QLatin1Char('\n')) {
-            out.append(QLatin1Char(' '));
         } else if (ch == QLatin1Char('\r')) {
             continue;
         } else {
@@ -304,6 +396,20 @@ QString MaximaSession::escapeForMaximaString(const QString &str)
         }
     }
     return out;
+}
+
+QString MaximaSession::formatInteractivePromptError(const QString &question)
+{
+    const QString trimmed = question.trimmed();
+    QString guidance;
+    if (trimmed.contains(QStringLiteral("an integer"), Qt::CaseInsensitive)) {
+        guidance = QStringLiteral("Try adding declare(..., integer) before this expression.");
+    } else if (trimmed.contains(QStringLiteral("equal to"), Qt::CaseInsensitive)) {
+        guidance = QStringLiteral("Try adding assume(notequal(...)) or assume(equal(...)) before this expression.");
+    } else {
+        guidance = QStringLiteral("Try adding assume(...) (for example, assume(x > 0)) before this expression.");
+    }
+    return QStringLiteral("Maxima needs an assumption to continue: %1\n%2").arg(trimmed, guidance);
 }
 
 void MaximaSession::evaluate(const QString &cellId,
@@ -628,7 +734,19 @@ MaximaEvalResult MaximaSession::parseEvalBlock(const QString &rawBlock,
         res.success = false;
         const QString preErr = sliceBetween(beginMarker, errMarker);
         const QString postErr = sliceBetween(errMarker, endMarker);
-        res.errorMessage = selectErrorMessage(preErr, postErr, stderrText);
+        const QString selectedErr = selectErrorMessage(preErr, postErr, stderrText);
+        static const QString promptTag = QStringLiteral("@@SMAX_PROMPT@@");
+        const int promptIdx = selectedErr.indexOf(promptTag);
+        if (promptIdx != -1) {
+            QString question = selectedErr.mid(promptIdx + promptTag.size()).trimmed();
+            const int errSuffix = question.indexOf(QStringLiteral("\n -- an error"));
+            if (errSuffix != -1) {
+                question = question.left(errSuffix).trimmed();
+            }
+            res.errorMessage = formatInteractivePromptError(question);
+        } else {
+            res.errorMessage = selectedErr;
+        }
     } else {
         res.success = true;
         res.latex = sliceBetween(texMarker, linMarker).trimmed();
