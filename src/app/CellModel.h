@@ -42,6 +42,14 @@ struct PlotSpec {
     bool operator==(const PlotSpec &) const = default;
 };
 
+struct NotebookExportOptions {
+    bool math2dAsLatex = false;       // Export 2D Math cells as proper LaTeX instead of a graphic
+    bool pdfCellFrames = false;       // Show notebook-style cell frames and execution badges in PDF export
+    bool texNumberedHeadings = true;  // Use numbered section headings (\section) vs unnumbered (\section*) in TeX export
+
+    bool operator==(const NotebookExportOptions &) const = default;
+};
+
 struct NotebookCell {
     QString id;
     CellType type = CellType::Math;
@@ -54,7 +62,7 @@ struct NotebookCell {
     QString outputLinear;
     QString output2D;
     QString errorMessage;
-    QString outputViewMode = QStringLiteral("math2d"); // math2d, unicode2d, linear, latex
+    QString outputViewMode = QStringLiteral("math2d"); // math2d, unicode2d, linear, latex, maxima
 
     // Captured Maxima plot2d/plot3d inside a Math cell
     QString capturedPlotScript;

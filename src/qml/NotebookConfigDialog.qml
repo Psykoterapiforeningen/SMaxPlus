@@ -19,9 +19,15 @@ Kirigami.Dialog {
         if (document) {
             titleField.text = document.title
             preambleEditor.text = document.latexPreamble
+            math2dAsLatexCheck.checked = document.exportMath2dAsLatex
+            pdfCellFramesCheck.checked = document.exportPdfCellFrames
+            texNumberedHeadingsCheck.checked = document.exportTexNumberedHeadings
         } else {
             titleField.text = ""
             preambleEditor.text = ""
+            math2dAsLatexCheck.checked = false
+            pdfCellFramesCheck.checked = false
+            texNumberedHeadingsCheck.checked = true
         }
     }
 
@@ -33,6 +39,15 @@ Kirigami.Dialog {
         }
         if (preambleEditor.text !== document.latexPreamble) {
             document.latexPreamble = preambleEditor.text
+        }
+        if (math2dAsLatexCheck.checked !== document.exportMath2dAsLatex) {
+            document.exportMath2dAsLatex = math2dAsLatexCheck.checked
+        }
+        if (pdfCellFramesCheck.checked !== document.exportPdfCellFrames) {
+            document.exportPdfCellFrames = pdfCellFramesCheck.checked
+        }
+        if (texNumberedHeadingsCheck.checked !== document.exportTexNumberedHeadings) {
+            document.exportTexNumberedHeadings = texNumberedHeadingsCheck.checked
         }
     }
 
@@ -47,6 +62,39 @@ Kirigami.Dialog {
                 Kirigami.FormData.label: i18n("Notebook title:")
                 Layout.fillWidth: true
                 placeholderText: i18n("Untitled Notebook")
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                text: i18n("PDF & TeX Export")
+                font.bold: true
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: i18n("Math cells export using each cell's selected output format (2D Math, 2D Text, Linear, LaTeX, or Maxima) so exports read like a finished document.")
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.CheckBox {
+                id: math2dAsLatexCheck
+                text: i18n("Export 2D Math results as LaTeX instead of graphics")
+            }
+
+            Controls.CheckBox {
+                id: texNumberedHeadingsCheck
+                text: i18n("Use numbered section headings when converting notes to TeX")
+            }
+
+            Controls.CheckBox {
+                id: pdfCellFramesCheck
+                text: i18n("Include notebook cell frames and execution badges in PDF")
             }
         }
 

@@ -174,8 +174,8 @@ Kirigami.Dialog {
 
         Controls.ComboBox {
             Kirigami.FormData.label: i18n("Default math output:")
-            readonly property var ids: ["math2d", "unicode2d", "linear", "latex"]
-            model: [i18n("2D Math"), i18n("2D Text"), i18n("Linear"), i18n("LaTeX")]
+            readonly property var ids: ["math2d", "unicode2d", "linear", "latex", "maxima"]
+            model: [i18n("2D Math"), i18n("2D Text"), i18n("Linear"), i18n("LaTeX"), i18n("Maxima")]
             currentIndex: Math.max(0, ids.indexOf(AppSettings.defaultOutputView))
             onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
         }

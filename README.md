@@ -5,14 +5,14 @@ A desktop mathematical notebook application for symbolic math, formatted notes, 
 ## Features
 
 - **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
-- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, and **LaTeX** views, or copy any result as LaTeX or Maxima with one click.
+- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
 - **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise.
 - **Interactive 2D & 3D Plotting**:
   - Create dedicated **Plot cells** for 2D graphs, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts.
   - Capture Maxima `plot2d` and `plot3d` outputs inline and extract them into linked, editable Plot cells with one click.
   - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Plot Inspector**, with separate light, dark, or classic themes for editing and exporting.
 - **Customizable Workspace**: Collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Plot**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
-- **Save & Export**: Save notebooks as `.smax` files and export your work to **PDF**, **LaTeX (`.tex`)**, **Markdown (`.md`)**, or **Maxima scripts (`.mac`)**.
+- **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format.
 - **Built-in Guides**: Open the **Help** menu anytime for interactive SMaxPlus, Maxima, and Gnuplot guides with runnable examples.
 - **Optional AI Assistant Integration**: Connect MCP-compatible AI assistants to inspect and edit open notebooks, evaluate expressions, and render plots (disabled by default).
 

@@ -82,6 +82,8 @@ add_library(smaxplus_core STATIC
     src/math/MathAst.h
     src/math/LatexParser.h
     src/math/LatexParser.cpp
+    src/math/MathFormulaRenderer.h
+    src/math/MathFormulaRenderer.cpp
     src/math/MathFormulaItem.h
     src/math/MathFormulaItem.cpp
     src/mcp/McpTools.h

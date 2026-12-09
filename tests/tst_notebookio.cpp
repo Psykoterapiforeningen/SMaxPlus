@@ -3,9 +3,12 @@
 #include "app/NotebookExporter.h"
 #include "app/NotebookSerializer.h"
 #include "app/WorkspaceManager.h"
+#include "math/MathFormulaRenderer.h"
 
 #include <QClipboard>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
@@ -63,12 +66,19 @@ private Q_SLOTS:
         cells.append(latex);
 
         const QString preamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
-        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells, preamble);
+        NotebookExportOptions exportOpts;
+        exportOpts.math2dAsLatex = true;
+        exportOpts.pdfCellFrames = true;
+        exportOpts.texNumberedHeadings = false;
+        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells, preamble, exportOpts);
         SerializedNotebook loaded;
         QString err;
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
         QCOMPARE(loaded.title, QStringLiteral("Physics Lab"));
         QCOMPARE(loaded.latexPreamble, preamble);
+        QCOMPARE(loaded.exportOptions.math2dAsLatex, true);
+        QCOMPARE(loaded.exportOptions.pdfCellFrames, true);
+        QCOMPARE(loaded.exportOptions.texNumberedHeadings, false);
         QCOMPARE(loaded.cells.size(), 4);
         QCOMPARE(loaded.cells.at(0).collapsed, true);
         QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
@@ -86,8 +96,9 @@ private Q_SLOTS:
         QCOMPARE(loaded.cells.at(3).type, CellType::Latex);
         QCOMPARE(loaded.cells.at(3).input, latex.input);
 
-        const QString exportedTex = NotebookExporter::toLatex(QStringLiteral("Physics Lab"), cells, preamble);
+        const QString exportedTex = NotebookExporter::toLatex(QStringLiteral("Physics Lab"), cells, preamble, exportOpts);
         QVERIFY(exportedTex.contains(preamble));
+        QVERIFY(exportedTex.contains(QStringLiteral("\\section*{Calculus Notes}")));
         QVERIFY(exportedTex.contains(QStringLiteral("\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]")));
         const QString exportedMd = NotebookExporter::toMarkdown(QStringLiteral("Physics Lab"), cells);
         QVERIFY(exportedMd.contains(QStringLiteral("$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$")));
@@ -209,6 +220,7 @@ private Q_SLOTS:
         math.input = QStringLiteral("diff(sin(x), x)");
         math.outputLatex = QStringLiteral("\\cos x");
         math.outputLinear = QStringLiteral("cos(x)");
+        math.outputViewMode = QStringLiteral("unicode2d");
         cells.append(math);
 
         const QString md = NotebookExporter::toMarkdown(QStringLiteral("Export Test"), cells);
@@ -218,10 +230,185 @@ private Q_SLOTS:
 
         const QString tex = NotebookExporter::toLatex(QStringLiteral("Export Test"), cells);
         QVERIFY(tex.contains(QStringLiteral("\\documentclass")));
-        QVERIFY(tex.contains(QStringLiteral("\\cos x")));
+        QVERIFY(tex.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
+        QVERIFY(!tex.contains(QStringLiteral("diff(sin(x), x)")));
 
         const QString mac = NotebookExporter::toMaximaScript(QStringLiteral("Export Test"), cells);
         QVERIFY(mac.contains(QStringLiteral("diff(sin(x), x);")));
+    }
+
+    void testMarkdownToLatexConversion()
+    {
+        const QString md = QStringLiteral(
+            "# Main Section\n"
+            "## Sub Section\n"
+            "### Deep *Heading*\n\n"
+            "Text with **bold**, *italic*, ***both***, `code_var`, and [Docs](https://example.org/a#b).\n"
+            "Inline math $\\int_0^1 x^2\\,dx = 1/3$ stays untouched, while 50% and foo_bar escape.\n\n"
+            "$$\n\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}\n$$\n\n"
+            "- First item\n"
+            "- Second **bold** item\n\n"
+            "1. Step one\n"
+            "2. Step two\n\n"
+            "> A quoted derivation.\n\n"
+            "```maxima\n"
+            "integrate(x^2, x);\n"
+            "```\n\n"
+            "---\n");
+
+        const QString numbered = NotebookExporter::markdownToLatex(md, true);
+        QVERIFY(numbered.contains(QStringLiteral("\\section{Main Section}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\subsection{Sub Section}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\subsubsection{Deep \\textit{Heading}}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\textbf{bold}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\textit{italic}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\textbf{\\textit{both}}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\texttt{code\\_var}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\href{https://example.org/a\\#b}{Docs}")));
+        QVERIFY(numbered.contains(QStringLiteral("$\\int_0^1 x^2\\,dx = 1/3$")));
+        QVERIFY(numbered.contains(QStringLiteral("50\\%")));
+        QVERIFY(numbered.contains(QStringLiteral("foo\\_bar")));
+        QVERIFY(numbered.contains(QStringLiteral("\\[\n\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}\n\\]")));
+        QVERIFY(numbered.contains(QStringLiteral("\\begin{itemize}\n\\item First item\n\\item Second \\textbf{bold} item\n\\end{itemize}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\begin{enumerate}\n\\item Step one\n\\item Step two\n\\end{enumerate}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\begin{quote}\nA quoted derivation.\n\\end{quote}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\begin{verbatim}\nintegrate(x^2, x);\n\\end{verbatim}")));
+        QVERIFY(numbered.contains(QStringLiteral("\\noindent\\rule{\\linewidth}{0.4pt}")));
+
+        const QString unnumbered = NotebookExporter::markdownToLatex(md, false);
+        QVERIFY(unnumbered.contains(QStringLiteral("\\section*{Main Section}")));
+        QVERIFY(unnumbered.contains(QStringLiteral("\\subsection*{Sub Section}")));
+        QVERIFY(unnumbered.contains(QStringLiteral("\\subsubsection*{Deep \\textit{Heading}}")));
+    }
+
+    void testReportExportsByOutputViewMode()
+    {
+        QVector<NotebookCell> cells;
+
+        NotebookCell cMath2d;
+        cMath2d.id = QStringLiteral("c1");
+        cMath2d.type = CellType::Math;
+        cMath2d.input = QStringLiteral("integrate(x^2, x)");
+        cMath2d.outputLatex = QStringLiteral("{{x^3}\\over{3}}");
+        cMath2d.outputLinear = QStringLiteral("x^3/3");
+        cMath2d.output2D = QStringLiteral(" 3\nx\n--\n3");
+        cMath2d.outputViewMode = QStringLiteral("math2d");
+        cells.append(cMath2d);
+
+        NotebookCell cText2d;
+        cText2d.id = QStringLiteral("c2");
+        cText2d.type = CellType::Math;
+        cText2d.input = QStringLiteral("diff(sin(x), x)");
+        cText2d.outputLatex = QStringLiteral("\\cos x");
+        cText2d.outputLinear = QStringLiteral("cos(x)");
+        cText2d.output2D = QStringLiteral("cos(x)");
+        cText2d.outputViewMode = QStringLiteral("unicode2d");
+        cells.append(cText2d);
+
+        NotebookCell cLinear;
+        cLinear.id = QStringLiteral("c3");
+        cLinear.type = CellType::Math;
+        cLinear.input = QStringLiteral("factor(x^2 - 1)");
+        cLinear.outputLatex = QStringLiteral("\\left(x-1\\right)\\,\\left(x+1\\right)");
+        cLinear.outputLinear = QStringLiteral("(x-1)*(x+1)");
+        cLinear.outputViewMode = QStringLiteral("linear");
+        cells.append(cLinear);
+
+        NotebookCell cLatex;
+        cLatex.id = QStringLiteral("c4");
+        cLatex.type = CellType::Math;
+        cLatex.input = QStringLiteral("sqrt(2)");
+        cLatex.outputLatex = QStringLiteral("\\sqrt{2}");
+        cLatex.outputLinear = QStringLiteral("sqrt(2)");
+        cLatex.outputViewMode = QStringLiteral("latex");
+        cells.append(cLatex);
+
+        NotebookCell cMaxima;
+        cMaxima.id = QStringLiteral("c5");
+        cMaxima.type = CellType::Math;
+        cMaxima.input = QStringLiteral("f(x) := x^2 + 1;");
+        cMaxima.outputViewMode = QStringLiteral("maxima");
+        cells.append(cMaxima);
+
+        NotebookCell cUneval;
+        cUneval.id = QStringLiteral("c6");
+        cUneval.type = CellType::Math;
+        cUneval.input = QStringLiteral("never_evaluated_secret_expr");
+        cUneval.outputViewMode = QStringLiteral("math2d");
+        cells.append(cUneval);
+
+        // Verify native MathFormulaRenderer produces crisp high-DPI image
+        QSizeF logicalSize;
+        const QImage rendered = MathFormulaRenderer::renderToImage(cMath2d.outputLatex, 18.0, QColor(QStringLiteral("#232629")), 3.0, &logicalSize);
+        QVERIFY(!rendered.isNull());
+        QVERIFY(logicalSize.width() > 10.0);
+        QVERIFY(rendered.width() >= qFloor(logicalSize.width() * 3.0));
+
+        // 1. TeX export with default options: 2D Math -> companion PNG graphic, 2D Text -> LaTeX, Linear -> plain, LaTeX -> verbatim, Maxima -> verbatim input
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString texPath = dir.filePath(QStringLiteral("report.tex"));
+        QString err;
+        QVERIFY2(NotebookExporter::exportLatex(texPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+
+        QFile texFile(texPath);
+        QVERIFY(texFile.open(QIODevice::ReadOnly));
+        const QString tex = QString::fromUtf8(texFile.readAll());
+
+        // 2D Math exported as graphic in report_assets/math_1.png
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("report_assets/math_1.png"))));
+        QVERIFY(tex.contains(QStringLiteral("report_assets/math_1.png")));
+        QVERIFY(tex.contains(QStringLiteral("\\includegraphics[")));
+        // Maxima inputs hidden for non-Maxima cells
+        QVERIFY(!tex.contains(QStringLiteral("integrate(x^2, x)")));
+        QVERIFY(!tex.contains(QStringLiteral("diff(sin(x), x)")));
+        QVERIFY(!tex.contains(QStringLiteral("factor(x^2 - 1)")));
+        QVERIFY(!tex.contains(QStringLiteral("never_evaluated_secret_expr")));
+        // 2D Text -> proper LaTeX math
+        QVERIFY(tex.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
+        // Linear -> normal plaintext
+        QVERIFY(tex.contains(QStringLiteral("(x-1)*(x+1)")));
+        // LaTeX -> raw TeX code in verbatim
+        QVERIFY(tex.contains(QStringLiteral("\\begin{verbatim}\n\\sqrt{2}\n\\end{verbatim}")));
+        // Maxima -> plain Maxima code in verbatim (even when unevaluated)
+        QVERIFY(tex.contains(QStringLiteral("\\begin{verbatim}\nf(x) := x^2 + 1;\n\\end{verbatim}")));
+
+        // 2. TeX export with math2dAsLatex = true: 2D Math exports as proper LaTeX instead of PNG
+        NotebookExportOptions latexMathOpts;
+        latexMathOpts.math2dAsLatex = true;
+        const QString texLatexPath = dir.filePath(QStringLiteral("report_latex_math.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(texLatexPath, QStringLiteral("Lab Report"), cells, &err, QString(), latexMathOpts), qPrintable(err));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_latex_math_assets"))));
+        QFile texLatexFile(texLatexPath);
+        QVERIFY(texLatexFile.open(QIODevice::ReadOnly));
+        const QString texLatex = QString::fromUtf8(texLatexFile.readAll());
+        QVERIFY(texLatex.contains(QStringLiteral("\\[\n{{x^3}\\over{3}}\n\\]")));
+
+        // 3. PDF export HTML (clean document style vs notebook cell frames)
+        NotebookExportAssets pdfAssets;
+        pdfAssets.mathGraphics.insert(0, {dir.filePath(QStringLiteral("report_assets/math_1.png")), logicalSize.width(), logicalSize.height()});
+        pdfAssets.mathGraphics.insert(1, {dir.filePath(QStringLiteral("report_assets/math_1.png")), logicalSize.width(), logicalSize.height()});
+
+        const QString cleanHtml = NotebookExporter::buildPdfHtml(QStringLiteral("Lab Report"), cells, NotebookExportOptions{}, pdfAssets);
+        QVERIFY(!cleanHtml.contains(QStringLiteral("class='badge'")));
+        QVERIFY(!cleanHtml.contains(QStringLiteral("class='cell'")));
+        QVERIFY(!cleanHtml.contains(QStringLiteral("integrate(x^2, x)")));
+        QVERIFY(!cleanHtml.contains(QStringLiteral("never_evaluated_secret_expr")));
+        QVERIFY(cleanHtml.contains(QStringLiteral("<div class='math-graphic'>")));
+        QVERIFY(cleanHtml.contains(QStringLiteral("<p class='linear-out'>(x-1)*(x+1)</p>")));
+        QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>\\sqrt{2}</pre>")));
+        QVERIFY(cleanHtml.contains(QStringLiteral("<pre class='code-out'>f(x) := x^2 + 1;</pre>")));
+
+        NotebookExportOptions framedOpts;
+        framedOpts.pdfCellFrames = true;
+        const QString framedHtml = NotebookExporter::buildPdfHtml(QStringLiteral("Lab Report"), cells, framedOpts, pdfAssets);
+        QVERIFY(framedHtml.contains(QStringLiteral("class='badge'")));
+        QVERIFY(framedHtml.contains(QStringLiteral("class='cell'")));
+
+        // 4. Actual PDF file generation
+        const QString pdfPath = dir.filePath(QStringLiteral("report.pdf"));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
+        QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 
     void testDockPanelLayoutOperations()
@@ -314,6 +501,11 @@ private Q_SLOTS:
         QCOMPARE(settings.completionInsertMode(), QStringLiteral("name"));
         settings.setCompletionInsertMode(QStringLiteral("invalid_mode"));
         QCOMPARE(settings.completionInsertMode(), QStringLiteral("parens"));
+
+        settings.setDefaultOutputView(QStringLiteral("maxima"));
+        QCOMPARE(settings.defaultOutputView(), QStringLiteral("maxima"));
+        settings.setDefaultOutputView(QStringLiteral("invalid_view"));
+        QCOMPARE(settings.defaultOutputView(), QStringLiteral("math2d"));
 
         // UI style & color scheme defaults, validation, and reset
         QCOMPARE(settings.uiStyle(), QStringLiteral("breeze"));

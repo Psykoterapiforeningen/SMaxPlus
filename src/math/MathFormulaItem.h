@@ -1,9 +1,9 @@
 #pragma once
 
 #include "MathAst.h"
+#include "MathFormulaRenderer.h"
 
 #include <QColor>
-#include <QFont>
 #include <QQuickPaintedItem>
 #include <QString>
 
@@ -43,23 +43,12 @@ Q_SIGNALS:
     void fontSizeChanged();
 
 private:
-    struct BoxMetrics {
-        qreal width = 0.0;
-        qreal ascent = 0.0;
-        qreal descent = 0.0;
-        qreal height() const { return ascent + descent; }
-    };
-
     void rebuildLayout();
-    QFont makeFont(qreal pxSize, bool italic = false, bool bold = false) const;
-    BoxMetrics measure(const MathAst::NodePtr &node, qreal pxSize) const;
-    void drawNode(QPainter *p, const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize) const;
-    void drawDelimiter(QPainter *p, const QString &delim, qreal x, qreal topY, qreal height, qreal pxSize) const;
 
     QString m_latex;
     QColor m_textColor = QColor(QStringLiteral("#232629"));
     QColor m_accentColor = QColor(QStringLiteral("#3daee9"));
     qreal m_fontSize = 18.0;
     MathAst::ParseResult m_parsed;
-    BoxMetrics m_rootMetrics;
+    MathFormulaRenderer::BoxMetrics m_rootMetrics;
 };

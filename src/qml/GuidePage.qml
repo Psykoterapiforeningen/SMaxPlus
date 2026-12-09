@@ -61,7 +61,7 @@ Kirigami.ScrollablePage {
                 text: i18n(
                     "SMaxPlus is a mathematical notebook combining persistent **Maxima** computer algebra sessions with 2D mathematical typesetting and integrated **Gnuplot** plotting.\n\n" +
                     "### Notebook Cells\n" +
-                    "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, and **LaTeX**, or copy results with one click.\n" +
+                    "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima**, or copy results with one click. PDF and TeX exports follow each cell's selected format so exported files read like a clean report (select **Maxima** on a cell when you want its plain Maxima code included).\n" +
                     "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Plot Inspector configuration, and SVG/PNG export.\n" +
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
                     "- **LaTeX Cells**: Write bare display math or full LaTeX prose and environments (`align`, tables, custom macros). Uses `pdflatex` + `dvisvgm` when installed (configurable in Settings) and falls back automatically to the built-in math renderer. Customize per-notebook packages and macros via **Notebook → Notebook Settings…** or the **Preamble** button.\n" +
@@ -74,7 +74,7 @@ Kirigami.ScrollablePage {
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
                     "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell\n" +
-                    "- `Ctrl+Shift+,` — Notebook Settings (title & custom LaTeX preamble)\n" +
+                    "- `Ctrl+Shift+,` — Notebook Settings (title, PDF/TeX export options, and custom LaTeX preamble)\n" +
                     "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +
                     "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +
                     "- `Esc` — Dismiss completion or interrupt running Maxima evaluation\n" +

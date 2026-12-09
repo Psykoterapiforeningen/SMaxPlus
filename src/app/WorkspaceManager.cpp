@@ -2,13 +2,16 @@
 #include "NotebookExporter.h"
 #include "NotebookSerializer.h"
 #include "engine/LatexEngine.h"
+#include "math/LatexParser.h"
 
 #include <QClipboard>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QUuid>
 
@@ -326,6 +329,7 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     auto *doc = new NotebookDocument(m_settings, this);
     doc->setTitle(loaded.title);
     doc->loadLatexPreamble(loaded.latexPreamble);
+    doc->loadExportOptions(loaded.exportOptions);
     doc->setFilePath(path);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
@@ -360,7 +364,12 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         return false;
     }
     QString err;
-    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err, doc->latexPreamble())) {
+    if (!NotebookSerializer::saveToFile(doc->filePath(),
+                                        doc->title(),
+                                        doc->cellModel()->cells(),
+                                        &err,
+                                        doc->latexPreamble(),
+                                        doc->exportOptions())) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;
@@ -406,43 +415,125 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
 
     QString err;
     bool ok = false;
+    const QVector<NotebookCell> &cells = doc->cellModel()->cells();
+    const NotebookExportOptions exportOpts = doc->exportOptions();
+
+    auto extractedMathIds = [&cells]() {
+        QSet<QString> ids;
+        for (const NotebookCell &c : cells) {
+            if (c.type == CellType::Plot && !c.boundMathCellId.isEmpty()) {
+                ids.insert(c.boundMathCellId);
+            }
+        }
+        return ids;
+    };
+
     if (format == QStringLiteral("md")) {
-        ok = NotebookExporter::exportMarkdown(path, doc->title(), doc->cellModel()->cells(), &err);
+        ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err);
     } else if (format == QStringLiteral("tex")) {
-        ok = NotebookExporter::exportLatex(path, doc->title(), doc->cellModel()->cells(), &err, doc->latexPreamble());
-    } else if (format == QStringLiteral("mac")) {
-        ok = NotebookExporter::exportMaximaScript(path, doc->title(), doc->cellModel()->cells(), &err);
-    } else if (format == QStringLiteral("pdf")) {
-        QVector<NotebookCell> exportCells = doc->cellModel()->cells();
-        QTemporaryDir pdfPlotDir;
-        if (pdfPlotDir.isValid()) {
-            for (int i = 0; i < exportCells.size(); ++i) {
-                NotebookCell &cell = exportCells[i];
+        NotebookExportAssets texAssets;
+        const QSet<QString> extracted = extractedMathIds();
+        const QFileInfo fi(path);
+        const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+        const QString assetDirAbs = fi.dir().filePath(assetDirName);
+        bool dirCreatedByUs = false;
+        const bool dirExistedBefore = QDir(assetDirAbs).exists();
+
+        auto ensureAssetDir = [&]() -> bool {
+            if (QDir(assetDirAbs).exists()) return true;
+            if (QDir().mkpath(assetDirAbs)) {
+                dirCreatedByUs = true;
+                return true;
+            }
+            return false;
+        };
+
+        int exportedPlots = 0;
+        if (m_settings && m_settings->gnuplotAvailable()) {
+            for (int i = 0; i < cells.size(); ++i) {
+                const NotebookCell &cell = cells.at(i);
                 if (cell.type == CellType::Plot) {
-                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
-                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
-                        cell.plotSvgPath = svgOut;
+                    if (ensureAssetDir()) {
+                        const QString fileName = QStringLiteral("plot_%1.png").arg(i + 1);
+                        const QString absOut = QDir(assetDirAbs).filePath(fileName);
+                        if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
+                            texAssets.plotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
+                            ++exportedPlots;
+                        }
                     }
-                } else if (cell.type == CellType::Math && !cell.capturedPlotScript.isEmpty()) {
-                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
-                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
-                        cell.capturedPlotSvgPath = svgOut;
-                    }
-                } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty()
-                           && m_settings && m_settings->latexPdflatexActive()) {
-                    LatexEngine pdfLatex;
-                    pdfLatex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());
-                    pdfLatex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
-                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
-                    const QString texDoc = LatexEngine::buildDocument(
-                        cell.input, doc->latexPreamble(), QColor(QStringLiteral("#232629")));
-                    if (pdfLatex.renderSync(texDoc, pdfPlotDir.path(), svgOut)) {
-                        cell.latexSvgPath = svgOut;
+                } else if (cell.type == CellType::Math
+                           && !cell.capturedPlotScript.trimmed().isEmpty()
+                           && !extracted.contains(cell.id)) {
+                    if (ensureAssetDir()) {
+                        const QString fileName = QStringLiteral("captured_plot_%1.png").arg(i + 1);
+                        const QString absOut = QDir(assetDirAbs).filePath(fileName);
+                        if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
+                            texAssets.capturedPlotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
+                            ++exportedPlots;
+                        }
                     }
                 }
             }
         }
-        ok = NotebookExporter::exportPdf(path, doc->title(), exportCells, &err);
+        if (dirCreatedByUs && !dirExistedBefore && exportedPlots == 0) {
+            QDir().rmdir(assetDirAbs);
+        }
+
+        ok = NotebookExporter::exportLatex(path, doc->title(), cells, &err, doc->latexPreamble(), exportOpts, &texAssets);
+    } else if (format == QStringLiteral("mac")) {
+        ok = NotebookExporter::exportMaximaScript(path, doc->title(), cells, &err);
+    } else if (format == QStringLiteral("pdf")) {
+        NotebookExportAssets pdfAssets;
+        const QSet<QString> extracted = extractedMathIds();
+        QTemporaryDir pdfAssetDir;
+        const bool usePdflatex = m_settings && m_settings->latexPdflatexActive();
+        LatexEngine pdfLatex;
+        if (usePdflatex) {
+            pdfLatex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());
+            pdfLatex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
+        }
+
+        if (pdfAssetDir.isValid()) {
+            for (int i = 0; i < cells.size(); ++i) {
+                const NotebookCell &cell = cells.at(i);
+                if (cell.type == CellType::Plot) {
+                    const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
+                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                        pdfAssets.plotGraphics.insert(i, {svgOut, 0.0, 0.0});
+                    }
+                } else if (cell.type == CellType::Math) {
+                    if (!cell.capturedPlotScript.trimmed().isEmpty() && !extracted.contains(cell.id)) {
+                        const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
+                        if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                            pdfAssets.capturedPlotGraphics.insert(i, {svgOut, 0.0, 0.0});
+                        }
+                    }
+                    const bool wantsLatexRender = (cell.outputViewMode == QStringLiteral("unicode2d"))
+                                                  || ((cell.outputViewMode == QStringLiteral("math2d") || cell.outputViewMode.isEmpty())
+                                                      && exportOpts.math2dAsLatex);
+                    if (usePdflatex && wantsLatexRender && !cell.outputLatex.trimmed().isEmpty()) {
+                        const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_math_latex_%1.svg").arg(i));
+                        const QString body = LatexParser::preprocessMaximaLatex(cell.outputLatex).trimmed();
+                        const QString texDoc = LatexEngine::buildDocument(
+                            QStringLiteral("\\[\n%1\n\\]").arg(body),
+                            doc->latexPreamble(),
+                            QColor(QStringLiteral("#232629")),
+                            false);
+                        if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
+                            pdfAssets.mathGraphics.insert(i, {svgOut, 0.0, 0.0});
+                        }
+                    }
+                } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty() && usePdflatex) {
+                    const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
+                    const QString texDoc = LatexEngine::buildDocument(
+                        cell.input, doc->latexPreamble(), QColor(QStringLiteral("#232629")));
+                    if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
+                        pdfAssets.latexGraphics.insert(i, {svgOut, 0.0, 0.0});
+                    }
+                }
+            }
+        }
+        ok = NotebookExporter::exportPdf(path, doc->title(), cells, &err, exportOpts, &pdfAssets);
     } else {
         err = QStringLiteral("Unsupported export format: %1").arg(format);
     }

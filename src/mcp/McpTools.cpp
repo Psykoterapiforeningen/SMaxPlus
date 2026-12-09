@@ -136,7 +136,8 @@ bool isValidOutputView(const QString &mode)
     return mode == QStringLiteral("math2d")
         || mode == QStringLiteral("unicode2d")
         || mode == QStringLiteral("linear")
-        || mode == QStringLiteral("latex");
+        || mode == QStringLiteral("latex")
+        || mode == QStringLiteral("maxima");
 }
 
 QString cellTypeString(CellType type)
@@ -329,6 +330,9 @@ QJsonObject McpTools::notebookSummary(NotebookDocument *doc) const
         {QStringLiteral("active"), active},
         {QStringLiteral("title"), doc->title()},
         {QStringLiteral("latex_preamble"), doc->latexPreamble()},
+        {QStringLiteral("export_math2d_as_latex"), doc->exportMath2dAsLatex()},
+        {QStringLiteral("export_pdf_cell_frames"), doc->exportPdfCellFrames()},
+        {QStringLiteral("export_tex_numbered_headings"), doc->exportTexNumberedHeadings()},
         {QStringLiteral("file_path"), doc->filePath()},
         {QStringLiteral("dirty"), doc->isDirty()},
         {QStringLiteral("cell_count"), doc->cellModel()->rowCount()},
@@ -900,11 +904,14 @@ void McpTools::registerWorkspaceTools()
     addTool({
         QStringLiteral("update_notebook_config"),
         QStringLiteral("Update Notebook Configuration"),
-        QStringLiteral("Update per-notebook settings such as the notebook title or custom LaTeX preamble."),
+        QStringLiteral("Update per-notebook settings such as the notebook title, custom LaTeX preamble, or report export options."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("New notebook title."))},
             {QStringLiteral("latex_preamble"), schemaProp(QStringLiteral("string"), QStringLiteral("Custom LaTeX preamble lines (\\usepackage, \\newcommand, etc.) included when compiling LaTeX cells and exporting .tex."))},
+            {QStringLiteral("export_math2d_as_latex"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Export 2D Math cells as proper LaTeX instead of a graphic."))},
+            {QStringLiteral("export_pdf_cell_frames"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Include notebook-style cell frames and badges in PDF export."))},
+            {QStringLiteral("export_tex_numbered_headings"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Use numbered section headings (\\section) instead of unnumbered (\\section*) when converting Markdown notes to TeX."))},
         }),
         false,
         false,
@@ -921,6 +928,15 @@ void McpTools::registerWorkspaceTools()
             }
             if (args.contains(QStringLiteral("latex_preamble"))) {
                 doc->setLatexPreamble(args.value(QStringLiteral("latex_preamble")).toString());
+            }
+            if (args.contains(QStringLiteral("export_math2d_as_latex"))) {
+                doc->setExportMath2dAsLatex(args.value(QStringLiteral("export_math2d_as_latex")).toBool());
+            }
+            if (args.contains(QStringLiteral("export_pdf_cell_frames"))) {
+                doc->setExportPdfCellFrames(args.value(QStringLiteral("export_pdf_cell_frames")).toBool());
+            }
+            if (args.contains(QStringLiteral("export_tex_numbered_headings"))) {
+                doc->setExportTexNumberedHeadings(args.value(QStringLiteral("export_tex_numbered_headings")).toBool());
             }
             done(jsonResult(notebookSummary(doc)));
         },
@@ -1001,7 +1017,8 @@ void McpTools::registerCellTools()
             {QStringLiteral("after_cell_id"), schemaProp(QStringLiteral("string"), QStringLiteral("Insert immediately after this cell ID (alternative to position)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
-                                                        QStringLiteral("linear"), QStringLiteral("latex")},
+                                                        QStringLiteral("linear"), QStringLiteral("latex"),
+                                                        QStringLiteral("maxima")},
                                                        QStringLiteral("Output display mode for math cells."))},
         }, {QStringLiteral("type")}),
         false,
@@ -1095,7 +1112,8 @@ void McpTools::registerCellTools()
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, markdown, or latex cells)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
-                                                        QStringLiteral("linear"), QStringLiteral("latex")},
+                                                        QStringLiteral("linear"), QStringLiteral("latex"),
+                                                        QStringLiteral("maxima")},
                                                        QStringLiteral("Output display mode for math cells."))},
             {QStringLiteral("editing"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Editing mode flag (markdown or latex cells)."))},
         }, {QStringLiteral("cell_id")}),
@@ -2174,7 +2192,8 @@ void McpTools::registerSettingsTools()
                                                                      QStringLiteral("Default export plot visual style."))},
             {QStringLiteral("plot_config_auto_update"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Automatically re-render plots when plot settings change."))},
             {QStringLiteral("default_output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
-                                                                QStringLiteral("linear"), QStringLiteral("latex")},
+                                                                QStringLiteral("linear"), QStringLiteral("latex"),
+                                                                QStringLiteral("maxima")},
                                                                QStringLiteral("Default math output display mode."))},
             {QStringLiteral("inline_completion_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable inline ghost-text completions."))},
             {QStringLiteral("parameter_hints_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable function signature calltips."))},

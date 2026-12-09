@@ -115,7 +115,8 @@ SMaxPlusAI/
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
-│   │   └── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem 2D math box layout & painter
+│   │   ├── MathFormulaRenderer.h / .cpp # Reusable QPainter 2D math box layout, painter & high-DPI image renderer
+│   │   └── MathFormulaItem.h / .cpp     # Native QQuickPaintedItem wrapper around MathFormulaRenderer
 │   └── qml/
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
@@ -154,7 +155,7 @@ SMaxPlusAI/
 ### 4.2 Settings & Dock Layout Persistence (`AppSettings`)
 Persists all user preferences in `KSharedConfig::openConfig()` across five groups:
 - **`Engines`**: `MaximaPath`, `GnuplotPath`, `NumericPrecision` (4–64), `PreferFloatOutput` (`numer`).
-- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`), `UiStyle` (`breeze`, `fusion`), `ColorScheme` (`system`, `light`, `dark`).
+- **`Appearance`**: `EditorFontSize`, `DefaultOutputView` (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), `UiStyle` (`breeze`, `fusion`), `ColorScheme` (`system`, `light`, `dark`).
 - **`Plotting`**: `PlotWidth`, `PlotHeight`, `DefaultPlotStyle` (`breeze` [default], `breeze_light`, `breeze_dark`, `gnuplot`), `DefaultExportPlotStyle` (`gnuplot` [default], `breeze`, `breeze_light`, `breeze_dark`), `PlotConfigAutoUpdate` (default `true`), and legacy `SyncPlotThemeWithBreeze`.
 - **`EditorAssistance`**: `InlineCompletionEnabled`, `ParameterHintsEnabled`, `CompletionMinPrefixLength`, `CompletionInsertMode`.
 - **`PanelLayout`**: `LeftPanelViews`, `RightPanelViews`, `HiddenViews`, `LeftPanelVisible`, `RightPanelVisible`, `LeftPanelWidth`, `RightPanelWidth`, `ActiveLeftView`, `ActiveRightView`.
@@ -196,17 +197,18 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Preprocesses Maxima `tex1()` quirks (stripping outer `$$`/`\[`, normalizing Maxima's conditional `\ifx\endpmatrix\undefined\pmatrix{\else\begin{pmatrix}\fi ...` wrappers into standard `\begin{pmatrix}...\end{pmatrix}`).
   - Recursive-descent parser producing a typed `MathAst::Node` tree supporting `Fraction` (`\frac` and TeX infix `\over`), `Sqrt` (square and nth roots), `Script` (`_`, `^`, primes `'`), `BigOp` (`\int`, `\iint`, `\sum`, `\prod`, `\lim` with bounds), `Delimited` (`\left` / `\right`), `Matrix` (`pmatrix`, `bmatrix`, `vmatrix`, `matrix`, `array`, `cases`), Greek letters, math operators, known functions, font styles (`\it`, `\rm`, `\bf`, `\mathrm`, `\mathbf`), and spacing commands.
   - Tracks `unknownCommandCount` so unsupported TeX macros trigger `fallbackRecommended`.
-- **`MathFormulaItem`** (`QQuickPaintedItem`):
+- **`MathFormulaRenderer` & `MathFormulaItem`** (`QQuickPaintedItem`):
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
+  - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
-- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, cell order, inputs, cached math outputs, view modes, captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
+- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), cell order, inputs, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
 - **Exporters (`NotebookExporter`)**:
   - **Markdown (`.md`)**: Fenced `maxima`/`gnuplot` blocks and `$$...$$` display math.
-  - **LaTeX (`.tex`)**: Standalone `article` document using `amsmath`/`amssymb` with escaped prose and `\[ ... \]` equations.
+  - **LaTeX (`.tex`)**: Standalone report-style `article` document using `amsmath`/`amssymb`/`graphicx`/`hyperref` with full Markdown-to-TeX conversion (`markdownToLatex`, configurable numbered vs unnumbered headings, preserving `$...$`/`$$...$$` math), per-cell Math output formatting (hiding Maxima input unless set to `maxima`; `math2d` exported as companion high-DPI PNGs in `<name>_assets/` or as proper LaTeX via `math2dAsLatex`; `unicode2d` as proper LaTeX; `linear` as plaintext; `latex` as raw TeX verbatim), and rendered Plot PNGs included via `\includegraphics`.
   - **Maxima Script (`.mac`)**: Runnable Maxima batch file with Markdown notes as `/* ... */` comments and plot cells converted to `plot2d`/`plot3d` calls.
-  - **PDF (`.pdf`)**: High-resolution A4 PDF generated via `QPrinter` + `QTextDocument` with styled HTML cells and plot SVGs freshly rendered using each plot's **Export style**.
+  - **PDF (`.pdf`)**: High-resolution A4 report PDF generated via `QPrinter` + `QTextDocument` (clean document layout by default, or optional notebook cell frames/badges via `pdfCellFrames`), honoring each Math cell's selected output mode with native high-DPI 2D math graphics (`MathFormulaRenderer`), `pdflatex`+`dvisvgm` SVGs when active for LaTeX/2D Text (with native fallback), and deduplicated plot SVGs freshly rendered using each plot's **Export style**.
 
 ---
 

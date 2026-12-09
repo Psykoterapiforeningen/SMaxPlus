@@ -116,7 +116,16 @@ void AppSettings::load()
 
     const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
-    m_defaultOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
+    const QString rawOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
+    if (rawOutputView == QStringLiteral("math2d")
+        || rawOutputView == QStringLiteral("unicode2d")
+        || rawOutputView == QStringLiteral("linear")
+        || rawOutputView == QStringLiteral("latex")
+        || rawOutputView == QStringLiteral("maxima")) {
+        m_defaultOutputView = rawOutputView;
+    } else {
+        m_defaultOutputView = QStringLiteral("math2d");
+    }
     const QString rawUiStyle = appearance.readEntry(QStringLiteral("UiStyle"), QStringLiteral("breeze")).trimmed().toLower();
     m_uiStyle = (rawUiStyle == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
     const QString rawColorScheme = appearance.readEntry(QStringLiteral("ColorScheme"), QStringLiteral("system")).trimmed().toLower();
@@ -464,10 +473,17 @@ void AppSettings::setPlotConfigAutoUpdate(bool autoUpdate)
 QString AppSettings::defaultOutputView() const { return m_defaultOutputView; }
 void AppSettings::setDefaultOutputView(const QString &view)
 {
-    if (m_defaultOutputView == view) {
+    const QString normalized = (view == QStringLiteral("math2d")
+                                || view == QStringLiteral("unicode2d")
+                                || view == QStringLiteral("linear")
+                                || view == QStringLiteral("latex")
+                                || view == QStringLiteral("maxima"))
+                                   ? view
+                                   : QStringLiteral("math2d");
+    if (m_defaultOutputView == normalized) {
         return;
     }
-    m_defaultOutputView = view;
+    m_defaultOutputView = normalized;
     save();
     Q_EMIT defaultOutputViewChanged();
 }
