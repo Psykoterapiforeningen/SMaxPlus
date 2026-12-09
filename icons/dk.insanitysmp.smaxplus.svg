@@ -26,8 +26,4 @@
   <!-- Stylized integral symbol (Breeze Charcoal) -->
   <path d="M 27 16 C 23 16, 23 20, 22.5 26 L 21.5 39 C 21 45, 20.5 48, 17 48"
         fill="none" stroke="#232629" stroke-width="3.2" stroke-linecap="round"/>
-  <!-- Plus badge (Breeze Positive Green) -->
-  <circle cx="46" cy="46" r="10" fill="#27ae60"/>
-  <path d="M 46 41 L 46 51 M 41 46 L 51 46"
-        stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
 </svg>
