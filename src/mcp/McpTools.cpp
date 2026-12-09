@@ -1430,7 +1430,7 @@ void McpTools::registerEvaluationTools()
     addTool({
         QStringLiteral("evaluate_cell"),
         QStringLiteral("Evaluate Cell"),
-        QStringLiteral("Evaluate a Math cell in Maxima (or render a Plot cell / finish editing a Markdown cell) and wait for the result. On timeout, returns the cell's still-running state."),
+        QStringLiteral("Evaluate a Math cell in Maxima (or render a Plot/LaTeX cell, finish editing a Markdown cell, or refresh an Image cell) and wait for the result. On timeout, returns the cell's still-running state."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
@@ -1459,7 +1459,7 @@ void McpTools::registerEvaluationTools()
                 waitForPlot(doc, cellId, timeoutMs, [doc, cellId]() { doc->renderPlotCellById(cellId); }, done);
                 return;
             }
-            if (cell->type == CellType::Markdown) {
+            if (cell->type == CellType::Markdown || cell->type == CellType::Image) {
                 doc->evaluateCell(row);
                 QJsonObject out = cellToJson(doc, row, true);
                 out.insert(QStringLiteral("notebook_id"), doc->id());
@@ -1519,6 +1519,10 @@ void McpTools::registerEvaluationTools()
                 state->timer->start(timeoutMs);
 
                 doc->renderLatexCell(row, true);
+                return;
+            }
+            if (cell->type != CellType::Math) {
+                done(errorResult(QStringLiteral("Unsupported cell type for evaluation.")));
                 return;
             }
 
