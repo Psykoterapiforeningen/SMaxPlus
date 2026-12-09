@@ -373,7 +373,7 @@ private Q_SLOTS:
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_default_assets"))));
 
         QFile texDefaultFile(texDefaultPath);
-        QVERIFY(texDefaultFile.open(QIODevice::ReadOnly));
+        QVERIFY(texDefaultFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString texDefault = QString::fromUtf8(texDefaultFile.readAll());
         QVERIFY(texDefault.contains(QStringLiteral("\\[\n{{x^3}\\over{3}}\n\\]")));
         QVERIFY(!texDefault.contains(QStringLiteral("maxima_plot.gp")));
@@ -399,7 +399,7 @@ private Q_SLOTS:
         QVERIFY2(NotebookExporter::exportLatex(texPath, QStringLiteral("Lab Report"), cells, &err, QString(), graphicMathOpts), qPrintable(err));
 
         QFile texFile(texPath);
-        QVERIFY(texFile.open(QIODevice::ReadOnly));
+        QVERIFY(texFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString tex = QString::fromUtf8(texFile.readAll());
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("report_assets/math_1.png"))));
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("report_assets/math_7.png"))));
@@ -443,7 +443,7 @@ private Q_SLOTS:
         const QString mdPath = dir.filePath(QStringLiteral("report.md"));
         QVERIFY2(NotebookExporter::exportMarkdown(mdPath, QStringLiteral("Lab Report"), cells, &err), qPrintable(err));
         QFile mdFile(mdPath);
-        QVERIFY(mdFile.open(QIODevice::ReadOnly));
+        QVERIFY(mdFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString mdOut = QString::fromUtf8(mdFile.readAll());
         QVERIFY(mdOut.contains(QStringLiteral("$$\n{{x^3}\\over{3}}\n$$")));
         QVERIFY(mdOut.contains(QStringLiteral("```\n  2\n x\n---\n 2\n```")));
