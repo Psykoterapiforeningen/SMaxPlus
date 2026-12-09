@@ -31,7 +31,9 @@ ListView {
         text: (index + 1) + ". " + cellSummary
         icon.name: cellType === 0
                    ? "accessories-calculator"
-                   : (cellType === 1 ? "office-chart-line" : "document-edit")
+                   : (cellType === 1
+                      ? "office-chart-line"
+                      : (cellType === 3 ? "dblatex-symbolic" : "document-edit"))
         onClicked: root.selectCell(index)
     }
 }

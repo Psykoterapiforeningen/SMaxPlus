@@ -14,6 +14,7 @@ QString typeToJsonString(CellType t)
     case CellType::Math: return QStringLiteral("math");
     case CellType::Plot: return QStringLiteral("plot");
     case CellType::Markdown: return QStringLiteral("markdown");
+    case CellType::Latex: return QStringLiteral("latex");
     }
     return QStringLiteral("math");
 }
@@ -22,6 +23,7 @@ CellType typeFromJsonString(const QString &s)
 {
     if (s == QStringLiteral("plot")) return CellType::Plot;
     if (s == QStringLiteral("markdown")) return CellType::Markdown;
+    if (s == QStringLiteral("latex")) return CellType::Latex;
     return CellType::Math;
 }
 
@@ -119,12 +121,17 @@ QStringList stringListFromJson(const QJsonArray &arr)
 
 } // namespace
 
-QByteArray NotebookSerializer::toJson(const QString &title, const QVector<NotebookCell> &cells)
+QByteArray NotebookSerializer::toJson(const QString &title,
+                                      const QVector<NotebookCell> &cells,
+                                      const QString &latexPreamble)
 {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
     root.insert(QStringLiteral("version"), 1);
     root.insert(QStringLiteral("title"), title);
+    if (!latexPreamble.isEmpty()) {
+        root.insert(QStringLiteral("latexPreamble"), latexPreamble);
+    }
 
     QJsonArray arr;
     for (const NotebookCell &c : cells) {
@@ -192,6 +199,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
 
     const QJsonObject root = doc.object();
     out->title = root.value(QStringLiteral("title")).toString(QStringLiteral("Untitled Notebook"));
+    out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
     out->cells.clear();
 
     const QJsonArray arr = root.value(QStringLiteral("cells")).toArray();
@@ -233,7 +241,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             if (obj.contains(QStringLiteral("plotCustomFields")) && obj.value(QStringLiteral("plotCustomFields")).isArray()) {
                 c.plotCustomFields = stringListFromJson(obj.value(QStringLiteral("plotCustomFields")).toArray());
             }
-        } else if (c.type == CellType::Markdown) {
+        } else if (c.type == CellType::Markdown || c.type == CellType::Latex) {
             c.editing = false;
         }
         out->cells.append(std::move(c));
@@ -244,7 +252,8 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
 bool NotebookSerializer::saveToFile(const QString &filePath,
                                     const QString &title,
                                     const QVector<NotebookCell> &cells,
-                                    QString *errorOut)
+                                    QString *errorOut,
+                                    const QString &latexPreamble)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -253,7 +262,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
-    const QByteArray payload = toJson(title, cells);
+    const QByteArray payload = toJson(title, cells, latexPreamble);
     if (file.write(payload) != payload.size()) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed writing notebook to %1.").arg(filePath);

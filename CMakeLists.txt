@@ -77,6 +77,8 @@ add_library(smaxplus_core STATIC
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h
     src/engine/GnuplotEngine.cpp
+    src/engine/LatexEngine.h
+    src/engine/LatexEngine.cpp
     src/math/MathAst.h
     src/math/LatexParser.h
     src/math/LatexParser.cpp
@@ -125,6 +127,8 @@ set(SMAX_QML_FILES
     src/qml/MathCellCard.qml
     src/qml/PlotCellCard.qml
     src/qml/MarkdownCellCard.qml
+    src/qml/LatexCellCard.qml
+    src/qml/NotebookConfigDialog.qml
     src/qml/DockPanel.qml
     src/qml/PaletteView.qml
     src/qml/OutlineView.qml

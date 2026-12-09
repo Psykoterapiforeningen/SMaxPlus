@@ -1,6 +1,7 @@
 #include "WorkspaceManager.h"
 #include "NotebookExporter.h"
 #include "NotebookSerializer.h"
+#include "engine/LatexEngine.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -298,11 +299,13 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
 
     auto *doc = new NotebookDocument(m_settings, this);
     doc->setTitle(loaded.title);
+    doc->loadLatexPreamble(loaded.latexPreamble);
     doc->setFilePath(path);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
     doc->setDirty(false);
+    doc->renderAllLatexCells();
     attachDocument(doc);
 
     m_documents.append(doc);
@@ -331,7 +334,7 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         return false;
     }
     QString err;
-    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err)) {
+    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err, doc->latexPreamble())) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;
@@ -380,7 +383,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
     if (format == QStringLiteral("md")) {
         ok = NotebookExporter::exportMarkdown(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("tex")) {
-        ok = NotebookExporter::exportLatex(path, doc->title(), doc->cellModel()->cells(), &err);
+        ok = NotebookExporter::exportLatex(path, doc->title(), doc->cellModel()->cells(), &err, doc->latexPreamble());
     } else if (format == QStringLiteral("mac")) {
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("pdf")) {
@@ -398,6 +401,17 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                     const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
                     if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
                         cell.capturedPlotSvgPath = svgOut;
+                    }
+                } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty()
+                           && m_settings && m_settings->latexPdflatexActive()) {
+                    LatexEngine pdfLatex;
+                    pdfLatex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());
+                    pdfLatex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
+                    const QString svgOut = pdfPlotDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
+                    const QString texDoc = LatexEngine::buildDocument(
+                        cell.input, doc->latexPreamble(), QColor(QStringLiteral("#232629")));
+                    if (pdfLatex.renderSync(texDoc, pdfPlotDir.path(), svgOut)) {
+                        cell.latexSvgPath = svgOut;
                     }
                 }
             }

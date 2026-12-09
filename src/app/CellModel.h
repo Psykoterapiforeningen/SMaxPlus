@@ -10,6 +10,7 @@ enum class CellType {
     Math = 0,
     Plot = 1,
     Markdown = 2,
+    Latex = 3,
 };
 
 struct PlotSpec {
@@ -77,10 +78,17 @@ struct NotebookCell {
     QString boundPlotScript;
     QStringList plotCustomFields;
 
-    // Markdown cell state
+    // Markdown & LaTeX cell state
     bool editing = false;
 
-    // Whole-cell collapse state (applies to Math, Plot, and Markdown cells)
+    // LaTeX cell runtime render state
+    QString latexSvgPath;
+    QString latexError;
+    bool latexBusy = false;
+    int latexRevision = 0;
+    bool latexFallback = false;
+
+    // Whole-cell collapse state (applies to Math, Plot, Markdown, and LaTeX cells)
     bool collapsed = false;
 };
 
@@ -142,6 +150,11 @@ public:
         BoundPlotScriptRole,
         LinkedPlotCellIdRole,
         EditingRole,
+        LatexSvgPathRole,
+        LatexErrorRole,
+        LatexBusyRole,
+        LatexRevisionRole,
+        LatexFallbackRole,
         CollapsedRole,
         SummaryRole,
     };

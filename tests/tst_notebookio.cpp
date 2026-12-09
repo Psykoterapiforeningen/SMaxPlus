@@ -56,12 +56,20 @@ private Q_SLOTS:
         plot.plotCustomFields = {QStringLiteral("title"), QStringLiteral("size")};
         cells.append(plot);
 
-        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells);
+        NotebookCell latex;
+        latex.id = QStringLiteral("c4");
+        latex.type = CellType::Latex;
+        latex.input = QStringLiteral("\\int_0^1 x^2\\,dx = \\frac{1}{3}");
+        cells.append(latex);
+
+        const QString preamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
+        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Physics Lab"), cells, preamble);
         SerializedNotebook loaded;
         QString err;
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
         QCOMPARE(loaded.title, QStringLiteral("Physics Lab"));
-        QCOMPARE(loaded.cells.size(), 3);
+        QCOMPARE(loaded.latexPreamble, preamble);
+        QCOMPARE(loaded.cells.size(), 4);
         QCOMPARE(loaded.cells.at(0).collapsed, true);
         QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
         QCOMPARE(loaded.cells.at(2).plot.mode, QStringLiteral("parametric"));
@@ -75,6 +83,14 @@ private Q_SLOTS:
         QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
         QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
         QCOMPARE(loaded.cells.at(2).plotCustomFields, QStringList({QStringLiteral("title"), QStringLiteral("size")}));
+        QCOMPARE(loaded.cells.at(3).type, CellType::Latex);
+        QCOMPARE(loaded.cells.at(3).input, latex.input);
+
+        const QString exportedTex = NotebookExporter::toLatex(QStringLiteral("Physics Lab"), cells, preamble);
+        QVERIFY(exportedTex.contains(preamble));
+        QVERIFY(exportedTex.contains(QStringLiteral("\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]")));
+        const QString exportedMd = NotebookExporter::toMarkdown(QStringLiteral("Physics Lab"), cells);
+        QVERIFY(exportedMd.contains(QStringLiteral("$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$")));
     }
 
     void testMaximaPlotBindingLifecycle()

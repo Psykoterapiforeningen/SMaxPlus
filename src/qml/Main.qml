@@ -272,6 +272,7 @@ Kirigami.ApplicationWindow {
                                      && Workspace.currentDocument.canUndo
                                      && root.pageStack.layers.depth === 1
                                      && !settingsDialog.opened
+                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.undo()
                         }
                         Controls.Action {
@@ -284,7 +285,26 @@ Kirigami.ApplicationWindow {
                                      && Workspace.currentDocument.canRedo
                                      && root.pageStack.layers.depth === 1
                                      && !settingsDialog.opened
+                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.redo()
+                        }
+                    }
+
+                    Controls.Menu {
+                        title: i18n("&Notebook")
+
+                        Controls.Action {
+                            text: i18n("&Notebook Settings…")
+                            icon.name: "configure"
+                            shortcut: "Ctrl+Shift+,"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: notebookConfigDialog.open()
+                        }
+                        Controls.Action {
+                            text: i18n("Re-render &LaTeX Cells")
+                            icon.name: "view-refresh"
+                            enabled: Workspace.currentDocument !== null
+                            onTriggered: Workspace.currentDocument.renderAllLatexCells()
                         }
                     }
 
@@ -319,6 +339,13 @@ Kirigami.ApplicationWindow {
                             shortcut: "Ctrl+Shift+N"
                             enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
                             onTriggered: if (notebookPage) notebookPage.insertMarkdownCell(false)
+                        }
+                        Controls.Action {
+                            text: i18n("Insert &LaTeX Cell")
+                            icon.name: "dblatex-symbolic"
+                            shortcut: "Ctrl+Shift+L"
+                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            onTriggered: if (notebookPage) notebookPage.insertLatexCell(false)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
@@ -612,6 +639,16 @@ Kirigami.ApplicationWindow {
                     onClicked: Workspace.newNotebook()
                 }
 
+                Controls.ToolButton {
+                    id: notebookSettingsBtn
+                    icon.name: "configure"
+                    display: Controls.AbstractButton.IconOnly
+                    enabled: Workspace.currentDocument !== null
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Notebook Settings (Ctrl+Shift+,)")
+                    onClicked: notebookConfigDialog.open()
+                }
+
                 Kirigami.Separator {
                     Layout.fillHeight: true
                     Layout.topMargin: Kirigami.Units.smallSpacing
@@ -803,6 +840,7 @@ Kirigami.ApplicationWindow {
                 onRequestExport: (fmt) => root.triggerExport(fmt)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
                 onRequestOpenSettings: settingsDialog.open()
+                onRequestOpenNotebookConfig: notebookConfigDialog.open()
                 onRequestToggleInspector: AppSettings.toggleView("plot")
             }
 
@@ -950,6 +988,11 @@ Kirigami.ApplicationWindow {
     }
 
     // Guides & Documentation Page
+    NotebookConfigDialog {
+        id: notebookConfigDialog
+        document: Workspace.currentDocument
+    }
+
     Component {
         id: guidePageComponent
         GuidePage {

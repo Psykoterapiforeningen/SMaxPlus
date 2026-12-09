@@ -70,6 +70,12 @@ const QHash<QString, QString> &symbolMap()
         {QStringLiteral("aleph"), QStringLiteral("ℵ")},
         {QStringLiteral("degree"), QStringLiteral("°")},
         {QStringLiteral("prime"), QStringLiteral("′")},
+        {QStringLiteral("therefore"), QStringLiteral("∴")},
+        {QStringLiteral("because"), QStringLiteral("∵")},
+        {QStringLiteral("angle"), QStringLiteral("∠")},
+        {QStringLiteral("triangle"), QStringLiteral("△")},
+        {QStringLiteral("perp"), QStringLiteral("⊥")},
+        {QStringLiteral("parallel"), QStringLiteral("∥")},
     };
     return map;
 }
@@ -101,8 +107,10 @@ const QHash<QString, QString> &operatorMap()
         {QStringLiteral("leftarrow"), QStringLiteral("←")},
         {QStringLiteral("leftrightarrow"), QStringLiteral("↔")},
         {QStringLiteral("Rightarrow"), QStringLiteral("⇒")},
+        {QStringLiteral("implies"), QStringLiteral("⇒")},
         {QStringLiteral("Leftarrow"), QStringLiteral("⇐")},
         {QStringLiteral("Leftrightarrow"), QStringLiteral("⇔")},
+        {QStringLiteral("iff"), QStringLiteral("⇔")},
         {QStringLiteral("mapsto"), QStringLiteral("↦")},
         {QStringLiteral("in"), QStringLiteral("∈")},
         {QStringLiteral("notin"), QStringLiteral("∉")},
@@ -140,6 +148,45 @@ const QSet<QString> &knownFunctions()
         QStringLiteral("sgn"), QStringLiteral("erf"), QStringLiteral("erfc"),
     };
     return funcs;
+}
+
+QString toBlackboardBold(const QString &input)
+{
+    static const QHash<QChar, QString> kMap = {
+        {QLatin1Char('C'), QStringLiteral("ℂ")},
+        {QLatin1Char('H'), QStringLiteral("ℍ")},
+        {QLatin1Char('N'), QStringLiteral("ℕ")},
+        {QLatin1Char('P'), QStringLiteral("ℙ")},
+        {QLatin1Char('Q'), QStringLiteral("ℚ")},
+        {QLatin1Char('R'), QStringLiteral("ℝ")},
+        {QLatin1Char('Z'), QStringLiteral("ℤ")},
+        {QLatin1Char('A'), QStringLiteral("𝔸")},
+        {QLatin1Char('B'), QStringLiteral("𝔹")},
+        {QLatin1Char('D'), QStringLiteral("𝔻")},
+        {QLatin1Char('E'), QStringLiteral("𝔼")},
+        {QLatin1Char('F'), QStringLiteral("𝔽")},
+        {QLatin1Char('K'), QStringLiteral("𝕂")},
+        {QLatin1Char('1'), QStringLiteral("𝟙")},
+    };
+    QString out;
+    for (const QChar ch : input) {
+        out += kMap.value(ch, QString(ch));
+    }
+    return out;
+}
+
+void applyCombiningAccent(const NodePtr &node, QChar combiningMark)
+{
+    if (!node) {
+        return;
+    }
+    if (node->kind == NodeKind::Text && !node->text.isEmpty()) {
+        node->text.insert(1, combiningMark);
+        return;
+    }
+    if (node->kind == NodeKind::Row && !node->children.isEmpty()) {
+        applyCombiningAccent(node->children.first(), combiningMark);
+    }
 }
 
 class ParserState
@@ -500,6 +547,15 @@ private:
                 frac->secondary = parseGroupOrAtom();
                 return frac;
             }
+            if (cmd == QStringLiteral("binom") || cmd == QStringLiteral("dbinom") || cmd == QStringLiteral("tbinom")) {
+                auto mat = std::make_shared<Node>();
+                mat->kind = NodeKind::Matrix;
+                mat->leftDelim = QStringLiteral("(");
+                mat->rightDelim = QStringLiteral(")");
+                mat->matrixRows.append({parseGroupOrAtom()});
+                mat->matrixRows.append({parseGroupOrAtom()});
+                return mat;
+            }
             if (cmd == QStringLiteral("sqrt")) {
                 auto sq = std::make_shared<Node>();
                 sq->kind = NodeKind::Sqrt;
@@ -534,31 +590,80 @@ private:
                 if (env == QStringLiteral("vmatrix")) {
                     return parseMatrixBody(env, QStringLiteral("|"), QStringLiteral("|"));
                 }
-                if (env == QStringLiteral("matrix") || env == QStringLiteral("array") || env == QStringLiteral("cases")) {
+                if (env == QStringLiteral("Bmatrix")) {
+                    return parseMatrixBody(env, QStringLiteral("{"), QStringLiteral("}"));
+                }
+                if (env == QStringLiteral("Vmatrix")) {
+                    return parseMatrixBody(env, QStringLiteral("‖"), QStringLiteral("‖"));
+                }
+                if (env == QStringLiteral("matrix") || env == QStringLiteral("array") || env == QStringLiteral("cases")
+                    || env == QStringLiteral("align") || env == QStringLiteral("align*")
+                    || env == QStringLiteral("aligned") || env == QStringLiteral("gather")
+                    || env == QStringLiteral("gather*") || env == QStringLiteral("gathered")
+                    || env == QStringLiteral("split")) {
                     if (env == QStringLiteral("array")) {
                         (void)readBraceLiteral(); // column spec like {cc}
                     }
                     const QString l = (env == QStringLiteral("cases")) ? QStringLiteral("{") : QString();
                     return parseMatrixBody(env, l, QString());
                 }
+                if (env == QStringLiteral("equation") || env == QStringLiteral("equation*")) {
+                    NodePtr inner = parseSequence({QStringLiteral("\\end")});
+                    if (peekCommand(QStringLiteral("end"))) {
+                        readCommandName();
+                        (void)readBraceLiteral();
+                    }
+                    return inner;
+                }
                 ++m_unknownCommands;
                 return Node::makeText(env, false);
             }
             if (cmd == QStringLiteral("int") || cmd == QStringLiteral("iint")
+                || cmd == QStringLiteral("iiint") || cmd == QStringLiteral("oint")
                 || cmd == QStringLiteral("sum") || cmd == QStringLiteral("prod")
                 || cmd == QStringLiteral("lim")) {
                 auto op = std::make_shared<Node>();
                 op->kind = NodeKind::BigOp;
                 if (cmd == QStringLiteral("int")) op->text = QStringLiteral("∫");
                 else if (cmd == QStringLiteral("iint")) op->text = QStringLiteral("∬");
+                else if (cmd == QStringLiteral("iiint")) op->text = QStringLiteral("∭");
+                else if (cmd == QStringLiteral("oint")) op->text = QStringLiteral("∮");
                 else if (cmd == QStringLiteral("sum")) op->text = QStringLiteral("∑");
                 else if (cmd == QStringLiteral("prod")) op->text = QStringLiteral("∏");
                 else op->text = QStringLiteral("lim");
                 return op;
             }
-            if (cmd == QStringLiteral("mathrm") || cmd == QStringLiteral("text")
-                || cmd == QStringLiteral("mbox") || cmd == QStringLiteral("operatorname")) {
+            if (cmd == QStringLiteral("text") || cmd == QStringLiteral("mbox")) {
+                skipSpaces();
+                if (peek() == QLatin1Char('{')) {
+                    const QString literal = readBraceLiteral();
+                    return Node::makeText(literal, false, forceBold);
+                }
                 return parseGroupOrAtom(true);
+            }
+            if (cmd == QStringLiteral("mathrm") || cmd == QStringLiteral("operatorname")) {
+                return parseGroupOrAtom(true);
+            }
+            if (cmd == QStringLiteral("mathbb")) {
+                skipSpaces();
+                const QString literal = (peek() == QLatin1Char('{'))
+                    ? readBraceLiteral()
+                    : (!atEnd() ? QString(m_src.at(m_pos++)) : QString());
+                return Node::makeText(toBlackboardBold(literal), false, false);
+            }
+            if (cmd == QStringLiteral("vec") || cmd == QStringLiteral("hat") || cmd == QStringLiteral("widehat")
+                || cmd == QStringLiteral("bar") || cmd == QStringLiteral("overline")
+                || cmd == QStringLiteral("tilde") || cmd == QStringLiteral("widetilde")
+                || cmd == QStringLiteral("dot") || cmd == QStringLiteral("ddot")) {
+                NodePtr inner = parseGroupOrAtom(false);
+                QChar mark(0x0302);
+                if (cmd == QStringLiteral("vec")) mark = QChar(0x20D7);
+                else if (cmd == QStringLiteral("bar") || cmd == QStringLiteral("overline")) mark = QChar(0x0304);
+                else if (cmd == QStringLiteral("tilde") || cmd == QStringLiteral("widetilde")) mark = QChar(0x0303);
+                else if (cmd == QStringLiteral("dot")) mark = QChar(0x0307);
+                else if (cmd == QStringLiteral("ddot")) mark = QChar(0x0308);
+                applyCombiningAccent(inner, mark);
+                return inner;
             }
             if (cmd == QStringLiteral("mathbf") || cmd == QStringLiteral("boldsymbol")) {
                 NodePtr n = parseGroupOrAtom(true);
@@ -660,11 +765,16 @@ QString LatexParser::preprocessMaximaLatex(const QString &latex)
 {
     QString s = latex.trimmed();
 
-    // Strip outer $$ ... $$ or \[ ... \] if present
+    // Strip outer $$ ... $$, \[ ... \], \( ... \), or $ ... $ if present
     if (s.startsWith(QStringLiteral("$$")) && s.endsWith(QStringLiteral("$$")) && s.size() >= 4) {
         s = s.mid(2, s.size() - 4).trimmed();
     } else if (s.startsWith(QStringLiteral("\\[")) && s.endsWith(QStringLiteral("\\]")) && s.size() >= 4) {
         s = s.mid(2, s.size() - 4).trimmed();
+    } else if (s.startsWith(QStringLiteral("\\(")) && s.endsWith(QStringLiteral("\\)")) && s.size() >= 4) {
+        s = s.mid(2, s.size() - 4).trimmed();
+    } else if (s.startsWith(QLatin1Char('$')) && s.endsWith(QLatin1Char('$')) && s.size() >= 2
+               && s.indexOf(QLatin1Char('$'), 1) == s.size() - 1) {
+        s = s.mid(1, s.size() - 2).trimmed();
     }
 
     // Normalize Maxima's conditional pmatrix wrapper:

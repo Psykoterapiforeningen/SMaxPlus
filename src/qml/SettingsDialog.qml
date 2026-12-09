@@ -66,6 +66,51 @@ Kirigami.Dialog {
             }
         }
 
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("LaTeX cells:")
+            text: i18n("Use pdflatex when installed")
+            checked: AppSettings.usePdflatex
+            onToggled: AppSettings.usePdflatex = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("pdflatex executable:")
+            Layout.fillWidth: true
+            enabled: AppSettings.usePdflatex
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.pdflatexPath
+                placeholderText: AppSettings.resolvedPdflatexPath.length > 0
+                                 ? AppSettings.resolvedPdflatexPath
+                                 : i18n("Auto-detect (pdflatex)")
+                onEditingFinished: AppSettings.pdflatexPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.pdflatexAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("dvisvgm executable:")
+            Layout.fillWidth: true
+            enabled: AppSettings.usePdflatex
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.dvisvgmPath
+                placeholderText: AppSettings.resolvedDvisvgmPath.length > 0
+                                 ? AppSettings.resolvedDvisvgmPath
+                                 : i18n("Auto-detect (dvisvgm)")
+                onEditingFinished: AppSettings.dvisvgmPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.dvisvgmAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
         Controls.SpinBox {
             Kirigami.FormData.label: i18n("Floating-point precision:")
             from: 4

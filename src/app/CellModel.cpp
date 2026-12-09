@@ -25,6 +25,8 @@ QString CellModel::cellTypeToString(CellType type)
         return QStringLiteral("plot");
     case CellType::Markdown:
         return QStringLiteral("markdown");
+    case CellType::Latex:
+        return QStringLiteral("latex");
     }
     return QStringLiteral("math");
 }
@@ -93,6 +95,11 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         return boundRow >= 0 ? m_cells.at(boundRow).id : QString();
     }
     case EditingRole: return c.editing;
+    case LatexSvgPathRole: return c.latexSvgPath;
+    case LatexErrorRole: return c.latexError;
+    case LatexBusyRole: return c.latexBusy;
+    case LatexRevisionRole: return c.latexRevision;
+    case LatexFallbackRole: return c.latexFallback;
     case CollapsedRole: return c.collapsed;
     case SummaryRole: {
         QString s;
@@ -112,7 +119,8 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         if (s.isEmpty()) {
             return c.type == CellType::Math ? QStringLiteral("Empty Math Cell")
                  : c.type == CellType::Plot ? QStringLiteral("Plot Cell")
-                                            : QStringLiteral("Markdown Note");
+                 : c.type == CellType::Latex ? QStringLiteral("LaTeX Cell")
+                                             : QStringLiteral("Markdown Note");
         }
         return s.left(42);
     }
@@ -212,6 +220,11 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {BoundPlotScriptRole, "boundPlotScript"},
         {LinkedPlotCellIdRole, "linkedPlotCellId"},
         {EditingRole, "cellEditing"},
+        {LatexSvgPathRole, "latexSvgPath"},
+        {LatexErrorRole, "latexError"},
+        {LatexBusyRole, "latexBusy"},
+        {LatexRevisionRole, "latexRevision"},
+        {LatexFallbackRole, "latexFallback"},
         {CollapsedRole, "cellCollapsed"},
         {SummaryRole, "cellSummary"},
     };
@@ -285,6 +298,9 @@ NotebookCell CellModel::createDefaultCell(CellType type, const QString &defaultO
     if (type == CellType::Markdown) {
         cell.editing = true;
         cell.input = QStringLiteral("### Section Notes\nWrite your derivations or commentary here.");
+    } else if (type == CellType::Latex) {
+        cell.editing = true;
+        cell.input = QStringLiteral("\\int_0^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}");
     } else if (type == CellType::Plot) {
         cell.plot.mode = QStringLiteral("plot2d");
         cell.plot.expressions = QStringLiteral("sin(x), cos(x)");

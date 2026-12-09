@@ -6,6 +6,7 @@ A KDE Kirigami mathematical notebook application written in C++20 and QML, adher
 
 - **Tabbed Notebook Workspace**: Open multiple notebooks simultaneously in a Breeze tabbed interface, each backed by its own persistent **Maxima** computer algebra session (`%iN`/`%oN` state, variables, functions, assumptions).
 - **Native 2D Math Renderer**: Parses Maxima's `tex1()` output into a native Qt/QPainter 2D mathematical layout (fractions, radicals, integrals, sums, products, limits, matrices, stretching delimiters, superscripts/subscripts, Greek letters) styled with `Kirigami.Theme` Breeze colors, with automatic fallback to Maxima's 2D Unicode pretty-print plus Linear/LaTeX views and one-click Copy as LaTeX or Maxima.
+- **Hybrid LaTeX Cells (`Ctrl+Shift+L`)**: Dedicated LaTeX cells supporting both bare display math and full LaTeX prose/environments (`align`, `tabular`, etc.) with per-notebook custom LaTeX preambles (**Notebook → Notebook Settings…** or the **Preamble** button on LaTeX cells). Renders via `pdflatex` + `dvisvgm` (Breeze Light/Dark color-synced SVG) whenever installed, with an option in Settings to disable `pdflatex` and an automatic fallback to the built-in 2D math renderer.
 - **Integrated Gnuplot Plotting**:
   - Dedicated **Plot cells** supporting 2D Cartesian (`y = f(x)`), 3D Surfaces (`z = f(x, y)`), Parametric, Polar, and raw syntax-highlighted Gnuplot scripts.
   - Automatic **inline capture** of Maxima `plot2d`/`plot3d` calls with one-click **Extract to Plot Cell** into a Maxima-bound Gnuplot cell (with an **Auto-update** toggle, bidirectional **Focus Plot Cell / Focus Math Cell** navigation, and **Make Independent** to detach and unlock `Expressions:`).
@@ -20,7 +21,7 @@ A KDE Kirigami mathematical notebook application written in C++20 and QML, adher
 - CMake ≥ 3.24, Ninja (optional), C++20 compiler
 - Qt 6 (Core, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test)
 - KDE Frameworks 6 (CoreAddons, I18n, Config, IconThemes, Kirigami, QQC2DesktopStyle, SyntaxHighlighting, Breeze Icons)
-- Runtime tools: `maxima` and `gnuplot`
+- Runtime tools: `maxima`, `gnuplot`, and optionally `pdflatex` + `dvisvgm` (for full LaTeX cell compilation; falls back to the built-in math renderer when absent or disabled)
 
 ## Build & Run
 
