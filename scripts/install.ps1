@@ -11,10 +11,19 @@
     Target installation directory. Defaults to "$env:LOCALAPPDATA\SMaxPlus".
 
 .PARAMETER Version
-    Release tag to install (e.g., "0.2.1"). Defaults to "latest" (or $env:SMAXPLUS_VERSION).
+    Release tag to install (e.g., "0.2.1"), or "main" for the latest main branch build. Defaults to "latest" (or $env:SMAXPLUS_VERSION).
 
 .PARAMETER Prerelease
     Include prereleases when resolving the latest release (or set $env:SMAXPLUS_PRERELEASE = "1").
+
+.PARAMETER Main
+    Install the latest successful build artifact from the main branch.
+
+.PARAMETER Commit
+    Install the build artifact for a specific commit SHA (or set $env:SMAXPLUS_COMMIT).
+
+.PARAMETER Token
+    GitHub token for downloading build artifacts (also honors SMAXPLUS_GITHUB_TOKEN, GITHUB_TOKEN, GH_TOKEN, or 'gh auth token').
 
 .PARAMETER Repo
     GitHub repository in "owner/repo" format. Defaults to "Psykoterapiforeningen/SMaxPlus".
@@ -39,13 +48,22 @@
 
 .EXAMPLE
     .\scripts\install.ps1 -Version 0.2.1 -DesktopShortcut
+
+.EXAMPLE
+    .\scripts\install.ps1 -Main
+
+.EXAMPLE
+    .\scripts\install.ps1 -Commit 0f027da
 #>
 [CmdletBinding()]
 param(
     [string]$InstallDir = $(if (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_INSTALL_DIR)) { $env:SMAXPLUS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "SMaxPlus" }),
     [string]$Version = $(if (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_VERSION)) { $env:SMAXPLUS_VERSION } else { "latest" }),
+    [string]$Commit = $(if (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_COMMIT)) { $env:SMAXPLUS_COMMIT } else { "" }),
+    [string]$Token = $(if (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_GITHUB_TOKEN)) { $env:SMAXPLUS_GITHUB_TOKEN } elseif (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) { $env:GITHUB_TOKEN } elseif (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { $env:GH_TOKEN } else { "" }),
     [string]$Repo = $(if (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_REPO)) { $env:SMAXPLUS_REPO } else { "Psykoterapiforeningen/SMaxPlus" }),
     [switch]$Prerelease,
+    [switch]$Main,
     [switch]$NoPath,
     [switch]$NoShortcut,
     [switch]$DesktopShortcut,
@@ -54,6 +72,25 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+$InstallMain = $Main.IsPresent
+if ($Version -eq "main") {
+    $InstallMain = $true
+}
+
+$VersionExplicit = $PSBoundParameters.ContainsKey("Version") -or (-not [string]::IsNullOrWhiteSpace($env:SMAXPLUS_VERSION))
+if ($InstallMain -and (-not [string]::IsNullOrWhiteSpace($Commit))) {
+    throw "-Main and -Commit cannot be used together."
+}
+if ((-not [string]::IsNullOrWhiteSpace($Commit)) -and $VersionExplicit -and ($Version -ne "latest")) {
+    throw "-Commit and -Version cannot be used together."
+}
+if ($InstallMain -and $VersionExplicit -and ($Version -ne "latest") -and ($Version -ne "main")) {
+    throw "-Main and -Version cannot be used together."
+}
+if ((-not [string]::IsNullOrWhiteSpace($Commit)) -and ($Commit -notmatch '^[0-9a-fA-F]{4,64}$')) {
+    throw "Invalid commit SHA: '$Commit' (expected 4-64 hexadecimal characters)."
+}
 
 $IncludePrerelease = $false
 if ($PSBoundParameters.ContainsKey("Prerelease")) {
@@ -133,12 +170,135 @@ if (-not [Environment]::Is64BitOperatingSystem) {
     throw "Prebuilt Windows releases are only available for 64-bit Windows (x86_64)."
 }
 
-function Resolve-LatestStableTag {
-    param([string]$Repository)
-    $apiHeaders = @{
+$script:ResolvedGitHubToken = $null
+function Get-GitHubToken {
+    if ($null -ne $script:ResolvedGitHubToken) {
+        return $script:ResolvedGitHubToken
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Token)) {
+        $script:ResolvedGitHubToken = $Token.Trim()
+        return $script:ResolvedGitHubToken
+    }
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        try {
+            $ghToken = (& gh auth token 2>$null)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$ghToken)) {
+                $script:ResolvedGitHubToken = ([string]$ghToken).Trim()
+                return $script:ResolvedGitHubToken
+            }
+        } catch {
+        }
+    }
+    $script:ResolvedGitHubToken = ""
+    return ""
+}
+
+function Get-GitHubApiHeaders {
+    $headers = @{
         "User-Agent" = "smaxplus-installer"
         "Accept"     = "application/vnd.github+json"
     }
+    $tok = Get-GitHubToken
+    if (-not [string]::IsNullOrWhiteSpace($tok)) {
+        $headers["Authorization"] = "Bearer $tok"
+    }
+    return $headers
+}
+
+function Find-WindowsArtifactInRuns {
+    param(
+        [string]$Repository,
+        [object[]]$Runs
+    )
+    $apiHeaders = Get-GitHubApiHeaders
+    foreach ($run in $Runs) {
+        if (-not $run -or -not $run.PSObject.Properties["id"] -or -not $run.PSObject.Properties["head_sha"]) {
+            continue
+        }
+        if ($run.status -ne "completed" -or $run.conclusion -ne "success") {
+            continue
+        }
+        try {
+            $artResp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/actions/runs/$($run.id)/artifacts?per_page=30" -Headers $apiHeaders
+        } catch {
+            continue
+        }
+        if (-not $artResp -or -not $artResp.PSObject.Properties["artifacts"]) {
+            continue
+        }
+        $artifact = @($artResp.artifacts) | Where-Object {
+            $_ -and
+            (-not ($_.PSObject.Properties["expired"] -and $_.expired)) -and
+            $_.PSObject.Properties["name"] -and
+            ($_.name -eq "smaxplus-windows-x86_64" -or $_.name -match '^smaxplus-.*-windows-x86_64$')
+        } | Select-Object -First 1
+        if ($artifact) {
+            return [pscustomobject]@{
+                ArtifactId   = [string]$artifact.id
+                ArtifactName = [string]$artifact.name
+                HeadSha      = [string]$run.head_sha
+            }
+        }
+    }
+    return $null
+}
+
+function Download-GitHubArtifact {
+    param(
+        [string]$Repository,
+        [string]$ArtifactId,
+        [string]$OutFile
+    )
+    $tok = Get-GitHubToken
+    if ([string]::IsNullOrWhiteSpace($tok)) {
+        throw "Downloading build artifacts from GitHub requires authentication. Sign in with GitHub CLI ('gh auth login'), set GITHUB_TOKEN, or pass -Token <token>."
+    }
+
+    $apiUrl = "https://api.github.com/repos/$Repository/actions/artifacts/$ArtifactId/zip"
+    $req = [System.Net.HttpWebRequest]::Create($apiUrl)
+    $req.Method = "GET"
+    $req.AllowAutoRedirect = $false
+    $req.UserAgent = "smaxplus-installer"
+    $req.Accept = "application/vnd.github+json"
+    $req.Headers.Add("Authorization", "Bearer $tok")
+
+    $redirectUrl = $null
+    try {
+        $resp = $req.GetResponse()
+        try {
+            $redirectUrl = $resp.Headers["Location"]
+        } finally {
+            $resp.Close()
+        }
+    } catch [System.Net.WebException] {
+        if ($_.Exception.Response) {
+            $httpResp = $_.Exception.Response
+            try {
+                $statusCode = [int]$httpResp.StatusCode
+                if ($statusCode -ge 300 -and $statusCode -lt 400) {
+                    $redirectUrl = $httpResp.Headers["Location"]
+                } else {
+                    throw
+                }
+            } finally {
+                $httpResp.Close()
+            }
+        } else {
+            throw
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($redirectUrl)) {
+        throw "Could not resolve download URL for artifact $ArtifactId."
+    }
+
+    $downloadHeaders = @{ "User-Agent" = "smaxplus-installer" }
+    Invoke-WebRequest -Uri $redirectUrl -OutFile $OutFile -Headers $downloadHeaders -UseBasicParsing
+}
+
+function Resolve-LatestStableTag {
+    param([string]$Repository)
+    $apiHeaders = Get-GitHubApiHeaders
     try {
         $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/releases/latest" -Headers $apiHeaders
         if ($release -and $release.PSObject.Properties["tag_name"] -and -not [string]::IsNullOrWhiteSpace([string]$release.tag_name)) {
@@ -171,10 +331,7 @@ function Resolve-LatestStableTag {
 
 function Resolve-LatestPrereleaseTag {
     param([string]$Repository)
-    $apiHeaders = @{
-        "User-Agent" = "smaxplus-installer"
-        "Accept"     = "application/vnd.github+json"
-    }
+    $apiHeaders = Get-GitHubApiHeaders
     try {
         $releases = @(Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/releases?per_page=20" -Headers $apiHeaders)
         $release = $releases | Where-Object {
@@ -230,47 +387,126 @@ function Resolve-LatestTag {
     throw "Could not resolve latest release tag for $Repository."
 }
 
-if ($Version -eq "latest") {
-    if ($IncludePrerelease) {
-        Write-Host "Resolving latest SMaxPlus release (including prereleases) from github.com/$Repo..."
-    } else {
-        Write-Host "Resolving latest SMaxPlus release from github.com/$Repo..."
-    }
-    $Version = Resolve-LatestTag -Repository $Repo -AllowPrerelease:$IncludePrerelease
-}
-
-$ArchiveName = "smaxplus-$Version-windows-x86_64.zip"
-$BaseUrl = "https://github.com/$Repo/releases/download/$Version"
-$ArchiveUrl = "$BaseUrl/$ArchiveName"
-$ShaUrl = "$BaseUrl/$ArchiveName.sha256"
-
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("smaxplus-install-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 
 try {
-    $ZipPath = Join-Path $TempDir $ArchiveName
-    $ShaPath = Join-Path $TempDir "$ArchiveName.sha256"
     $ExtractDir = Join-Path $TempDir "extract"
     $headers = @{ "User-Agent" = "smaxplus-installer" }
+    $ZipPath = $null
+    $ShaPath = $null
+    $ArchiveName = $null
 
-    Write-Host "Downloading SMaxPlus $Version ($ArchiveName)..."
-    Invoke-WebRequest -Uri $ArchiveUrl -OutFile $ZipPath -Headers $headers -UseBasicParsing
+    if ($InstallMain -or (-not [string]::IsNullOrWhiteSpace($Commit))) {
+        $apiHeaders = Get-GitHubApiHeaders
+        $artifactInfo = $null
 
-    $shaDownloaded = $false
-    try {
-        Invoke-WebRequest -Uri $ShaUrl -OutFile $ShaPath -Headers $headers -UseBasicParsing
-        $shaDownloaded = $true
-    } catch {
-        Write-Warning "Checksum file not found for $ArchiveName; skipping verification."
+        if ($InstallMain) {
+            Write-Host "Resolving latest successful main branch build from github.com/$Repo..."
+            try {
+                $runsResp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/actions/workflows/main-build.yml/runs?branch=main&status=success&per_page=10" -Headers $apiHeaders
+                if ($runsResp -and $runsResp.PSObject.Properties["workflow_runs"]) {
+                    $artifactInfo = Find-WindowsArtifactInRuns -Repository $Repo -Runs @($runsResp.workflow_runs)
+                }
+            } catch {
+            }
+            if (-not $artifactInfo) {
+                throw "Could not find a successful Windows build artifact on branch 'main' for $Repo."
+            }
+        } else {
+            Write-Host "Resolving build for commit $Commit from github.com/$Repo..."
+            $fullSha = $Commit
+            try {
+                $commitResp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/commits/$Commit" -Headers $apiHeaders
+                if ($commitResp -and $commitResp.PSObject.Properties["sha"] -and -not [string]::IsNullOrWhiteSpace([string]$commitResp.sha)) {
+                    $fullSha = [string]$commitResp.sha
+                }
+            } catch {
+            }
+
+            try {
+                $runsResp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/actions/workflows/main-build.yml/runs?head_sha=$fullSha&status=success&per_page=10" -Headers $apiHeaders
+                if ($runsResp -and $runsResp.PSObject.Properties["workflow_runs"]) {
+                    $artifactInfo = Find-WindowsArtifactInRuns -Repository $Repo -Runs @($runsResp.workflow_runs)
+                }
+            } catch {
+            }
+
+            if (-not $artifactInfo) {
+                try {
+                    $runsResp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/actions/runs?head_sha=$fullSha&status=success&per_page=20" -Headers $apiHeaders
+                    if ($runsResp -and $runsResp.PSObject.Properties["workflow_runs"]) {
+                        $artifactInfo = Find-WindowsArtifactInRuns -Repository $Repo -Runs @($runsResp.workflow_runs)
+                    }
+                } catch {
+                }
+            }
+
+            if (-not $artifactInfo) {
+                throw "Could not find a non-expired Windows build artifact for commit $Commit in $Repo."
+            }
+        }
+
+        $shortSha = $artifactInfo.HeadSha.Substring(0, [Math]::Min(7, $artifactInfo.HeadSha.Length))
+        if ($InstallMain) {
+            $Version = "main-$shortSha"
+        } else {
+            $Version = "commit-$shortSha"
+        }
+
+        $artifactZip = Join-Path $TempDir "artifact.zip"
+        $artifactDir = Join-Path $TempDir "artifact"
+        Write-Host "Downloading SMaxPlus $Version build artifact ($($artifactInfo.ArtifactName))..."
+        Download-GitHubArtifact -Repository $Repo -ArtifactId $artifactInfo.ArtifactId -OutFile $artifactZip
+        Expand-Archive -Path $artifactZip -DestinationPath $artifactDir -Force
+
+        $zipItem = Get-ChildItem -Path $artifactDir -Filter "smaxplus-*-windows-x86_64.zip" -Recurse | Select-Object -First 1
+        if (-not $zipItem) {
+            throw "Unexpected artifact contents: could not find smaxplus-*-windows-x86_64.zip."
+        }
+        $ZipPath = $zipItem.FullName
+        $ArchiveName = $zipItem.Name
+        if (Test-Path "$ZipPath.sha256") {
+            $ShaPath = "$ZipPath.sha256"
+        }
+    } else {
+        if ($Version -eq "latest") {
+            if ($IncludePrerelease) {
+                Write-Host "Resolving latest SMaxPlus release (including prereleases) from github.com/$Repo..."
+            } else {
+                Write-Host "Resolving latest SMaxPlus release from github.com/$Repo..."
+            }
+            $Version = Resolve-LatestTag -Repository $Repo -AllowPrerelease:$IncludePrerelease
+        }
+
+        $ArchiveName = "smaxplus-$Version-windows-x86_64.zip"
+        $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
+        $ArchiveUrl = "$BaseUrl/$ArchiveName"
+        $ShaUrl = "$BaseUrl/$ArchiveName.sha256"
+
+        $ZipPath = Join-Path $TempDir $ArchiveName
+        $candidateShaPath = Join-Path $TempDir "$ArchiveName.sha256"
+
+        Write-Host "Downloading SMaxPlus $Version ($ArchiveName)..."
+        Invoke-WebRequest -Uri $ArchiveUrl -OutFile $ZipPath -Headers $headers -UseBasicParsing
+
+        try {
+            Invoke-WebRequest -Uri $ShaUrl -OutFile $candidateShaPath -Headers $headers -UseBasicParsing
+            $ShaPath = $candidateShaPath
+        } catch {
+            Write-Warning "Checksum file not found for $ArchiveName; skipping verification."
+        }
     }
 
-    if ($shaDownloaded) {
+    if ($ShaPath) {
         Write-Host "Verifying SHA-256 checksum..."
         $expectedHash = ((Get-Content -Path $ShaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
         $actualHash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualHash -ne $expectedHash) {
             throw "SHA-256 checksum mismatch! Expected $expectedHash, got $actualHash."
         }
+    } elseif ($InstallMain -or (-not [string]::IsNullOrWhiteSpace($Commit))) {
+        Write-Warning "Checksum file not found for $ArchiveName; skipping verification."
     }
 
     Write-Host "Extracting $ArchiveName..."

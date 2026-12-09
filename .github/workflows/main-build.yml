@@ -1,0 +1,280 @@
+name: Main Branch Build & Artifacts
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  build-linux:
+    name: Build, Test & Upload Artifact (Ubuntu Linux x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      LC_ALL: C.UTF-8
+      QT_QPA_PLATFORM: offscreen
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+      CCACHE_DIR: /tmp/smax-ccache
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Cache APT package archives
+        uses: actions/cache@v6
+        with:
+          path: /var/cache/apt/archives
+          key: apt-ubuntu-26.04-main-${{ hashFiles('.github/workflows/main-build.yml') }}
+          restore-keys: |
+            apt-ubuntu-26.04-main-
+            apt-ubuntu-26.04-release-
+            apt-ubuntu-26.04-test-
+            apt-ubuntu-26.04-
+
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: /tmp/smax-ccache
+          key: ccache-ubuntu-main-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-ubuntu-main-${{ github.ref_name }}-
+            ccache-ubuntu-main-
+            ccache-ubuntu-release-
+
+      - name: Install Qt6, KF6, Maxima, Gnuplot, and build tools
+        run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            breeze-icon-theme \
+            build-essential \
+            ca-certificates \
+            ccache \
+            cmake \
+            gettext \
+            git \
+            gnuplot-nox \
+            gzip \
+            libgl1-mesa-dev \
+            libkf6config-dev \
+            libkf6coreaddons-dev \
+            libkf6i18n-dev \
+            libkf6iconthemes-dev \
+            libkf6qqc2desktopstyle-dev \
+            libkf6syntaxhighlighting-dev \
+            libkirigami-dev \
+            maxima \
+            maxima-doc \
+            maxima-share \
+            ninja-build \
+            pkg-config \
+            qml6-module-org-kde-breeze \
+            qml6-module-org-kde-config \
+            qml6-module-org-kde-coreaddons \
+            qml6-module-org-kde-desktop \
+            qml6-module-org-kde-iconthemes \
+            qml6-module-org-kde-ki18n \
+            qml6-module-org-kde-kirigami \
+            qml6-module-org-kde-syntaxhighlighting \
+            qml6-module-qtqml-workerscript \
+            qml6-module-qtquick \
+            qml6-module-qtquick-controls \
+            qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates \
+            qml6-module-qtquick-window \
+            qt6-base-dev \
+            qt6-declarative-dev \
+            qt6-svg-dev \
+            qt6-svg-plugins \
+            qt6-tools-dev \
+            tar
+
+      - name: Resolve build version label
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "version=main-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure & Build Release binary with tests
+        run: |
+          ccache -z
+          cmake -B build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBUILD_TESTING=ON
+          cmake --build build-release -j"$(nproc)"
+          ccache -s
+
+      - name: Run CTest suite
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          ctest --test-dir build-release --output-on-failure
+
+      - name: Verify no ELF COPY relocations
+        run: |
+          if readelf -r ./build-release/smaxplus | grep -q 'R_.*_COPY'; then
+            echo "Error: Release binary contains COPY relocations (incompatible with Qt6 built with GNU_PROPERTY_1_NEEDED_INDIRECT_EXTERN_ACCESS):"
+            readelf -r ./build-release/smaxplus | grep 'R_.*_COPY'
+            exit 1
+          fi
+
+      - name: Offscreen QML startup smoke test
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          set +e
+          timeout 3 ./build-release/smaxplus > /tmp/smax_smoke.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi
+
+      - name: Stage installation & create tarball
+        run: |
+          STAGE_DIR="$PWD/dist/smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          mkdir -p "$STAGE_DIR"
+          DESTDIR="$STAGE_DIR" cmake --install build-release
+          cp README.md "$STAGE_DIR/"
+
+          mkdir -p artifacts
+          ARCHIVE="smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz"
+          tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+          ls -lh artifacts/
+
+      - name: Upload Linux build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: smaxplus-linux-x86_64
+          path: artifacts/*
+          retention-days: 90
+
+  build-windows:
+    name: Build, Test & Upload Artifact (Windows x86_64)
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Cache ccache build objects
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/smax-ccache
+          key: ccache-windows-main-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-windows-main-${{ github.ref_name }}-
+            ccache-windows-main-
+            ccache-windows-release-
+
+      - name: Setup MSYS2 UCRT64 with Qt6, KF6, Gnuplot, and build tools
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          cache: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-kcoreaddons
+            mingw-w64-ucrt-x86_64-ki18n
+            mingw-w64-ucrt-x86_64-kconfig
+            mingw-w64-ucrt-x86_64-kiconthemes
+            mingw-w64-ucrt-x86_64-kirigami
+            mingw-w64-ucrt-x86_64-syntax-highlighting
+            mingw-w64-ucrt-x86_64-qqc2-desktop-style
+            mingw-w64-ucrt-x86_64-breeze-icons
+            mingw-w64-ucrt-x86_64-gnuplot
+            zip
+
+      - name: Resolve build version label
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "version=main-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure & Build Release binary with tests
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/smax-ccache
+        run: |
+          ccache -z
+          cmake -B build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DBUILD_TESTING=ON
+          cmake --build build-release -j"$(nproc)"
+          ccache -s
+
+      - name: Run CTest suite
+        run: ctest --test-dir build-release --output-on-failure
+
+      - name: Deploy Qt/KF6 runtime & create Windows archive
+        run: |
+          STAGE_DIR="$PWD/dist/smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64"
+          mkdir -p "$STAGE_DIR"
+          cp build-release/smaxplus.exe "$STAGE_DIR/"
+          cp README.md "$STAGE_DIR/"
+
+          windeployqt6 --qmldir src/qml --no-translations "$STAGE_DIR/smaxplus.exe"
+
+          # Bundle KDE QML modules and Breeze icons
+          mkdir -p "$STAGE_DIR/qml/org/kde"
+          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config; do
+            if [ -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
+              cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
+            fi
+          done
+          if [ -f "/ucrt64/share/icons/breeze/breeze-icons.rcc" ]; then
+            mkdir -p "$STAGE_DIR/data"
+            cp "/ucrt64/share/icons/breeze/breeze-icons.rcc" "$STAGE_DIR/data/icontheme.rcc"
+          fi
+
+          # Collect all transitive UCRT64 DLLs required by smaxplus.exe and deployed plugins
+          find "$STAGE_DIR" -type f \( -name "*.exe" -o -name "*.dll" \) -print0 \
+            | xargs -0 ldd 2>/dev/null \
+            | awk '/=> \/ucrt64\/bin\// { print $3 }' \
+            | sort -u \
+            | xargs -r -I{} cp -u "{}" "$STAGE_DIR/"
+
+          mkdir -p artifacts
+          ARCHIVE="smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64.zip"
+          (cd dist && zip -r "../artifacts/${ARCHIVE}" "smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64")
+          (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+          ls -lh artifacts/
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: smaxplus-windows-x86_64
+          path: artifacts/*
+          retention-days: 90

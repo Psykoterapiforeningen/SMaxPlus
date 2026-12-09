@@ -41,7 +41,7 @@ ctest --test-dir build --output-on-failure
 curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.sh | bash
 ```
 
-Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--prerelease` to include prereleases, `--version <tag>` for a specific release, or `--uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
+Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--prerelease` to include prereleases, `--version <tag>` for a specific release, `--main` for the latest `main` branch build, `--commit <sha>` for a specific commit build, or `--uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
 
 **Windows (x86_64, PowerShell):**
 
@@ -49,7 +49,9 @@ Installs to `~/.local` by default (pass `--system` for `/usr/local`, `--prerelea
 irm https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main/scripts/install.ps1 | iex
 ```
 
-Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates a Start Menu shortcut (pass `-Prerelease` or set `$env:SMAXPLUS_PRERELEASE = "1"` to include prereleases, `-Version <tag>` for a specific release, or `-Uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
+Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates a Start Menu shortcut (pass `-Prerelease` or set `$env:SMAXPLUS_PRERELEASE = "1"` to include prereleases, `-Version <tag>` for a specific release, `-Main` for the latest `main` branch build, `-Commit <sha>` for a specific commit build, or `-Uninstall` to remove; falls back to the latest prerelease with a warning if no stable release exists).
+
+> **Note:** Installing from `main` or a specific commit downloads GitHub Actions build artifacts, which requires GitHub authentication (either sign in with `gh auth login`, set `GITHUB_TOKEN`, or pass `--token` / `-Token`).
 
 ### From Source
 
