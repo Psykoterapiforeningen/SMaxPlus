@@ -134,9 +134,12 @@ void WorkspaceManager::createWelcomeNotebook()
     intro.input = QStringLiteral(
         "## Welcome to SMaxPlus\n"
         "A mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
-        "- Press **Shift+Enter** inside any cell to evaluate it.\n"
-        "- Use the **Math Palette** on the left to insert Greek symbols, calculus templates, and matrices.\n"
-        "- Open the **Plot & Variables Inspector** on the right to interactively zoom, pan, or inspect live Maxima symbols.");
+        "- **Evaluate**: Press **Shift+Enter** inside any cell (**Ctrl+Shift+Enter** for all cells).\n"
+        "- **LaTeX Cells**: Insert rich LaTeX math or prose (**Ctrl+Shift+L**) with optional per-notebook packages and macros in **Notebook Settings…** (**Ctrl+Shift+,**).\n"
+        "- **Autocomplete & Reference**: Press **Tab** or **Ctrl+Space** for Maxima completions and parameter hints, and **F1** (or `? topic`) to look up documentation in the **Reference** panel.\n"
+        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Plot**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
+        "- **Undo & Collapse**: Use **Ctrl+Z** / **Ctrl+Shift+Z** to undo or redo edits, and click a cell's left chevron to collapse it (plots also have a separate chevron to collapse just the image).\n"
+        "- **Themes & AI**: Open **Settings** (**Ctrl+,**) to switch themes and Light/Dark mode, customize plot styles, or enable the optional local **AI / MCP Server**.");
     cells.append(intro);
 
     NotebookCell calc;
@@ -156,6 +159,29 @@ void WorkspaceManager::createWelcomeNotebook()
     matrixCell.type = CellType::Math;
     matrixCell.input = QStringLiteral("M : matrix([2, -1], [-1, 2]); invert(M)");
     cells.append(matrixCell);
+
+    NotebookCell latexCell;
+    latexCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    latexCell.type = CellType::Latex;
+    latexCell.editing = false;
+    latexCell.input = QStringLiteral(R"(\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi})");
+    cells.append(latexCell);
+
+    NotebookCell plotIntro;
+    plotIntro.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    plotIntro.type = CellType::Markdown;
+    plotIntro.editing = false;
+    plotIntro.input = QStringLiteral(
+        "### Plotting & Plot Inspector\n"
+        "Run `plot2d(...)` or `plot3d(...)` in a Math cell to render an inline plot, then click **Extract to Plot Cell** to turn it into a linked Gnuplot cell. "
+        "Select any Plot cell to configure ranges, styles, and **Copy / Export SVG or PNG** in the **Plot** inspector.");
+    cells.append(plotIntro);
+
+    NotebookCell inlinePlotCell;
+    inlinePlotCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    inlinePlotCell.type = CellType::Math;
+    inlinePlotCell.input = QStringLiteral("plot2d([sin(x), cos(x)], [x, -%pi, %pi])");
+    cells.append(inlinePlotCell);
 
     NotebookCell plotCell;
     plotCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
