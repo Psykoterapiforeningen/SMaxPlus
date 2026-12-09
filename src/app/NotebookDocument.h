@@ -183,6 +183,7 @@ private:
     void handleLatexFinished(const QString &requestId,
                              const QString &outputSvgPath,
                              const QString &errorMessage);
+    void cancelLatexRender(const QString &cellId);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
     GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
     QSize resolvedSizeForPlot(const PlotSpec &spec) const;
@@ -207,7 +208,12 @@ private:
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;
     LatexEngine m_latex;
-    QHash<QString, bool> m_latexCloseEditorOnSuccess;
+    struct PendingLatexRender {
+        QString requestId;
+        bool closeEditorOnSuccess = false;
+    };
+    QHash<QString, PendingLatexRender> m_pendingLatexRenders;
+    quint64 m_nextLatexRenderToken = 0;
     GnuplotTheme m_theme;
     QTemporaryDir m_plotTempDir;
     QVariantList m_variables;
