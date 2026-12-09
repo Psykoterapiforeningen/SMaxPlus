@@ -19,6 +19,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QIcon>
+#include <QPalette>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -53,10 +54,7 @@ int main(int argc, char *argv[])
 
     QApplication app(argc, argv);
     KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
-
-    if (QStyleFactory::keys().contains(QStringLiteral("Breeze"), Qt::CaseInsensitive)) {
-        QApplication::setStyle(QStringLiteral("Breeze"));
-    }
+    const QPalette initialSystemPalette = QApplication::palette();
 
     KAboutData aboutData(
         QStringLiteral("smaxplus"),
@@ -117,19 +115,42 @@ int main(int argc, char *argv[])
         engine.addImportPath(bundledQmlDir);
     }
 
-    // Prefer KDE Breeze style in Kirigami (org.kde.desktop via KF6QQC2DesktopStyle),
+    const QStringList importPaths = engine.importPathList();
+    const bool breezeAvailable = AppSettings::hasQmlModule(QStringLiteral("org.kde.desktop"), importPaths);
+    settings.setBreezeStyleAvailable(breezeAvailable);
+
+    // Prefer user-selected UI style (Breeze via org.kde.desktop, or Fusion),
     // falling back to Qt's built-in Fusion style if org.kde.desktop is not installed.
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
-        const QString style = AppSettings::resolveQuickControlsStyle(engine.importPathList());
+        const QString style = AppSettings::resolveQuickControlsStyle(importPaths, settings.uiStyle());
         QQuickStyle::setStyle(style);
         if (style != QStringLiteral("Fusion")) {
             QQuickStyle::setFallbackStyle(QStringLiteral("Fusion"));
         }
-        if (style != QStringLiteral("org.kde.desktop")) {
+        if (settings.uiStyle() == QStringLiteral("breeze") && style != QStringLiteral("org.kde.desktop")) {
             qWarning().noquote()
                 << QStringLiteral("QML style 'org.kde.desktop' was not found; falling back to '%1'.").arg(style);
         }
+        settings.setActiveUiStyle(style == QStringLiteral("org.kde.desktop")
+                                      ? QStringLiteral("breeze")
+                                      : QStringLiteral("fusion"));
+    } else {
+        const QString envStyle = qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE").trimmed();
+        settings.setActiveUiStyle(envStyle.compare(QStringLiteral("Fusion"), Qt::CaseInsensitive) == 0
+                                      ? QStringLiteral("fusion")
+                                      : QStringLiteral("breeze"));
     }
+
+    if (settings.activeUiStyle() == QStringLiteral("fusion")) {
+        QApplication::setStyle(QStringLiteral("Fusion"));
+    } else if (QStyleFactory::keys().contains(QStringLiteral("Breeze"), Qt::CaseInsensitive)) {
+        QApplication::setStyle(QStringLiteral("Breeze"));
+    }
+
+    AppSettings::applyColorScheme(settings.colorScheme(), initialSystemPalette);
+    QObject::connect(&settings, &AppSettings::colorSchemeChanged, &app, [&settings, initialSystemPalette]() {
+        AppSettings::applyColorScheme(settings.colorScheme(), initialSystemPalette);
+    });
 
     KLocalization::setupLocalizedContext(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);

@@ -3,10 +3,14 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QApplication>
+#include <QColor>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QSet>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <algorithm>
 
 AppSettings::AppSettings(QObject *parent)
@@ -107,6 +111,14 @@ void AppSettings::load()
     const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
     m_defaultOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
+    const QString rawUiStyle = appearance.readEntry(QStringLiteral("UiStyle"), QStringLiteral("breeze")).trimmed().toLower();
+    m_uiStyle = (rawUiStyle == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    const QString rawColorScheme = appearance.readEntry(QStringLiteral("ColorScheme"), QStringLiteral("system")).trimmed().toLower();
+    if (rawColorScheme == QStringLiteral("light") || rawColorScheme == QStringLiteral("dark")) {
+        m_colorScheme = rawColorScheme;
+    } else {
+        m_colorScheme = QStringLiteral("system");
+    }
 
     const KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
@@ -172,6 +184,8 @@ void AppSettings::save()
     KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     appearance.writeEntry(QStringLiteral("EditorFontSize"), m_editorFontSize);
     appearance.writeEntry(QStringLiteral("DefaultOutputView"), m_defaultOutputView);
+    appearance.writeEntry(QStringLiteral("UiStyle"), m_uiStyle);
+    appearance.writeEntry(QStringLiteral("ColorScheme"), m_colorScheme);
 
     KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     plotting.writeEntry(QStringLiteral("PlotWidth"), m_plotWidth);
@@ -223,6 +237,8 @@ void AppSettings::resetToDefaults()
     setNumericPrecision(16);
     setPreferFloatOutput(false);
     setEditorFontSize(11);
+    setUiStyle(QStringLiteral("breeze"));
+    setColorScheme(QStringLiteral("system"));
     setPlotWidth(760);
     setPlotHeight(440);
     setDefaultPlotStyle(QStringLiteral("breeze"));
@@ -737,14 +753,195 @@ bool AppSettings::hasQmlModule(const QString &moduleUri, const QStringList &impo
     return false;
 }
 
-QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths, const QString &envStyleOverride)
+QString AppSettings::uiStyle() const { return m_uiStyle; }
+void AppSettings::setUiStyle(const QString &style)
+{
+    const QString lower = style.trimmed().toLower();
+    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    if (m_uiStyle == normalized) {
+        return;
+    }
+    m_uiStyle = normalized;
+    save();
+    Q_EMIT uiStyleChanged();
+}
+
+QString AppSettings::activeUiStyle() const { return m_activeUiStyle; }
+void AppSettings::setActiveUiStyle(const QString &style)
+{
+    const QString lower = style.trimmed().toLower();
+    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
+    if (m_activeUiStyle == normalized) {
+        return;
+    }
+    m_activeUiStyle = normalized;
+    Q_EMIT activeUiStyleChanged();
+}
+
+bool AppSettings::breezeStyleAvailable() const { return m_breezeStyleAvailable; }
+void AppSettings::setBreezeStyleAvailable(bool available)
+{
+    if (m_breezeStyleAvailable == available) {
+        return;
+    }
+    m_breezeStyleAvailable = available;
+    Q_EMIT breezeStyleAvailableChanged();
+}
+
+QString AppSettings::colorScheme() const { return m_colorScheme; }
+void AppSettings::setColorScheme(const QString &scheme)
+{
+    const QString lower = scheme.trimmed().toLower();
+    QString normalized = QStringLiteral("system");
+    if (lower == QStringLiteral("light") || lower == QStringLiteral("dark")) {
+        normalized = lower;
+    }
+    if (m_colorScheme == normalized) {
+        return;
+    }
+    m_colorScheme = normalized;
+    save();
+    Q_EMIT colorSchemeChanged();
+}
+
+QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths,
+                                               const QString &preferredStyle,
+                                               const QString &envStyleOverride)
 {
     const QString overrideStyle = envStyleOverride.trimmed();
     if (!overrideStyle.isEmpty()) {
         return overrideStyle;
     }
+    if (preferredStyle.trimmed().compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("Fusion");
+    }
     if (hasQmlModule(QStringLiteral("org.kde.desktop"), importPaths)) {
         return QStringLiteral("org.kde.desktop");
     }
     return QStringLiteral("Fusion");
+}
+
+QPalette AppSettings::buildPaletteForColorScheme(const QString &scheme, const QPalette &systemPalette)
+{
+    const QString lower = scheme.trimmed().toLower();
+    if (lower == QStringLiteral("light")) {
+        QPalette pal;
+        const QColor window(QStringLiteral("#eff0f1"));
+        const QColor windowText(QStringLiteral("#232629"));
+        const QColor base(QStringLiteral("#fcfcfc"));
+        const QColor altBase(QStringLiteral("#f7f7f7"));
+        const QColor button(QStringLiteral("#eff0f1"));
+        const QColor highlight(QStringLiteral("#3daee9"));
+        const QColor highlightedText(QStringLiteral("#fcfcfc"));
+        const QColor disabledText(QStringLiteral("#95a5a6"));
+        const QColor link(QStringLiteral("#2980b9"));
+
+        pal.setColor(QPalette::Window, window);
+        pal.setColor(QPalette::WindowText, windowText);
+        pal.setColor(QPalette::Base, base);
+        pal.setColor(QPalette::AlternateBase, altBase);
+        pal.setColor(QPalette::ToolTipBase, base);
+        pal.setColor(QPalette::ToolTipText, windowText);
+        pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#7f8c8d")));
+        pal.setColor(QPalette::Text, windowText);
+        pal.setColor(QPalette::Button, button);
+        pal.setColor(QPalette::ButtonText, windowText);
+        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Link, link);
+        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#7f8c8d")));
+        pal.setColor(QPalette::Highlight, highlight);
+        pal.setColor(QPalette::HighlightedText, highlightedText);
+        pal.setColor(QPalette::Light, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#f6f7f7")));
+        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#bdc3c7")));
+        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#888e93")));
+        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#474a4c")));
+
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#bdc3c7")));
+        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(QStringLiteral("#7f8c8d")));
+        return pal;
+    }
+
+    if (lower == QStringLiteral("dark")) {
+        QPalette pal;
+        const QColor window(QStringLiteral("#2a2e32"));
+        const QColor windowText(QStringLiteral("#fcfcfc"));
+        const QColor base(QStringLiteral("#1b1e20"));
+        const QColor altBase(QStringLiteral("#232629"));
+        const QColor button(QStringLiteral("#31363b"));
+        const QColor highlight(QStringLiteral("#3daee9"));
+        const QColor highlightedText(QStringLiteral("#fcfcfc"));
+        const QColor disabledText(QStringLiteral("#7f8c8d"));
+        const QColor link(QStringLiteral("#1d99f3"));
+
+        pal.setColor(QPalette::Window, window);
+        pal.setColor(QPalette::WindowText, windowText);
+        pal.setColor(QPalette::Base, base);
+        pal.setColor(QPalette::AlternateBase, altBase);
+        pal.setColor(QPalette::ToolTipBase, button);
+        pal.setColor(QPalette::ToolTipText, windowText);
+        pal.setColor(QPalette::PlaceholderText, disabledText);
+        pal.setColor(QPalette::Text, windowText);
+        pal.setColor(QPalette::Button, button);
+        pal.setColor(QPalette::ButtonText, windowText);
+        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+        pal.setColor(QPalette::Link, link);
+        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#9b59b6")));
+        pal.setColor(QPalette::Highlight, highlight);
+        pal.setColor(QPalette::HighlightedText, highlightedText);
+        pal.setColor(QPalette::Light, QColor(QStringLiteral("#4d5257")));
+        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#3b4045")));
+        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#232629")));
+        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#1b1e20")));
+        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#121416")));
+
+        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#4d5257")));
+        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
+        return pal;
+    }
+
+    return systemPalette;
+}
+
+void AppSettings::applyColorScheme(const QString &scheme, const QPalette &systemPalette)
+{
+    if (!qApp) {
+        return;
+    }
+
+    const QString lower = scheme.trimmed().toLower();
+    if (lower == QStringLiteral("light")) {
+        const QString kdeScheme = QStandardPaths::locate(
+            QStandardPaths::GenericDataLocation, QStringLiteral("color-schemes/BreezeLight.colors"));
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", kdeScheme.isEmpty() ? QVariant() : QVariant(kdeScheme));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        if (auto *hints = QGuiApplication::styleHints()) {
+            hints->setColorScheme(Qt::ColorScheme::Light);
+        }
+#endif
+    } else if (lower == QStringLiteral("dark")) {
+        const QString kdeScheme = QStandardPaths::locate(
+            QStandardPaths::GenericDataLocation, QStringLiteral("color-schemes/BreezeDark.colors"));
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", kdeScheme.isEmpty() ? QVariant() : QVariant(kdeScheme));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        if (auto *hints = QGuiApplication::styleHints()) {
+            hints->setColorScheme(Qt::ColorScheme::Dark);
+        }
+#endif
+    } else {
+        qApp->setProperty("KDE_COLOR_SCHEME_PATH", QVariant());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        if (auto *hints = QGuiApplication::styleHints()) {
+            hints->unsetColorScheme();
+        }
+#endif
+    }
+
+    QApplication::setPalette(buildPaletteForColorScheme(lower, systemPalette));
 }
