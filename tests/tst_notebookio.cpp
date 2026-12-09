@@ -732,6 +732,63 @@ private Q_SLOTS:
         QVERIFY(ws.copyCellPlot(0, QStringLiteral("png")));
         QVERIFY(!cb->image().isNull());
     }
+
+    void testCopyCellOutput()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+        QVERIFY(doc != nullptr);
+
+        NotebookCell cell;
+        cell.id = QStringLiteral("m1");
+        cell.type = CellType::Math;
+        cell.input = QStringLiteral("integrate(x^2, x)");
+        cell.outputLatex = QStringLiteral("{{x^3}\\over{3}}");
+        cell.outputLinear = QStringLiteral("x^3/3");
+        cell.output2D = QStringLiteral("  3\n x\n---\n 3");
+        cell.outputViewMode = QStringLiteral("math2d");
+        doc->cellModel()->setCells({cell});
+
+        const QClipboard *cb = QGuiApplication::clipboard();
+        QVERIFY(cb != nullptr);
+
+        // 2D Math -> copies tightly cropped rendered image (ink reaches past the center, not stuck in top-left 1/3)
+        QVERIFY(ws.copyCellOutput(0));
+        const QImage copiedImg = cb->image();
+        QVERIFY(!copiedImg.isNull());
+        bool hasInkRightHalf = false;
+        for (int y = 0; y < copiedImg.height() && !hasInkRightHalf; ++y) {
+            for (int x = copiedImg.width() / 2; x < copiedImg.width(); ++x) {
+                if (qGray(copiedImg.pixel(x, y)) < 200) {
+                    hasInkRightHalf = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY(hasInkRightHalf);
+
+        // 2D Text -> copies 2D ASCII/Unicode text
+        doc->cellModel()->updateOutputViewMode(0, QStringLiteral("unicode2d"));
+        QVERIFY(ws.copyCellOutput(0));
+        QCOMPARE(cb->text(), cell.output2D);
+
+        // Linear -> copies linear text
+        doc->cellModel()->updateOutputViewMode(0, QStringLiteral("linear"));
+        QVERIFY(ws.copyCellOutput(0));
+        QCOMPARE(cb->text(), cell.outputLinear);
+
+        // LaTeX -> copies raw LaTeX
+        doc->cellModel()->updateOutputViewMode(0, QStringLiteral("latex"));
+        QVERIFY(ws.copyCellOutput(0));
+        QCOMPARE(cb->text(), cell.outputLatex);
+
+        // Maxima -> copies Maxima input code
+        doc->cellModel()->updateOutputViewMode(0, QStringLiteral("maxima"));
+        QVERIFY(ws.copyCellOutput(0));
+        QCOMPARE(cb->text(), cell.input);
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)

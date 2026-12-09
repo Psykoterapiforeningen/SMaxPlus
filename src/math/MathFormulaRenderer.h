@@ -38,7 +38,8 @@ public:
                                 qreal fontSize = 18.0,
                                 const QColor &textColor = QColor(QStringLiteral("#232629")),
                                 qreal scaleFactor = 3.0,
-                                QSizeF *logicalSizeOut = nullptr);
+                                QSizeF *logicalSizeOut = nullptr,
+                                const QColor &backgroundColor = Qt::transparent);
 
     static bool renderToPngFile(const QString &latex,
                                 const QString &filePath,

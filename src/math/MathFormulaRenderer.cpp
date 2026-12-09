@@ -563,7 +563,8 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
                                           qreal fontSize,
                                           const QColor &textColor,
                                           qreal scaleFactor,
-                                          QSizeF *logicalSizeOut)
+                                          QSizeF *logicalSizeOut,
+                                          const QColor &backgroundColor)
 {
     if (latex.trimmed().isEmpty()) {
         return {};
@@ -577,22 +578,59 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
 
     BoxMetrics rootMetrics;
     const QSizeF logicalSize = layoutSize(parsed, clampedFont, &rootMetrics);
-    if (logicalSizeOut) {
-        *logicalSizeOut = logicalSize;
-    }
 
     const int imgW = qMax(1, qCeil(logicalSize.width() * clampedScale));
     const int imgH = qMax(1, qCeil(logicalSize.height() * clampedScale));
 
-    QImage image(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    image.setDevicePixelRatio(clampedScale);
+    QImage raw(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
+    raw.fill(Qt::transparent);
+    raw.setDevicePixelRatio(clampedScale);
 
-    QPainter painter(&image);
+    QPainter painter(&raw);
     paint(&painter, parsed, rootMetrics, clampedFont, textColor);
     painter.end();
+    raw.setDevicePixelRatio(1.0);
 
-    return image;
+    // Tightly crop to actual non-transparent ink bounds plus symmetric padding
+    int minX = raw.width();
+    int minY = raw.height();
+    int maxX = -1;
+    int maxY = -1;
+    for (int y = 0; y < raw.height(); ++y) {
+        const QRgb *row = reinterpret_cast<const QRgb *>(raw.constScanLine(y));
+        for (int x = 0; x < raw.width(); ++x) {
+            if (qAlpha(row[x]) > 0) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+
+    QImage cropped;
+    if (maxX >= minX && maxY >= minY) {
+        const int pad = qMax(2, qRound(6.0 * clampedScale));
+        const int cropW = (maxX - minX + 1) + pad * 2;
+        const int cropH = (maxY - minY + 1) + pad * 2;
+        cropped = QImage(cropW, cropH, QImage::Format_ARGB32_Premultiplied);
+        cropped.fill(backgroundColor.isValid() ? backgroundColor : Qt::transparent);
+        QPainter cp(&cropped);
+        cp.drawImage(QPoint(pad, pad), raw, QRect(minX, minY, maxX - minX + 1, maxY - minY + 1));
+        cp.end();
+    } else {
+        cropped = QImage(raw.size(), QImage::Format_ARGB32_Premultiplied);
+        cropped.fill(backgroundColor.isValid() ? backgroundColor : Qt::transparent);
+        QPainter cp(&cropped);
+        cp.drawImage(cropped.rect(), raw);
+        cp.end();
+    }
+
+    if (logicalSizeOut) {
+        *logicalSizeOut = QSizeF(cropped.width() / clampedScale, cropped.height() / clampedScale);
+    }
+    cropped.setDevicePixelRatio(clampedScale);
+    return cropped;
 }
 
 bool MathFormulaRenderer::renderToPngFile(const QString &latex,

@@ -3,6 +3,7 @@
 #include "NotebookSerializer.h"
 #include "engine/LatexEngine.h"
 #include "math/LatexParser.h"
+#include "math/MathFormulaRenderer.h"
 
 #include <KLocalizedString>
 #include <QClipboard>
@@ -12,6 +13,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
+#include <QPainter>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -609,8 +611,80 @@ void WorkspaceManager::copyToClipboard(const QString &text)
 {
     if (QClipboard *cb = QGuiApplication::clipboard()) {
         cb->setText(text);
-        showNotification(QStringLiteral("Copied to clipboard"), 0);
+        showNotification(i18n("Copied to clipboard"), 0);
     }
+}
+
+bool WorkspaceManager::copyCellOutput(int row)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) {
+        return false;
+    }
+    const NotebookCell *cell = doc->cellModel()->cellAt(row);
+    if (!cell || cell->type != CellType::Math) {
+        return false;
+    }
+    QClipboard *cb = QGuiApplication::clipboard();
+    if (!cb) {
+        showNotification(i18n("Clipboard is unavailable."), 3);
+        return false;
+    }
+
+    const QString mode = cell->outputViewMode;
+    if (mode == QStringLiteral("maxima")) {
+        if (cell->input.trimmed().isEmpty()) {
+            return false;
+        }
+        cb->setText(cell->input);
+        showNotification(i18n("Copied Maxima code to clipboard"), 0);
+        return true;
+    }
+    if (mode == QStringLiteral("latex")) {
+        if (cell->outputLatex.trimmed().isEmpty()) {
+            return false;
+        }
+        cb->setText(cell->outputLatex);
+        showNotification(i18n("Copied LaTeX to clipboard"), 0);
+        return true;
+    }
+    if (mode == QStringLiteral("linear")) {
+        if (cell->outputLinear.trimmed().isEmpty()) {
+            return false;
+        }
+        cb->setText(cell->outputLinear);
+        showNotification(i18n("Copied linear result to clipboard"), 0);
+        return true;
+    }
+    if (mode == QStringLiteral("unicode2d")) {
+        const QString text = !cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear;
+        if (text.trimmed().isEmpty()) {
+            return false;
+        }
+        cb->setText(text);
+        showNotification(i18n("Copied 2D text result to clipboard"), 0);
+        return true;
+    }
+
+    // Default: "math2d" -> copy tightly-cropped rendered 2D Math image (white background for readability)
+    if (!cell->outputLatex.trimmed().isEmpty()) {
+        QImage formula = MathFormulaRenderer::renderToImage(
+            cell->outputLatex, 18.0, QColor(QStringLiteral("#232629")), 3.0, nullptr, Qt::white);
+        if (!formula.isNull()) {
+            formula.setDevicePixelRatio(1.0);
+            cb->setImage(formula);
+            showNotification(i18n("Copied rendered 2D math image to clipboard"), 0);
+            return true;
+        }
+    }
+
+    const QString fallback = !cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear;
+    if (fallback.trimmed().isEmpty()) {
+        return false;
+    }
+    cb->setText(fallback);
+    showNotification(i18n("Copied result to clipboard"), 0);
+    return true;
 }
 
 bool WorkspaceManager::copyCellPlot(int row, const QString &format)

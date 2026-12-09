@@ -827,27 +827,20 @@ Kirigami.AbstractCard {
                 Item { Layout.fillWidth: true }
 
                 Controls.ToolButton {
-                    visible: outputSection.hasResult
+                    visible: outputSection.hasResult || (card.outputViewMode === "maxima" && card.cellInput.trim().length > 0)
                     icon.name: "edit-copy"
-                    text: i18n("LaTeX")
+                    text: i18n("Copy")
                     display: Controls.AbstractButton.TextBesideIcon
                     font: Kirigami.Theme.smallFont
                     Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Copy result as LaTeX")
-                    onClicked: Workspace.copyToClipboard(card.outputLatex)
-                }
-
-                Controls.ToolButton {
-                    visible: outputSection.hasResult || card.outputViewMode === "maxima"
-                    icon.name: "edit-copy"
-                    text: i18n("Maxima")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: card.outputViewMode === "maxima"
-                                           ? i18n("Copy Maxima code")
-                                           : i18n("Copy result as Maxima expression")
-                    onClicked: Workspace.copyToClipboard(card.outputViewMode === "maxima" ? card.cellInput : card.outputLinear)
+                    Controls.ToolTip.text: {
+                        if (card.outputViewMode === "maxima") return i18n("Copy Maxima code to clipboard")
+                        if (card.outputViewMode === "latex") return i18n("Copy LaTeX to clipboard")
+                        if (card.outputViewMode === "linear") return i18n("Copy linear result to clipboard")
+                        if (card.outputViewMode === "unicode2d") return i18n("Copy 2D text result to clipboard")
+                        return i18n("Copy rendered 2D math image to clipboard")
+                    }
+                    onClicked: Workspace.copyCellOutput(card.cellRow)
                 }
             }
 
