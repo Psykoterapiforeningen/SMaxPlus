@@ -4,8 +4,10 @@
 #include "app/WorkspaceManager.h"
 #include "engine/MaximaReference.h"
 #include "math/MathFormulaItem.h"
+#if !SMAX_BUILD_LIGHT
 #include "mcp/McpBridge.h"
 #include "mcp/McpServer.h"
+#endif
 
 #include <KAboutData>
 #include <KIconTheme>
@@ -29,6 +31,7 @@
 
 int main(int argc, char *argv[])
 {
+#if !SMAX_BUILD_LIGHT
     // Detect --mcp early so the stdio bridge runs on a lightweight QCoreApplication
     // without initializing Qt GUI or KDE Breeze.
     bool mcpMode = false;
@@ -49,6 +52,7 @@ int main(int argc, char *argv[])
         const int timeoutMs = mcpNoLaunch ? 0 : McpBridge::DefaultLaunchTimeoutMs;
         return McpBridge::run(mcpSocketOverride, QCoreApplication::applicationFilePath(), timeoutMs);
     }
+#endif
 
     KIconTheme::initTheme();
 
@@ -58,7 +62,7 @@ int main(int argc, char *argv[])
 
     KAboutData aboutData(
         QStringLiteral("smaxplus"),
-        i18nc("@title", "SMaxPlus"),
+        AppSettings::lightBuild() ? i18nc("@title", "SMaxPlus Light") : i18nc("@title", "SMaxPlus"),
         QStringLiteral("1.0.0"),
         i18n("Mathematical notebook powered by Maxima and Gnuplot"),
         KAboutLicense::GPL_V3,
@@ -76,9 +80,11 @@ int main(int argc, char *argv[])
 
     QCommandLineParser parser;
     aboutData.setupCommandLine(&parser);
+#if !SMAX_BUILD_LIGHT
     parser.addOption(QCommandLineOption(
         QStringLiteral("mcp"),
         i18n("Run as a Model Context Protocol (MCP) stdio bridge to a running SMaxPlus window")));
+#endif
     parser.addPositionalArgument(QStringLiteral("files"), i18n("Notebook files (.smax) to open"), QStringLiteral("[files...]"));
     parser.process(app);
     aboutData.processCommandLine(&parser);
@@ -92,7 +98,9 @@ int main(int argc, char *argv[])
     QTimer::singleShot(0, &maximaRef, &MaximaReference::refreshSymbolIndex);
 
     WorkspaceManager workspace(&settings);
+#if !SMAX_BUILD_LIGHT
     McpServer mcpServer(&workspace, &settings, &maximaRef);
+#endif
 
     const QStringList args = parser.positionalArguments();
     bool openedAny = false;
@@ -102,7 +110,11 @@ int main(int argc, char *argv[])
         }
     }
     if (!openedAny) {
-        workspace.createWelcomeNotebook();
+        if (AppSettings::lightBuild()) {
+            workspace.newNotebook();
+        } else {
+            workspace.createWelcomeNotebook();
+        }
     }
 
     qmlRegisterType<MathFormulaItem>("dk.insanitysmp.smaxplus", 1, 0, "MathFormulaItem");
@@ -156,7 +168,11 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
     engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
     engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &maximaRef);
+#if SMAX_BUILD_LIGHT
+    engine.rootContext()->setContextProperty(QStringLiteral("McpServer"), static_cast<QObject *>(nullptr));
+#else
     engine.rootContext()->setContextProperty(QStringLiteral("McpServer"), &mcpServer);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("AboutData"), QVariant::fromValue(aboutData));
 
     QObject::connect(

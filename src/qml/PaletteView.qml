@@ -20,6 +20,28 @@ Controls.ScrollView {
             Layout.margins: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.mediumSpacing
 
+            Kirigami.Heading {
+                visible: AppSettings.lightBuild
+                level: 5
+                text: i18n("Physics & Chemistry")
+                Layout.fillWidth: true
+            }
+            Repeater {
+                model: AppSettings.lightBuild ? [
+                    { label: i18n("Speed (m/s)"), insert: "block([distance_m: 100, time_s: 20], distance_m / time_s)" },
+                    { label: i18n("Force (N)"), insert: "block([mass_kg: 10, accel: 3], mass_kg * accel)" },
+                    { label: i18n("Kinetic energy (J)"), insert: "block([mass_kg: 2, speed: 5], mass_kg * speed^2 / 2)" },
+                    { label: i18n("Moles to grams"), insert: "block([moles: 2, molar_mass: 18.015], moles * molar_mass)" },
+                    { label: i18n("Grams to moles"), insert: "block([grams: 36.03, molar_mass: 18.015], grams / molar_mass)" }
+                ] : []
+                delegate: Controls.ItemDelegate {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.label
+                    onClicked: root.insertSnippet(modelData.insert)
+                }
+            }
+
             // Greek & Constants
             Kirigami.Heading {
                 level: 5

@@ -16,6 +16,13 @@ Kirigami.ScrollablePage {
         activeCellRow = -1
         activeEditorItem = null
         pendingFocusCellId = ""
+        if (AppSettings.lightBuild && document && document.cells.count === 1) {
+            const first = document.cells.getCellMap(0)
+            if (first.cellType === 0 && !first.cellInput && !first.cellCollapsed) {
+                activeCellRow = 0
+                pendingFocusCellId = first.cellId
+            }
+        }
     }
 
     signal requestSave()

@@ -217,7 +217,8 @@ private Q_SLOTS:
         QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
         QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
         QVERIFY(settings.isViewShown(QStringLiteral("palette")));
-        QVERIFY(settings.isViewShown(QStringLiteral("plot")));
+        QCOMPARE(settings.isViewShown(QStringLiteral("plot")), !AppSettings::lightBuild());
+        settings.setRightPanelVisible(true);
 
         // Reorder tabs within the same left panel
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);

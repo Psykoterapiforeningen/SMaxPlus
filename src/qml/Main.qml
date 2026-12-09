@@ -10,8 +10,8 @@ Kirigami.ApplicationWindow {
 
     title: {
         const doc = Workspace.currentDocument
-        if (!doc) return i18n("SMaxPlus")
-        return (doc.dirty ? "• " : "") + doc.title + " — " + i18n("SMaxPlus")
+        if (!doc) return Qt.application.displayName
+        return (doc.dirty ? "• " : "") + doc.title + " — " + Qt.application.displayName
     }
 
     width: Kirigami.Units.gridUnit * 80
@@ -629,11 +629,11 @@ Kirigami.ApplicationWindow {
 
                     Item {
                         id: mcpStatusIndicator
-                        visible: AppSettings.mcpEnabled
+                        visible: McpServer !== null && AppSettings.mcpEnabled
                         implicitWidth: Kirigami.Units.iconSizes.smallMedium
                         implicitHeight: newNotebookBtn.implicitHeight
                         Layout.alignment: Qt.AlignVCenter
-                        Accessible.name: i18n("MCP: %1", McpServer.statusText)
+                        Accessible.name: i18n("MCP: %1", McpServer?.statusText ?? "")
 
                         Rectangle {
                             anchors.centerIn: parent
@@ -641,8 +641,8 @@ Kirigami.ApplicationWindow {
                             height: Kirigami.Units.iconSizes.smallMedium
                             radius: width / 2
                             color: {
-                                if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
-                                if (McpServer.listening) return Kirigami.Theme.highlightColor
+                                if (McpServer?.clientConnected) return Kirigami.Theme.positiveTextColor
+                                if (McpServer?.listening) return Kirigami.Theme.highlightColor
                                 return Kirigami.Theme.negativeTextColor
                             }
 
@@ -665,7 +665,7 @@ Kirigami.ApplicationWindow {
                         }
 
                         Controls.ToolTip.visible: mcpStatusMouse.containsMouse
-                        Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer.statusText)
+                        Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer?.statusText ?? "")
                     }
 
                     Item {

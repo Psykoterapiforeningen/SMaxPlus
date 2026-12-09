@@ -18,6 +18,12 @@ SMaxPlus is a desktop-first mathematical notebook application built with **KDE K
 
 ---
 
+### Native Light build
+
+The top-level `SMAX_BUILD_LIGHT` option builds the same `smaxplus` executable, Kirigami window, notebook model, Maxima and Gnuplot backends, and serializer. Light excludes the MCP sources, direct Qt Network dependency, bridge CLI and corresponding tests. The default full build includes them.
+
+The compile-time edition flag is exposed to QML as `AppSettings.lightBuild`. Light starts with a new worksheet, includes physics and chemistry templates in the palette, and stores its dock preferences under `LightPanelLayout` so switching editions preserves each layout.
+
 ## 2. High-Level Architecture
 
 ```mermaid

@@ -31,10 +31,11 @@ endif()
 include(GNUInstallDirs)
 include(CTest)
 
+option(SMAX_BUILD_LIGHT "Compile the native worksheet-focused edition of SMaxPlus" OFF)
+
 find_package(Qt6 6.6 REQUIRED COMPONENTS
     Core
     Gui
-    Network
     Widgets
     Qml
     Quick
@@ -82,15 +83,23 @@ add_library(smaxplus_core STATIC
     src/math/LatexParser.cpp
     src/math/MathFormulaItem.h
     src/math/MathFormulaItem.cpp
-    src/mcp/McpTools.h
-    src/mcp/McpTools.cpp
-    src/mcp/McpProtocol.h
-    src/mcp/McpProtocol.cpp
-    src/mcp/McpServer.h
-    src/mcp/McpServer.cpp
-    src/mcp/McpBridge.h
-    src/mcp/McpBridge.cpp
 )
+
+target_compile_definitions(smaxplus_core PUBLIC SMAX_BUILD_LIGHT=$<BOOL:${SMAX_BUILD_LIGHT}>)
+if(NOT SMAX_BUILD_LIGHT)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    target_sources(smaxplus_core PRIVATE
+        src/mcp/McpTools.h
+        src/mcp/McpTools.cpp
+        src/mcp/McpProtocol.h
+        src/mcp/McpProtocol.cpp
+        src/mcp/McpServer.h
+        src/mcp/McpServer.cpp
+        src/mcp/McpBridge.h
+        src/mcp/McpBridge.cpp
+    )
+    target_link_libraries(smaxplus_core PUBLIC Qt6::Network)
+endif()
 
 target_include_directories(smaxplus_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -99,7 +108,6 @@ target_include_directories(smaxplus_core PUBLIC
 target_link_libraries(smaxplus_core PUBLIC
     Qt6::Core
     Qt6::Gui
-    Qt6::Network
     Qt6::Widgets
     Qt6::Qml
     Qt6::Quick

@@ -15,7 +15,19 @@ A KDE Kirigami mathematical notebook application written in C++20 and QML, adher
 - **Persistence & Export**: Save/load native JSON `.smax` notebooks and export to **PDF**, **LaTeX (`.tex`)**, **Markdown (`.md`)**, and **Maxima scripts (`.mac`)**.
 - **Embedded MCP Server**: Opt-in Model Context Protocol (MCP) server inside the running GUI (`smaxplus --mcp` stdio bridge) so AI assistants can inspect and edit open notebooks live, evaluate Maxima expressions, render Gnuplot plots as PNGs, look up Maxima reference docs, and export notebooks.
 
-## Dependencies
+## Native Light build
+
+Configure the same desktop application with `SMAX_BUILD_LIGHT=ON` to build a smaller worksheet-focused edition. From the project root, run
+
+```bash
+cmake -S . -B build-light -G Ninja -DCMAKE_BUILD_TYPE=Release -DSMAX_BUILD_LIGHT=ON
+cmake --build build-light
+./build-light/smaxplus
+```
+
+Light opens a blank math cell with the palette beside it. Choose a physics or chemistry example, edit its values and press **Shift+Enter** to evaluate with Maxima. The right panel starts closed and can be reopened from **View**. Both editions open and save the same `.smax` notebooks, including plot and Markdown cells. Light omits the MCP server and command-line bridge. The default build produces the full edition.
+
+## Desktop dependencies
 
 - CMake ≥ 3.24, Ninja (optional), C++20 compiler
 - Qt 6 (Core, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test)

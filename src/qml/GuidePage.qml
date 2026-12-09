@@ -77,10 +77,11 @@ Kirigami.ScrollablePage {
                     "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +
                     "- `Esc` — Dismiss completion or interrupt running Maxima evaluation\n" +
                     "- `Ctrl+N` / `Ctrl+O` / `Ctrl+S` — New / Open / Save `.smax` notebook\n" +
-                    "- `Ctrl+,` — Configure SMaxPlus (Maxima/Gnuplot paths, precision, Breeze/Fusion theme & Light/Dark mode, completion insertion mode, font, plot defaults, AI / MCP server)\n\n" +
-                    "### AI Assistant Integration (MCP)\n" +
+                    "- `Ctrl+,` — Configure engine paths, precision, appearance, completion and plot defaults.") +
+                    (AppSettings.lightBuild ? i18n("\n\n### SMaxPlus Light\nStart with a blank math cell. The Palette includes editable physics and chemistry examples. Use the View menu to open the right panel when you need the inspector.") : i18n(
+                    "\n\n### AI Assistant Integration (MCP)\n" +
                     "- Open **Settings → AI / MCP Server** (`Ctrl+,`) and enable **Enable local MCP server** to let compatible AI assistants read, edit, evaluate, plot, and export your open notebooks live.\n" +
-                    "- Use **Copy Client Config** in Settings to configure your AI client, and click the MCP status dot next to the Maxima status dot in the tab bar at any time to check connection status or open Settings.")
+                    "- Use **Copy Client Config** in Settings to configure your AI client, and click the MCP status dot next to the Maxima status dot in the tab bar at any time to check connection status or open Settings."))
             }
 
             Kirigami.Separator { Layout.fillWidth: true }

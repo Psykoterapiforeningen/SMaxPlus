@@ -155,18 +155,20 @@ void AppSettings::load()
         m_completionInsertMode = QStringLiteral("parens");
     }
 
-    const KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
-    m_mcpEnabled = mcp.readEntry(QStringLiteral("Enabled"), false);
-    m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
+    if (!lightBuild()) {
+        const KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
+        m_mcpEnabled = mcp.readEntry(QStringLiteral("Enabled"), false);
+        m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
+    }
 
-    const KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+    const KConfigGroup layout = cfg->group(lightBuild() ? QStringLiteral("LightPanelLayout") : QStringLiteral("PanelLayout"));
     m_leftPanelViews = layout.readEntry(QStringLiteral("LeftPanelViews"),
                                         QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
     m_rightPanelViews = layout.readEntry(QStringLiteral("RightPanelViews"),
                                          QStringList{QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")});
     m_hiddenViews = layout.readEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")});
     m_leftPanelVisible = layout.readEntry(QStringLiteral("LeftPanelVisible"), true);
-    m_rightPanelVisible = layout.readEntry(QStringLiteral("RightPanelVisible"), true);
+    m_rightPanelVisible = layout.readEntry(QStringLiteral("RightPanelVisible"), !lightBuild());
     m_leftPanelWidth = layout.readEntry(QStringLiteral("LeftPanelWidth"), 270);
     m_rightPanelWidth = layout.readEntry(QStringLiteral("RightPanelWidth"), 360);
     m_activeLeftView = layout.readEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("palette"));
@@ -204,11 +206,13 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
-    KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
-    mcp.writeEntry(QStringLiteral("Enabled"), m_mcpEnabled);
-    mcp.writeEntry(QStringLiteral("AllowSettingsChanges"), m_mcpAllowSettingsChanges);
+    if (!lightBuild()) {
+        KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
+        mcp.writeEntry(QStringLiteral("Enabled"), m_mcpEnabled);
+        mcp.writeEntry(QStringLiteral("AllowSettingsChanges"), m_mcpAllowSettingsChanges);
+    }
 
-    KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+    KConfigGroup layout = cfg->group(lightBuild() ? QStringLiteral("LightPanelLayout") : QStringLiteral("PanelLayout"));
     layout.writeEntry(QStringLiteral("LeftPanelViews"), m_leftPanelViews);
     layout.writeEntry(QStringLiteral("RightPanelViews"), m_rightPanelViews);
     layout.writeEntry(QStringLiteral("HiddenViews"), m_hiddenViews);
@@ -252,8 +256,10 @@ void AppSettings::resetToDefaults()
     setParameterHintsEnabled(true);
     setCompletionMinPrefixLength(2);
     setCompletionInsertMode(QStringLiteral("parens"));
-    setMcpEnabled(false);
-    setMcpAllowSettingsChanges(false);
+    if (!lightBuild()) {
+        setMcpEnabled(false);
+        setMcpAllowSettingsChanges(false);
+    }
     resetPanelLayout();
 }
 
@@ -697,7 +703,7 @@ void AppSettings::resetPanelLayout()
     m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};
     m_hiddenViews = {QStringLiteral("reference")};
     m_leftPanelVisible = true;
-    m_rightPanelVisible = true;
+    m_rightPanelVisible = !lightBuild();
     m_leftPanelWidth = 270;
     m_rightPanelWidth = 360;
     m_activeLeftView = QStringLiteral("palette");

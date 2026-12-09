@@ -9,6 +9,8 @@ class AppSettings : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(bool lightBuild READ lightBuild CONSTANT)
+
     Q_PROPERTY(QString maximaPath READ maximaPath WRITE setMaximaPath NOTIFY maximaPathChanged)
     Q_PROPERTY(QString gnuplotPath READ gnuplotPath WRITE setGnuplotPath NOTIFY gnuplotPathChanged)
     Q_PROPERTY(QString resolvedMaximaPath READ resolvedMaximaPath NOTIFY toolStatusChanged)
@@ -55,6 +57,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QString activeRightView READ activeRightView WRITE setActiveRightView NOTIFY panelLayoutChanged)
 
 public:
+    static constexpr bool lightBuild() { return SMAX_BUILD_LIGHT; }
+
     explicit AppSettings(QObject *parent = nullptr);
 
     QString maximaPath() const;
