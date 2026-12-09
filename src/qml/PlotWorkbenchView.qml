@@ -285,6 +285,27 @@ Controls.ScrollView {
                 }
             }
 
+            // Copy buttons
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "edit-copy"
+                    text: i18n("Copy SVG")
+                    enabled: AppSettings.gnuplotAvailable
+                    onClicked: Workspace.copyCellPlot(root.targetRow, "svg")
+                }
+                Controls.Button {
+                    Layout.fillWidth: true
+                    icon.name: "edit-copy"
+                    text: i18n("Copy PNG")
+                    enabled: AppSettings.gnuplotAvailable
+                    onClicked: Workspace.copyCellPlot(root.targetRow, "png")
+                }
+            }
+
             // Export buttons
             RowLayout {
                 Layout.fillWidth: true

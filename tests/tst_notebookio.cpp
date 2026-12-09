@@ -2,8 +2,13 @@
 #include "app/NotebookDocument.h"
 #include "app/NotebookExporter.h"
 #include "app/NotebookSerializer.h"
+#include "app/WorkspaceManager.h"
 
+#include <QClipboard>
 #include <QFile>
+#include <QGuiApplication>
+#include <QImage>
+#include <QMimeData>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -368,6 +373,37 @@ private Q_SLOTS:
         QVERIFY(QFileInfo::exists(lightSchemeFile));
         QVERIFY(QFileInfo::exists(darkSchemeFile));
         QVERIFY(lightSchemeFile != darkSchemeFile);
+    }
+
+    void testCopyCellPlot()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot not installed");
+        }
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+        QVERIFY(doc != nullptr);
+
+        NotebookCell plotCell;
+        plotCell.type = CellType::Plot;
+        plotCell.plot.expressions = QStringLiteral("sin(x)");
+        doc->cellModel()->insertCell(plotCell, 0);
+
+        QVERIFY(!ws.copyCellPlot(0, QStringLiteral("bmp")));
+
+        QVERIFY(ws.copyCellPlot(0, QStringLiteral("svg")));
+        const QClipboard *cb = QGuiApplication::clipboard();
+        QVERIFY(cb != nullptr);
+        const QMimeData *mime = cb->mimeData();
+        QVERIFY(mime != nullptr);
+        QVERIFY(mime->hasFormat(QStringLiteral("image/svg+xml")));
+        QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
+        QVERIFY(cb->text().contains(QStringLiteral("<svg")));
+
+        QVERIFY(ws.copyCellPlot(0, QStringLiteral("png")));
+        QVERIFY(!cb->image().isNull());
     }
 };
 

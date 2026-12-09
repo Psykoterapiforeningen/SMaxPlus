@@ -216,7 +216,7 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 textFormat: Text.MarkdownText
                 text: i18n(
-                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and exports high-resolution SVG/PNG). Use the **Plot Inspector** to configure per-plot size, title, X/Y/Z axis titles, ranges, grid, legend, samples, 3D angles, and separate **Editor** (default: System Theme) and **Export** (default: Classic Gnuplot) styles across **System Theme**, **Light**, **Dark**, and **Classic Gnuplot**. Toggle **Auto-update** in the Plot Inspector for live updates or explicit **Apply & Plot**.\n\n" +
+                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and copies or exports high-resolution SVG/PNG). Use the **Plot Inspector** to configure per-plot size, title, X/Y/Z axis titles, ranges, grid, legend, samples, 3D angles, and separate **Editor** (default: System Theme) and **Export** (default: Classic Gnuplot) styles across **System Theme**, **Light**, **Dark**, and **Classic Gnuplot**. Toggle **Auto-update** in the Plot Inspector for live updates or explicit **Apply & Plot**.\n\n" +
                     "### Supported Plot Cell Modes\n" +
                     "- **2D Function `y = f(x)`**: Enter one or more comma-separated expressions (e.g. `sin(x), cos(x)`). Both `^` and `**` work for exponents in structured mode.\n" +
                     "- **3D Surface `z = f(x, y)`**: Plots smooth `pm3d` surfaces with adjustable 3D rotation.\n" +

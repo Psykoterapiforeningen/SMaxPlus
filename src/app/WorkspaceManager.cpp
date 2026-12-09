@@ -3,8 +3,11 @@
 #include "NotebookSerializer.h"
 
 #include <QClipboard>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
+#include <QMimeData>
 #include <QTemporaryDir>
 #include <QUuid>
 
@@ -458,4 +461,55 @@ void WorkspaceManager::copyToClipboard(const QString &text)
         cb->setText(text);
         showNotification(QStringLiteral("Copied to clipboard"), 0);
     }
+}
+
+bool WorkspaceManager::copyCellPlot(int row, const QString &format)
+{
+    NotebookDocument *doc = currentDocument();
+    if (!doc) return false;
+    if (format != QStringLiteral("svg") && format != QStringLiteral("png")) {
+        showNotification(QStringLiteral("Unsupported plot format: %1").arg(format), 3);
+        return false;
+    }
+
+    QTemporaryDir tmpDir;
+    if (!tmpDir.isValid()) {
+        showNotification(QStringLiteral("Failed to create temporary directory for plot copy."), 3);
+        return false;
+    }
+    const QString path = tmpDir.filePath(QStringLiteral("plot.") + format);
+    if (!doc->exportPlotImage(row, path, format)) {
+        showNotification(doc->lastError(), 3);
+        return false;
+    }
+
+    QClipboard *cb = QGuiApplication::clipboard();
+    if (!cb) {
+        showNotification(QStringLiteral("Clipboard is unavailable."), 3);
+        return false;
+    }
+
+    if (format == QStringLiteral("svg")) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            showNotification(QStringLiteral("Failed to read rendered SVG."), 3);
+            return false;
+        }
+        const QByteArray svgBytes = file.readAll();
+        auto *mime = new QMimeData();
+        mime->setData(QStringLiteral("image/svg+xml"), svgBytes);
+        mime->setText(QString::fromUtf8(svgBytes));
+        cb->setMimeData(mime);
+        showNotification(QStringLiteral("Copied plot SVG to clipboard"), 0);
+        return true;
+    }
+
+    QImage image(path);
+    if (image.isNull()) {
+        showNotification(QStringLiteral("Failed to load rendered PNG image."), 3);
+        return false;
+    }
+    cb->setImage(image);
+    showNotification(QStringLiteral("Copied plot PNG to clipboard"), 0);
+    return true;
 }

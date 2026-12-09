@@ -68,6 +68,7 @@ public:
 
     Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE bool exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format);
+    Q_INVOKABLE bool copyCellPlot(int row, const QString &format);
 
     Q_INVOKABLE void updateBreezeTheme(const QColor &background,
                                        const QColor &foreground,
