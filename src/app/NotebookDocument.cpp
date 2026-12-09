@@ -286,6 +286,7 @@ void NotebookDocument::evaluateCell(int row)
         cell->errorMessage.clear();
         m_cells.notifyCellChanged(row, {CellModel::ErrorMessageRole});
         Q_EMIT helpLookupRequested(helpQuery.topic, helpQuery.exact);
+        Q_EMIT cellEvaluationFinished(cell->id, true);
         return;
     }
 
@@ -397,6 +398,19 @@ void NotebookDocument::applyMaximaMetadataToCell(NotebookCell *cell,
         cell->plot.viewRotX = meta.viewRotX;
         cell->plot.viewRotZ = meta.viewRotZ;
     }
+}
+
+void NotebookDocument::evaluateExpression(const QString &requestId, const QString &code)
+{
+    syncToolPaths();
+    const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
+    const int precision = m_settings ? m_settings->numericPrecision() : 16;
+    m_maxima.evaluate(requestId, code, preferFloat, precision);
+}
+
+bool NotebookDocument::isExpressionRequestId(const QString &id)
+{
+    return id.startsWith(QStringLiteral("mcp-"));
 }
 
 void NotebookDocument::renderPlotCell(int row)
@@ -714,16 +728,32 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
 void NotebookDocument::interruptMaxima()
 {
     m_maxima.interrupt();
+    abortPendingCells(QStringLiteral("Evaluation cancelled (Maxima was interrupted)."));
 }
 
 void NotebookDocument::restartMaxima()
 {
     syncToolPaths();
     m_maxima.restart();
+    abortPendingCells(QStringLiteral("Evaluation cancelled (Maxima was restarted)."));
     m_variables.clear();
     m_functions.clear();
     m_sessionSymbols.clear();
     Q_EMIT symbolsChanged();
+}
+
+void NotebookDocument::abortPendingCells(const QString &reason)
+{
+    // Requests still queued in MaximaSession are dropped on interrupt/restart without a
+    // result; release their cells so neither the UI nor waiting MCP calls hang.
+    for (int i = 0; i < m_cells.rowCount(); ++i) {
+        NotebookCell *c = m_cells.mutableCellAt(i);
+        if (!c || !c->busy) continue;
+        c->busy = false;
+        c->errorMessage = reason;
+        m_cells.notifyCellChanged(i, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+        Q_EMIT cellEvaluationFinished(c->id, false);
+    }
 }
 
 void NotebookDocument::clearOutputs()
@@ -776,6 +806,10 @@ void NotebookDocument::handleMaximaStarted(const QString &cellId)
 
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 {
+    if (isExpressionRequestId(result.cellId)) {
+        Q_EMIT expressionEvaluated(result);
+    }
+
     const int row = m_cells.indexOfId(result.cellId);
     if (row >= 0) {
         if (NotebookCell *cell = m_cells.mutableCellAt(row)) {
@@ -817,6 +851,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                     renderPlotCell(row);
                 }
             }
+            Q_EMIT cellEvaluationFinished(result.cellId, result.success);
         }
     }
 

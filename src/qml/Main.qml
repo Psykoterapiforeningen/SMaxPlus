@@ -614,6 +614,47 @@ Kirigami.ApplicationWindow {
                 }
 
                 Item {
+                    id: mcpStatusIndicator
+                    visible: AppSettings.mcpEnabled
+                    implicitWidth: newNotebookBtn.implicitWidth
+                    implicitHeight: newNotebookBtn.implicitHeight
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: i18n("MCP: %1", McpServer.statusText)
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Kirigami.Units.iconSizes.smallMedium
+                        height: Kirigami.Units.iconSizes.smallMedium
+                        radius: width / 2
+                        color: {
+                            if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
+                            if (McpServer.listening) return Kirigami.Theme.highlightColor
+                            return Kirigami.Theme.negativeTextColor
+                        }
+
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Math.round(parent.width * 0.65)
+                            height: width
+                            source: "network-connect-symbolic"
+                            isMask: true
+                            color: Kirigami.Theme.backgroundColor
+                        }
+                    }
+
+                    MouseArea {
+                        id: mcpStatusMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: settingsDialog.open()
+                    }
+
+                    Controls.ToolTip.visible: mcpStatusMouse.containsMouse
+                    Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer.statusText)
+                }
+
+                Item {
                     id: maximaStatusIndicator
                     visible: Workspace.currentDocument !== null
                     implicitWidth: newNotebookBtn.implicitWidth
@@ -623,8 +664,8 @@ Kirigami.ApplicationWindow {
 
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Kirigami.Units.iconSizes.small
-                        height: Kirigami.Units.iconSizes.small
+                        width: Kirigami.Units.iconSizes.smallMedium
+                        height: Kirigami.Units.iconSizes.smallMedium
                         radius: width / 2
                         color: {
                             if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
@@ -636,6 +677,15 @@ Kirigami.ApplicationWindow {
                             if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
                             if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
                             return Kirigami.Theme.disabledTextColor
+                        }
+
+                        Kirigami.Icon {
+                            anchors.centerIn: parent
+                            width: Math.round(parent.width * 0.65)
+                            height: width
+                            source: "black_sum-symbolic"
+                            isMask: true
+                            color: Kirigami.Theme.backgroundColor
                         }
                     }
 

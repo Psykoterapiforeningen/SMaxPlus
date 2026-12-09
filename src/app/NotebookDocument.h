@@ -78,6 +78,12 @@ public:
 
     Q_INVOKABLE void evaluateCell(int row);
     Q_INVOKABLE void evaluateAll();
+
+    // Evaluates ad-hoc Maxima code in this notebook's session without creating a cell.
+    // The result is delivered through expressionEvaluated(); requestId should be unique
+    // and must not collide with cell ids (use the "mcp-" prefix).
+    void evaluateExpression(const QString &requestId, const QString &code);
+    static bool isExpressionRequestId(const QString &id);
     Q_INVOKABLE void renderPlotCell(int row);
     Q_INVOKABLE void renderPlotCellById(const QString &cellId);
     Q_INVOKABLE void zoomPlotCell(int row, double factor);
@@ -110,6 +116,11 @@ Q_SIGNALS:
     void helpLookupRequested(const QString &query, bool exact);
     void undoStateChanged();
     void undoRedoPerformed();
+    // Emitted when a Math cell evaluation has completed (successfully or not), or was
+    // redirected to the Reference panel (help query).
+    void cellEvaluationFinished(const QString &cellId, bool success);
+    // Result of evaluateExpression().
+    void expressionEvaluated(const MaximaEvalResult &result);
 
 private:
     void handleMaximaStarted(const QString &cellId);
@@ -128,6 +139,7 @@ private:
     void setLastError(const QString &err);
     void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
+    void abortPendingCells(const QString &reason);
 
     AppSettings *m_settings = nullptr;
     QString m_id;

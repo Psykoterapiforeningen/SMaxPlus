@@ -221,7 +221,30 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ---
 
-## 6. Build System & Cross-Platform Details (`CMakeLists.txt`)
+## 6. Embedded MCP Server (`src/mcp/`)
+
+SMaxPlus exposes an opt-in Model Context Protocol (JSON-RPC 2.0, tools-only) server directly inside the GUI process so AI agents operate on the live `WorkspaceManager` and `NotebookDocument` instances:
+
+```mermaid
+flowchart LR
+    Client["MCP Client"] -- "stdio (NDJSON)" --> Bridge["smaxplus --mcp\n(QCoreApplication)"]
+    Bridge -- "QLocalSocket\n(per-user socket)" --> Server["McpServer\n(QLocalServer in GUI)"]
+    Server --> Protocol["McpProtocol\nJSON-RPC 2.0"]
+    Protocol --> Tools["McpTools\nTool Registry"]
+    Tools --> WS["WorkspaceManager"]
+    Tools --> Doc["NotebookDocument"]
+    Tools --> Settings["AppSettings"]
+    Tools --> Ref["MaximaReference"]
+```
+
+- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if not running, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
+- **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
+- **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`), Maxima evaluation (blocking asynchronously with `timeout_ms` plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+
+---
+
+## 7. Build System & Cross-Platform Details (`CMakeLists.txt`)
 
 - Uses standard Qt6/KF6 CMake `find_package(...)` calls per KF6 framework (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) without requiring Extra CMake Modules (ECM), so it builds cleanly across Arch Linux, Ubuntu 26.04, and Windows MSYS2 UCRT64.
 - Uses `qt_policy(SET QTP0004 NEW)` and `QT_RESOURCE_ALIAS` so QML files in `src/qml/` register cleanly under the `dk.insanitysmp.smaxplus` QML module root.
@@ -233,9 +256,9 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ---
 
-## 7. Automated Testing (`tests/`)
+## 8. Automated Testing (`tests/`)
 
-Six QtTest suites run via `ctest --test-dir build --output-on-failure`:
+Nine QtTest suites run via `ctest --test-dir build --output-on-failure`:
 
 | Suite | File | What It Verifies |
 | --- | --- | --- |
@@ -245,10 +268,13 @@ Six QtTest suites run via `ctest --test-dir build --output-on-failure`:
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 | `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, clear outputs, macros, and clean/dirty state sync |
+| `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
+| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, and live Gnuplot PNG image rendering |
+| `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
 
 ---
 
-## 8. CI/CD & Release Automation (`.github/workflows/`)
+## 9. CI/CD & Release Automation (`.github/workflows/`)
 
 Both workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub repository) and use `actions/checkout@v5`, `actions/cache@v6`, and `actions/upload-artifact@v7`:
 

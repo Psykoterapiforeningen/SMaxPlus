@@ -13,11 +13,12 @@ A KDE Kirigami mathematical notebook application written in C++20 and QML, adher
   - Separate **Editor** (default: **Breeze (System)**) and **Export** (default: **Classic Gnuplot**) plot styling across **Breeze (System)**, **Breeze Light**, **Breeze Dark**, and **Classic Gnuplot** for SVG, PNG, and PDF exports.
 - **Collapsible Cells, Undo/Redo & Dockable Panels**: All Math, Plot, and Markdown cells collapse to a single summary bar (with a separate plot-image collapse chevron on Plot cells and inline Maxima plots). Full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) covers text edits, adding/deleting/moving cells, plot configuration/view changes, Maxima plot extraction/detaching, and clearing outputs. Symmetric resizable Left/Right dock panels host movable, reorderable views (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**), backed by `KConfig` settings and `Kirigami.InlineMessage` tool status banners.
 - **Persistence & Export**: Save/load native JSON `.smax` notebooks and export to **PDF**, **LaTeX (`.tex`)**, **Markdown (`.md`)**, and **Maxima scripts (`.mac`)**.
+- **Embedded MCP Server**: Opt-in Model Context Protocol (MCP) server inside the running GUI (`smaxplus --mcp` stdio bridge) so AI assistants can inspect and edit open notebooks live, evaluate Maxima expressions, render Gnuplot plots as PNGs, look up Maxima reference docs, and export notebooks.
 
 ## Dependencies
 
 - CMake ≥ 3.24, Ninja (optional), C++20 compiler
-- Qt 6 (Core, Gui, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test)
+- Qt 6 (Core, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test)
 - KDE Frameworks 6 (CoreAddons, I18n, Config, IconThemes, Kirigami, QQC2DesktopStyle, SyntaxHighlighting, Breeze Icons)
 - Runtime tools: `maxima` and `gnuplot`
 
@@ -55,3 +56,24 @@ Installs to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and creates 
 ```bash
 cmake --install build --prefix /usr/local
 ```
+
+## MCP Server
+
+SMaxPlus includes an opt-in **Model Context Protocol (MCP)** server embedded in the running GUI application so AI clients can manage open notebooks live.
+
+1. Open **Settings → AI / MCP Server** (`Ctrl+,`) and enable **Enable local MCP server** (off by default).
+   - Optionally enable **Allow MCP clients to change preferences** if you want agents to adjust numeric precision, plot size, or editor options (Maxima/Gnuplot executable paths remain read-only).
+2. Configure your MCP client (e.g. Antigravity, Claude Desktop, VS Code, Cursor) to launch the stdio bridge:
+
+```json
+{
+  "mcpServers": {
+    "smaxplus": {
+      "command": "smaxplus",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+When invoked, `smaxplus --mcp` connects to the running SMaxPlus window over a per-user local socket (auto-launching the GUI if needed, while always respecting the Settings toggle). An MCP status indicator sits next to the Maxima status indicator in the tab bar (click it to open Settings).

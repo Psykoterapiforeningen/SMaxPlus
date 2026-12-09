@@ -179,7 +179,49 @@ void WorkspaceManager::createWelcomeNotebook()
     setInspectorCellId(plotCell.id);
 }
 
-void WorkspaceManager::newNotebook()
+QVector<NotebookDocument *> WorkspaceManager::documents() const
+{
+    return m_documents;
+}
+
+NotebookDocument *WorkspaceManager::documentById(const QString &id) const
+{
+    for (NotebookDocument *doc : m_documents) {
+        if (doc->id() == id) {
+            return doc;
+        }
+    }
+    return nullptr;
+}
+
+int WorkspaceManager::indexOfDocument(const NotebookDocument *doc) const
+{
+    for (int i = 0; i < m_documents.size(); ++i) {
+        if (m_documents.at(i) == doc) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+QStringList WorkspaceManager::notebookExportFormats()
+{
+    return {QStringLiteral("pdf"), QStringLiteral("tex"), QStringLiteral("md"), QStringLiteral("mac")};
+}
+
+QString WorkspaceManager::pathWithExtension(const QString &path, const QString &format)
+{
+    if (path.isEmpty() || format.isEmpty()) {
+        return path;
+    }
+    const QString ext = QStringLiteral(".") + format;
+    if (path.endsWith(ext, Qt::CaseInsensitive)) {
+        return path;
+    }
+    return path + ext;
+}
+
+NotebookDocument *WorkspaceManager::createNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
     doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
@@ -192,6 +234,12 @@ void WorkspaceManager::newNotebook()
     m_documents.append(doc);
     Q_EMIT documentsChanged();
     setCurrentIndex(m_documents.size() - 1);
+    return doc;
+}
+
+void WorkspaceManager::newNotebook()
+{
+    createNotebook();
 }
 
 void WorkspaceManager::closeNotebook(int index)
@@ -218,6 +266,11 @@ void WorkspaceManager::closeNotebook(int index)
     Q_EMIT inspectorCellChanged();
 }
 
+void WorkspaceManager::closeDocument(NotebookDocument *doc)
+{
+    closeNotebook(indexOfDocument(doc));
+}
+
 QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
 {
     if (url.isLocalFile()) {
@@ -226,17 +279,18 @@ QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
     return url.toString();
 }
 
-bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
+NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QString *errorOut)
 {
-    const QString path = localPathFromUrl(fileUrl);
     if (path.isEmpty()) {
-        return false;
+        if (errorOut) *errorOut = QStringLiteral("No file path given.");
+        return nullptr;
     }
     SerializedNotebook loaded;
     QString err;
     if (!NotebookSerializer::loadFromFile(path, &loaded, &err)) {
         showNotification(err, 3);
-        return false;
+        if (errorOut) *errorOut = err;
+        return nullptr;
     }
 
     auto *doc = new NotebookDocument(m_settings, this);
@@ -252,6 +306,35 @@ bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
     Q_EMIT documentsChanged();
     setCurrentIndex(m_documents.size() - 1);
     showNotification(QStringLiteral("Opened %1").arg(QFileInfo(path).fileName()), 1);
+    return doc;
+}
+
+bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
+{
+    return openNotebookFile(localPathFromUrl(fileUrl)) != nullptr;
+}
+
+bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, QString *errorOut)
+{
+    if (!doc) {
+        if (errorOut) *errorOut = QStringLiteral("No notebook to save.");
+        return false;
+    }
+    if (!path.isEmpty()) {
+        doc->setFilePath(path);
+    }
+    if (doc->filePath().isEmpty()) {
+        if (errorOut) *errorOut = QStringLiteral("The notebook has no file path yet; use Save As.");
+        return false;
+    }
+    QString err;
+    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err)) {
+        showNotification(err, 3);
+        if (errorOut) *errorOut = err;
+        return false;
+    }
+    doc->setDirty(false);
+    showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
     return true;
 }
 
@@ -261,14 +344,7 @@ bool WorkspaceManager::saveCurrentNotebook()
     if (!doc || doc->filePath().isEmpty()) {
         return false;
     }
-    QString err;
-    if (!NotebookSerializer::saveToFile(doc->filePath(), doc->title(), doc->cellModel()->cells(), &err)) {
-        showNotification(err, 3);
-        return false;
-    }
-    doc->setDirty(false);
-    showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
-    return true;
+    return saveNotebook(doc);
 }
 
 bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
@@ -277,41 +353,34 @@ bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
     if (!doc) {
         return false;
     }
-    QString path = localPathFromUrl(fileUrl);
+    const QString path = pathWithExtension(localPathFromUrl(fileUrl), QStringLiteral("smax"));
     if (path.isEmpty()) {
         return false;
     }
-    if (!path.endsWith(QStringLiteral(".smax"), Qt::CaseInsensitive)) {
-        path.append(QStringLiteral(".smax"));
-    }
-    doc->setFilePath(path);
-    return saveCurrentNotebook();
+    return saveNotebook(doc, path);
 }
 
-bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString &format)
+bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
 {
-    NotebookDocument *doc = currentDocument();
     if (!doc) {
+        if (errorOut) *errorOut = QStringLiteral("No notebook to export.");
         return false;
     }
-    QString path = localPathFromUrl(fileUrl);
-    if (path.isEmpty()) {
+    if (rawPath.isEmpty()) {
+        if (errorOut) *errorOut = QStringLiteral("No file path given.");
         return false;
     }
+    const QString path = pathWithExtension(rawPath, format);
 
     QString err;
     bool ok = false;
     if (format == QStringLiteral("md")) {
-        if (!path.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive)) path += QStringLiteral(".md");
         ok = NotebookExporter::exportMarkdown(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("tex")) {
-        if (!path.endsWith(QStringLiteral(".tex"), Qt::CaseInsensitive)) path += QStringLiteral(".tex");
         ok = NotebookExporter::exportLatex(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("mac")) {
-        if (!path.endsWith(QStringLiteral(".mac"), Qt::CaseInsensitive)) path += QStringLiteral(".mac");
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), doc->cellModel()->cells(), &err);
     } else if (format == QStringLiteral("pdf")) {
-        if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) path += QStringLiteral(".pdf");
         QVector<NotebookCell> exportCells = doc->cellModel()->cells();
         QTemporaryDir pdfPlotDir;
         if (pdfPlotDir.isValid()) {
@@ -331,14 +400,23 @@ bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString 
             }
         }
         ok = NotebookExporter::exportPdf(path, doc->title(), exportCells, &err);
+    } else {
+        err = QStringLiteral("Unsupported export format: %1").arg(format);
     }
 
     if (!ok) {
-        showNotification(err.isEmpty() ? QStringLiteral("Export failed.") : err, 3);
+        const QString msg = err.isEmpty() ? QStringLiteral("Export failed.") : err;
+        showNotification(msg, 3);
+        if (errorOut) *errorOut = msg;
         return false;
     }
     showNotification(QStringLiteral("Exported %1").arg(QFileInfo(path).fileName()), 1);
     return true;
+}
+
+bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString &format)
+{
+    return exportNotebook(currentDocument(), localPathFromUrl(fileUrl), format);
 }
 
 bool WorkspaceManager::exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format)

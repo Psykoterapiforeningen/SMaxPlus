@@ -4,6 +4,8 @@
 #include "app/WorkspaceManager.h"
 #include "engine/MaximaReference.h"
 #include "math/MathFormulaItem.h"
+#include "mcp/McpBridge.h"
+#include "mcp/McpServer.h"
 
 #include <KAboutData>
 #include <KIconTheme>
@@ -11,7 +13,9 @@
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QCoreApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -22,6 +26,27 @@
 
 int main(int argc, char *argv[])
 {
+    // Detect --mcp early so the stdio bridge runs on a lightweight QCoreApplication
+    // without initializing Qt GUI or KDE Breeze.
+    bool mcpMode = false;
+    QString mcpSocketOverride;
+    bool mcpNoLaunch = false;
+    for (int i = 1; i < argc; ++i) {
+        const QString arg = QString::fromLocal8Bit(argv[i]);
+        if (arg == QStringLiteral("--mcp")) {
+            mcpMode = true;
+        } else if (arg == QStringLiteral("--mcp-socket") && i + 1 < argc) {
+            mcpSocketOverride = QString::fromLocal8Bit(argv[++i]);
+        } else if (arg == QStringLiteral("--mcp-no-launch")) {
+            mcpNoLaunch = true;
+        }
+    }
+    if (mcpMode) {
+        QCoreApplication app(argc, argv);
+        const int timeoutMs = mcpNoLaunch ? 0 : McpBridge::DefaultLaunchTimeoutMs;
+        return McpBridge::run(mcpSocketOverride, QCoreApplication::applicationFilePath(), timeoutMs);
+    }
+
     KIconTheme::initTheme();
 
     QApplication app(argc, argv);
@@ -55,6 +80,9 @@ int main(int argc, char *argv[])
 
     QCommandLineParser parser;
     aboutData.setupCommandLine(&parser);
+    parser.addOption(QCommandLineOption(
+        QStringLiteral("mcp"),
+        i18n("Run as a Model Context Protocol (MCP) stdio bridge to a running SMaxPlus window")));
     parser.addPositionalArgument(QStringLiteral("files"), i18n("Notebook files (.smax) to open"), QStringLiteral("[files...]"));
     parser.process(app);
     aboutData.processCommandLine(&parser);
@@ -68,6 +96,7 @@ int main(int argc, char *argv[])
     QTimer::singleShot(0, &maximaRef, &MaximaReference::refreshSymbolIndex);
 
     WorkspaceManager workspace(&settings);
+    McpServer mcpServer(&workspace, &settings, &maximaRef);
 
     const QStringList args = parser.positionalArguments();
     bool openedAny = false;
@@ -89,6 +118,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
     engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
     engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &maximaRef);
+    engine.rootContext()->setContextProperty(QStringLiteral("McpServer"), &mcpServer);
     engine.rootContext()->setContextProperty(QStringLiteral("AboutData"), QVariant::fromValue(aboutData));
 
     QObject::connect(

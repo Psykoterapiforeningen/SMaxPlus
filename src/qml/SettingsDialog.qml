@@ -193,5 +193,68 @@ Kirigami.Dialog {
             value: AppSettings.completionMinPrefixLength
             onValueModified: AppSettings.completionMinPrefixLength = value
         }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("AI / MCP Server")
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("MCP server:")
+            text: i18n("Enable local MCP server (allows AI clients to manage open notebooks)")
+            checked: AppSettings.mcpEnabled
+            onToggled: AppSettings.mcpEnabled = checked
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Settings access:")
+            text: i18n("Allow MCP clients to change preferences (tool paths remain read-only)")
+            enabled: AppSettings.mcpEnabled
+            checked: AppSettings.mcpAllowSettingsChanges
+            onToggled: AppSettings.mcpAllowSettingsChanges = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Status:")
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Icon {
+                source: McpServer.clientConnected
+                        ? "network-connect"
+                        : (McpServer.listening ? "data-success"
+                           : (AppSettings.mcpEnabled ? "data-warning" : "data-information"))
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: McpServer.statusText
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            Kirigami.FormData.label: i18n("Client configuration:")
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.TextArea {
+                Layout.fillWidth: true
+                readOnly: true
+                selectByMouse: true
+                font.family: "monospace"
+                font.pointSize: Math.max(8, AppSettings.editorFontSize - 2)
+                text: McpServer.clientConfigSnippet
+                wrapMode: TextEdit.WrapAnywhere
+            }
+
+            Controls.Button {
+                text: i18n("Copy Client Config")
+                icon.name: "edit-copy"
+                onClicked: Workspace.copyToClipboard(McpServer.clientConfigSnippet)
+            }
+        }
     }
 }
