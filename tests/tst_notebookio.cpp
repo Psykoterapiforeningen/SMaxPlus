@@ -5,6 +5,8 @@
 #include "app/WorkspaceManager.h"
 #include "math/MathFormulaRenderer.h"
 
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -537,9 +539,9 @@ private Q_SLOTS:
         settings.resetPanelLayout();
 
         QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("symbols")}));
         QVERIFY(settings.isViewShown(QStringLiteral("palette")));
-        QVERIFY(settings.isViewShown(QStringLiteral("plot")));
+        QVERIFY(settings.isViewShown(QStringLiteral("inspector")));
 
         // Reorder tabs within the same left panel
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
@@ -550,23 +552,23 @@ private Q_SLOTS:
         QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
 
         // Reorder tabs within the right panel while "reference" is hidden
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 1);
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("symbols"), QStringLiteral("plot")}));
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("right"), 0);
-        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("symbols")}));
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("right"), 1);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("symbols"), QStringLiteral("inspector")}));
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("right"), 0);
+        QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("symbols")}));
 
-        // Move "plot" tab from right panel to left panel at visible index 1 (between palette and outline)
-        settings.moveViewToPanel(QStringLiteral("plot"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("left"));
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("plot"), QStringLiteral("outline")}));
-        QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("plot")));
-        QCOMPARE(settings.activeLeftView(), QStringLiteral("plot"));
+        // Move "inspector" tab from right panel to left panel at visible index 1 (between palette and outline)
+        settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("left"), 1);
+        QCOMPARE(settings.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+        QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("inspector")));
+        QCOMPARE(settings.activeLeftView(), QStringLiteral("inspector"));
 
         // Reorder a 3-tab panel: move first to last and last to middle
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 2);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("outline"), QStringLiteral("palette")}));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("palette")}));
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("plot"), QStringLiteral("palette"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("palette"), QStringLiteral("outline")}));
 
         // Toggle "symbols" off -> right panel becomes empty and auto-hides
         settings.toggleView(QStringLiteral("symbols"));
@@ -579,7 +581,26 @@ private Q_SLOTS:
         QVERIFY(settings.rightPanelVisible());
 
         settings.resetPanelLayout();
-        QCOMPARE(settings.panelForView(QStringLiteral("plot")), QStringLiteral("right"));
+        QCOMPARE(settings.panelForView(QStringLiteral("inspector")), QStringLiteral("right"));
+
+        // Legacy "plot" dock view ID migrates cleanly to "inspector" on load
+        {
+            auto cfg = KSharedConfig::openConfig();
+            KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+            layout.writeEntry(QStringLiteral("LeftPanelViews"),
+                              QStringList{QStringLiteral("palette"), QStringLiteral("plot"), QStringLiteral("outline")});
+            layout.writeEntry(QStringLiteral("RightPanelViews"),
+                              QStringList{QStringLiteral("symbols"), QStringLiteral("reference")});
+            layout.writeEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("plot"));
+            cfg->sync();
+
+            AppSettings migrated;
+            QCOMPARE(migrated.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
+            QCOMPARE(migrated.visibleLeftPanelViews(),
+                     QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+            QCOMPARE(migrated.activeLeftView(), QStringLiteral("inspector"));
+            migrated.resetPanelLayout();
+        }
 
         // Reference panel is hidden by default until explicitly opened
         QCOMPARE(settings.panelForView(QStringLiteral("reference")), QStringLiteral("right"));
@@ -788,6 +809,155 @@ private Q_SLOTS:
         doc->cellModel()->updateOutputViewMode(0, QStringLiteral("maxima"));
         QVERIFY(ws.copyCellOutput(0));
         QCOMPARE(cb->text(), cell.input);
+    }
+
+    void testImageCellSerializationAndExports()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // Create a real PNG and SVG file on disk
+        const QString pngPath = dir.filePath(QStringLiteral("sample.png"));
+        QImage pngImg(64, 48, QImage::Format_ARGB32);
+        pngImg.fill(QColor(QStringLiteral("#3daee9")));
+        QVERIFY(pngImg.save(pngPath, "PNG"));
+
+        const QString svgPath = dir.filePath(QStringLiteral("diagram.svg"));
+        const QByteArray svgBytes =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\" viewBox=\"0 0 120 80\">"
+            "<rect width=\"120\" height=\"80\" fill=\"#3daee9\"/></svg>";
+        {
+            QFile sf(svgPath);
+            QVERIFY(sf.open(QIODevice::WriteOnly));
+            QCOMPARE(sf.write(svgBytes), svgBytes.size());
+        }
+
+        // Build a notebook with an embedded PNG cell and a linked SVG cell
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+        doc->setTitle(QStringLiteral("Image Report"));
+        const QString nbPath = dir.filePath(QStringLiteral("report.smax"));
+        doc->setFilePath(nbPath);
+
+        const QString img1Id = doc->addImageCell();
+        const int row1 = doc->cellModel()->indexOfId(img1Id);
+        QVERIFY(doc->setImageFromFile(row1, pngPath, true));
+        doc->setImageCaption(row1, QStringLiteral("Blue Sample"));
+        doc->setImageWidthPercent(row1, 60);
+        doc->setImageAlignment(row1, QStringLiteral("left"));
+
+        const QString img2Id = doc->addImageCell();
+        const int row2 = doc->cellModel()->indexOfId(img2Id);
+        QVERIFY(doc->setImageFromFile(row2, svgPath, false));
+        doc->setImageCaption(row2, QStringLiteral("Vector Diagram"));
+        doc->setImageWidthPercent(row2, 75);
+        doc->setImageAlignment(row2, QStringLiteral("right"));
+
+        const NotebookCell *c1 = doc->cellModel()->cellAt(row1);
+        const NotebookCell *c2 = doc->cellModel()->cellAt(row2);
+        QVERIFY(c1 && c2);
+        QVERIFY(c1->image.embedded);
+        QCOMPARE(c1->image.mimeType, QStringLiteral("image/png"));
+        QVERIFY(!c1->image.data.isEmpty());
+        QVERIFY(QFileInfo::exists(c1->imagePreviewPath));
+        QCOMPARE(c1->imageNaturalWidth, 64);
+        QCOMPARE(c1->imageNaturalHeight, 48);
+
+        QVERIFY(!c2->image.embedded);
+        QCOMPARE(c2->image.mimeType, QStringLiteral("image/svg+xml"));
+        QCOMPARE(c2->image.filePath, QStringLiteral("diagram.svg")); // relative to report.smax
+        QCOMPARE(c2->imageNaturalWidth, 120);
+        QCOMPARE(c2->imageNaturalHeight, 80);
+
+        // Save and reload .smax round-trip
+        QString err;
+        QVERIFY2(ws.saveNotebook(doc, nbPath, &err), qPrintable(err));
+
+        NotebookDocument *reloaded = ws.openNotebookFile(nbPath, &err);
+        QVERIFY2(reloaded != nullptr, qPrintable(err));
+        const int r1 = reloaded->cellModel()->indexOfId(img1Id);
+        const int r2 = reloaded->cellModel()->indexOfId(img2Id);
+        QVERIFY(r1 >= 0 && r2 >= 0);
+        const NotebookCell *rc1 = reloaded->cellModel()->cellAt(r1);
+        const NotebookCell *rc2 = reloaded->cellModel()->cellAt(r2);
+        QCOMPARE(rc1->type, CellType::Image);
+        QVERIFY(rc1->image.embedded);
+        QCOMPARE(rc1->image.data, c1->image.data);
+        QCOMPARE(rc1->image.caption, QStringLiteral("Blue Sample"));
+        QCOMPARE(rc1->image.widthPercent, 60);
+        QCOMPARE(rc1->image.alignment, QStringLiteral("left"));
+        QVERIFY(QFileInfo::exists(rc1->imagePreviewPath));
+
+        QCOMPARE(rc2->type, CellType::Image);
+        QVERIFY(!rc2->image.embedded);
+        QCOMPARE(rc2->image.filePath, QStringLiteral("diagram.svg"));
+        QCOMPARE(rc2->image.caption, QStringLiteral("Vector Diagram"));
+        QCOMPARE(rc2->image.widthPercent, 75);
+        QCOMPARE(rc2->image.alignment, QStringLiteral("right"));
+        QVERIFY(rc2->imageError.isEmpty());
+        QVERIFY(QFileInfo::exists(rc2->imagePreviewPath));
+
+        // Linked -> Embedded -> Linked conversion
+        QVERIFY(reloaded->convertImageToEmbedded(r2));
+        QVERIFY(reloaded->cellModel()->cellAt(r2)->image.embedded);
+        QCOMPARE(reloaded->cellModel()->cellAt(r2)->image.data, svgBytes);
+        const QString exportedSvg = dir.filePath(QStringLiteral("linked_copy.svg"));
+        QVERIFY(reloaded->convertImageToLinked(r2, exportedSvg));
+        QVERIFY(!reloaded->cellModel()->cellAt(r2)->image.embedded);
+        QCOMPARE(reloaded->cellModel()->cellAt(r2)->image.filePath, QStringLiteral("linked_copy.svg"));
+        QVERIFY(QFileInfo::exists(exportedSvg));
+
+        // Rebase relative linked path on Save As to a subdirectory
+        QDir(dir.path()).mkpath(QStringLiteral("sub"));
+        const QString subNbPath = dir.filePath(QStringLiteral("sub/moved.smax"));
+        reloaded->setFilePath(subNbPath);
+        QCOMPARE(reloaded->cellModel()->cellAt(r2)->image.filePath, QStringLiteral("../linked_copy.svg"));
+
+        // Missing linked file sets imageError cleanly
+        QVERIFY(QFile::remove(exportedSvg));
+        reloaded->refreshImageCell(r2);
+        QVERIFY(!reloaded->cellModel()->cellAt(r2)->imageError.isEmpty());
+        QVERIFY(reloaded->cellModel()->cellAt(r2)->imagePreviewPath.isEmpty());
+
+        // Exports: Markdown, LaTeX, Maxima, PDF (using original doc with both valid images)
+        const QString mdPath = dir.filePath(QStringLiteral("out.md"));
+        QVERIFY2(NotebookExporter::exportMarkdown(mdPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
+        {
+            QFile f(mdPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString mdText = QString::fromUtf8(f.readAll());
+            QVERIFY(mdText.contains(QStringLiteral("![Blue Sample](out_assets/image_2.png)")));
+            QVERIFY(mdText.contains(QStringLiteral("![Vector Diagram](out_assets/image_3.svg)")));
+            QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("out_assets/image_2.png"))));
+            QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("out_assets/image_3.svg"))));
+        }
+
+        const QString texPath = dir.filePath(QStringLiteral("out.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(texPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
+        {
+            QFile f(texPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString texText = QString::fromUtf8(f.readAll());
+            QVERIFY(texText.contains(QStringLiteral("\\begin{figure}[htbp]")));
+            QVERIFY(texText.contains(QStringLiteral("\\raggedright")));
+            QVERIFY(texText.contains(QStringLiteral("\\includegraphics[width=0.60\\linewidth]{out_assets/image_2.png}")));
+            QVERIFY(texText.contains(QStringLiteral("\\caption{Blue Sample}")));
+            // SVG must be converted to PNG for pdflatex compatibility
+            QVERIFY(texText.contains(QStringLiteral("\\raggedleft")));
+            QVERIFY(texText.contains(QStringLiteral("\\includegraphics[width=0.75\\linewidth]{out_assets/image_3.png}")));
+            QVERIFY(texText.contains(QStringLiteral("\\caption{Vector Diagram}")));
+            QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("out_assets/image_3.png"))));
+        }
+
+        const QString macText = NotebookExporter::toMaximaScript(doc->title(), doc->cellModel()->cells());
+        QVERIFY(macText.contains(QStringLiteral("/* Image: Blue Sample */")));
+        QVERIFY(macText.contains(QStringLiteral("/* Image: Vector Diagram */")));
+
+        const QString pdfPath = dir.filePath(QStringLiteral("out.pdf"));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
+        QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 };
 

@@ -965,7 +965,7 @@ Kirigami.AbstractCard {
                         display: Controls.AbstractButton.TextBesideIcon
                         font: Kirigami.Theme.smallFont
                         onClicked: {
-                            Workspace.openPlotInInspector(card.linkedPlotCellId)
+                            Workspace.openCellInInspector(card.linkedPlotCellId)
                             card.jumpToCell(card.linkedPlotCellId)
                         }
                     }
@@ -1004,17 +1004,17 @@ Kirigami.AbstractCard {
                     onClicked: {
                         const newId = card.document.extractMaximaPlotToCell(card.cellRow)
                         if (newId.length > 0) {
-                            Workspace.openPlotInInspector(newId)
+                            Workspace.openCellInInspector(newId)
                             card.jumpToCell(newId)
                         }
                     }
                 }
                 Controls.ToolButton {
                     icon.name: "view-right-new"
-                    text: i18n("Open in Workbench")
+                    text: i18n("Open in Inspector")
                     display: Controls.AbstractButton.TextBesideIcon
                     font: Kirigami.Theme.smallFont
-                    onClicked: Workspace.openPlotInInspector(card.cellId)
+                    onClicked: Workspace.openCellInInspector(card.cellId)
                 }
                 Controls.ToolButton {
                     icon.name: "document-export"

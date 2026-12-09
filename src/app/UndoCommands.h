@@ -12,6 +12,7 @@ class NotebookDocument;
 enum UndoCommandId {
     EditInputCommandId = 1001,
     EditPlotStateCommandId = 1002,
+    EditImageStateCommandId = 1003,
 };
 
 class InsertCellCommand : public QUndoCommand
@@ -191,4 +192,31 @@ public:
 private:
     NotebookDocument *m_doc = nullptr;
     QVector<CellOutputSnapshot> m_snapshots;
+};
+
+class EditImageStateCommand : public QUndoCommand
+{
+public:
+    EditImageStateCommand(NotebookDocument *doc,
+                          QString cellId,
+                          QString mergeKey,
+                          ImageSpec beforeImage,
+                          ImageSpec afterImage,
+                          const QString &text,
+                          QUndoCommand *parent = nullptr);
+
+    int id() const override { return EditImageStateCommandId; }
+    bool mergeWith(const QUndoCommand *other) override;
+    void undo() override;
+    void redo() override;
+
+private:
+    void applyState(const ImageSpec &spec);
+
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_mergeKey;
+    ImageSpec m_beforeImage;
+    ImageSpec m_afterImage;
+    qint64 m_timestampMs = 0;
 };

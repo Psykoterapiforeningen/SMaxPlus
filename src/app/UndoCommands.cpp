@@ -61,6 +61,8 @@ void InsertCellCommand::redo()
 
     if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
         m_doc->renderPlotCell(insertAt);
+    } else if (m_cell.type == CellType::Image) {
+        m_doc->refreshImageCell(insertAt);
     }
 }
 
@@ -122,6 +124,9 @@ void RemoveCellCommand::undo()
     }
     if (!m_detachedPlots.isEmpty()) {
         model->notifyCellChanged(insertAt, {CellModel::LinkedPlotCellIdRole});
+    }
+    if (m_removedCell.type == CellType::Image) {
+        m_doc->refreshImageCell(insertAt);
     }
 }
 
@@ -464,4 +469,65 @@ void ClearOutputsCommand::redo()
         c->plotError.clear();
         model->notifyCellChanged(row);
     }
+}
+
+// ---------------------------------------------------------------------------
+// EditImageStateCommand
+// ---------------------------------------------------------------------------
+
+EditImageStateCommand::EditImageStateCommand(NotebookDocument *doc,
+                                             QString cellId,
+                                             QString mergeKey,
+                                             ImageSpec beforeImage,
+                                             ImageSpec afterImage,
+                                             const QString &text,
+                                             QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_mergeKey(std::move(mergeKey))
+    , m_beforeImage(std::move(beforeImage))
+    , m_afterImage(std::move(afterImage))
+    , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
+{
+}
+
+bool EditImageStateCommand::mergeWith(const QUndoCommand *other)
+{
+    if (other->id() != id() || m_mergeKey.isEmpty()) {
+        return false;
+    }
+    const auto *next = static_cast<const EditImageStateCommand *>(other);
+    if (next->m_cellId != m_cellId || next->m_mergeKey != m_mergeKey) {
+        return false;
+    }
+    if ((next->m_timestampMs - m_timestampMs) > kMergeWindowMs) {
+        return false;
+    }
+    m_afterImage = next->m_afterImage;
+    m_timestampMs = next->m_timestampMs;
+    if (m_afterImage == m_beforeImage) {
+        setObsolete(true);
+    }
+    return true;
+}
+
+void EditImageStateCommand::applyState(const ImageSpec &spec)
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_cellId);
+    if (row < 0) return;
+    model->restoreImageState(row, spec);
+    m_doc->refreshImageCell(row);
+}
+
+void EditImageStateCommand::undo()
+{
+    applyState(m_beforeImage);
+}
+
+void EditImageStateCommand::redo()
+{
+    applyState(m_afterImage);
 }

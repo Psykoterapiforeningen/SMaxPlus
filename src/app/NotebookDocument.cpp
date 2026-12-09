@@ -3,7 +3,17 @@
 #include "engine/MaximaReference.h"
 
 #include <KLocalizedString>
+#include <QBuffer>
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QImageReader>
+#include <QMimeData>
+#include <QPainter>
+#include <QSvgRenderer>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
@@ -130,9 +140,23 @@ QString NotebookDocument::filePath() const { return m_filePath; }
 void NotebookDocument::setFilePath(const QString &path)
 {
     if (m_filePath == path) return;
+    const QString oldPath = m_filePath;
     m_filePath = path;
     if (!path.isEmpty()) {
         setTitle(QFileInfo(path).completeBaseName());
+    }
+    // Rebase relative linked image paths when saving to a new location
+    for (int i = 0; i < m_cells.rowCount(); ++i) {
+        NotebookCell *c = m_cells.mutableCellAt(i);
+        if (!c || c->type != CellType::Image || c->image.embedded || c->image.filePath.isEmpty()) {
+            continue;
+        }
+        const QString absPath = resolveImagePath(c->image.filePath, oldPath);
+        const QString newStored = makeStoredImagePath(absPath, m_filePath);
+        if (newStored != c->image.filePath) {
+            c->image.filePath = newStored;
+            m_cells.notifyCellChanged(i, {CellModel::ImageFilePathRole, CellModel::SummaryRole});
+        }
     }
     Q_EMIT filePathChanged();
 }
@@ -298,6 +322,15 @@ QString NotebookDocument::addLatexCell(int insertRow)
     return newId;
 }
 
+QString NotebookDocument::addImageCell(int insertRow)
+{
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Image);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Image Cell")));
+    return newId;
+}
+
 void NotebookDocument::removeCellDirect(int row)
 {
     QString linkedMathId;
@@ -328,6 +361,8 @@ void NotebookDocument::removeCell(int row)
         label = i18n("Delete Note");
     } else if (c->type == CellType::Latex) {
         label = i18n("Delete LaTeX Cell");
+    } else if (c->type == CellType::Image) {
+        label = i18n("Delete Image Cell");
     }
     m_undoStack.push(new RemoveCellCommand(this, row, label));
 }
@@ -1116,4 +1151,598 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
         CellModel::EditingRole,
     });
     Q_EMIT latexUpdated(requestId, ok);
+}
+
+// ---------------------------------------------------------------------------
+// Image cell helpers & operations
+// ---------------------------------------------------------------------------
+
+QString NotebookDocument::detectImageMimeType(const QString &filePath, const QByteArray &data)
+{
+    if (data.size() >= 8 && data.startsWith(QByteArrayView("\x89PNG\r\n\x1a\n", 8))) {
+        return QStringLiteral("image/png");
+    }
+    if (data.size() >= 3
+        && static_cast<unsigned char>(data[0]) == 0xFF
+        && static_cast<unsigned char>(data[1]) == 0xD8
+        && static_cast<unsigned char>(data[2]) == 0xFF) {
+        return QStringLiteral("image/jpeg");
+    }
+    if (data.size() >= 6 && (data.startsWith("GIF87a") || data.startsWith("GIF89a"))) {
+        return QStringLiteral("image/gif");
+    }
+    if (data.size() >= 12 && data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") {
+        return QStringLiteral("image/webp");
+    }
+    if (data.size() >= 2 && data.startsWith("BM")) {
+        return QStringLiteral("image/bmp");
+    }
+    if (!data.isEmpty()) {
+        const QByteArray head = data.left(1024).trimmed();
+        if (head.startsWith("<svg")
+            || (head.startsWith("<?xml") && head.contains("<svg"))
+            || head.contains("<svg ")
+            || head.contains("<svg\n")
+            || head.contains("<svg>")) {
+            return QStringLiteral("image/svg+xml");
+        }
+    }
+
+    const QString ext = QFileInfo(filePath).suffix().toLower();
+    if (ext == QStringLiteral("png")) return QStringLiteral("image/png");
+    if (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg")) return QStringLiteral("image/jpeg");
+    if (ext == QStringLiteral("svg")) return QStringLiteral("image/svg+xml");
+    if (ext == QStringLiteral("webp")) return QStringLiteral("image/webp");
+    if (ext == QStringLiteral("gif")) return QStringLiteral("image/gif");
+    if (ext == QStringLiteral("bmp")) return QStringLiteral("image/bmp");
+    return {};
+}
+
+bool NotebookDocument::isSupportedImageMimeType(const QString &mimeType)
+{
+    return mimeType == QStringLiteral("image/png")
+        || mimeType == QStringLiteral("image/jpeg")
+        || mimeType == QStringLiteral("image/svg+xml")
+        || mimeType == QStringLiteral("image/webp")
+        || mimeType == QStringLiteral("image/gif")
+        || mimeType == QStringLiteral("image/bmp");
+}
+
+QString NotebookDocument::extensionForMimeType(const QString &mimeType)
+{
+    if (mimeType == QStringLiteral("image/jpeg")) return QStringLiteral("jpg");
+    if (mimeType == QStringLiteral("image/svg+xml")) return QStringLiteral("svg");
+    if (mimeType == QStringLiteral("image/webp")) return QStringLiteral("webp");
+    if (mimeType == QStringLiteral("image/gif")) return QStringLiteral("gif");
+    if (mimeType == QStringLiteral("image/bmp")) return QStringLiteral("bmp");
+    return QStringLiteral("png");
+}
+
+QString NotebookDocument::resolveImagePath(const QString &storedPath, const QString &notebookFilePath)
+{
+    const QString trimmed = storedPath.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const QFileInfo fi(trimmed);
+    if (fi.isAbsolute()) {
+        return QDir::cleanPath(fi.filePath());
+    }
+    if (!notebookFilePath.isEmpty()) {
+        const QDir baseDir = QFileInfo(notebookFilePath).absoluteDir();
+        return QDir::cleanPath(baseDir.filePath(trimmed));
+    }
+    return QDir::cleanPath(fi.absoluteFilePath());
+}
+
+QString NotebookDocument::makeStoredImagePath(const QString &absolutePath, const QString &notebookFilePath)
+{
+    const QString trimmed = absolutePath.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const QString cleanAbs = QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
+    if (notebookFilePath.isEmpty()) {
+        return cleanAbs;
+    }
+    const QDir baseDir = QFileInfo(notebookFilePath).absoluteDir();
+    const QString rel = baseDir.relativeFilePath(cleanAbs);
+    return QDir::cleanPath(rel);
+}
+
+bool NotebookDocument::setImageFromFile(int row, const QString &filePath, bool embed)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return false;
+    }
+    const QString cleanPath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+    QFile f(cleanPath);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        setLastError(i18n("Could not open image file: %1", filePath));
+        return false;
+    }
+    const QByteArray bytes = f.readAll();
+    f.close();
+    if (bytes.isEmpty()) {
+        setLastError(i18n("Image file is empty: %1", filePath));
+        return false;
+    }
+
+    const QString mime = detectImageMimeType(cleanPath, bytes);
+    if (!isSupportedImageMimeType(mime)) {
+        setLastError(i18n("Unsupported image format. Supported formats: PNG, JPEG, SVG, WebP, GIF, BMP."));
+        return false;
+    }
+
+    // Validate image decodability
+    if (mime == QStringLiteral("image/svg+xml")) {
+        QSvgRenderer svg(bytes);
+        if (!svg.isValid()) {
+            setLastError(i18n("Invalid SVG image file: %1", filePath));
+            return false;
+        }
+    } else {
+        QBuffer buf;
+        buf.setData(bytes);
+        buf.open(QIODevice::ReadOnly);
+        QImageReader reader(&buf);
+        if (!reader.canRead()) {
+            setLastError(i18n("Could not decode image file: %1", filePath));
+            return false;
+        }
+    }
+
+    ImageSpec after = cell->image;
+    after.embedded = embed;
+    after.mimeType = mime;
+    after.filePath = makeStoredImagePath(cleanPath, m_filePath);
+    after.data = embed ? bytes : QByteArray();
+
+    if (after == cell->image) {
+        refreshImageCell(row);
+        return true;
+    }
+
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->image,
+        std::move(after),
+        i18n("Set Image")));
+    return true;
+}
+
+bool NotebookDocument::setImageFromUrl(int row, const QUrl &fileUrl, bool embed)
+{
+    const QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
+    if (localPath.trimmed().isEmpty()) {
+        return false;
+    }
+    return setImageFromFile(row, localPath, embed);
+}
+
+bool NotebookDocument::pasteImageFromClipboard(int row)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return false;
+    }
+    QClipboard *cb = QGuiApplication::clipboard();
+    if (!cb || !cb->mimeData()) {
+        setLastError(i18n("Clipboard does not contain an image."));
+        return false;
+    }
+    const QMimeData *mimeData = cb->mimeData();
+
+    // If clipboard has a local image file URL, load it preserving original bytes/format
+    if (mimeData->hasUrls()) {
+        for (const QUrl &url : mimeData->urls()) {
+            if (url.isLocalFile()) {
+                const QString path = url.toLocalFile();
+                if (isSupportedImageMimeType(detectImageMimeType(path))) {
+                    return setImageFromFile(row, path, true);
+                }
+            }
+        }
+    }
+
+    if (mimeData->hasImage()) {
+        const QImage img = cb->image();
+        if (!img.isNull()) {
+            QByteArray pngBytes;
+            QBuffer buf(&pngBytes);
+            buf.open(QIODevice::WriteOnly);
+            if (!img.save(&buf, "PNG")) {
+                setLastError(i18n("Failed to encode pasted image."));
+                return false;
+            }
+            ImageSpec after = cell->image;
+            after.embedded = true;
+            after.mimeType = QStringLiteral("image/png");
+            after.data = pngBytes;
+            after.filePath.clear();
+            m_undoStack.push(new EditImageStateCommand(
+                this,
+                cell->id,
+                QString(),
+                cell->image,
+                std::move(after),
+                i18n("Paste Image")));
+            return true;
+        }
+    }
+
+    setLastError(i18n("Clipboard does not contain an image."));
+    return false;
+}
+
+void NotebookDocument::setImageCaption(int row, const QString &caption)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image || cell->image.caption == caption) {
+        return;
+    }
+    ImageSpec after = cell->image;
+    after.caption = caption;
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("imageCaption"),
+        cell->image,
+        std::move(after),
+        i18n("Edit Image Caption")));
+}
+
+void NotebookDocument::setImageWidthPercent(int row, int widthPercent)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return;
+    }
+    const int clamped = (widthPercent <= 0) ? 0 : std::clamp(widthPercent, 10, 100);
+    if (cell->image.widthPercent == clamped) {
+        return;
+    }
+    ImageSpec after = cell->image;
+    after.widthPercent = clamped;
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("imageWidthPercent"),
+        cell->image,
+        std::move(after),
+        i18n("Resize Image")));
+}
+
+void NotebookDocument::setImageAlignment(int row, const QString &alignment)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return;
+    }
+    const QString norm = (alignment == QStringLiteral("left") || alignment == QStringLiteral("right"))
+                             ? alignment
+                             : QStringLiteral("center");
+    if (cell->image.alignment == norm) {
+        return;
+    }
+    ImageSpec after = cell->image;
+    after.alignment = norm;
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QStringLiteral("imageAlignment"),
+        cell->image,
+        std::move(after),
+        i18n("Align Image")));
+}
+
+bool NotebookDocument::convertImageToEmbedded(int row)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return false;
+    }
+    if (cell->image.embedded) {
+        return true;
+    }
+    const QString absPath = resolveImagePath(cell->image.filePath, m_filePath);
+    QFile f(absPath);
+    if (absPath.isEmpty() || !f.exists() || !f.open(QIODevice::ReadOnly)) {
+        setLastError(i18n("Could not read linked image file to embed: %1", cell->image.filePath));
+        return false;
+    }
+    const QByteArray bytes = f.readAll();
+    f.close();
+    if (bytes.isEmpty()) {
+        setLastError(i18n("Linked image file is empty: %1", cell->image.filePath));
+        return false;
+    }
+    const QString mime = !cell->image.mimeType.isEmpty()
+                             ? cell->image.mimeType
+                             : detectImageMimeType(absPath, bytes);
+    ImageSpec after = cell->image;
+    after.embedded = true;
+    after.data = bytes;
+    after.mimeType = mime;
+
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->image,
+        std::move(after),
+        i18n("Embed Image")));
+    return true;
+}
+
+bool NotebookDocument::convertImageToLinked(int row, const QString &filePath)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return false;
+    }
+    if (!cell->image.embedded) {
+        return true;
+    }
+    if (cell->image.data.isEmpty()) {
+        return false;
+    }
+
+    QString targetAbs;
+    if (!filePath.trimmed().isEmpty()) {
+        targetAbs = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+        QFile out(targetAbs);
+        if (!out.open(QIODevice::WriteOnly)) {
+            setLastError(i18n("Could not write image file: %1", targetAbs));
+            return false;
+        }
+        if (out.write(cell->image.data) != cell->image.data.size()) {
+            setLastError(i18n("Failed to write image file: %1", targetAbs));
+            return false;
+        }
+        out.close();
+    } else if (!cell->image.filePath.trimmed().isEmpty()) {
+        const QString existingAbs = resolveImagePath(cell->image.filePath, m_filePath);
+        if (QFileInfo::exists(existingAbs)) {
+            targetAbs = existingAbs;
+        } else {
+            setLastError(i18n("Original image file no longer exists. Choose a save location to link."));
+            return false;
+        }
+    } else {
+        setLastError(i18n("Choose a file location to save and link this image."));
+        return false;
+    }
+
+    ImageSpec after = cell->image;
+    after.embedded = false;
+    after.filePath = makeStoredImagePath(targetAbs, m_filePath);
+    after.data.clear();
+
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->image,
+        std::move(after),
+        i18n("Link Image to File")));
+    return true;
+}
+
+bool NotebookDocument::convertImageToLinkedUrl(int row, const QUrl &fileUrl)
+{
+    const QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
+    return convertImageToLinked(row, localPath);
+}
+
+bool NotebookDocument::exportImageCell(int row, const QString &filePath)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image || filePath.trimmed().isEmpty()) {
+        return false;
+    }
+    QByteArray bytes;
+    if (cell->image.embedded) {
+        bytes = cell->image.data;
+    } else {
+        const QString absPath = resolveImagePath(cell->image.filePath, m_filePath);
+        QFile src(absPath);
+        if (src.open(QIODevice::ReadOnly)) {
+            bytes = src.readAll();
+        }
+    }
+    if (bytes.isEmpty()) {
+        setLastError(i18n("No image data available to export."));
+        return false;
+    }
+    QFile dst(filePath);
+    if (!dst.open(QIODevice::WriteOnly)) {
+        setLastError(i18n("Could not write image file: %1", filePath));
+        return false;
+    }
+    if (dst.write(bytes) != bytes.size()) {
+        setLastError(i18n("Failed to write image file: %1", filePath));
+        return false;
+    }
+    return true;
+}
+
+bool NotebookDocument::copyImageCellToClipboard(int row)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return false;
+    }
+    QClipboard *cb = QGuiApplication::clipboard();
+    if (!cb) {
+        return false;
+    }
+    QByteArray bytes;
+    QString mime = cell->image.mimeType;
+    if (cell->image.embedded) {
+        bytes = cell->image.data;
+    } else {
+        const QString absPath = resolveImagePath(cell->image.filePath, m_filePath);
+        QFile src(absPath);
+        if (src.open(QIODevice::ReadOnly)) {
+            bytes = src.readAll();
+            if (mime.isEmpty()) {
+                mime = detectImageMimeType(absPath, bytes);
+            }
+        }
+    }
+    if (bytes.isEmpty()) {
+        return false;
+    }
+    if (mime == QStringLiteral("image/svg+xml")) {
+        QSvgRenderer svg(bytes);
+        if (!svg.isValid()) {
+            return false;
+        }
+        QSize sz = svg.defaultSize();
+        if (!sz.isValid() || sz.isEmpty()) {
+            sz = QSize(800, 600);
+        }
+        QImage img(sz * 2, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        svg.render(&p);
+        p.end();
+        auto *md = new QMimeData();
+        md->setImageData(img);
+        md->setData(QStringLiteral("image/svg+xml"), bytes);
+        cb->setMimeData(md);
+        return true;
+    }
+    QImage img;
+    if (!img.loadFromData(bytes)) {
+        return false;
+    }
+    cb->setImage(img);
+    return true;
+}
+
+void NotebookDocument::refreshImageCell(int row)
+{
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Image) {
+        return;
+    }
+    cell->imageError.clear();
+    cell->imagePreviewPath.clear();
+    cell->imageNaturalWidth = 0;
+    cell->imageNaturalHeight = 0;
+
+    if (cell->image.embedded) {
+        if (!cell->image.data.isEmpty()) {
+            if (cell->image.mimeType.isEmpty()) {
+                cell->image.mimeType = detectImageMimeType(cell->image.filePath, cell->image.data);
+            }
+            if (cell->image.mimeType == QStringLiteral("image/svg+xml")) {
+                QSvgRenderer svg(cell->image.data);
+                if (svg.isValid()) {
+                    const QSize sz = svg.defaultSize();
+                    cell->imageNaturalWidth = sz.width();
+                    cell->imageNaturalHeight = sz.height();
+                } else {
+                    cell->imageError = i18n("Embedded SVG image is invalid.");
+                }
+            } else {
+                QBuffer buf;
+                buf.setData(cell->image.data);
+                buf.open(QIODevice::ReadOnly);
+                QImageReader reader(&buf);
+                const QSize sz = reader.size();
+                if (sz.isValid()) {
+                    cell->imageNaturalWidth = sz.width();
+                    cell->imageNaturalHeight = sz.height();
+                }
+            }
+
+            if (cell->imageError.isEmpty() && m_plotTempDir.isValid()) {
+                cell->imageRevision++;
+                const QString ext = extensionForMimeType(cell->image.mimeType);
+                const QString tempPath = m_plotTempDir.filePath(
+                    QStringLiteral("img_%1_%2.%3").arg(cell->id).arg(cell->imageRevision).arg(ext));
+                QFile out(tempPath);
+                if (out.open(QIODevice::WriteOnly) && out.write(cell->image.data) == cell->image.data.size()) {
+                    cell->imagePreviewPath = tempPath;
+                } else {
+                    cell->imageError = i18n("Could not create temporary preview for embedded image.");
+                }
+            }
+        }
+    } else {
+        if (!cell->image.filePath.trimmed().isEmpty()) {
+            const QString absPath = resolveImagePath(cell->image.filePath, m_filePath);
+            const QFileInfo fi(absPath);
+            if (!fi.exists() || !fi.isFile()) {
+                cell->imageError = i18n("Linked image file not found: %1", cell->image.filePath);
+            } else {
+                QFile f(absPath);
+                QByteArray head;
+                if (f.open(QIODevice::ReadOnly)) {
+                    head = f.read(1024);
+                    f.close();
+                }
+                const QString mime = !cell->image.mimeType.isEmpty()
+                                         ? cell->image.mimeType
+                                         : detectImageMimeType(absPath, head);
+                if (!isSupportedImageMimeType(mime)) {
+                    cell->imageError = i18n("Unsupported linked image format: %1", cell->image.filePath);
+                } else {
+                    cell->image.mimeType = mime;
+                    if (mime == QStringLiteral("image/svg+xml")) {
+                        QSvgRenderer svg(absPath);
+                        if (svg.isValid()) {
+                            const QSize sz = svg.defaultSize();
+                            cell->imageNaturalWidth = sz.width();
+                            cell->imageNaturalHeight = sz.height();
+                            cell->imageRevision++;
+                            cell->imagePreviewPath = absPath;
+                        } else {
+                            cell->imageError = i18n("Invalid SVG image file: %1", cell->image.filePath);
+                        }
+                    } else {
+                        QImageReader reader(absPath);
+                        if (reader.canRead()) {
+                            const QSize sz = reader.size();
+                            cell->imageNaturalWidth = sz.width();
+                            cell->imageNaturalHeight = sz.height();
+                            cell->imageRevision++;
+                            cell->imagePreviewPath = absPath;
+                        } else {
+                            cell->imageError = i18n("Could not read image file: %1", cell->image.filePath);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    m_cells.notifyCellChanged(row, {
+        CellModel::ImageMimeTypeRole,
+        CellModel::ImageFilePathRole,
+        CellModel::ImagePreviewPathRole,
+        CellModel::ImageErrorRole,
+        CellModel::ImageRevisionRole,
+        CellModel::ImageNaturalWidthRole,
+        CellModel::ImageNaturalHeightRole,
+        CellModel::ImageByteSizeRole,
+        CellModel::ImageHasContentRole,
+        CellModel::SummaryRole,
+    });
+}
+
+void NotebookDocument::refreshAllImageCells()
+{
+    for (int i = 0; i < m_cells.rowCount(); ++i) {
+        const NotebookCell *cell = m_cells.cellAt(i);
+        if (cell && cell->type == CellType::Image) {
+            refreshImageCell(i);
+        }
+    }
 }

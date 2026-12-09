@@ -62,18 +62,19 @@ Kirigami.ScrollablePage {
                     "SMaxPlus is a mathematical notebook combining persistent **Maxima** computer algebra sessions with 2D mathematical typesetting and integrated **Gnuplot** plotting.\n\n" +
                     "### Notebook Cells\n" +
                     "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima**, or copy results with one click. PDF and TeX exports follow each cell's selected format so exported files read like a clean report (select **Maxima** on a cell when you want its plain Maxima code included).\n" +
-                    "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Plot Inspector configuration, and SVG/PNG export.\n" +
+                    "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Inspector configuration, and SVG/PNG export.\n" +
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
                     "- **LaTeX Cells**: Write bare display math or full LaTeX prose and environments (`align`, tables, custom macros). Uses `pdflatex` + `dvisvgm` when installed (configurable in Settings) and falls back automatically to the built-in math renderer. Customize per-notebook packages and macros via **Notebook → Notebook Settings…** or the **Preamble** button.\n" +
+                    "- **Image Cells**: Add images (PNG, JPEG, SVG, WebP, GIF, or BMP) by choosing a file, dragging and dropping onto the cell, or pasting from the clipboard (`Ctrl+V`). Images are embedded in your `.smax` file by default or can be linked to external files, with captions, width scaling, alignment, and storage options in the **Inspector**, and full export to PDF, LaTeX, and Markdown.\n" +
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Reorder tool views (**Palette**, **Outline**, **Plot**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
-                    "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell\n" +
+                    "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` / `Ctrl+Shift+I` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell / Image cell\n" +
                     "- `Ctrl+Shift+,` — Notebook Settings (title, PDF/TeX export options, and custom LaTeX preamble)\n" +
                     "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +
                     "- `F1` (or evaluate `? topic` / `?? topic`) — Look up symbol in the dockable Maxima Reference panel\n" +
@@ -218,7 +219,7 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 textFormat: Text.MarkdownText
                 text: i18n(
-                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and copies or exports high-resolution SVG/PNG). Use the **Plot Inspector** to configure per-plot size, title, X/Y/Z axis titles, ranges, grid, legend, samples, 3D angles, and separate **Editor** (default: System Theme) and **Export** (default: Classic Gnuplot) styles across **System Theme**, **Light**, **Dark**, and **Classic Gnuplot**. Toggle **Auto-update** in the Plot Inspector for live updates or explicit **Apply & Plot**.\n\n" +
+                    "SMaxPlus renders plots with **Gnuplot** as crisp vector SVGs (and copies or exports high-resolution SVG/PNG). Use the **Inspector** to configure per-plot size, title, X/Y/Z axis titles, ranges, grid, legend, samples, 3D angles, and separate **Editor** (default: System Theme) and **Export** (default: Classic Gnuplot) styles across **System Theme**, **Light**, **Dark**, and **Classic Gnuplot**. Toggle **Auto-update** in the Inspector for live updates or explicit **Apply & Plot**.\n\n" +
                     "### Supported Plot Cell Modes\n" +
                     "- **2D Function `y = f(x)`**: Enter one or more comma-separated expressions (e.g. `sin(x), cos(x)`). Both `^` and `**` work for exponents in structured mode.\n" +
                     "- **3D Surface `z = f(x, y)`**: Plots smooth `pm3d` surfaces with adjustable 3D rotation.\n" +

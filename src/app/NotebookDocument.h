@@ -12,6 +12,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QUndoStack>
+#include <QUrl>
 #include <QVariantList>
 
 class NotebookDocument : public QObject
@@ -94,6 +95,7 @@ public:
     Q_INVOKABLE QString addPlotCell(int insertRow = -1);
     Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
     Q_INVOKABLE QString addLatexCell(int insertRow = -1);
+    Q_INVOKABLE QString addImageCell(int insertRow = -1);
     Q_INVOKABLE void removeCell(int row);
     Q_INVOKABLE void moveCellUp(int row);
     Q_INVOKABLE void moveCellDown(int row);
@@ -118,6 +120,27 @@ public:
     Q_INVOKABLE QString extractMaximaPlotToCell(int mathRow);
     Q_INVOKABLE void unbindPlotCell(int row);
     Q_INVOKABLE bool exportPlotImage(int row, const QString &filePath, const QString &format);
+
+    // Image cell operations
+    static QString detectImageMimeType(const QString &filePath, const QByteArray &data = QByteArray());
+    static bool isSupportedImageMimeType(const QString &mimeType);
+    static QString extensionForMimeType(const QString &mimeType);
+    static QString resolveImagePath(const QString &storedPath, const QString &notebookFilePath);
+    static QString makeStoredImagePath(const QString &absolutePath, const QString &notebookFilePath);
+
+    Q_INVOKABLE bool setImageFromFile(int row, const QString &filePath, bool embed = true);
+    Q_INVOKABLE bool setImageFromUrl(int row, const QUrl &fileUrl, bool embed = true);
+    Q_INVOKABLE bool pasteImageFromClipboard(int row);
+    Q_INVOKABLE void setImageCaption(int row, const QString &caption);
+    Q_INVOKABLE void setImageWidthPercent(int row, int widthPercent);
+    Q_INVOKABLE void setImageAlignment(int row, const QString &alignment);
+    Q_INVOKABLE bool convertImageToEmbedded(int row);
+    Q_INVOKABLE bool convertImageToLinked(int row, const QString &filePath = QString());
+    Q_INVOKABLE bool convertImageToLinkedUrl(int row, const QUrl &fileUrl);
+    Q_INVOKABLE bool exportImageCell(int row, const QString &filePath);
+    Q_INVOKABLE bool copyImageCellToClipboard(int row);
+    Q_INVOKABLE void refreshImageCell(int row);
+    Q_INVOKABLE void refreshAllImageCells();
 
     Q_INVOKABLE void interruptMaxima();
     Q_INVOKABLE void restartMaxima();

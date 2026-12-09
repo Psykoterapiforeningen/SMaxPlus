@@ -208,13 +208,13 @@ Kirigami.AbstractCard {
 
             Controls.ToolButton {
                 icon.name: "view-right-new"
-                text: i18n("Workbench")
+                text: i18n("Inspector")
                 display: Controls.AbstractButton.TextBesideIcon
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Open in right-hand Plot Workbench")
+                Controls.ToolTip.text: i18n("Open in Inspector")
                 onClicked: {
                     card.activated()
-                    Workspace.openPlotInInspector(card.cellId)
+                    Workspace.openCellInInspector(card.cellId)
                 }
             }
 

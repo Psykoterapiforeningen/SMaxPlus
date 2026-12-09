@@ -267,12 +267,12 @@ private:
     bool m_mcpAllowSettingsChanges = false;
 
     QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
-    QStringList m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};
+    QStringList m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     QStringList m_hiddenViews = {QStringLiteral("reference")};
     bool m_leftPanelVisible = true;
     bool m_rightPanelVisible = true;
     int m_leftPanelWidth = 270;
     int m_rightPanelWidth = 360;
     QString m_activeLeftView = QStringLiteral("palette");
-    QString m_activeRightView = QStringLiteral("plot");
+    QString m_activeRightView = QStringLiteral("inspector");
 };

@@ -48,6 +48,9 @@ Kirigami.ScrollablePage {
             newId = document.addMarkdownCell(insertRow)
         } else if (cellType === "latex") {
             newId = document.addLatexCell(insertRow)
+        } else if (cellType === "image") {
+            newId = document.addImageCell(insertRow)
+            Workspace.setInspectorCellId(newId)
         }
         if (newId.length === 0) return ""
 
@@ -80,6 +83,10 @@ Kirigami.ScrollablePage {
 
     function insertLatexCell(appendToEnd) {
         return insertCellOfType("latex", Boolean(appendToEnd))
+    }
+
+    function insertImageCell(appendToEnd) {
+        return insertCellOfType("image", Boolean(appendToEnd))
     }
 
     function insertIntoActiveCell(snippet) {
@@ -187,6 +194,13 @@ Kirigami.ScrollablePage {
             onTriggered: page.insertLatexCell(false)
         },
         Kirigami.Action {
+            text: i18n("+ Image")
+            icon.name: "insert-image"
+            enabled: page.document !== null
+            tooltip: i18n("Insert Image cell (Ctrl+Shift+I)")
+            onTriggered: page.insertImageCell(false)
+        },
+        Kirigami.Action {
             text: i18n("Export")
             icon.name: "document-export"
             enabled: page.document !== null
@@ -292,7 +306,7 @@ Kirigami.ScrollablePage {
             visible: cellListView.count === 0
             icon.name: "accessories-calculator"
             text: i18n("Empty Notebook")
-            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, or a LaTeX cell.")
+            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, a LaTeX cell, or an Image cell.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
                 icon.name: "list-add"
@@ -357,6 +371,19 @@ Kirigami.ScrollablePage {
             required property bool latexBusy
             required property int latexRevision
             required property bool latexFallback
+            required property bool imageEmbedded
+            required property string imageMimeType
+            required property string imageFilePath
+            required property string imageCaption
+            required property int imageWidthPercent
+            required property string imageAlignment
+            required property string imagePreviewPath
+            required property string imageError
+            required property int imageRevision
+            required property int imageNaturalWidth
+            required property int imageNaturalHeight
+            required property real imageByteSize
+            required property bool imageHasContent
             required property bool cellCollapsed
             required property string cellSummary
 
@@ -377,7 +404,9 @@ Kirigami.ScrollablePage {
                     ? mathCellComponent
                     : (cellWrapper.cellType === 1
                        ? plotCellComponent
-                       : (cellWrapper.cellType === 3 ? latexCellComponent : markdownCellComponent))
+                       : (cellWrapper.cellType === 3
+                          ? latexCellComponent
+                          : (cellWrapper.cellType === 4 ? imageCellComponent : markdownCellComponent)))
                 onLoaded: {
                     if (page.pendingFocusCellId.length > 0 && cellWrapper.cellId === page.pendingFocusCellId) {
                         page.pendingFocusCellId = ""
@@ -470,7 +499,10 @@ Kirigami.ScrollablePage {
                     boundPlotScript: cellWrapper.boundPlotScript
                     stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellRow === cellWrapper.index
-                    onActivated: page.activeCellRow = cellWrapper.index
+                    onActivated: {
+                        page.activeCellRow = cellWrapper.index
+                        Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
                     onJumpToCell: (targetId) => {
                         if (!page.document) return
@@ -515,6 +547,36 @@ Kirigami.ScrollablePage {
                     onRequestOpenNotebookConfig: page.requestOpenNotebookConfig()
                 }
             }
+
+            Component {
+                id: imageCellComponent
+                ImageCellCard {
+                    document: page.document
+                    cellRow: cellWrapper.index
+                    cellId: cellWrapper.cellId
+                    imageEmbedded: cellWrapper.imageEmbedded
+                    imageMimeType: cellWrapper.imageMimeType
+                    imageFilePath: cellWrapper.imageFilePath
+                    imageCaption: cellWrapper.imageCaption
+                    imageWidthPercent: cellWrapper.imageWidthPercent
+                    imageAlignment: cellWrapper.imageAlignment
+                    imagePreviewPath: cellWrapper.imagePreviewPath
+                    imageError: cellWrapper.imageError
+                    imageRevision: cellWrapper.imageRevision
+                    imageNaturalWidth: cellWrapper.imageNaturalWidth
+                    imageNaturalHeight: cellWrapper.imageNaturalHeight
+                    imageByteSize: cellWrapper.imageByteSize
+                    imageHasContent: cellWrapper.imageHasContent
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
+                    stableCardWidth: page.stableCardWidth
+                    isActive: page.activeCellRow === cellWrapper.index
+                    onActivated: {
+                        page.activeCellRow = cellWrapper.index
+                        Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
+                }
+            }
         }
 
         footer: Item {
@@ -555,6 +617,13 @@ Kirigami.ScrollablePage {
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add LaTeX cell (Ctrl+Shift+L)")
                     onClicked: page.insertLatexCell(true)
+                }
+                Controls.Button {
+                    text: i18n("Add Image Cell")
+                    icon.name: "insert-image"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add Image cell (Ctrl+Shift+I)")
+                    onClicked: page.insertImageCell(true)
                 }
             }
         }

@@ -9,11 +9,11 @@
 
 SMaxPlus is a desktop-first mathematical notebook application built with **KDE Kirigami** following the [KDE Human Interface Guidelines](https://develop.kde.org/hig/) and styled with **KDE Breeze** (`org.kde.desktop`). It combines:
 
-- **Ordered notebook worksheets** with four cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, and **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles).
+- **Ordered notebook worksheets** with five cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles), and **Image cells** (embedded base64 or relative-path linked PNG/JPEG/SVG/WebP/GIF/BMP images with captions, width scaling, and alignment).
 - **Persistent per-notebook Maxima CAS sessions** retaining variables, user functions, assumptions, and `%` history across evaluations.
 - **Native Qt/C++ 2D mathematical typesetting** rendered directly from Maxima's `tex1()` output using `Kirigami.Theme` Breeze colors, with automatic fallback to Maxima's 2D Unicode pretty-print.
-- **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls (with extraction into Maxima-bound or independent Plot cells), separate Editor/Export styling (**Breeze (System)**, **Breeze Light**, **Breeze Dark**, **Classic Gnuplot**), and a live configurable Plot Workbench.
-- **Symmetric dockable side panels** (Left and Right) that can be resized, hidden, and freely reconfigured by moving and reordering tool views (`Palette`, `Outline`, `Plot`, `Symbols`, `Reference`) within and between panels.
+- **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls (with extraction into Maxima-bound or independent Plot cells), separate Editor/Export styling (**Breeze (System)**, **Breeze Light**, **Breeze Dark**, **Classic Gnuplot**), and a live configurable Inspector.
+- **Symmetric dockable side panels** (Left and Right) that can be resized, hidden, and freely reconfigured by moving and reordering tool views (`Palette`, `Outline`, `Inspector`, `Symbols`, `Reference`) within and between panels.
 - **Native persistence & multi-format export**: `.smax` JSON notebooks, plus export to PDF, LaTeX (`.tex`), Markdown (`.md`), and Maxima script (`.mac`).
 
 ---
@@ -27,7 +27,7 @@ flowchart TB
         LeftDock["DockPanel (Left)\nMovable Tool Views"]
         RightDock["DockPanel (Right)\nMovable Tool Views"]
         NBPage["NotebookPage.qml\nMath / Plot / Markdown Cell Cards"]
-        Views["Tool Views\nPaletteView · OutlineView\nPlotWorkbenchView · SymbolsView"]
+        Views["Tool Views\nPaletteView · OutlineView\nInspectorView · SymbolsView"]
         Dialogs["GuidePage · SettingsDialog · AboutPage"]
     end
 
@@ -124,10 +124,12 @@ SMaxPlusAI/
 │       ├── MathCellCard.qml             # Collapsible Maxima cell, completions/calltips, 2D/text/linear/LaTeX output, inline plot
 │       ├── PlotCellCard.qml             # Collapsible Gnuplot cell, Maxima-bound controls, separate plot-image collapse, SVG view
 │       ├── MarkdownCellCard.qml         # Collapsible rendered Markdown / syntax-highlighted editor
+│       ├── LatexCellCard.qml            # Collapsible LaTeX editor + hybrid SVG / native 2D math preview
+│       ├── ImageCellCard.qml            # Collapsible Image cell (embedded/linked, drop/paste, caption/width/alignment preview)
 │       ├── DockPanel.qml                # Symmetric Left/Right dock panel with draggable/reorderable tabs
 │       ├── PaletteView.qml              # Greek symbols, calculus, algebra & matrix quick-insert
 │       ├── OutlineView.qml              # Live cell navigation outline
-│       ├── PlotWorkbenchView.qml        # Interactive plot inspector, full plot configuration, style/size controls, SVG/PNG export
+│       ├── InspectorView.qml            # Context-sensitive cell inspector (plot configuration/export & image display/storage options)
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
 │       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
@@ -221,13 +223,13 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
-  - Five standalone tool views—`PaletteView`, `OutlineView`, `PlotWorkbenchView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**.
-- **Plot Workbench & Inspector (`PlotWorkbenchView.qml`)**:
-  - Top **Copy SVG / Copy PNG** and **Export SVG / Export PNG** buttons, contextual Maxima link controls (**Extract to Plot Cell**, **Open Linked Plot Cell**, **Focus Math Cell**, **Auto-update**, **Make Independent**), live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** (Editor style, Export style, per-plot size with default toggle, title, X/Y/Z axis titles, ranges + Auto Y, Grid/Legend, Samples, 3D Elevation/Azimuth, and **Auto-update** toggle hiding **Apply & Plot** when enabled), and a collapsed-by-default **Gnuplot Script** viewer.
-- **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`)**:
-  - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, and `"Markdown"` definitions.
+  - Five standalone tool views—`PaletteView`, `OutlineView`, `InspectorView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**.
+- **Inspector (`InspectorView.qml`)**:
+  - Context-sensitive cell inspector supporting both **Plot / Inline Maxima Plot cells** (top **Copy SVG / Copy PNG** and **Export SVG / Export PNG** buttons, contextual Maxima link controls, live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** with Editor/Export styles, size, titles, ranges, Grid/Legend, Samples, 3D angles, **Auto-update**, and **Gnuplot Script** viewer) and **Image cells** (Copy/Save/Replace/Paste actions, image metadata, Display options for caption/width/alignment, and Storage options for switching between Embedded and Linked modes).
+- **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`)**:
+  - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
-  - `Shift+Enter` evaluates the active Math/Plot cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N` inserts Math/Plot/Markdown cells; `Esc` interrupts Maxima.
+  - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
   - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, or **Gnuplot Guide** tabs, featuring clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima, Gnuplot, and KDE HIG documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
