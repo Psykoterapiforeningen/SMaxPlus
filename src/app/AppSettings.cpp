@@ -139,6 +139,10 @@ void AppSettings::load()
         m_completionInsertMode = QStringLiteral("parens");
     }
 
+    const KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
+    m_mcpEnabled = mcp.readEntry(QStringLiteral("Enabled"), false);
+    m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
+
     const KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
     m_leftPanelViews = layout.readEntry(QStringLiteral("LeftPanelViews"),
                                         QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
@@ -182,6 +186,10 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
+    KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
+    mcp.writeEntry(QStringLiteral("Enabled"), m_mcpEnabled);
+    mcp.writeEntry(QStringLiteral("AllowSettingsChanges"), m_mcpAllowSettingsChanges);
+
     KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
     layout.writeEntry(QStringLiteral("LeftPanelViews"), m_leftPanelViews);
     layout.writeEntry(QStringLiteral("RightPanelViews"), m_rightPanelViews);
@@ -224,6 +232,8 @@ void AppSettings::resetToDefaults()
     setParameterHintsEnabled(true);
     setCompletionMinPrefixLength(2);
     setCompletionInsertMode(QStringLiteral("parens"));
+    setMcpEnabled(false);
+    setMcpAllowSettingsChanges(false);
     resetPanelLayout();
 }
 
@@ -675,4 +685,26 @@ void AppSettings::resetPanelLayout()
     ensureValidLayout();
     save();
     Q_EMIT panelLayoutChanged();
+}
+
+bool AppSettings::mcpEnabled() const { return m_mcpEnabled; }
+void AppSettings::setMcpEnabled(bool enabled)
+{
+    if (m_mcpEnabled == enabled) {
+        return;
+    }
+    m_mcpEnabled = enabled;
+    save();
+    Q_EMIT mcpSettingsChanged();
+}
+
+bool AppSettings::mcpAllowSettingsChanges() const { return m_mcpAllowSettingsChanges; }
+void AppSettings::setMcpAllowSettingsChanges(bool allow)
+{
+    if (m_mcpAllowSettingsChanges == allow) {
+        return;
+    }
+    m_mcpAllowSettingsChanges = allow;
+    save();
+    Q_EMIT mcpSettingsChanged();
 }

@@ -32,6 +32,10 @@ class AppSettings : public QObject
     Q_PROPERTY(int completionMinPrefixLength READ completionMinPrefixLength WRITE setCompletionMinPrefixLength NOTIFY editorAssistanceChanged)
     Q_PROPERTY(QString completionInsertMode READ completionInsertMode WRITE setCompletionInsertMode NOTIFY editorAssistanceChanged)
 
+    // MCP (Model Context Protocol) server for AI agents
+    Q_PROPERTY(bool mcpEnabled READ mcpEnabled WRITE setMcpEnabled NOTIFY mcpSettingsChanged)
+    Q_PROPERTY(bool mcpAllowSettingsChanges READ mcpAllowSettingsChanges WRITE setMcpAllowSettingsChanges NOTIFY mcpSettingsChanged)
+
     // Dockable side panel layout properties
     Q_PROPERTY(QStringList leftPanelViews READ leftPanelViews NOTIFY panelLayoutChanged)
     Q_PROPERTY(QStringList rightPanelViews READ rightPanelViews NOTIFY panelLayoutChanged)
@@ -101,6 +105,12 @@ public:
     QString completionInsertMode() const;
     void setCompletionInsertMode(const QString &mode);
 
+    bool mcpEnabled() const;
+    void setMcpEnabled(bool enabled);
+
+    bool mcpAllowSettingsChanges() const;
+    void setMcpAllowSettingsChanges(bool allow);
+
     // Dockable side panel getters/setters & actions
     QStringList leftPanelViews() const;
     QStringList rightPanelViews() const;
@@ -151,6 +161,7 @@ Q_SIGNALS:
     void plotConfigAutoUpdateChanged();
     void defaultOutputViewChanged();
     void editorAssistanceChanged();
+    void mcpSettingsChanged();
     void panelLayoutChanged();
 
 private:
@@ -179,6 +190,9 @@ private:
     bool m_parameterHintsEnabled = true;
     int m_completionMinPrefixLength = 2;
     QString m_completionInsertMode = QStringLiteral("parens"); // "name", "parens", "params"
+
+    bool m_mcpEnabled = false;
+    bool m_mcpAllowSettingsChanges = false;
 
     QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
     QStringList m_rightPanelViews = {QStringLiteral("plot"), QStringLiteral("symbols"), QStringLiteral("reference")};

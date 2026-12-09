@@ -1,0 +1,145 @@
+#include "McpBridge.h"
+#include "McpServer.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QLocalSocket>
+#include <QMetaObject>
+#include <QProcess>
+#include <QThread>
+
+#include <cstdio>
+#include <iostream>
+#include <string>
+#include <thread>
+
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+bool McpBridge::connectToServer(QLocalSocket *socket,
+                                const QString &socketName,
+                                const QString &guiExecutable,
+                                int launchTimeoutMs,
+                                QString *errorOut)
+{
+    if (!socket) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid socket.");
+        return false;
+    }
+    const QString target = socketName.isEmpty() ? McpServer::defaultSocketName() : socketName;
+
+    socket->connectToServer(target);
+    if (socket->waitForConnected(250)) {
+        return true;
+    }
+    socket->abort();
+
+    if (!guiExecutable.isEmpty() && launchTimeoutMs > 0) {
+        QProcess::startDetached(guiExecutable, QStringList());
+
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (elapsed.elapsed() < launchTimeoutMs) {
+            QThread::msleep(150);
+            socket->connectToServer(target);
+            if (socket->waitForConnected(250)) {
+                return true;
+            }
+            socket->abort();
+        }
+    }
+
+    if (errorOut) {
+        *errorOut = QStringLiteral(
+            "SMaxPlus MCP server is not running. Enable the MCP server in SMaxPlus Settings "
+            "(Settings -> AI / MCP) and try again.");
+    }
+    return false;
+}
+
+int McpBridge::run(const QString &socketName,
+                   const QString &guiExecutable,
+                   int launchTimeoutMs)
+{
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!app) {
+        std::fprintf(stderr, "McpBridge requires a QCoreApplication instance.\n");
+        std::fflush(stderr);
+        return 1;
+    }
+
+    const QString target = socketName.isEmpty() ? McpServer::defaultSocketName() : socketName;
+    const QString guiExe = guiExecutable.isEmpty() ? QCoreApplication::applicationFilePath() : guiExecutable;
+
+    QLocalSocket socket;
+    QString err;
+    if (!connectToServer(&socket, target, guiExe, launchTimeoutMs, &err)) {
+        std::fprintf(stderr, "%s\n", err.toUtf8().constData());
+        std::fflush(stderr);
+        return 1;
+    }
+
+    QObject::connect(&socket, &QLocalSocket::readyRead, app, [&socket]() {
+        const QByteArray data = socket.readAll();
+        if (!data.isEmpty()) {
+            std::fwrite(data.constData(), 1, static_cast<size_t>(data.size()), stdout);
+            std::fflush(stdout);
+        }
+    });
+
+    bool serverClosed = false;
+    QObject::connect(&socket, &QLocalSocket::disconnected, app, [app, &serverClosed]() {
+        serverClosed = true;
+        std::fflush(stdout);
+        app->quit();
+    });
+
+    // Read NDJSON lines from stdin on a worker thread (portable across Linux/macOS/Windows pipes).
+    std::thread reader([app, &socket]() {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            QByteArray payload(line.data(), static_cast<qsizetype>(line.size()));
+            payload.append('\n');
+            QMetaObject::invokeMethod(
+                &socket,
+                [&socket, payload]() {
+                    if (socket.state() == QLocalSocket::ConnectedState) {
+                        socket.write(payload);
+                        socket.flush();
+                    }
+                },
+                Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(
+            app,
+            [app, &socket]() {
+                if (socket.state() == QLocalSocket::ConnectedState) {
+                    socket.disconnectFromServer();
+                }
+                app->quit();
+            },
+            Qt::QueuedConnection);
+    });
+
+    app->exec();
+
+    if (serverClosed) {
+        // stdin may still be blocked in std::getline; detach so process exits promptly.
+        reader.detach();
+    } else if (reader.joinable()) {
+        reader.join();
+    }
+
+    std::fflush(stdout);
+    return 0;
+}

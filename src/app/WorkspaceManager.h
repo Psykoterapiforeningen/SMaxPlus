@@ -44,6 +44,20 @@ public:
     bool referenceExact() const;
     int referenceRequestRevision() const;
 
+    // Programmatic (non-dialog) API used by the MCP server and tests.
+    QVector<NotebookDocument *> documents() const;
+    NotebookDocument *documentById(const QString &id) const;
+    int indexOfDocument(const NotebookDocument *doc) const;
+    NotebookDocument *createNotebook();
+    NotebookDocument *openNotebookFile(const QString &path, QString *errorOut = nullptr);
+    // Saves doc. When path is non-empty, the document is re-targeted to it first (Save As).
+    bool saveNotebook(NotebookDocument *doc, const QString &path = QString(), QString *errorOut = nullptr);
+    bool exportNotebook(NotebookDocument *doc, const QString &path, const QString &format, QString *errorOut = nullptr);
+    void closeDocument(NotebookDocument *doc);
+    // Appends the extension for format ("smax", "pdf", "tex", "md", "mac", "svg", "png") when missing.
+    static QString pathWithExtension(const QString &path, const QString &format);
+    static QStringList notebookExportFormats();
+
     Q_INVOKABLE void createWelcomeNotebook();
     Q_INVOKABLE void newNotebook();
     Q_INVOKABLE void closeNotebook(int index);
