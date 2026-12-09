@@ -458,11 +458,36 @@ public:
         painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
         if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
-            QSvgRenderer renderer(localPath);
-            if (renderer.isValid()) {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(Qt::NoBrush);
-                renderer.render(painter, rect);
+            QFile svgFile(localPath);
+            QByteArray svgBytes;
+            if (svgFile.open(QIODevice::ReadOnly)) {
+                svgBytes = svgFile.readAll();
+            }
+            QSvgRenderer renderer;
+            const bool loaded = !svgBytes.isEmpty() ? renderer.load(svgBytes) : renderer.load(localPath);
+            if (loaded) {
+                // dvisvgm emits filled glyph <use> paths without stroke attributes; Qt's PDF paint engine
+                // inflates default strokes on those paths at high printer DPI, making math glyphs look bold.
+                // Rasterize dvisvgm SVGs at 6x (576 DPI) for razor-thin authentic Computer Modern glyphs,
+                // while keeping other SVGs (such as Gnuplot plots) as direct vector paths.
+                if (svgBytes.contains("dvisvgm")) {
+                    constexpr qreal kSvgRasterScale = 6.0;
+                    const int imgW = qMax(1, qCeil(rect.width() * kSvgRasterScale));
+                    const int imgH = qMax(1, qCeil(rect.height() * kSvgRasterScale));
+                    QImage img(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
+                    img.fill(Qt::transparent);
+                    QPainter imgPainter(&img);
+                    imgPainter.setRenderHint(QPainter::Antialiasing, true);
+                    imgPainter.setRenderHint(QPainter::TextAntialiasing, true);
+                    imgPainter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+                    renderer.render(&imgPainter, QRectF(0.0, 0.0, imgW, imgH));
+                    imgPainter.end();
+                    painter->drawImage(rect, img);
+                } else {
+                    painter->setPen(Qt::NoPen);
+                    painter->setBrush(Qt::NoBrush);
+                    renderer.render(painter, rect);
+                }
                 painter->restore();
                 return;
             }
