@@ -1,6 +1,7 @@
 #include "MathFormulaRenderer.h"
 #include "LatexParser.h"
 
+#include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QPainter>
 #include <QPainterPath>
@@ -11,6 +12,54 @@ namespace {
 constexpr qreal kMinScriptPx = 10.0;
 constexpr qreal kScriptScale = 0.72;
 constexpr qreal kFracScale = 0.88;
+
+struct ResolvedTextRun {
+    QFont font;
+    QString text;
+    bool italicPad = false;
+};
+
+QFont makePiFont(qreal pxSize, bool italic, bool bold)
+{
+    // DejaVu Math TeX Gyre and DejaVu Serif render π like a boxy Cyrillic 'п'.
+    // Pick the first actually-installed serif/math font with a classic curved π
+    // (checking QFontDatabase::hasFamily so fontconfig doesn't silently alias a
+    // missing math font back to DejaVu Math).
+    static const QStringList kPreferredPiFamilies = {
+        QStringLiteral("STIX Two Math"),
+        QStringLiteral("Latin Modern Math"),
+        QStringLiteral("Cambria Math"),
+        QStringLiteral("Noto Serif"),
+        QStringLiteral("Liberation Serif"),
+        QStringLiteral("Times New Roman"),
+        QStringLiteral("Georgia"),
+    };
+    static const QString resolvedFamily = []() {
+        for (const QString &fam : kPreferredPiFamilies) {
+            if (QFontDatabase::hasFamily(fam)) {
+                return fam;
+            }
+        }
+        return QString();
+    }();
+
+    if (!resolvedFamily.isEmpty()) {
+        QFont f(resolvedFamily);
+        f.setPixelSize(qMax(9, qRound(pxSize)));
+        f.setItalic(italic);
+        f.setBold(bold);
+        return f;
+    }
+    return MathFormulaRenderer::makeFont(pxSize, italic, bold);
+}
+
+ResolvedTextRun resolveTextRun(const QString &text, qreal pxSize, bool italic, bool bold)
+{
+    if (text == QStringLiteral("π")) {
+        return {makePiFont(pxSize, italic, bold), text, italic};
+    }
+    return {MathFormulaRenderer::makeFont(pxSize, italic, bold), text, italic};
+}
 } // namespace
 
 QFont MathFormulaRenderer::makeFont(qreal pxSize, bool italic, bool bold)
@@ -58,9 +107,10 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     }
 
     case NodeKind::Text: {
-        const QFontMetricsF fm(makeFont(pxSize, node->italic, node->bold));
-        const qreal italicPad = node->italic ? pxSize * 0.07 : 0.0;
-        return {fm.horizontalAdvance(node->text) + italicPad, fm.ascent(), fm.descent()};
+        const ResolvedTextRun run = resolveTextRun(node->text, pxSize, node->italic, node->bold);
+        const QFontMetricsF fm(run.font);
+        const qreal italicPad = run.italicPad ? pxSize * 0.07 : 0.0;
+        return {fm.horizontalAdvance(run.text) + italicPad, fm.ascent(), fm.descent()};
     }
 
     case NodeKind::Operator: {
@@ -326,9 +376,10 @@ void MathFormulaRenderer::drawNode(QPainter *p,
     }
 
     case NodeKind::Text: {
-        p->setFont(makeFont(pxSize, node->italic, node->bold));
+        const ResolvedTextRun run = resolveTextRun(node->text, pxSize, node->italic, node->bold);
+        p->setFont(run.font);
         p->setPen(textColor);
-        p->drawText(QPointF(x, baselineY), node->text);
+        p->drawText(QPointF(x, baselineY), run.text);
         break;
     }
 
