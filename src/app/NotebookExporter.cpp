@@ -9,9 +9,11 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QMarginsF>
+#include <QPageLayout>
 #include <QPageSize>
 #include <QPainter>
-#include <QPrinter>
+#include <QPdfWriter>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSvgRenderer>
@@ -1360,21 +1362,22 @@ bool NotebookExporter::exportPdf(const QString &filePath,
 
     const QString html = buildPdfHtml(title, cells, options, assets);
 
-    QPrinter printer(QPrinter::HighResolution);
-    printer.setOutputFormat(QPrinter::PdfFormat);
-    printer.setPageSize(QPageSize(QPageSize::A4));
-    printer.setOutputFileName(filePath);
+    QPdfWriter pdfWriter(filePath);
+    pdfWriter.setPageSize(QPageSize(QPageSize::A4));
+    pdfWriter.setPageMargins(QMarginsF(14.0, 14.0, 14.0, 14.0), QPageLayout::Millimeter);
+    pdfWriter.setResolution(600);
+    pdfWriter.setTitle(title);
 
-    QPainter painter(&printer);
+    QPainter painter(&pdfWriter);
     if (!painter.isActive()) {
         if (errorOut) {
-            *errorOut = QStringLiteral("Failed to initialize PDF printer for %1.").arg(filePath);
+            *errorOut = QStringLiteral("Failed to initialize PDF writer for %1.").arg(filePath);
         }
         return false;
     }
 
-    const qreal scale = static_cast<qreal>(printer.resolution()) / 96.0;
-    const QRectF paintRectPx = printer.pageLayout().paintRectPixels(printer.resolution());
+    const qreal scale = static_cast<qreal>(pdfWriter.resolution()) / 96.0;
+    const QRectF paintRectPx = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution());
     const QSizeF logicalPageSize(paintRectPx.width() / scale, paintRectPx.height() / scale);
 
     QTextDocument doc;
@@ -1387,7 +1390,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     const int pageCount = qMax(1, doc.pageCount());
     for (int page = 0; page < pageCount; ++page) {
         if (page > 0) {
-            printer.newPage();
+            pdfWriter.newPage();
         }
         painter.save();
         const qreal yOffset = page * logicalPageSize.height();
