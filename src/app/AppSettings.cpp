@@ -108,6 +108,9 @@ void AppSettings::load()
     const KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
     m_maximaPath = engine.readEntry(QStringLiteral("MaximaPath"), QString());
     m_gnuplotPath = engine.readEntry(QStringLiteral("GnuplotPath"), QString());
+    m_pdflatexPath = engine.readEntry(QStringLiteral("PdflatexPath"), QString());
+    m_dvisvgmPath = engine.readEntry(QStringLiteral("DvisvgmPath"), QString());
+    m_usePdflatex = engine.readEntry(QStringLiteral("UsePdflatex"), true);
     m_numericPrecision = std::clamp(engine.readEntry(QStringLiteral("NumericPrecision"), 16), 4, 64);
     m_preferFloatOutput = engine.readEntry(QStringLiteral("PreferFloatOutput"), false);
 
@@ -181,6 +184,9 @@ void AppSettings::save()
     KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
     engine.writeEntry(QStringLiteral("MaximaPath"), m_maximaPath);
     engine.writeEntry(QStringLiteral("GnuplotPath"), m_gnuplotPath);
+    engine.writeEntry(QStringLiteral("PdflatexPath"), m_pdflatexPath);
+    engine.writeEntry(QStringLiteral("DvisvgmPath"), m_dvisvgmPath);
+    engine.writeEntry(QStringLiteral("UsePdflatex"), m_usePdflatex);
     engine.writeEntry(QStringLiteral("NumericPrecision"), m_numericPrecision);
     engine.writeEntry(QStringLiteral("PreferFloatOutput"), m_preferFloatOutput);
 
@@ -226,10 +232,18 @@ void AppSettings::refreshToolStatus()
 {
     const QString newMaxima = resolveExecutable(m_maximaPath, QStringLiteral("maxima"));
     const QString newGnuplot = resolveExecutable(m_gnuplotPath, QStringLiteral("gnuplot"));
-    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath) {
+    const QString newPdflatex = resolveExecutable(m_pdflatexPath, QStringLiteral("pdflatex"));
+    const QString newDvisvgm = resolveExecutable(m_dvisvgmPath, QStringLiteral("dvisvgm"));
+    const bool latexChanged = (newPdflatex != m_resolvedPdflatexPath || newDvisvgm != m_resolvedDvisvgmPath);
+    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged) {
         m_resolvedMaximaPath = newMaxima;
         m_resolvedGnuplotPath = newGnuplot;
+        m_resolvedPdflatexPath = newPdflatex;
+        m_resolvedDvisvgmPath = newDvisvgm;
         Q_EMIT toolStatusChanged();
+        if (latexChanged) {
+            Q_EMIT latexRendererChanged();
+        }
     }
 }
 
@@ -237,6 +251,9 @@ void AppSettings::resetToDefaults()
 {
     setMaximaPath(QString());
     setGnuplotPath(QString());
+    setPdflatexPath(QString());
+    setDvisvgmPath(QString());
+    setUsePdflatex(true);
     setNumericPrecision(16);
     setPreferFloatOutput(false);
     setEditorFontSize(11);
@@ -281,10 +298,52 @@ void AppSettings::setGnuplotPath(const QString &path)
     refreshToolStatus();
 }
 
+QString AppSettings::pdflatexPath() const { return m_pdflatexPath; }
+void AppSettings::setPdflatexPath(const QString &path)
+{
+    if (m_pdflatexPath == path) {
+        return;
+    }
+    m_pdflatexPath = path;
+    save();
+    Q_EMIT pdflatexPathChanged();
+    refreshToolStatus();
+}
+
+QString AppSettings::dvisvgmPath() const { return m_dvisvgmPath; }
+void AppSettings::setDvisvgmPath(const QString &path)
+{
+    if (m_dvisvgmPath == path) {
+        return;
+    }
+    m_dvisvgmPath = path;
+    save();
+    Q_EMIT dvisvgmPathChanged();
+    refreshToolStatus();
+}
+
+bool AppSettings::usePdflatex() const { return m_usePdflatex; }
+void AppSettings::setUsePdflatex(bool enabled)
+{
+    if (m_usePdflatex == enabled) {
+        return;
+    }
+    m_usePdflatex = enabled;
+    save();
+    Q_EMIT usePdflatexChanged();
+    Q_EMIT latexRendererChanged();
+}
+
 QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
 QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
+QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
+QString AppSettings::resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
 bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
 bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
+bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
+bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
+bool AppSettings::latexAvailable() const { return pdflatexAvailable() && dvisvgmAvailable(); }
+bool AppSettings::latexPdflatexActive() const { return m_usePdflatex && latexAvailable(); }
 
 int AppSettings::numericPrecision() const { return m_numericPrecision; }
 void AppSettings::setNumericPrecision(int precision)

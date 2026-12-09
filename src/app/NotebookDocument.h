@@ -3,6 +3,7 @@
 #include "AppSettings.h"
 #include "CellModel.h"
 #include "engine/GnuplotEngine.h"
+#include "engine/LatexEngine.h"
 #include "engine/MaximaSession.h"
 
 #include <QColor>
@@ -19,6 +20,7 @@ class NotebookDocument : public QObject
 
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString latexPreamble READ latexPreamble WRITE setLatexPreamble NOTIFY latexPreambleChanged)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
     Q_PROPERTY(CellModel *cells READ cellModel CONSTANT)
@@ -41,6 +43,10 @@ public:
     QString id() const;
     QString title() const;
     void setTitle(const QString &title);
+
+    QString latexPreamble() const;
+    void setLatexPreamble(const QString &preamble);
+    void loadLatexPreamble(const QString &preamble);
 
     QString filePath() const;
     void setFilePath(const QString &path);
@@ -72,6 +78,7 @@ public:
     Q_INVOKABLE QString addMathCell(int insertRow = -1);
     Q_INVOKABLE QString addPlotCell(int insertRow = -1);
     Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
+    Q_INVOKABLE QString addLatexCell(int insertRow = -1);
     Q_INVOKABLE void removeCell(int row);
     Q_INVOKABLE void moveCellUp(int row);
     Q_INVOKABLE void moveCellDown(int row);
@@ -86,6 +93,9 @@ public:
     static bool isExpressionRequestId(const QString &id);
     Q_INVOKABLE void renderPlotCell(int row);
     Q_INVOKABLE void renderPlotCellById(const QString &cellId);
+    Q_INVOKABLE void renderLatexCell(int row, bool closeEditorOnSuccess = true);
+    Q_INVOKABLE void renderAllLatexCells();
+    Q_INVOKABLE QString latexFallbackText(const QString &source) const;
     Q_INVOKABLE void zoomPlotCell(int row, double factor);
     Q_INVOKABLE void panPlotCell(int row, double dxFraction, double dyFraction);
     Q_INVOKABLE void resetPlotView(int row);
@@ -107,12 +117,14 @@ public:
 
 Q_SIGNALS:
     void titleChanged();
+    void latexPreambleChanged();
     void filePathChanged();
     void dirtyChanged();
     void sessionStateChanged();
     void symbolsChanged();
     void lastErrorChanged();
     void plotUpdated(const QString &cellId);
+    void latexUpdated(const QString &cellId, bool success);
     void helpLookupRequested(const QString &query, bool exact);
     void undoStateChanged();
     void undoRedoPerformed();
@@ -129,6 +141,9 @@ private:
                                const QString &outputPath,
                                const QString &script,
                                const QString &errorMessage);
+    void handleLatexFinished(const QString &requestId,
+                             const QString &outputSvgPath,
+                             const QString &errorMessage);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
     GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
     QSize resolvedSizeForPlot(const PlotSpec &spec) const;
@@ -144,12 +159,15 @@ private:
     AppSettings *m_settings = nullptr;
     QString m_id;
     QString m_title = QStringLiteral("Untitled Notebook");
+    QString m_latexPreamble;
     QString m_filePath;
     bool m_dirty = false;
     CellModel m_cells;
     QUndoStack m_undoStack;
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;
+    LatexEngine m_latex;
+    QHash<QString, bool> m_latexCloseEditorOnSuccess;
     GnuplotTheme m_theme;
     QTemporaryDir m_plotTempDir;
     QVariantList m_variables;

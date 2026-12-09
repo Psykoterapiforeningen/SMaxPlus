@@ -11,10 +11,19 @@ class AppSettings : public QObject
 
     Q_PROPERTY(QString maximaPath READ maximaPath WRITE setMaximaPath NOTIFY maximaPathChanged)
     Q_PROPERTY(QString gnuplotPath READ gnuplotPath WRITE setGnuplotPath NOTIFY gnuplotPathChanged)
+    Q_PROPERTY(QString pdflatexPath READ pdflatexPath WRITE setPdflatexPath NOTIFY pdflatexPathChanged)
+    Q_PROPERTY(QString dvisvgmPath READ dvisvgmPath WRITE setDvisvgmPath NOTIFY dvisvgmPathChanged)
+    Q_PROPERTY(bool usePdflatex READ usePdflatex WRITE setUsePdflatex NOTIFY usePdflatexChanged)
     Q_PROPERTY(QString resolvedMaximaPath READ resolvedMaximaPath NOTIFY toolStatusChanged)
     Q_PROPERTY(QString resolvedGnuplotPath READ resolvedGnuplotPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(QString resolvedPdflatexPath READ resolvedPdflatexPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(QString resolvedDvisvgmPath READ resolvedDvisvgmPath NOTIFY toolStatusChanged)
     Q_PROPERTY(bool maximaAvailable READ maximaAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(bool gnuplotAvailable READ gnuplotAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool pdflatexAvailable READ pdflatexAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool dvisvgmAvailable READ dvisvgmAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool latexAvailable READ latexAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool latexPdflatexActive READ latexPdflatexActive NOTIFY latexRendererChanged)
 
     Q_PROPERTY(int numericPrecision READ numericPrecision WRITE setNumericPrecision NOTIFY numericPrecisionChanged)
     Q_PROPERTY(bool preferFloatOutput READ preferFloatOutput WRITE setPreferFloatOutput NOTIFY preferFloatOutputChanged)
@@ -63,10 +72,25 @@ public:
     QString gnuplotPath() const;
     void setGnuplotPath(const QString &path);
 
+    QString pdflatexPath() const;
+    void setPdflatexPath(const QString &path);
+
+    QString dvisvgmPath() const;
+    void setDvisvgmPath(const QString &path);
+
+    bool usePdflatex() const;
+    void setUsePdflatex(bool enabled);
+
     QString resolvedMaximaPath() const;
     QString resolvedGnuplotPath() const;
+    QString resolvedPdflatexPath() const;
+    QString resolvedDvisvgmPath() const;
     bool maximaAvailable() const;
     bool gnuplotAvailable() const;
+    bool pdflatexAvailable() const;
+    bool dvisvgmAvailable() const;
+    bool latexAvailable() const;
+    bool latexPdflatexActive() const;
 
     int numericPrecision() const;
     void setNumericPrecision(int precision);
@@ -174,6 +198,10 @@ public:
 Q_SIGNALS:
     void maximaPathChanged();
     void gnuplotPathChanged();
+    void pdflatexPathChanged();
+    void dvisvgmPathChanged();
+    void usePdflatexChanged();
+    void latexRendererChanged();
     void toolStatusChanged();
     void numericPrecisionChanged();
     void preferFloatOutputChanged();
@@ -202,8 +230,13 @@ private:
 
     QString m_maximaPath;
     QString m_gnuplotPath;
+    QString m_pdflatexPath;
+    QString m_dvisvgmPath;
+    bool m_usePdflatex = true;
     QString m_resolvedMaximaPath;
     QString m_resolvedGnuplotPath;
+    QString m_resolvedPdflatexPath;
+    QString m_resolvedDvisvgmPath;
     int m_numericPrecision = 16;
     bool m_preferFloatOutput = false;
     int m_editorFontSize = 11;

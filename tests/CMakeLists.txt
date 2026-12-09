@@ -5,6 +5,7 @@ function(smax_add_test target source)
 endfunction()
 
 smax_add_test(tst_latexparser tst_latexparser.cpp)
+smax_add_test(tst_latexengine tst_latexengine.cpp)
 smax_add_test(tst_gnuplotengine tst_gnuplotengine.cpp)
 smax_add_test(tst_notebookio tst_notebookio.cpp)
 smax_add_test(tst_maximasession tst_maximasession.cpp)

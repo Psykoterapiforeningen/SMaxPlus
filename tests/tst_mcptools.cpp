@@ -259,6 +259,56 @@ private Q_SLOTS:
         const QByteArray png = QByteArray::fromBase64(content.at(1).toObject().value(QStringLiteral("data")).toString().toLatin1());
         QVERIFY(png.startsWith("\x89PNG"));
     }
+
+    void testLatexCellAndNotebookConfig()
+    {
+        AppSettings settings;
+        settings.setMcpAllowSettingsChanges(true);
+        settings.setUsePdflatex(false); // Force native fallback for deterministic offline testing
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+
+        // Update notebook preamble via MCP
+        const QJsonObject cfgRes = callSync(tools, QStringLiteral("update_notebook_config"), QJsonObject{
+            {QStringLiteral("title"), QStringLiteral("LaTeX Notes")},
+            {QStringLiteral("latex_preamble"), QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}")},
+        });
+        QVERIFY(!cfgRes.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(cfgRes).value(QStringLiteral("title")).toString(), QStringLiteral("LaTeX Notes"));
+        QCOMPARE(payloadOf(cfgRes).value(QStringLiteral("latex_preamble")).toString(),
+                 QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}"));
+
+        // Add a LaTeX cell via MCP
+        const QJsonObject addRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("latex")},
+            {QStringLiteral("input"), QStringLiteral("\\frac{1}{2}")},
+        });
+        QVERIFY(!addRes.value(QStringLiteral("isError")).toBool());
+        const QString cellId = payloadOf(addRes).value(QStringLiteral("cell_id")).toString();
+        QCOMPARE(payloadOf(addRes).value(QStringLiteral("type")).toString(), QStringLiteral("latex"));
+        QCOMPARE(payloadOf(addRes).value(QStringLiteral("fallback_native")).toBool(), true);
+        QCOMPARE(payloadOf(addRes).value(QStringLiteral("editing")).toBool(), false);
+
+        // Evaluate the LaTeX cell via MCP
+        const QJsonObject evalRes = callSync(tools, QStringLiteral("evaluate_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+        });
+        QVERIFY(!evalRes.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(evalRes).value(QStringLiteral("fallback_native")).toBool(), true);
+
+        // Toggle use_pdflatex via update_settings, and verify pdflatex_path is rejected
+        const QJsonObject setRes = callSync(tools, QStringLiteral("update_settings"), QJsonObject{
+            {QStringLiteral("use_pdflatex"), true},
+        });
+        QVERIFY(!setRes.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(setRes).value(QStringLiteral("use_pdflatex")).toBool(), true);
+
+        const QJsonObject badPathRes = callSync(tools, QStringLiteral("update_settings"), QJsonObject{
+            {QStringLiteral("pdflatex_path"), QStringLiteral("/bin/false")},
+        });
+        QVERIFY(badPathRes.value(QStringLiteral("isError")).toBool());
+    }
 };
 
 QTEST_MAIN(TestMcpTools)

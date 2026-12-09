@@ -148,6 +148,8 @@ QString cellTypeString(CellType type)
         return QStringLiteral("plot");
     case CellType::Markdown:
         return QStringLiteral("markdown");
+    case CellType::Latex:
+        return QStringLiteral("latex");
     }
     return QStringLiteral("math");
 }
@@ -326,6 +328,7 @@ QJsonObject McpTools::notebookSummary(NotebookDocument *doc) const
         {QStringLiteral("index"), idx},
         {QStringLiteral("active"), active},
         {QStringLiteral("title"), doc->title()},
+        {QStringLiteral("latex_preamble"), doc->latexPreamble()},
         {QStringLiteral("file_path"), doc->filePath()},
         {QStringLiteral("dirty"), doc->isDirty()},
         {QStringLiteral("cell_count"), doc->cellModel()->rowCount()},
@@ -407,6 +410,16 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int row, bool includeOut
     } else if (c->type == CellType::Markdown) {
         obj.insert(QStringLiteral("input"), c->input);
         obj.insert(QStringLiteral("editing"), c->editing);
+    } else if (c->type == CellType::Latex) {
+        obj.insert(QStringLiteral("input"), c->input);
+        obj.insert(QStringLiteral("editing"), c->editing);
+        obj.insert(QStringLiteral("busy"), c->latexBusy);
+        if (includeOutputs) {
+            obj.insert(QStringLiteral("has_rendered_latex"), !c->latexSvgPath.isEmpty());
+            obj.insert(QStringLiteral("fallback_native"), c->latexFallback);
+            obj.insert(QStringLiteral("error"), c->latexError);
+            obj.insert(QStringLiteral("revision"), c->latexRevision);
+        }
     }
     return obj;
 }
@@ -480,10 +493,19 @@ QJsonObject McpTools::settingsToJson() const
     return QJsonObject{
         {QStringLiteral("maxima_path"), m_settings->maximaPath()},
         {QStringLiteral("gnuplot_path"), m_settings->gnuplotPath()},
+        {QStringLiteral("pdflatex_path"), m_settings->pdflatexPath()},
+        {QStringLiteral("dvisvgm_path"), m_settings->dvisvgmPath()},
         {QStringLiteral("resolved_maxima_path"), m_settings->resolvedMaximaPath()},
         {QStringLiteral("resolved_gnuplot_path"), m_settings->resolvedGnuplotPath()},
+        {QStringLiteral("resolved_pdflatex_path"), m_settings->resolvedPdflatexPath()},
+        {QStringLiteral("resolved_dvisvgm_path"), m_settings->resolvedDvisvgmPath()},
         {QStringLiteral("maxima_available"), m_settings->maximaAvailable()},
         {QStringLiteral("gnuplot_available"), m_settings->gnuplotAvailable()},
+        {QStringLiteral("pdflatex_available"), m_settings->pdflatexAvailable()},
+        {QStringLiteral("dvisvgm_available"), m_settings->dvisvgmAvailable()},
+        {QStringLiteral("latex_available"), m_settings->latexAvailable()},
+        {QStringLiteral("use_pdflatex"), m_settings->usePdflatex()},
+        {QStringLiteral("latex_pdflatex_active"), m_settings->latexPdflatexActive()},
         {QStringLiteral("numeric_precision"), m_settings->numericPrecision()},
         {QStringLiteral("prefer_float_output"), m_settings->preferFloatOutput()},
         {QStringLiteral("editor_font_size"), m_settings->editorFontSize()},
@@ -874,6 +896,35 @@ void McpTools::registerWorkspaceTools()
             done(jsonResult(notebookSummary(doc)));
         },
     });
+
+    addTool({
+        QStringLiteral("update_notebook_config"),
+        QStringLiteral("Update Notebook Configuration"),
+        QStringLiteral("Update per-notebook settings such as the notebook title or custom LaTeX preamble."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("New notebook title."))},
+            {QStringLiteral("latex_preamble"), schemaProp(QStringLiteral("string"), QStringLiteral("Custom LaTeX preamble lines (\\usepackage, \\newcommand, etc.) included when compiling LaTeX cells and exporting .tex."))},
+        }),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            if (args.contains(QStringLiteral("title"))) {
+                doc->setTitle(args.value(QStringLiteral("title")).toString());
+            }
+            if (args.contains(QStringLiteral("latex_preamble"))) {
+                doc->setLatexPreamble(args.value(QStringLiteral("latex_preamble")).toString());
+            }
+            done(jsonResult(notebookSummary(doc)));
+        },
+    });
 }
 
 void McpTools::registerCellTools()
@@ -940,12 +991,12 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("add_cell"),
         QStringLiteral("Add Cell"),
-        QStringLiteral("Insert a new math, plot, or markdown cell into a notebook."),
+        QStringLiteral("Insert a new math, plot, markdown, or latex cell into a notebook."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown")},
+            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex")},
                                                 QStringLiteral("Cell type to add."))},
-            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math or markdown cells)."))},
+            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, or latex cells)."))},
             {QStringLiteral("position"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based insertion index. Omit to append at the end."))},
             {QStringLiteral("after_cell_id"), schemaProp(QStringLiteral("string"), QStringLiteral("Insert immediately after this cell ID (alternative to position)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
@@ -964,8 +1015,11 @@ void McpTools::registerCellTools()
                 return;
             }
             const QString typeStr = args.value(QStringLiteral("type")).toString();
-            if (typeStr != QStringLiteral("math") && typeStr != QStringLiteral("plot") && typeStr != QStringLiteral("markdown")) {
-                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, or markdown).").arg(typeStr)));
+            if (typeStr != QStringLiteral("math")
+                && typeStr != QStringLiteral("plot")
+                && typeStr != QStringLiteral("markdown")
+                && typeStr != QStringLiteral("latex")) {
+                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, markdown, or latex).").arg(typeStr)));
                 return;
             }
             if (args.contains(QStringLiteral("output_view"))) {
@@ -999,6 +1053,8 @@ void McpTools::registerCellTools()
                 newId = doc->addMathCell(insertRow);
             } else if (typeStr == QStringLiteral("plot")) {
                 newId = doc->addPlotCell(insertRow);
+            } else if (typeStr == QStringLiteral("latex")) {
+                newId = doc->addLatexCell(insertRow);
             } else {
                 newId = doc->addMarkdownCell(insertRow);
             }
@@ -1008,6 +1064,8 @@ void McpTools::registerCellTools()
                 doc->cellModel()->updateInput(row, args.value(QStringLiteral("input")).toString());
                 if (typeStr == QStringLiteral("markdown")) {
                     doc->cellModel()->setEditing(row, false);
+                } else if (typeStr == QStringLiteral("latex")) {
+                    doc->renderLatexCell(row, true);
                 }
             }
             if (args.contains(QStringLiteral("output_view")) && typeStr == QStringLiteral("math")) {
@@ -1034,12 +1092,12 @@ void McpTools::registerCellTools()
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
-            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math or markdown cells)."))},
+            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, markdown, or latex cells)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
                                                         QStringLiteral("linear"), QStringLiteral("latex")},
                                                        QStringLiteral("Output display mode for math cells."))},
-            {QStringLiteral("editing"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Editing mode flag (markdown cells)."))},
+            {QStringLiteral("editing"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Editing mode flag (markdown or latex cells)."))},
         }, {QStringLiteral("cell_id")}),
         false,
         false,
@@ -1072,7 +1130,8 @@ void McpTools::registerCellTools()
                 }
                 doc->cellModel()->updateInput(row, args.value(QStringLiteral("input")).toString());
             }
-            if (args.contains(QStringLiteral("editing")) && cell->type == CellType::Markdown) {
+            if (args.contains(QStringLiteral("editing"))
+                && (cell->type == CellType::Markdown || cell->type == CellType::Latex)) {
                 doc->cellModel()->setEditing(row, args.value(QStringLiteral("editing")).toBool());
             }
             if (args.contains(QStringLiteral("plot"))) {
@@ -1266,6 +1325,60 @@ void McpTools::registerEvaluationTools()
                 done(jsonResult(out));
                 return;
             }
+            if (cell->type == CellType::Latex) {
+                struct LatexWait {
+                    bool finished = false;
+                    QMetaObject::Connection latexConn;
+                    QMetaObject::Connection destroyConn;
+                    QTimer *timer = nullptr;
+                };
+                auto state = std::make_shared<LatexWait>();
+                QPointer<NotebookDocument> safeDoc(doc);
+
+                auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
+                    if (state->finished) return;
+                    state->finished = true;
+                    QObject::disconnect(state->latexConn);
+                    QObject::disconnect(state->destroyConn);
+                    if (state->timer) {
+                        state->timer->stop();
+                        state->timer->deleteLater();
+                        state->timer = nullptr;
+                    }
+                    if (!safeDoc) {
+                        done(errorResult(QStringLiteral("Notebook was closed during LaTeX rendering.")));
+                        return;
+                    }
+                    const int curRow = safeDoc->cellModel()->indexOfId(cellId);
+                    if (curRow < 0) {
+                        done(errorResult(QStringLiteral("Cell was deleted during LaTeX rendering.")));
+                        return;
+                    }
+                    QJsonObject out = cellToJson(safeDoc.data(), curRow, true);
+                    out.insert(QStringLiteral("notebook_id"), safeDoc->id());
+                    out.insert(QStringLiteral("timed_out"), timedOut);
+                    done(jsonResult(out));
+                };
+
+                state->latexConn = connect(doc, &NotebookDocument::latexUpdated, this,
+                                           [cellId, finish](const QString &finishedId, bool) {
+                                               if (finishedId == cellId) {
+                                                   finish(false);
+                                               }
+                                           });
+                state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
+                    finish(false);
+                });
+                state->timer = new QTimer(this);
+                state->timer->setSingleShot(true);
+                connect(state->timer, &QTimer::timeout, this, [finish]() {
+                    finish(true);
+                });
+                state->timer->start(timeoutMs);
+
+                doc->renderLatexCell(row, true);
+                return;
+            }
 
             struct EvalWait {
                 bool finished = false;
@@ -1348,8 +1461,10 @@ void McpTools::registerEvaluationTools()
                 bool finished = false;
                 QSet<QString> pendingMath;
                 QSet<QString> pendingPlot;
+                QSet<QString> pendingLatex;
                 QMetaObject::Connection evalConn;
                 QMetaObject::Connection plotConn;
+                QMetaObject::Connection latexConn;
                 QMetaObject::Connection destroyConn;
                 QTimer *timer = nullptr;
             };
@@ -1362,10 +1477,12 @@ void McpTools::registerEvaluationTools()
                     state->pendingMath.insert(c->id);
                 } else if (c->type == CellType::Plot) {
                     state->pendingPlot.insert(c->id);
+                } else if (c->type == CellType::Latex) {
+                    state->pendingLatex.insert(c->id);
                 }
             }
 
-            if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty()) {
+            if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
                 doc->evaluateAll();
                 QJsonArray cells;
                 for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
@@ -1385,6 +1502,7 @@ void McpTools::registerEvaluationTools()
                 state->finished = true;
                 QObject::disconnect(state->evalConn);
                 QObject::disconnect(state->plotConn);
+                QObject::disconnect(state->latexConn);
                 QObject::disconnect(state->destroyConn);
                 if (state->timer) {
                     state->timer->stop();
@@ -1413,17 +1531,24 @@ void McpTools::registerEvaluationTools()
             state->evalConn = connect(doc, &NotebookDocument::cellEvaluationFinished, this,
                                       [state, finish](const QString &cellId, bool) {
                                           state->pendingMath.remove(cellId);
-                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty()) {
+                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
                                               finish(false);
                                           }
                                       });
             state->plotConn = connect(doc, &NotebookDocument::plotUpdated, this,
                                       [state, finish](const QString &cellId) {
                                           state->pendingPlot.remove(cellId);
-                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty()) {
+                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
                                               finish(false);
                                           }
                                       });
+            state->latexConn = connect(doc, &NotebookDocument::latexUpdated, this,
+                                       [state, finish](const QString &cellId, bool) {
+                                           state->pendingLatex.remove(cellId);
+                                           if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
+                                               finish(false);
+                                           }
+                                       });
             state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
                 finish(false);
             });
@@ -2056,6 +2181,7 @@ void McpTools::registerSettingsTools()
             {QStringLiteral("completion_min_prefix_length"), schemaProp(QStringLiteral("integer"), QStringLiteral("Minimum prefix length for completion (1-4)."))},
             {QStringLiteral("completion_insert_mode"), schemaEnum({QStringLiteral("name"), QStringLiteral("parens"), QStringLiteral("params")},
                                                                   QStringLiteral("How function completions are inserted."))},
+            {QStringLiteral("use_pdflatex"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Use pdflatex + dvisvgm to render LaTeX cells when installed (disable to always use the built-in math renderer)."))},
         }),
         false,
         false,
@@ -2067,7 +2193,9 @@ void McpTools::registerSettingsTools()
             }
             static const QStringList forbidden = {
                 QStringLiteral("maxima_path"), QStringLiteral("gnuplot_path"),
+                QStringLiteral("pdflatex_path"), QStringLiteral("dvisvgm_path"),
                 QStringLiteral("maximaPath"), QStringLiteral("gnuplotPath"),
+                QStringLiteral("pdflatexPath"), QStringLiteral("dvisvgmPath"),
                 QStringLiteral("mcp_enabled"), QStringLiteral("mcp_allow_settings_changes"),
             };
             for (const QString &key : forbidden) {
@@ -2106,6 +2234,7 @@ void McpTools::registerSettingsTools()
                 QStringLiteral("parameter_hints_enabled"),
                 QStringLiteral("completion_min_prefix_length"),
                 QStringLiteral("completion_insert_mode"),
+                QStringLiteral("use_pdflatex"),
             };
             for (auto it = args.begin(); it != args.end(); ++it) {
                 if (!allowed.contains(it.key())) {
@@ -2155,6 +2284,9 @@ void McpTools::registerSettingsTools()
             }
             if (args.contains(QStringLiteral("completion_insert_mode"))) {
                 m_settings->setCompletionInsertMode(args.value(QStringLiteral("completion_insert_mode")).toString());
+            }
+            if (args.contains(QStringLiteral("use_pdflatex"))) {
+                m_settings->setUsePdflatex(args.value(QStringLiteral("use_pdflatex")).toBool());
             }
 
             done(jsonResult(settingsToJson()));

@@ -1,4 +1,5 @@
 #include "NotebookExporter.h"
+#include "engine/LatexEngine.h"
 #include "math/LatexParser.h"
 
 #include <QFile>
@@ -50,6 +51,15 @@ QString NotebookExporter::toMarkdown(const QString &title, const QVector<Noteboo
     for (const NotebookCell &c : cells) {
         if (c.type == CellType::Markdown) {
             out += c.input.trimmed() + QStringLiteral("\n\n");
+        } else if (c.type == CellType::Latex) {
+            const QString body = c.input.trimmed();
+            if (!body.isEmpty()) {
+                if (LatexEngine::isLikelyBareMath(body)) {
+                    out += QStringLiteral("$$\n%1\n$$\n\n").arg(body);
+                } else {
+                    out += QStringLiteral("```latex\n%1\n```\n\n").arg(body);
+                }
+            }
         } else if (c.type == CellType::Math) {
             out += QStringLiteral("```maxima\n%1\n```\n\n").arg(c.input.trimmed());
             if (!c.outputLatex.trimmed().isEmpty()) {
@@ -78,16 +88,22 @@ QString NotebookExporter::toMarkdown(const QString &title, const QVector<Noteboo
     return out;
 }
 
-QString NotebookExporter::toLatex(const QString &title, const QVector<NotebookCell> &cells)
+QString NotebookExporter::toLatex(const QString &title,
+                                  const QVector<NotebookCell> &cells,
+                                  const QString &latexPreamble)
 {
     QString out;
     out += QStringLiteral(
         "\\documentclass[11pt,a4paper]{article}\n"
         "\\usepackage[utf8]{inputenc}\n"
-        "\\usepackage{amsmath,amssymb}\n"
+        "\\usepackage{amsmath,amssymb,mathtools,xcolor}\n"
         "\\usepackage{listings}\n"
         "\\usepackage{geometry}\n"
-        "\\geometry{margin=2.2cm}\n"
+        "\\geometry{margin=2.2cm}\n");
+    if (!latexPreamble.trimmed().isEmpty()) {
+        out += QStringLiteral("% Notebook LaTeX preamble\n") + latexPreamble.trimmed() + QLatin1Char('\n');
+    }
+    out += QStringLiteral(
         "\\title{%1}\n"
         "\\date{\\today}\n"
         "\\begin{document}\n"
@@ -105,6 +121,15 @@ QString NotebookExporter::toLatex(const QString &title, const QVector<NotebookCe
                     out += QStringLiteral("\\section*{%1}\n").arg(escapeLatexProse(t.mid(2)));
                 } else if (!t.isEmpty()) {
                     out += escapeLatexProse(t) + QStringLiteral("\n\n");
+                }
+            }
+        } else if (c.type == CellType::Latex) {
+            const QString body = c.input.trimmed();
+            if (!body.isEmpty()) {
+                if (LatexEngine::isLikelyBareMath(body)) {
+                    out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(body);
+                } else {
+                    out += body + QStringLiteral("\n\n");
                 }
             }
         } else if (c.type == CellType::Math) {
@@ -132,7 +157,7 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
     out += QStringLiteral("/* SMaxPlus Maxima Export: %1 */\n\n").arg(title);
 
     for (const NotebookCell &c : cells) {
-        if (c.type == CellType::Markdown) {
+        if (c.type == CellType::Markdown || c.type == CellType::Latex) {
             QString safe = c.input.trimmed();
             safe.replace(QStringLiteral("*/"), QStringLiteral("* /"));
             out += QStringLiteral("/*\n%1\n*/\n\n").arg(safe);
@@ -172,9 +197,10 @@ bool NotebookExporter::exportMarkdown(const QString &filePath,
 bool NotebookExporter::exportLatex(const QString &filePath,
                                    const QString &title,
                                    const QVector<NotebookCell> &cells,
-                                   QString *errorOut)
+                                   QString *errorOut,
+                                   const QString &latexPreamble)
 {
-    return writeUtf8File(filePath, toLatex(title, cells), errorOut);
+    return writeUtf8File(filePath, toLatex(title, cells, latexPreamble), errorOut);
 }
 
 bool NotebookExporter::exportMaximaScript(const QString &filePath,
@@ -208,6 +234,14 @@ bool NotebookExporter::exportPdf(const QString &filePath,
             QTextDocument mdDoc;
             mdDoc.setMarkdown(c.input);
             html += QStringLiteral("<div class='cell'>%1</div>").arg(mdDoc.toHtml());
+        } else if (c.type == CellType::Latex) {
+            html += QStringLiteral("<div class='cell'>");
+            if (!c.latexSvgPath.isEmpty() && QFile::exists(c.latexSvgPath)) {
+                html += QStringLiteral("<p><img src=\"file://%1\"/></p>").arg(escapeHtml(c.latexSvgPath));
+            } else {
+                html += QStringLiteral("<pre class='out'>%1</pre>").arg(escapeHtml(c.input.trimmed()));
+            }
+            html += QStringLiteral("</div>");
         } else if (c.type == CellType::Math) {
             html += QStringLiteral("<div class='cell'>");
             html += QStringLiteral("<div class='badge'>[%1] Maxima</div>").arg(c.executionCount > 0 ? QString::number(c.executionCount) : QStringLiteral(" "));

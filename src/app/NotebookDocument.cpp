@@ -16,6 +16,7 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     , m_undoStack(this)
     , m_maxima(this)
     , m_gnuplot(this)
+    , m_latex(this)
 {
     syncToolPaths();
 
@@ -46,10 +47,19 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     connect(&m_maxima, &MaximaSession::sessionError, this, &NotebookDocument::setLastError);
 
     connect(&m_gnuplot, &GnuplotEngine::renderFinished, this, &NotebookDocument::handleGnuplotFinished);
+    connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
+
+    if (m_settings) {
+        connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {
+            syncToolPaths();
+            renderAllLatexCells();
+        });
+    }
 }
 
 NotebookDocument::~NotebookDocument()
 {
+    m_latex.cancelAll();
     m_maxima.stop();
 }
 
@@ -61,6 +71,23 @@ void NotebookDocument::setTitle(const QString &title)
     if (m_title == title) return;
     m_title = title;
     Q_EMIT titleChanged();
+}
+
+QString NotebookDocument::latexPreamble() const { return m_latexPreamble; }
+void NotebookDocument::setLatexPreamble(const QString &preamble)
+{
+    if (m_latexPreamble == preamble) return;
+    m_latexPreamble = preamble;
+    setDirty(true);
+    Q_EMIT latexPreambleChanged();
+    renderAllLatexCells();
+}
+
+void NotebookDocument::loadLatexPreamble(const QString &preamble)
+{
+    if (m_latexPreamble == preamble) return;
+    m_latexPreamble = preamble;
+    Q_EMIT latexPreambleChanged();
 }
 
 QString NotebookDocument::filePath() const { return m_filePath; }
@@ -126,7 +153,7 @@ void NotebookDocument::handleCellInputEdit(int row, const QString &oldText, cons
     if (!cell || oldText == newText) return;
     const QString label = (cell->type == CellType::Markdown)
         ? i18n("Edit Note")
-        : i18n("Edit Math Cell");
+        : (cell->type == CellType::Latex ? i18n("Edit LaTeX Cell") : i18n("Edit Math Cell"));
     m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
 }
 
@@ -182,7 +209,11 @@ void NotebookDocument::clearLastError()
 
 void NotebookDocument::applyTheme(const GnuplotTheme &theme)
 {
+    const bool fgChanged = (m_theme.foreground != theme.foreground);
     m_theme = theme;
+    if (fgChanged) {
+        renderAllLatexCells();
+    }
 }
 
 void NotebookDocument::syncToolPaths()
@@ -190,6 +221,8 @@ void NotebookDocument::syncToolPaths()
     if (!m_settings) return;
     m_maxima.setMaximaExecutable(m_settings->resolvedMaximaPath());
     m_gnuplot.setGnuplotExecutable(m_settings->resolvedGnuplotPath());
+    m_latex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());
+    m_latex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
 }
 
 QString NotebookDocument::addMathCell(int insertRow)
@@ -217,6 +250,15 @@ QString NotebookDocument::addMarkdownCell(int insertRow)
     const QString newId = cell.id;
     const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Note")));
+    return newId;
+}
+
+QString NotebookDocument::addLatexCell(int insertRow)
+{
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Latex);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add LaTeX Cell")));
     return newId;
 }
 
@@ -248,6 +290,8 @@ void NotebookDocument::removeCell(int row)
         label = i18n("Delete Plot Cell");
     } else if (c->type == CellType::Markdown) {
         label = i18n("Delete Note");
+    } else if (c->type == CellType::Latex) {
+        label = i18n("Delete LaTeX Cell");
     }
     m_undoStack.push(new RemoveCellCommand(this, row, label));
 }
@@ -277,6 +321,10 @@ void NotebookDocument::evaluateCell(int row)
     }
     if (cell->type == CellType::Markdown) {
         m_cells.setEditing(row, false);
+        return;
+    }
+    if (cell->type == CellType::Latex) {
+        renderLatexCell(row, true);
         return;
     }
 
@@ -314,6 +362,8 @@ void NotebookDocument::evaluateAll()
             renderPlotCell(i);
         } else if (cell->type == CellType::Markdown) {
             m_cells.setEditing(i, false);
+        } else if (cell->type == CellType::Latex) {
+            renderLatexCell(i, true);
         }
     }
 }
@@ -904,4 +954,124 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         });
     }
     Q_EMIT plotUpdated(cellId);
+}
+
+QString NotebookDocument::latexFallbackText(const QString &source) const
+{
+    return LatexEngine::stripMathDelimitersForFallback(source);
+}
+
+void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
+{
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Latex) {
+        return;
+    }
+
+    syncToolPaths();
+    const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
+
+    if (!useExternal) {
+        cell->latexFallback = true;
+        cell->latexBusy = false;
+        cell->latexError.clear();
+        cell->latexSvgPath.clear();
+        cell->latexRevision++;
+        if (closeEditorOnSuccess) {
+            cell->editing = false;
+        }
+        m_cells.notifyCellChanged(row, {
+            CellModel::LatexFallbackRole,
+            CellModel::LatexBusyRole,
+            CellModel::LatexErrorRole,
+            CellModel::LatexSvgPathRole,
+            CellModel::LatexRevisionRole,
+            CellModel::EditingRole,
+        });
+        Q_EMIT latexUpdated(cell->id, true);
+        return;
+    }
+
+    if (cell->input.trimmed().isEmpty()) {
+        cell->latexFallback = false;
+        cell->latexBusy = false;
+        cell->latexError.clear();
+        cell->latexSvgPath.clear();
+        cell->latexRevision++;
+        if (closeEditorOnSuccess) {
+            cell->editing = false;
+        }
+        m_cells.notifyCellChanged(row, {
+            CellModel::LatexFallbackRole,
+            CellModel::LatexBusyRole,
+            CellModel::LatexErrorRole,
+            CellModel::LatexSvgPathRole,
+            CellModel::LatexRevisionRole,
+            CellModel::EditingRole,
+        });
+        Q_EMIT latexUpdated(cell->id, true);
+        return;
+    }
+
+    cell->latexFallback = false;
+    cell->latexBusy = true;
+    cell->latexError.clear();
+    m_latexCloseEditorOnSuccess.insert(cell->id, closeEditorOnSuccess);
+    m_cells.notifyCellChanged(row, {
+        CellModel::LatexFallbackRole,
+        CellModel::LatexBusyRole,
+        CellModel::LatexErrorRole,
+    });
+
+    const QString texDoc = LatexEngine::buildDocument(cell->input, m_latexPreamble, m_theme.foreground);
+    const QString svgPath = m_plotTempDir.filePath(
+        QStringLiteral("latex_%1_%2.svg").arg(cell->id).arg(cell->latexRevision + 1));
+    m_latex.renderAsync(cell->id, texDoc, m_plotTempDir.path(), svgPath);
+}
+
+void NotebookDocument::renderAllLatexCells()
+{
+    for (int i = 0; i < m_cells.rowCount(); ++i) {
+        const NotebookCell *cell = m_cells.cellAt(i);
+        if (cell && cell->type == CellType::Latex) {
+            renderLatexCell(i, false);
+        }
+    }
+}
+
+void NotebookDocument::handleLatexFinished(const QString &requestId,
+                                           const QString &outputSvgPath,
+                                           const QString &errorMessage)
+{
+    const bool closeOnSuccess = m_latexCloseEditorOnSuccess.take(requestId);
+    const int row = m_cells.indexOfId(requestId);
+    if (row < 0) {
+        return;
+    }
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Latex) {
+        return;
+    }
+
+    cell->latexBusy = false;
+    cell->latexError = errorMessage;
+    const bool ok = errorMessage.isEmpty();
+    if (ok) {
+        cell->latexSvgPath = outputSvgPath;
+        cell->latexRevision++;
+        if (closeOnSuccess) {
+            cell->editing = false;
+        }
+    } else {
+        cell->editing = true;
+    }
+
+    m_cells.notifyCellChanged(row, {
+        CellModel::LatexBusyRole,
+        CellModel::LatexErrorRole,
+        CellModel::LatexSvgPathRole,
+        CellModel::LatexRevisionRole,
+        CellModel::EditingRole,
+    });
+    Q_EMIT latexUpdated(requestId, ok);
 }

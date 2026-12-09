@@ -60,6 +60,24 @@ private Q_SLOTS:
         QVERIFY(res.ok);
         QCOMPARE(res.unknownCommandCount, 1);
     }
+
+    void testHandwrittenLatexExtensions()
+    {
+        // $...$ stripping, \text{}, \mathbb{}, \vec{}, \binom{}, aligned
+        auto r1 = LatexParser::parse(QStringLiteral("$x \\in \\mathbb{R},\\ \\text{for all } n$"));
+        QVERIFY(r1.ok);
+        QCOMPARE(r1.unknownCommandCount, 0);
+
+        auto r2 = LatexParser::parse(QStringLiteral("\\binom{n}{k} + \\vec{v} + \\hat{x} + \\bar{y}"));
+        QVERIFY(r2.ok);
+        QCOMPARE(r2.unknownCommandCount, 0);
+
+        auto r3 = LatexParser::parse(QStringLiteral("\\begin{align*} a &= b \\\\ c &= d \\end{align*}"));
+        QVERIFY(r3.ok);
+        QCOMPARE(r3.unknownCommandCount, 0);
+        QCOMPARE(r3.root->kind, MathAst::NodeKind::Matrix);
+        QCOMPARE(r3.root->matrixRows.size(), 2);
+    }
 };
 
 QTEST_MAIN(TestLatexParser)

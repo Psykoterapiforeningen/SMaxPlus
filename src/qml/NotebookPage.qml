@@ -23,6 +23,7 @@ Kirigami.ScrollablePage {
     signal requestExport(string format)
     signal requestExportPlot(int row, string format)
     signal requestOpenSettings()
+    signal requestOpenNotebookConfig()
     signal requestToggleInspector()
 
     title: document ? document.title : i18n("Notebook")
@@ -42,6 +43,8 @@ Kirigami.ScrollablePage {
             Workspace.setInspectorCellId(newId)
         } else if (cellType === "markdown") {
             newId = document.addMarkdownCell(insertRow)
+        } else if (cellType === "latex") {
+            newId = document.addLatexCell(insertRow)
         }
         if (newId.length === 0) return ""
 
@@ -70,6 +73,10 @@ Kirigami.ScrollablePage {
 
     function insertMarkdownCell(appendToEnd) {
         return insertCellOfType("markdown", Boolean(appendToEnd))
+    }
+
+    function insertLatexCell(appendToEnd) {
+        return insertCellOfType("latex", Boolean(appendToEnd))
     }
 
     function insertIntoActiveCell(snippet) {
@@ -168,6 +175,13 @@ Kirigami.ScrollablePage {
             enabled: page.document !== null
             tooltip: i18n("Insert Markdown note (Ctrl+Shift+N)")
             onTriggered: page.insertMarkdownCell(false)
+        },
+        Kirigami.Action {
+            text: i18n("+ LaTeX")
+            icon.name: "dblatex-symbolic"
+            enabled: page.document !== null
+            tooltip: i18n("Insert LaTeX cell (Ctrl+Shift+L)")
+            onTriggered: page.insertLatexCell(false)
         },
         Kirigami.Action {
             text: i18n("Export")
@@ -275,7 +289,7 @@ Kirigami.ScrollablePage {
             visible: cellListView.count === 0
             icon.name: "accessories-calculator"
             text: i18n("Empty Notebook")
-            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, or a Markdown note.")
+            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, or a LaTeX cell.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
                 icon.name: "list-add"
@@ -335,6 +349,11 @@ Kirigami.ScrollablePage {
             required property string boundPlotScript
             required property string linkedPlotCellId
             required property bool cellEditing
+            required property string latexSvgPath
+            required property string latexError
+            required property bool latexBusy
+            required property int latexRevision
+            required property bool latexFallback
             required property bool cellCollapsed
             required property string cellSummary
 
@@ -353,7 +372,9 @@ Kirigami.ScrollablePage {
                 width: Math.min(parent.width, Kirigami.Units.gridUnit * 58)
                 sourceComponent: cellWrapper.cellType === 0
                     ? mathCellComponent
-                    : (cellWrapper.cellType === 1 ? plotCellComponent : markdownCellComponent)
+                    : (cellWrapper.cellType === 1
+                       ? plotCellComponent
+                       : (cellWrapper.cellType === 3 ? latexCellComponent : markdownCellComponent))
                 onLoaded: {
                     if (page.pendingFocusCellId.length > 0 && cellWrapper.cellId === page.pendingFocusCellId) {
                         page.pendingFocusCellId = ""
@@ -469,6 +490,26 @@ Kirigami.ScrollablePage {
                     onActivated: page.activeCellRow = cellWrapper.index
                 }
             }
+
+            Component {
+                id: latexCellComponent
+                LatexCellCard {
+                    document: page.document
+                    cellRow: cellWrapper.index
+                    cellInput: cellWrapper.cellInput
+                    cellEditing: cellWrapper.cellEditing
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
+                    latexSvgPath: cellWrapper.latexSvgPath
+                    latexError: cellWrapper.latexError
+                    latexBusy: cellWrapper.latexBusy
+                    latexRevision: cellWrapper.latexRevision
+                    latexFallback: cellWrapper.latexFallback
+                    isActive: page.activeCellRow === cellWrapper.index
+                    onActivated: page.activeCellRow = cellWrapper.index
+                    onRequestOpenNotebookConfig: page.requestOpenNotebookConfig()
+                }
+            }
         }
 
         footer: Item {
@@ -502,6 +543,13 @@ Kirigami.ScrollablePage {
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Markdown note (Ctrl+Shift+N)")
                     onClicked: page.insertMarkdownCell(true)
+                }
+                Controls.Button {
+                    text: i18n("Add LaTeX Cell")
+                    icon.name: "dblatex-symbolic"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add LaTeX cell (Ctrl+Shift+L)")
+                    onClicked: page.insertLatexCell(true)
                 }
             }
         }
