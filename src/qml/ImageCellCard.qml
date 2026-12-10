@@ -346,23 +346,28 @@ Kirigami.AbstractCard {
                             color: Kirigami.Theme.disabledTextColor
                         }
 
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
+                        Flow {
+                            id: imageActions
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: Kirigami.Units.smallSpacing
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Choose Image…")
                                 icon.name: "document-open"
                                 onClicked: card.openImagePicker(false)
                             }
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Link File…")
                                 icon.name: "insert-link"
                                 onClicked: card.openImagePicker(true)
                             }
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Paste from Clipboard")
                                 icon.name: "edit-paste"
                                 onClicked: {
@@ -399,12 +404,15 @@ Kirigami.AbstractCard {
                         return renderedImage.implicitHeight > 0 ? renderedImage.implicitHeight : Kirigami.Units.gridUnit * 10
                     }
 
+                    // Reserve height from the stable width so a scrollbar cannot cause a layout loop.
                     implicitHeight: targetHeight + Kirigami.Units.smallSpacing
 
                     Rectangle {
                         id: imageFrame
-                        width: imageContainer.targetWidth
-                        height: imageContainer.targetHeight
+                        width: Math.max(0, Math.min(imageContainer.width, imageContainer.targetWidth))
+                        height: card.imageNaturalWidth > 0 && card.imageNaturalHeight > 0
+                                ? Math.max(24, width * card.imageNaturalHeight / card.imageNaturalWidth)
+                                : imageContainer.targetHeight
                         x: card.imageAlignment === "left"
                            ? 0
                            : (card.imageAlignment === "right"
@@ -424,8 +432,8 @@ Kirigami.AbstractCard {
                             mipmap: true
                             fillMode: Image.PreserveAspectFit
                             sourceSize: card.imageMimeType === "image/svg+xml"
-                                        ? Qt.size(Math.ceil(imageContainer.targetWidth * 2),
-                                                  Math.ceil(imageContainer.targetHeight * 2))
+                                        ? Qt.size(Math.ceil(imageFrame.width * 2),
+                                                  Math.ceil(imageFrame.height * 2))
                                         : Qt.size(0, 0)
                             source: card.imagePreviewPath.length > 0
                                     ? ((card.imagePreviewPath.startsWith("/") ? "file://" : "file:///")

@@ -46,6 +46,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 '
 ```
 
+When checking compact layouts, narrow the notebook with both dock panels open. Check that the insertion and plot actions wrap and that a 100% image fits with a visible scrollbar. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
+
 ## Install from Source
 
 ```bash

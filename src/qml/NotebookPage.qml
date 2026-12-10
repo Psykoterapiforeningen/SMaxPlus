@@ -583,14 +583,18 @@ Kirigami.ScrollablePage {
             width: cellListView.width
             implicitHeight: footerRow.implicitHeight + Kirigami.Units.largeSpacing * 2
 
-            RowLayout {
+            Flow {
                 id: footerRow
-                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Kirigami.Units.largeSpacing
+                anchors.rightMargin: Kirigami.Units.largeSpacing
                 anchors.top: parent.top
                 anchors.topMargin: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.mediumSpacing
 
                 Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Math Cell")
                     icon.name: "accessories-calculator"
                     Controls.ToolTip.visible: hovered
@@ -598,6 +602,7 @@ Kirigami.ScrollablePage {
                     onClicked: page.insertMathCell(true)
                 }
                 Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Gnuplot Cell")
                     icon.name: "office-chart-line"
                     Controls.ToolTip.visible: hovered
@@ -605,6 +610,7 @@ Kirigami.ScrollablePage {
                     onClicked: page.insertPlotCell(true)
                 }
                 Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Markdown Note")
                     icon.name: "document-edit"
                     Controls.ToolTip.visible: hovered
@@ -612,6 +618,7 @@ Kirigami.ScrollablePage {
                     onClicked: page.insertMarkdownCell(true)
                 }
                 Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add LaTeX Cell")
                     icon.name: "dblatex-symbolic"
                     Controls.ToolTip.visible: hovered
@@ -619,6 +626,7 @@ Kirigami.ScrollablePage {
                     onClicked: page.insertLatexCell(true)
                 }
                 Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Image Cell")
                     icon.name: "insert-image"
                     Controls.ToolTip.visible: hovered
