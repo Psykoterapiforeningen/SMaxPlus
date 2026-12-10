@@ -5,9 +5,12 @@
 
 #include <QColor>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QUrl>
 #include <QVector>
+
+#include <functional>
 
 class WorkspaceManager : public QObject
 {
@@ -53,6 +56,11 @@ public:
     // Saves doc. When path is non-empty, the document is re-targeted to it first (Save As).
     bool saveNotebook(NotebookDocument *doc, const QString &path = QString(), QString *errorOut = nullptr);
     bool exportNotebook(NotebookDocument *doc, const QString &path, const QString &format, QString *errorOut = nullptr);
+    using ExportDone = std::function<void(const QString &error)>;
+    bool exportNotebookAsync(NotebookDocument *doc, const QString &path, const QString &format,
+                             ExportDone done = {});
+    bool exportPlotAsync(NotebookDocument *doc, int row, const QString &path, const QString &format,
+                         ExportDone done = {});
     void closeDocument(NotebookDocument *doc);
     // Appends the extension for format ("smax", "pdf", "tex", "md", "mac", "svg", "png") when missing.
     static QString pathWithExtension(const QString &path, const QString &format);
@@ -92,11 +100,20 @@ Q_SIGNALS:
     void referenceRequested(const QString &query, bool exact);
 
 private:
+    struct ExportSnapshot;
+    struct ExportResult;
+    ExportSnapshot snapshotForExport(const NotebookDocument &doc, const QString &format) const;
+    static ExportResult writeNotebookExport(const ExportSnapshot &snapshot, const QString &path, const QString &format);
+    void showExportResult(const QString &path, const ExportResult &result);
+    QStringList reserveNotebookExportPaths(const QString &path, const QString &format);
+    QString reserveExportPath(const QString &path);
     void attachDocument(NotebookDocument *doc);
     void showNotification(const QString &text, int type = 0);
     QString localPathFromUrl(const QUrl &url) const;
 
     AppSettings *m_settings = nullptr;
+    QSet<QString> m_pendingExportPaths;
+    quint64 m_plotCopyRevision = 0;
     QVector<NotebookDocument *> m_documents;
     int m_currentIndex = -1;
     QString m_inspectorCellId;

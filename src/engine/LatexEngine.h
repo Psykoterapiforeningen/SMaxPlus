@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QHash>
 #include <QObject>
+#include <QQueue>
 #include <QString>
 
 class QProcess;
@@ -51,6 +52,13 @@ Q_SIGNALS:
                         const QString &errorMessage);
 
 private:
+    struct PendingJob {
+        QString requestId;
+        QString texDocument;
+        QString workDir;
+        QString outputSvgPath;
+    };
+
     struct ActiveJob {
         QProcess *process = nullptr;
         QTimer *timer = nullptr;
@@ -60,6 +68,8 @@ private:
         bool cancelled = false;
     };
 
+    void startPendingJobs();
+    void startRenderJob(const PendingJob &pending);
     void cancelJob(const QString &requestId);
     void finishJob(const QString &requestId, const QString &outputSvgPath, const QString &errorMessage);
     void startDvisvgmStage(const QString &requestId);
@@ -68,4 +78,6 @@ private:
     QString m_pdflatexExecutable;
     QString m_dvisvgmExecutable;
     QHash<QString, ActiveJob *> m_activeJobs;
+    QQueue<PendingJob> m_pendingJobs;
+    bool m_startingJobs = false;
 };

@@ -5,11 +5,13 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QTimer>
 
 namespace {
 
+constexpr int kMaxActiveJobs = 2;
 constexpr int kPdflatexTimeoutMs = 20000;
 constexpr int kDvisvgmTimeoutMs = 15000;
 
@@ -243,6 +245,7 @@ QString LatexEngine::sanitizeJobName(const QString &requestId)
 
 void LatexEngine::cancelAll()
 {
+    m_pendingJobs.clear();
     const QStringList keys = m_activeJobs.keys();
     for (const QString &key : keys) {
         cancelJob(key);
@@ -292,6 +295,7 @@ void LatexEngine::finishJob(const QString &requestId,
         delete job;
     }
     Q_EMIT renderFinished(requestId, outputSvgPath, errorMessage);
+    startPendingJobs();
 }
 
 void LatexEngine::renderAsync(const QString &requestId,
@@ -300,6 +304,27 @@ void LatexEngine::renderAsync(const QString &requestId,
                               const QString &outputSvgPath)
 {
     cancelJob(requestId);
+    m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
+        return pending.requestId == requestId;
+    });
+    m_pendingJobs.enqueue({requestId, texDocument, workDir, outputSvgPath});
+    startPendingJobs();
+}
+
+void LatexEngine::startPendingJobs()
+{
+    if (m_startingJobs) {
+        return;
+    }
+    const QScopedValueRollback starting(m_startingJobs, true);
+    while (m_activeJobs.size() < kMaxActiveJobs && !m_pendingJobs.isEmpty()) {
+        startRenderJob(m_pendingJobs.dequeue());
+    }
+}
+
+void LatexEngine::startRenderJob(const PendingJob &pending)
+{
+    const auto &[requestId, texDocument, workDir, outputSvgPath] = pending;
 
     if (m_pdflatexExecutable.trimmed().isEmpty()) {
         Q_EMIT renderFinished(requestId, QString(), QStringLiteral("pdflatex executable is not configured or not found."));
@@ -355,7 +380,9 @@ void LatexEngine::renderAsync(const QString &requestId,
         ActiveJob *j = it.value();
         const QString stageName = (j->stage == 0) ? QStringLiteral("pdflatex") : QStringLiteral("dvisvgm");
         if (j->process && j->process->state() != QProcess::NotRunning) {
+            j->process->disconnect(this);
             j->process->kill();
+            j->process->waitForFinished(1000);
         }
         finishJob(requestId, QString(), QStringLiteral("%1 timed out.").arg(stageName));
     });

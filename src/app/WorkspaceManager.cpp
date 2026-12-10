@@ -10,13 +10,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
 #include <QPainter>
 #include <QSet>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <QtConcurrentRun>
 
 WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
     : QObject(parent)
@@ -410,22 +413,64 @@ bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
     return saveNotebook(doc, path);
 }
 
-bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
+struct WorkspaceManager::ExportSnapshot
 {
-    if (!doc) {
-        if (errorOut) *errorOut = QStringLiteral("No notebook to export.");
-        return false;
-    }
-    if (rawPath.isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("No file path given.");
-        return false;
-    }
-    const QString path = pathWithExtension(rawPath, format);
+    QVector<NotebookCell> cells;
+    std::shared_ptr<const QTemporaryDir> temporaryAssets;
+    QVector<std::optional<PlotExport>> plots;
+    NotebookExportOptions options;
+    QString title;
+    QString latexPreamble;
+    QString gnuplot;
+    QString pdflatex;
+    QString dvisvgm;
+};
 
+struct WorkspaceManager::ExportResult
+{
+    QString error;
+    int skippedMath = 0;
+};
+
+WorkspaceManager::ExportSnapshot WorkspaceManager::snapshotForExport(const NotebookDocument &doc, const QString &format) const
+{
+    ExportSnapshot snapshot;
+    snapshot.cells = doc.cellModel()->cells();
+    snapshot.temporaryAssets = doc.temporaryAssets();
+    snapshot.options = doc.exportOptions();
+    snapshot.title = doc.title();
+    snapshot.latexPreamble = doc.latexPreamble();
+    if (m_settings) {
+        snapshot.gnuplot = m_settings->resolvedGnuplotPath();
+        if (format == QStringLiteral("pdf") && m_settings->latexPdflatexActive()) {
+            snapshot.pdflatex = m_settings->resolvedPdflatexPath();
+            snapshot.dvisvgm = m_settings->resolvedDvisvgmPath();
+        }
+    } else if (format == QStringLiteral("pdf")) {
+        snapshot.gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+    }
+    if (format != QStringLiteral("mac")) {
+        snapshot.plots.reserve(snapshot.cells.size());
+        for (int row = 0; row < snapshot.cells.size(); ++row) {
+            snapshot.plots.append(doc.plotExport(row));
+        }
+    }
+    return snapshot;
+}
+
+WorkspaceManager::ExportResult WorkspaceManager::writeNotebookExport(const ExportSnapshot &snapshot,
+                                                                       const QString &path, const QString &format)
+{
     QString err;
     bool ok = false;
-    const QVector<NotebookCell> &cells = doc->cellModel()->cells();
-    const NotebookExportOptions exportOpts = doc->exportOptions();
+    const auto &cells = snapshot.cells;
+    const auto &exportOpts = snapshot.options;
+    GnuplotEngine gnuplot;
+    gnuplot.setGnuplotExecutable(snapshot.gnuplot);
+    auto renderPlot = [&](int row, const QString &output, const QString &outputFormat) {
+        const auto &plot = snapshot.plots.at(row);
+        return plot && plot->render(gnuplot, output, outputFormat, nullptr);
+    };
 
     auto extractedMathIds = [&cells]() {
         QSet<QString> ids;
@@ -455,14 +500,14 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         };
 
         int exportedPlots = 0;
-        if (m_settings && m_settings->gnuplotAvailable()) {
+        if (!snapshot.gnuplot.isEmpty()) {
             for (int i = 0; i < cells.size(); ++i) {
                 const NotebookCell &cell = cells.at(i);
                 if (cell.type == CellType::Plot) {
                     if (ensureAssetDir()) {
                         const QString fileName = QStringLiteral("plot_%1.png").arg(i + 1);
                         const QString absOut = QDir(assetDirAbs).filePath(fileName);
-                        if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
+                        if (renderPlot(i, absOut, QStringLiteral("png"))) {
                             assets.plotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
                             ++exportedPlots;
                         }
@@ -473,7 +518,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                     if (ensureAssetDir()) {
                         const QString fileName = QStringLiteral("captured_plot_%1.png").arg(i + 1);
                         const QString absOut = QDir(assetDirAbs).filePath(fileName);
-                        if (doc->exportPlotImage(i, absOut, QStringLiteral("png"))) {
+                        if (renderPlot(i, absOut, QStringLiteral("png"))) {
                             assets.capturedPlotGraphics.insert(i, {assetDirName + QLatin1Char('/') + fileName, 0.0, 0.0});
                             ++exportedPlots;
                         }
@@ -489,22 +534,22 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
     if (format == QStringLiteral("md")) {
         NotebookExportAssets mdAssets;
         renderCompanionPlotAssets(mdAssets);
-        ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err, exportOpts, &mdAssets);
+        ok = NotebookExporter::exportMarkdown(path, snapshot.title, cells, &err, exportOpts, &mdAssets);
     } else if (format == QStringLiteral("tex")) {
         NotebookExportAssets texAssets;
         renderCompanionPlotAssets(texAssets);
-        ok = NotebookExporter::exportLatex(path, doc->title(), cells, &err, doc->latexPreamble(), exportOpts, &texAssets);
+        ok = NotebookExporter::exportLatex(path, snapshot.title, cells, &err, snapshot.latexPreamble, exportOpts, &texAssets);
     } else if (format == QStringLiteral("mac")) {
-        ok = NotebookExporter::exportMaximaScript(path, doc->title(), cells, &err);
+        ok = NotebookExporter::exportMaximaScript(path, snapshot.title, cells, &err);
     } else if (format == QStringLiteral("pdf")) {
         NotebookExportAssets pdfAssets;
         const QSet<QString> extracted = extractedMathIds();
         QTemporaryDir pdfAssetDir;
-        const bool usePdflatex = m_settings && m_settings->latexPdflatexActive();
+        const bool usePdflatex = !snapshot.pdflatex.isEmpty() && !snapshot.dvisvgm.isEmpty();
         LatexEngine pdfLatex;
         if (usePdflatex) {
-            pdfLatex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());
-            pdfLatex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
+            pdfLatex.setPdflatexExecutable(snapshot.pdflatex);
+            pdfLatex.setDvisvgmExecutable(snapshot.dvisvgm);
         }
 
         if (pdfAssetDir.isValid()) {
@@ -512,13 +557,13 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                 const NotebookCell &cell = cells.at(i);
                 if (cell.type == CellType::Plot) {
                     const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
-                    if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                    if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
                         pdfAssets.plotGraphics.insert(i, {svgOut, 0.0, 0.0});
                     }
                 } else if (cell.type == CellType::Math) {
                     if (!cell.capturedPlotScript.trimmed().isEmpty() && !extracted.contains(cell.id)) {
                         const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
-                        if (doc->exportPlotImage(i, svgOut, QStringLiteral("svg"))) {
+                        if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
                             pdfAssets.capturedPlotGraphics.insert(i, {svgOut, 0.0, 0.0});
                         }
                     }
@@ -530,7 +575,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                         const QString body = LatexParser::preprocessMaximaLatex(cell.outputLatex).trimmed();
                         const QString texDoc = LatexEngine::buildDocument(
                             QStringLiteral("\\[\n%1\n\\]").arg(body),
-                            doc->latexPreamble(),
+                            snapshot.latexPreamble,
                             QColor(QStringLiteral("#232629")),
                             false);
                         if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
@@ -540,63 +585,209 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
                 } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty() && usePdflatex) {
                     const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
                     const QString texDoc = LatexEngine::buildDocument(
-                        cell.input, doc->latexPreamble(), QColor(QStringLiteral("#232629")));
+                        cell.input, snapshot.latexPreamble, QColor(QStringLiteral("#232629")));
                     if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
                         pdfAssets.latexGraphics.insert(i, {svgOut, 0.0, 0.0});
                     }
                 }
             }
         }
-        ok = NotebookExporter::exportPdf(path, doc->title(), cells, &err, exportOpts, &pdfAssets);
+        ok = NotebookExporter::exportPdf(path, snapshot.title, cells, &err, exportOpts, &pdfAssets);
     } else {
         err = QStringLiteral("Unsupported export format: %1").arg(format);
     }
 
     if (!ok) {
-        const QString msg = err.isEmpty() ? QStringLiteral("Export failed.") : err;
-        showNotification(msg, 3);
-        if (errorOut) *errorOut = msg;
-        return false;
+        return {err.isEmpty() ? i18n("Export failed.") : err};
     }
-    const bool isReportFormat = (format == QStringLiteral("pdf")
-                                 || format == QStringLiteral("tex")
-                                 || format == QStringLiteral("md"));
-    const int skippedMath = isReportFormat ? NotebookExporter::countUnevaluatedMathCells(cells) : 0;
-    if (skippedMath > 0) {
+    const bool isReportFormat = format == QStringLiteral("pdf") || format == QStringLiteral("tex")
+        || format == QStringLiteral("md");
+    return {{}, isReportFormat ? NotebookExporter::countUnevaluatedMathCells(cells) : 0};
+}
+
+void WorkspaceManager::showExportResult(const QString &path, const ExportResult &result)
+{
+    if (!result.error.isEmpty()) {
+        showNotification(result.error, 3);
+    } else if (result.skippedMath > 0) {
         showNotification(
             i18np("Exported %2 — 1 unevaluated Math cell was skipped. Evaluate all cells (Ctrl+Shift+Enter) to include it.",
                   "Exported %2 — %1 unevaluated Math cells were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.",
-                  skippedMath,
+                  result.skippedMath,
                   QFileInfo(path).fileName()),
             2);
     } else {
         showNotification(i18n("Exported %1", QFileInfo(path).fileName()), 1);
     }
+}
+
+QString WorkspaceManager::reserveExportPath(const QString &path)
+{
+    const QFileInfo target(path);
+    QString key = target.canonicalFilePath();
+    if (key.isEmpty()) {
+        const QString parent = target.dir().canonicalPath();
+        key = parent.isEmpty() ? target.absoluteFilePath() : QDir(parent).filePath(target.fileName());
+    }
+    key = QDir::cleanPath(key);
+#ifdef Q_OS_WIN
+    key = key.toCaseFolded();
+#endif
+    if (m_pendingExportPaths.contains(key)) {
+        return {};
+    }
+    m_pendingExportPaths.insert(key);
+    return key;
+}
+
+QStringList WorkspaceManager::reserveNotebookExportPaths(const QString &path, const QString &format)
+{
+    const QString key = reserveExportPath(path);
+    if (key.isEmpty()) {
+        return {};
+    }
+    if (format != QStringLiteral("md") && format != QStringLiteral("tex")) {
+        return {key};
+    }
+
+    const QFileInfo target(path);
+    const QString assetDirectory = target.dir().filePath(target.completeBaseName() + QStringLiteral("_assets"));
+    const QString assetKey = reserveExportPath(assetDirectory);
+    if (assetKey.isEmpty()) {
+        m_pendingExportPaths.remove(key);
+        return {};
+    }
+    return {key, assetKey};
+}
+
+bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
+{
+    if (!doc || rawPath.isEmpty()) {
+        if (errorOut) {
+            *errorOut = !doc ? i18n("No notebook to export.") : i18n("No file path given.");
+        }
+        return false;
+    }
+    const QString path = pathWithExtension(rawPath, format);
+    const QStringList keys = reserveNotebookExportPaths(path, format);
+    if (keys.isEmpty()) {
+        if (errorOut) {
+            *errorOut = i18n("An export to this path is already running.");
+        }
+        return false;
+    }
+    const ExportResult result = writeNotebookExport(snapshotForExport(*doc, format), path, format);
+    for (const auto &key : keys) {
+        m_pendingExportPaths.remove(key);
+    }
+    showExportResult(path, result);
+    if (errorOut) {
+        *errorOut = result.error;
+    }
+    return result.error.isEmpty();
+}
+
+bool WorkspaceManager::exportNotebookAsync(NotebookDocument *doc, const QString &rawPath, const QString &format,
+                                           ExportDone done)
+{
+    if (!doc || rawPath.isEmpty()) {
+        const QString error = !doc ? i18n("No notebook to export.") : i18n("No file path given.");
+        showNotification(error, 3);
+        if (done) {
+            done(error);
+        }
+        return false;
+    }
+    const QString path = pathWithExtension(rawPath, format);
+    const QStringList keys = reserveNotebookExportPaths(path, format);
+    if (keys.isEmpty()) {
+        const QString error = i18n("An export to this path is already running.");
+        showNotification(error, 3);
+        if (done) {
+            done(error);
+        }
+        return false;
+    }
+
+    auto *watcher = new QFutureWatcher<ExportResult>(this);
+    connect(watcher, &QFutureWatcher<ExportResult>::finished, this, [this, watcher, path, keys, done] {
+        const auto result = watcher->result();
+        watcher->deleteLater();
+        for (const auto &key : keys) {
+            m_pendingExportPaths.remove(key);
+        }
+        showExportResult(path, result);
+        if (done) {
+            done(result.error);
+        }
+    });
+    const auto snapshot = snapshotForExport(*doc, format);
+    showNotification(i18n("Exporting %1…", QFileInfo(path).fileName()));
+    watcher->setFuture(QtConcurrent::run([snapshot, path, format] {
+        return writeNotebookExport(snapshot, path, format);
+    }));
     return true;
 }
 
 bool WorkspaceManager::exportCurrentNotebook(const QUrl &fileUrl, const QString &format)
 {
-    return exportNotebook(currentDocument(), localPathFromUrl(fileUrl), format);
+    return exportNotebookAsync(currentDocument(), localPathFromUrl(fileUrl), format);
+}
+
+bool WorkspaceManager::exportPlotAsync(NotebookDocument *doc, int row, const QString &rawPath, const QString &format,
+                                       ExportDone done)
+{
+    const auto plot = doc ? doc->plotExport(row) : std::nullopt;
+    const bool formatValid = format == QStringLiteral("svg") || format == QStringLiteral("png");
+    const QString path = rawPath.isEmpty() ? QString() : pathWithExtension(rawPath, format);
+    if (!plot || !formatValid || path.isEmpty()) {
+        const QString error = !plot ? i18n("This cell does not contain a plot to export.")
+            : !formatValid ? i18n("Unsupported plot format: %1", format) : i18n("No file path given.");
+        showNotification(error, 3);
+        if (done) {
+            done(error);
+        }
+        return false;
+    }
+    const QString key = reserveExportPath(path);
+    if (key.isEmpty()) {
+        const QString error = i18n("An export to this path is already running.");
+        showNotification(error, 3);
+        if (done) {
+            done(error);
+        }
+        return false;
+    }
+
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, path, key, done] {
+        const QString error = watcher->result();
+        watcher->deleteLater();
+        m_pendingExportPaths.remove(key);
+        showNotification(error.isEmpty() ? i18n("Exported plot to %1", QFileInfo(path).fileName()) : error,
+                         error.isEmpty() ? 1 : 3);
+        if (done) {
+            done(error);
+        }
+    });
+    showNotification(i18n("Exporting plot to %1…", QFileInfo(path).fileName()));
+    const QString executable = m_settings ? m_settings->resolvedGnuplotPath()
+        : QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+    watcher->setFuture(QtConcurrent::run([plot = *plot, path, format, executable] {
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(executable);
+        QString error;
+        if (!plot.render(engine, path, format, &error) && error.isEmpty()) {
+            error = i18n("Plot export failed.");
+        }
+        return error;
+    }));
+    return true;
 }
 
 bool WorkspaceManager::exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format)
 {
-    NotebookDocument *doc = currentDocument();
-    if (!doc) return false;
-    QString path = localPathFromUrl(fileUrl);
-    if (path.isEmpty()) return false;
-    const QString ext = QStringLiteral(".") + format;
-    if (!path.endsWith(ext, Qt::CaseInsensitive)) {
-        path += ext;
-    }
-    const bool ok = doc->exportPlotImage(row, path, format);
-    if (ok) {
-        showNotification(QStringLiteral("Exported plot to %1").arg(QFileInfo(path).fileName()), 1);
-    } else {
-        showNotification(doc->lastError(), 3);
-    }
-    return ok;
+    return exportPlotAsync(currentDocument(), row, localPathFromUrl(fileUrl), format);
 }
 
 void WorkspaceManager::updateBreezeTheme(const QColor &background,
@@ -695,52 +886,85 @@ bool WorkspaceManager::copyCellOutput(int row)
 
 bool WorkspaceManager::copyCellPlot(int row, const QString &format)
 {
-    NotebookDocument *doc = currentDocument();
-    if (!doc) return false;
-    if (format != QStringLiteral("svg") && format != QStringLiteral("png")) {
-        showNotification(QStringLiteral("Unsupported plot format: %1").arg(format), 3);
+    const auto *doc = currentDocument();
+    const auto plot = doc ? doc->plotExport(row) : std::nullopt;
+    if (!plot) {
+        showNotification(i18n("This cell does not contain a plot to copy."), 3);
+        return false;
+    }
+    const bool svg = format == QStringLiteral("svg");
+    if (!svg && format != QStringLiteral("png")) {
+        showNotification(i18n("Unsupported plot format: %1", format), 3);
         return false;
     }
 
-    QTemporaryDir tmpDir;
-    if (!tmpDir.isValid()) {
-        showNotification(QStringLiteral("Failed to create temporary directory for plot copy."), 3);
-        return false;
-    }
-    const QString path = tmpDir.filePath(QStringLiteral("plot.") + format);
-    if (!doc->exportPlotImage(row, path, format)) {
-        showNotification(doc->lastError(), 3);
-        return false;
-    }
+    struct ClipboardPlot {
+        QString error;
+        QByteArray svgBytes;
+        QImage image;
+    };
 
-    QClipboard *cb = QGuiApplication::clipboard();
-    if (!cb) {
-        showNotification(QStringLiteral("Clipboard is unavailable."), 3);
-        return false;
-    }
-
-    if (format == QStringLiteral("svg")) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            showNotification(QStringLiteral("Failed to read rendered SVG."), 3);
-            return false;
+    auto *watcher = new QFutureWatcher<ClipboardPlot>(this);
+    const auto revision = ++m_plotCopyRevision;
+    connect(watcher, &QFutureWatcher<ClipboardPlot>::finished, this, [this, watcher, revision, svg] {
+        const auto result = watcher->result();
+        watcher->deleteLater();
+        if (revision != m_plotCopyRevision) {
+            return;
         }
-        const QByteArray svgBytes = file.readAll();
-        auto *mime = new QMimeData();
-        mime->setData(QStringLiteral("image/svg+xml"), svgBytes);
-        mime->setText(QString::fromUtf8(svgBytes));
-        cb->setMimeData(mime);
-        showNotification(QStringLiteral("Copied plot SVG to clipboard"), 0);
-        return true;
-    }
+        if (!result.error.isEmpty()) {
+            showNotification(result.error, 3);
+            return;
+        }
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        if (!clipboard) {
+            showNotification(i18n("Clipboard is unavailable."), 3);
+            return;
+        }
+        if (svg) {
+            auto *mime = new QMimeData;
+            mime->setData(QStringLiteral("image/svg+xml"), result.svgBytes);
+            mime->setText(QString::fromUtf8(result.svgBytes));
+            clipboard->setMimeData(mime);
+            showNotification(i18n("Copied plot SVG to clipboard"));
+        } else {
+            clipboard->setImage(result.image);
+            showNotification(i18n("Copied plot PNG to clipboard"));
+        }
+    });
+    showNotification(i18n("Rendering plot for clipboard…"));
+    const QString executable = m_settings ? m_settings->resolvedGnuplotPath()
+        : QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+    watcher->setFuture(QtConcurrent::run([plot = *plot, format, svg, executable]() -> ClipboardPlot {
+        QTemporaryDir directory;
+        if (!directory.isValid()) {
+            return {i18n("Failed to create a temporary directory for the plot.")};
+        }
 
-    QImage image(path);
-    if (image.isNull()) {
-        showNotification(QStringLiteral("Failed to load rendered PNG image."), 3);
-        return false;
-    }
-    cb->setImage(image);
-    showNotification(QStringLiteral("Copied plot PNG to clipboard"), 0);
+        const QString path = directory.filePath(QStringLiteral("plot.") + format);
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(executable);
+        ClipboardPlot result;
+        if (!plot.render(engine, path, format, &result.error)) {
+            if (result.error.isEmpty()) {
+                result.error = i18n("Plot rendering failed.");
+            }
+        } else if (svg) {
+            QFile file(path);
+            if (file.open(QIODevice::ReadOnly)) {
+                result.svgBytes = file.readAll();
+            }
+            if (result.svgBytes.isEmpty()) {
+                result.error = i18n("Failed to read the rendered SVG.");
+            }
+        } else {
+            result.image.load(path);
+            if (result.image.isNull()) {
+                result.error = i18n("Failed to read the rendered PNG.");
+            }
+        }
+        return result;
+    }));
     return true;
 }
 

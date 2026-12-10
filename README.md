@@ -13,7 +13,7 @@ A desktop mathematical notebook application for symbolic math, formatted notes, 
   - Capture Maxima `plot2d` and `plot3d` outputs inline and extract them into linked, editable Plot cells with one click.
   - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Inspector**, with separate light, dark, or classic themes for editing and exporting.
 - **Customizable Workspace**: Collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
-- **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format.
+- **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format. Notebook exports and plot exports or copies run in the background.
 - **Built-in Guides**: Open the **Help** menu anytime for interactive SMaxPlus, Maxima, and Gnuplot guides with runnable examples.
 - **Optional AI Assistant Integration**: Connect MCP-compatible AI assistants to inspect and edit open notebooks, evaluate expressions, and render plots (disabled by default).
 

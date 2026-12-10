@@ -2153,15 +2153,19 @@ void McpTools::registerExportTools()
                 done(errorResult(QStringLiteral("File already exists: %1. Pass overwrite: true to replace it.").arg(finalPath)));
                 return;
             }
-            if (!m_workspace->exportNotebook(doc, finalPath, format, &err)) {
-                done(errorResult(err));
-                return;
-            }
-            done(jsonResult(QJsonObject{
-                {QStringLiteral("notebook_id"), doc->id()},
-                {QStringLiteral("path"), finalPath},
-                {QStringLiteral("format"), format},
-            }));
+            const QString notebookId = doc->id();
+            m_workspace->exportNotebookAsync(doc, finalPath, format,
+                [done, notebookId, finalPath, format](const QString &error) {
+                    if (!error.isEmpty()) {
+                        done(errorResult(error));
+                        return;
+                    }
+                    done(jsonResult(QJsonObject{
+                        {QStringLiteral("notebook_id"), notebookId},
+                        {QStringLiteral("path"), finalPath},
+                        {QStringLiteral("format"), format},
+                    }));
+                });
         },
     });
 
@@ -2208,16 +2212,21 @@ void McpTools::registerExportTools()
                 done(errorResult(QStringLiteral("File already exists: %1. Pass overwrite: true to replace it.").arg(finalPath)));
                 return;
             }
-            if (!doc->exportPlotImage(row, finalPath, format)) {
-                done(errorResult(doc->lastError().isEmpty() ? QStringLiteral("Plot export failed.") : doc->lastError()));
-                return;
-            }
-            done(jsonResult(QJsonObject{
-                {QStringLiteral("notebook_id"), doc->id()},
-                {QStringLiteral("cell_id"), doc->cellModel()->cellAt(row)->id},
-                {QStringLiteral("path"), finalPath},
-                {QStringLiteral("format"), format},
-            }));
+            const QString notebookId = doc->id();
+            const QString cellId = doc->cellModel()->cellAt(row)->id;
+            m_workspace->exportPlotAsync(doc, row, finalPath, format,
+                [done, notebookId, cellId, finalPath, format](const QString &error) {
+                    if (!error.isEmpty()) {
+                        done(errorResult(error));
+                        return;
+                    }
+                    done(jsonResult(QJsonObject{
+                        {QStringLiteral("notebook_id"), notebookId},
+                        {QStringLiteral("cell_id"), cellId},
+                        {QStringLiteral("path"), finalPath},
+                        {QStringLiteral("format"), format},
+                    }));
+                });
         },
     });
 }

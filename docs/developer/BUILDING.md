@@ -12,7 +12,7 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 - **C++20 compiler** (GCC, Clang, or MinGW-w64 / MSYS2 UCRT64 on Windows)
 
 ### Libraries
-- **Qt 6**: Core, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test
+- **Qt 6**: Core, Concurrent, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test
 - **KDE Frameworks 6**: CoreAddons, I18n, Config, IconThemes, Kirigami, QQC2DesktopStyle, SyntaxHighlighting, Breeze Icons
 
 ### Runtime Tools

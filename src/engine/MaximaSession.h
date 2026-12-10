@@ -77,6 +77,10 @@ private:
     };
 
     void processNext();
+    void handleProcessStarted();
+    void retireProcess();
+    void failStart(const QString &message);
+    void failPendingRequests(const QString &message);
     void handleReadyReadStdout();
     void handleReadyReadStderr();
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
@@ -98,4 +102,5 @@ private:
     QString m_statusText = QStringLiteral("Idle");
     QString m_plotFilePath;
     QTimer m_timeoutTimer;
+    QTimer m_startTimer;
 };

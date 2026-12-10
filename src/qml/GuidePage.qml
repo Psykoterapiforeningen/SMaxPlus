@@ -70,6 +70,7 @@ Kirigami.ScrollablePage {
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
                     "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "Notebook exports and plot exports or copies run in the background. The notebook shows a message when they finish.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +

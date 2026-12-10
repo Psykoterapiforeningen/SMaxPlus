@@ -23,6 +23,48 @@ class TestNotebookIO : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void testBackgroundExportUsesNotebookSnapshot()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        WorkspaceManager workspace(nullptr);
+        auto *doc = workspace.createNotebook();
+        doc->setTitle(QStringLiteral("Background snapshot"));
+        const int row = doc->cellModel()->indexOfId(doc->addMarkdownCell());
+        doc->cellModel()->updateInput(row, QStringLiteral("Original paragraph."));
+
+        bool markdownFinished = false;
+        bool pdfFinished = false;
+        QString markdownError;
+        QString pdfError;
+        const QString markdownPath = directory.filePath(QStringLiteral("report.md"));
+        const QString pdfPath = directory.filePath(QStringLiteral("report.pdf"));
+        QVERIFY(workspace.exportNotebookAsync(doc, markdownPath, QStringLiteral("md"), [&](const QString &error) {
+            markdownError = error;
+            markdownFinished = true;
+        }));
+        QVERIFY(workspace.exportNotebookAsync(doc, pdfPath, QStringLiteral("pdf"), [&](const QString &error) {
+            pdfError = error;
+            pdfFinished = true;
+        }));
+        QVERIFY(!markdownFinished);
+        QVERIFY(!pdfFinished);
+        doc->cellModel()->updateInput(row, QStringLiteral("Later edit."));
+        workspace.closeDocument(doc);
+
+        QTRY_VERIFY(markdownFinished && pdfFinished);
+        QVERIFY2(markdownError.isEmpty(), qPrintable(markdownError));
+        QVERIFY2(pdfError.isEmpty(), qPrintable(pdfError));
+        QFile markdown(markdownPath);
+        QVERIFY(markdown.open(QIODevice::ReadOnly));
+        const auto text = markdown.readAll();
+        QVERIFY(text.contains("Original paragraph."));
+        QVERIFY(!text.contains("Later edit."));
+        QFile pdf(pdfPath);
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QCOMPARE(pdf.peek(4), QByteArray("%PDF"));
+    }
+
     void testJsonRoundTrip()
     {
         QVector<NotebookCell> cells;
@@ -744,14 +786,13 @@ private Q_SLOTS:
         QVERIFY(ws.copyCellPlot(0, QStringLiteral("svg")));
         const QClipboard *cb = QGuiApplication::clipboard();
         QVERIFY(cb != nullptr);
+        QTRY_VERIFY(cb->mimeData() && cb->mimeData()->hasFormat(QStringLiteral("image/svg+xml")));
         const QMimeData *mime = cb->mimeData();
-        QVERIFY(mime != nullptr);
-        QVERIFY(mime->hasFormat(QStringLiteral("image/svg+xml")));
         QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
         QVERIFY(cb->text().contains(QStringLiteral("<svg")));
 
         QVERIFY(ws.copyCellPlot(0, QStringLiteral("png")));
-        QVERIFY(!cb->image().isNull());
+        QTRY_VERIFY(!cb->image().isNull());
     }
 
     void testCopyCellOutput()
