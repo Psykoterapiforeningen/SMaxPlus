@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
@@ -143,6 +144,36 @@ private Q_SLOTS:
         QCOMPARE(LatexEngine::stripMathDelimitersForFallback(QStringLiteral("\\[x^2 + 1\\]")), QStringLiteral("x^2 + 1"));
         QCOMPARE(LatexEngine::stripMathDelimitersForFallback(QStringLiteral("$x^2 + 1$")), QStringLiteral("x^2 + 1"));
         QCOMPARE(LatexEngine::stripMathDelimitersForFallback(QStringLiteral("\\(x^2 + 1\\)")), QStringLiteral("x^2 + 1"));
+    }
+
+    void testConcurrentRenderLimitAndQueuedReplacement()
+    {
+        const auto pdflatex = QStandardPaths::findExecutable(QStringLiteral("pdflatex"));
+        const auto dvisvgm = QStandardPaths::findExecutable(QStringLiteral("dvisvgm"));
+        if (pdflatex.isEmpty() || dvisvgm.isEmpty()) {
+            QSKIP("pdflatex or dvisvgm binary not found in PATH");
+        }
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+        LatexEngine engine;
+        engine.setPdflatexExecutable(pdflatex);
+        engine.setDvisvgmExecutable(dvisvgm);
+        QSignalSpy finished(&engine, &LatexEngine::renderFinished);
+        const auto tex = LatexEngine::buildDocument(QStringLiteral("x^2"), {}, Qt::black);
+
+        for (const auto &id : {QStringLiteral("first"), QStringLiteral("second"), QStringLiteral("third")}) {
+            engine.renderAsync(id, tex, work.path(), work.filePath(id + QStringLiteral(".svg")));
+        }
+        const auto replacement = work.filePath(QStringLiteral("replacement.svg"));
+        engine.renderAsync(QStringLiteral("third"), tex, work.path(), replacement);
+        QCOMPARE(engine.findChildren<QProcess *>().size(), 2);
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 30000);
+        for (const auto &result : finished) {
+            QVERIFY2(result.at(2).toString().isEmpty(), qPrintable(result.at(2).toString()));
+        }
+        QVERIFY(QFileInfo(replacement).size() > 0);
+        QVERIFY(!QFileInfo::exists(work.filePath(QStringLiteral("third.svg"))));
     }
 
     void testConcurrentJobsUseSeparateDirectories()

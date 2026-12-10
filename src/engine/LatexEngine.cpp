@@ -6,12 +6,15 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QTimer>
 
 #include <algorithm>
 
 namespace {
+
+constexpr int kMaxActiveJobs = 2;
 
 void reapProcessAsync(QProcess *proc)
 {
@@ -458,8 +461,18 @@ void LatexEngine::cleanupIntermediateFiles(const QString &workDir, const QString
     }
 }
 
+void LatexEngine::cancelRender(const QString &requestId)
+{
+    m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
+        return pending.requestId == requestId;
+    });
+    cancelJob(requestId);
+    startPendingJobs();
+}
+
 void LatexEngine::cancelAll()
 {
+    m_pendingJobs.clear();
     const QStringList keys = m_activeJobs.keys();
     for (const QString &key : keys) {
         cancelJob(key);
@@ -491,7 +504,10 @@ void LatexEngine::finishJob(const QString &requestId,
                             const QString &outputSvgPath,
                             const QString &errorMessage)
 {
-    auto it = m_activeJobs.find(requestId);
+    const QString reqCopy = requestId;
+    const QString svgCopy = outputSvgPath;
+    const QString errCopy = errorMessage;
+    auto it = m_activeJobs.find(reqCopy);
     if (it != m_activeJobs.end()) {
         ActiveJob *job = it.value();
         m_activeJobs.erase(it);
@@ -506,7 +522,8 @@ void LatexEngine::finishJob(const QString &requestId,
         cleanupIntermediateFiles(job->workDir, job->jobName);
         delete job;
     }
-    Q_EMIT renderFinished(requestId, outputSvgPath, errorMessage);
+    Q_EMIT renderFinished(reqCopy, svgCopy, errCopy);
+    startPendingJobs();
 }
 
 void LatexEngine::renderAsync(const QString &requestId,
@@ -515,6 +532,27 @@ void LatexEngine::renderAsync(const QString &requestId,
                               const QString &outputSvgPath)
 {
     cancelJob(requestId);
+    m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
+        return pending.requestId == requestId;
+    });
+    m_pendingJobs.enqueue({requestId, texDocument, workDir, outputSvgPath});
+    startPendingJobs();
+}
+
+void LatexEngine::startPendingJobs()
+{
+    if (m_startingJobs) {
+        return;
+    }
+    const QScopedValueRollback starting(m_startingJobs, true);
+    while (m_activeJobs.size() < kMaxActiveJobs && !m_pendingJobs.isEmpty()) {
+        startRenderJob(m_pendingJobs.dequeue());
+    }
+}
+
+void LatexEngine::startRenderJob(const PendingJob &pending)
+{
+    const auto &[requestId, texDocument, workDir, outputSvgPath] = pending;
 
     if (m_pdflatexExecutable.trimmed().isEmpty()) {
         Q_EMIT renderFinished(requestId, QString(), QStringLiteral("pdflatex executable is not configured or not found."));

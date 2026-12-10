@@ -33,6 +33,7 @@ include(CTest)
 
 find_package(Qt6 6.6 REQUIRED COMPONENTS
     Core
+    Concurrent
     Gui
     Network
     Widgets
@@ -108,6 +109,7 @@ target_include_directories(smaxplus_core PUBLIC
 
 target_link_libraries(smaxplus_core PUBLIC
     Qt6::Core
+    Qt6::Concurrent
     Qt6::Gui
     Qt6::Network
     Qt6::Widgets

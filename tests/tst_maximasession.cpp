@@ -407,7 +407,7 @@ private Q_SLOTS:
         session.evaluate(QStringLiteral("f1"), QStringLiteral("1 + 1"));
         session.evaluate(QStringLiteral("f2"), QStringLiteral("2 + 2"));
 
-        QCOMPARE(results.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 3000);
         QCOMPARE(results[0].cellId, QStringLiteral("f1"));
         QVERIFY(!results[0].success);
         QVERIFY(!results[0].errorMessage.isEmpty());
@@ -501,7 +501,7 @@ private Q_SLOTS:
         session.evaluate(QStringLiteral("t2"), QStringLiteral("1 + 1"));
         loop.exec();
 
-        QCOMPARE(results.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 3000);
         QCOMPARE(results[0].cellId, QStringLiteral("t1"));
         QVERIFY(!results[0].success);
         QVERIFY(results[0].errorMessage.contains(QStringLiteral("timed out"), Qt::CaseInsensitive));
@@ -512,7 +512,7 @@ private Q_SLOTS:
         QVERIFY(results[1].errorMessage.contains(QStringLiteral("timed out"), Qt::CaseInsensitive));
         QVERIFY(session.statusText().contains(QStringLiteral("Timed out"), Qt::CaseInsensitive));
         QVERIFY(!session.isBusy());
-        QVERIFY(session.isRunning());
+        QTRY_VERIFY_WITH_TIMEOUT(session.isRunning(), 3000);
 
         // Subsequent evaluation works cleanly after timeout restart
         session.setTimeoutMs(10000);
@@ -559,7 +559,7 @@ private Q_SLOTS:
         session.evaluate(QStringLiteral("i2"), QStringLiteral("1 + 1"));
         loop.exec();
 
-        QCOMPARE(results.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 3000);
         QCOMPARE(results[0].cellId, QStringLiteral("i1"));
         QVERIFY(!results[0].success);
         QVERIFY(results[0].errorMessage.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive));
@@ -569,7 +569,7 @@ private Q_SLOTS:
         QVERIFY(results[1].errorMessage.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive));
         QVERIFY(session.statusText().contains(QStringLiteral("Interrupted"), Qt::CaseInsensitive));
         QVERIFY(!session.isBusy());
-        QVERIFY(session.isRunning());
+        QTRY_VERIFY_WITH_TIMEOUT(session.isRunning(), 3000);
         session.stop();
     }
 };

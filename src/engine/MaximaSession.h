@@ -115,6 +115,10 @@ private:
     };
 
     void processNext();
+    void handleProcessStarted();
+    void retireProcess();
+    void failStart(const QString &message);
+    void failPendingRequests(const QString &message);
     void stopProcess();
     QQueue<PendingRequest> takePendingRequests();
     void failRequests(const QQueue<PendingRequest> &requests, const QString &reason);
@@ -144,4 +148,5 @@ private:
     QString m_statusText = QStringLiteral("Idle");
     QString m_plotFilePath;
     QTimer m_timeoutTimer;
+    QTimer m_startTimer;
 };

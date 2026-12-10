@@ -61,6 +61,14 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 
     connect(&m_gnuplot, &GnuplotEngine::renderFinished, this, &NotebookDocument::handleGnuplotFinished);
     connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
+    connect(&m_cells, &CellModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &, int first, int last) {
+        for (int row = first; row <= last; ++row) {
+            const NotebookCell *cell = m_cells.cellAt(row);
+            if (cell && cell->type == CellType::Latex) {
+                cancelLatexRender(cell->id);
+            }
+        }
+    });
 
     if (m_settings) {
         connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {
@@ -663,7 +671,7 @@ void NotebookDocument::renderPlotCell(int row)
     const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
 
     if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
-        const QString outPath = m_plotTempDir.filePath(QStringLiteral("cap_%1.svg").arg(cell->id));
+        const QString outPath = m_plotTempDir->filePath(QStringLiteral("cap_%1.svg").arg(cell->id));
         const QString script = GnuplotEngine::restyleMaximaPlotScript(
             cell->capturedPlotScript, effectiveTheme, outPath, QStringLiteral("svg"),
             sz.width(), sz.height(), &cell->plot);
@@ -693,7 +701,7 @@ void NotebookDocument::renderPlotCell(int row)
         }
     }
 
-    const QString outPath = m_plotTempDir.filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
+    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
     QString script;
     if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
         const QSize updatedSz = resolvedSizeForPlot(cell->plot);
@@ -929,37 +937,48 @@ void NotebookDocument::unbindPlotCell(int row)
     m_undoStack.push(new UnbindPlotCellCommand(this, row, i18n("Make Plot Independent")));
 }
 
-bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const QString &format)
+bool PlotExport::render(GnuplotEngine &engine, const QString &path, const QString &format, QString *errorOut) const
+{
+    const int scale = format == QStringLiteral("png") ? 2 : 1;
+    const int width = baseSize.width() * scale;
+    const int height = baseSize.height() * scale;
+    const QString script = maximaScript.isEmpty()
+        ? GnuplotEngine::buildScript(spec, theme, path, format, width, height)
+        : GnuplotEngine::restyleMaximaPlotScript(maximaScript, theme, path, format, width, height, &spec);
+    return engine.renderScriptSync(script, path, errorOut);
+}
+
+std::optional<PlotExport> NotebookDocument::plotExport(int row) const
 {
     const NotebookCell *cell = m_cells.cellAt(row);
-    if (!cell) return false;
+    if (!cell || (cell->type != CellType::Plot && cell->capturedPlotScript.isEmpty())) {
+        return std::nullopt;
+    }
 
-    syncToolPaths();
-    const QSize baseSz = resolvedSizeForPlot(cell->plot);
-    const int scale = (format == QStringLiteral("png")) ? 2 : 1;
-    const int w = baseSz.width() * scale;
-    const int h = baseSz.height() * scale;
-    const GnuplotTheme effectiveTheme = resolvedThemeForPlotExport(cell->plot);
-
-    QString script;
+    QString maximaScript = cell->capturedPlotScript;
     if (cell->type == CellType::Plot) {
-        if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
-            script = GnuplotEngine::restyleMaximaPlotScript(
-                cell->boundPlotScript, effectiveTheme, filePath, format, w, h, &cell->plot);
-        } else {
-            script = GnuplotEngine::buildScript(cell->plot, effectiveTheme, filePath, format, w, h);
-        }
-    } else if (!cell->capturedPlotScript.isEmpty()) {
-        script = GnuplotEngine::restyleMaximaPlotScript(
-            cell->capturedPlotScript, effectiveTheme, filePath, format, w, h, &cell->plot);
-    } else {
-        setLastError(QStringLiteral("This cell does not contain a plot to export."));
+        maximaScript = cell->boundMathCellId.isEmpty() ? QString() : cell->boundPlotScript;
+    }
+    return PlotExport{cell->plot, maximaScript, resolvedThemeForPlotExport(cell->plot), resolvedSizeForPlot(cell->plot)};
+}
+
+std::shared_ptr<const QTemporaryDir> NotebookDocument::temporaryAssets() const
+{
+    return m_plotTempDir;
+}
+
+bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const QString &format)
+{
+    const auto plot = plotExport(row);
+    if (!plot) {
+        setLastError(i18n("This cell does not contain a plot to export."));
         return false;
     }
 
-    QString err;
-    if (!m_gnuplot.renderScriptSync(script, filePath, &err)) {
-        setLastError(err);
+    syncToolPaths();
+    QString error;
+    if (!plot->render(m_gnuplot, filePath, format, &error)) {
+        setLastError(error);
         return false;
     }
     return true;
@@ -1214,9 +1233,9 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     });
 
     const QString texDoc = LatexEngine::buildDocument(cell->input, m_latexPreamble, m_theme.foreground);
-    const QString svgPath = m_plotTempDir.filePath(
+    const QString svgPath = m_plotTempDir->filePath(
         QStringLiteral("latex_%1_%2.svg").arg(cell->id).arg(token));
-    m_latex.renderAsync(requestId, texDoc, m_plotTempDir.path(), svgPath);
+    m_latex.renderAsync(requestId, texDoc, m_plotTempDir->path(), svgPath);
 }
 
 void NotebookDocument::renderAllLatexCells()
@@ -1772,10 +1791,10 @@ bool NotebookDocument::copyImageCellToClipboard(int row)
 
 void NotebookDocument::removeTempFileIfOwned(const QString &path) const
 {
-    if (path.isEmpty() || !m_plotTempDir.isValid()) {
+    if (path.isEmpty() || !m_plotTempDir || !m_plotTempDir->isValid()) {
         return;
     }
-    const QString tempRoot = QDir::cleanPath(QDir(m_plotTempDir.path()).absolutePath());
+    const QString tempRoot = QDir::cleanPath(QDir(m_plotTempDir->path()).absolutePath());
     const QString fileDir = QDir::cleanPath(QFileInfo(path).absolutePath());
     if (fileDir == tempRoot) {
         QFile::remove(path);
@@ -1820,10 +1839,10 @@ void NotebookDocument::refreshImageCell(int row)
                 }
             }
 
-            if (cell->imageError.isEmpty() && m_plotTempDir.isValid()) {
+            if (cell->imageError.isEmpty() && m_plotTempDir->isValid()) {
                 cell->imageRevision++;
                 const QString ext = extensionForMimeType(cell->image.mimeType);
-                const QString tempPath = m_plotTempDir.filePath(
+                const QString tempPath = m_plotTempDir->filePath(
                     QStringLiteral("img_%1_%2.%3").arg(cell->id).arg(cell->imageRevision).arg(ext));
                 QFile out(tempPath);
                 if (out.open(QIODevice::WriteOnly) && out.write(cell->image.data) == cell->image.data.size()) {

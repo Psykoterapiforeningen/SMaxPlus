@@ -16,6 +16,18 @@
 #include <QUrl>
 #include <QVariantList>
 
+#include <memory>
+#include <optional>
+
+struct PlotExport {
+    PlotSpec spec;
+    QString maximaScript;
+    GnuplotTheme theme;
+    QSize baseSize;
+
+    bool render(GnuplotEngine &engine, const QString &path, const QString &format, QString *errorOut) const;
+};
+
 class NotebookDocument : public QObject
 {
     Q_OBJECT
@@ -132,6 +144,8 @@ public:
     Q_INVOKABLE void rotatePlot3D(int row, double dRotX, double dRotZ);
     Q_INVOKABLE QString extractMaximaPlotToCell(int mathRow);
     Q_INVOKABLE void unbindPlotCell(int row);
+    std::optional<PlotExport> plotExport(int row) const;
+    std::shared_ptr<const QTemporaryDir> temporaryAssets() const;
     Q_INVOKABLE bool exportPlotImage(int row, const QString &filePath, const QString &format);
 
     // Image cell operations
@@ -232,7 +246,7 @@ private:
     QHash<QString, PendingLatexRender> m_pendingLatexRenders;
     quint64 m_nextLatexRenderToken = 0;
     GnuplotTheme m_theme;
-    QTemporaryDir m_plotTempDir;
+    std::shared_ptr<QTemporaryDir> m_plotTempDir = std::make_shared<QTemporaryDir>();
     QVariantList m_variables;
     QVariantList m_functions;
     QStringList m_sessionSymbols;

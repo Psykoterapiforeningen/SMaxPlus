@@ -6,6 +6,9 @@
 #include "MaximaReference.h"
 #include "math/MaximaSymbolFormatter.h"
 
+#include <KLocalizedString>
+
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QRandomGenerator>
@@ -106,6 +109,11 @@ MaximaSession::MaximaSession(QObject *parent)
         m_plotFilePath = m_tempDir.filePath(QStringLiteral("maxima_plot.gp"));
     }
 
+    m_startTimer.setSingleShot(true);
+    connect(&m_startTimer, &QTimer::timeout, this, [this]() {
+        failStart(i18n("Maxima did not start in time."));
+    });
+
     m_timeoutTimer.setSingleShot(true);
     m_timeoutTimer.setInterval(30000);
     connect(&m_timeoutTimer, &QTimer::timeout, this, &MaximaSession::handleTimeout);
@@ -173,7 +181,7 @@ void MaximaSession::setStatusText(const QString &text)
 
 bool MaximaSession::start()
 {
-    if (isRunning()) {
+    if (m_process && m_process->state() != QProcess::NotRunning) {
         return true;
     }
     if (m_executable.trimmed().isEmpty()) {
@@ -182,16 +190,13 @@ bool MaximaSession::start()
         return false;
     }
 
-    if (m_process) {
-        m_process->deleteLater();
-        m_process = nullptr;
-    }
-
+    retireProcess();
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
 
     connect(m_process, &QProcess::readyReadStandardOutput, this, &MaximaSession::handleReadyReadStdout);
     connect(m_process, &QProcess::readyReadStandardError, this, &MaximaSession::handleReadyReadStderr);
+    connect(m_process, &QProcess::started, this, &MaximaSession::handleProcessStarted);
     connect(m_process, &QProcess::finished, this, &MaximaSession::handleProcessFinished);
     connect(m_process, &QProcess::errorOccurred, this, &MaximaSession::handleProcessError);
 
@@ -200,14 +205,15 @@ bool MaximaSession::start()
     m_stdoutScanOffset = 0;
     m_executionCounter = 0;
 
+    setStatusText(i18n("Starting Maxima…"));
+    m_startTimer.start(4000);
     m_process->start(m_executable, {QStringLiteral("--very-quiet")});
-    if (!m_process->waitForStarted(4000)) {
-        setStatusText(QStringLiteral("Failed to start Maxima"));
-        Q_EMIT sessionError(QStringLiteral("Failed to launch Maxima at %1: %2")
-                                .arg(m_executable, m_process->errorString()));
-        return false;
-    }
+    return m_process != nullptr;
+}
 
+void MaximaSession::handleProcessStarted()
+{
+    m_startTimer.stop();
     // Configure initial Maxima display, plot capture, and non-blocking interactive prompt handler.
     // Overriding Lisp `retrieve` converts asksign/askinteger/askequal prompts into a clean error
     // caught by errcatch(), avoiding 30s timeouts and preserving all user variables/functions.
@@ -231,7 +237,36 @@ bool MaximaSession::start()
 
     setStatusText(QStringLiteral("Ready"));
     Q_EMIT runningChanged();
-    return true;
+    processNext();
+}
+
+void MaximaSession::retireProcess()
+{
+    m_startTimer.stop();
+    if (!m_process) {
+        return;
+    }
+    auto *process = std::exchange(m_process, nullptr);
+    disconnect(process, nullptr, this, nullptr);
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+        return;
+    }
+
+    // Allow the operating system to finish reaping the child without blocking
+    // either a tab close or a restart.
+    process->setParent(QCoreApplication::instance());
+    connect(process, &QProcess::finished, process, &QObject::deleteLater);
+    connect(process, &QProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+        }
+    });
+    if (process->state() == QProcess::Starting) {
+        connect(process, &QProcess::started, process, &QProcess::kill);
+    } else {
+        process->kill();
+    }
 }
 
 void MaximaSession::stop()
@@ -248,18 +283,7 @@ void MaximaSession::stopProcess()
     m_queue.clear();
     m_hasCurrent = false;
 
-    if (m_process) {
-        disconnect(m_process, nullptr, this, nullptr);
-        if (m_process->state() == QProcess::Running) {
-            m_process->write("quit()$\n");
-            if (!m_process->waitForFinished(800)) {
-                m_process->kill();
-                m_process->waitForFinished(1000);
-            }
-        }
-        m_process->deleteLater();
-        m_process = nullptr;
-    }
+    retireProcess();
     m_stdoutRawBuffer.clear();
     m_stderrRawBuffer.clear();
     m_stdoutScanOffset = 0;
@@ -350,7 +374,7 @@ void MaximaSession::abortAndRestart(const QString &currentError,
     if (running) {
         // Restart cleanly after SIGINT so Maxima's prompt state cannot desynchronize
         restart();
-        if (isRunning()) {
+        if (m_process && m_process->state() != QProcess::NotRunning) {
             setStatusText(restartedStatus);
         }
     }
@@ -1054,6 +1078,7 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
 void MaximaSession::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     m_timeoutTimer.stop();
+    retireProcess();
     const bool wasBusy = isBusy();
     const QString currentErr = QStringLiteral("Maxima process exited unexpectedly (code %1).").arg(exitCode);
     const QString queuedErr = QStringLiteral("Evaluation cancelled (Maxima process exited unexpectedly, code %1).").arg(exitCode);
@@ -1072,7 +1097,30 @@ void MaximaSession::handleProcessFinished(int exitCode, QProcess::ExitStatus exi
 void MaximaSession::handleProcessError(QProcess::ProcessError error)
 {
     if (error == QProcess::FailedToStart) {
-        setStatusText(QStringLiteral("Failed to start Maxima"));
-        Q_EMIT sessionError(QStringLiteral("Could not start Maxima executable: %1").arg(m_executable));
+        failStart(i18n("Could not start Maxima executable: %1", m_executable));
+    }
+}
+
+void MaximaSession::failStart(const QString &message)
+{
+    retireProcess();
+    setStatusText(i18n("Failed to start Maxima"));
+    Q_EMIT sessionError(message);
+    failPendingRequests(message);
+}
+
+void MaximaSession::failPendingRequests(const QString &message)
+{
+    auto pending = std::exchange(m_queue, {});
+    if (std::exchange(m_hasCurrent, false)) {
+        pending.prepend(m_current);
+    }
+    Q_EMIT busyChanged();
+    for (const auto &request : pending) {
+        MaximaEvalResult result;
+        result.cellId = request.cellId;
+        result.executionCount = request.execCount;
+        result.errorMessage = message;
+        Q_EMIT evaluationFinished(result);
     }
 }
