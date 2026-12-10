@@ -8,6 +8,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QTemporaryDir>
@@ -97,6 +98,9 @@ public:
     QString addImageCell(int insertRow, ImageSpec image);
     bool loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const;
 
+    void evaluateCellForRequest(int row, const QString &requestId);
+    void evaluateAllForRequest(const QString &requestId);
+
     void applyTheme(const GnuplotTheme &theme);
     void syncToolPaths();
 
@@ -179,12 +183,12 @@ Q_SIGNALS:
     void undoRedoPerformed();
     // Emitted when a Math cell evaluation has completed (successfully or not), or was
     // redirected to the Reference panel (help query).
-    void cellEvaluationFinished(const QString &cellId, bool success);
+    void cellEvaluationFinished(const QString &cellId, const QString &requestId, bool success);
+    void cellRemoved(const QString &cellId);
     // Result of evaluateExpression().
     void expressionEvaluated(const MaximaEvalResult &result);
 
 private:
-    void handleMaximaStarted(const QString &cellId);
     void handleMaximaFinished(const MaximaEvalResult &result);
     void handleGnuplotFinished(const QString &requestId,
                                const QString &outputPath,
@@ -207,6 +211,7 @@ private:
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
+    QHash<QString, QSet<QString>> m_pendingCellEvaluations;
     AppSettings *m_settings = nullptr;
     QString m_id;
     QString m_title = QStringLiteral("Untitled Notebook");

@@ -21,6 +21,12 @@ enum class NodeKind {
     Space,     // horizontal spacing
 };
 
+enum class MatrixAlignment {
+    Center,
+    Left,
+    AlternatingRightLeft,
+};
+
 struct Node;
 using NodePtr = std::shared_ptr<Node>;
 
@@ -40,6 +46,7 @@ struct Node {
     NodePtr tertiary;  // superscript / upper-limit
 
     QVector<QVector<NodePtr>> matrixRows;
+    MatrixAlignment matrixAlignment = MatrixAlignment::Center;
 
     static NodePtr makeRow(QVector<NodePtr> items = {})
     {

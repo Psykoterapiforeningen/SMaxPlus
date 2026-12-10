@@ -1,4 +1,8 @@
 #include "MaximaSession.h"
+
+#include <KLocalizedString>
+
+#include <utility>
 #include "MaximaReference.h"
 #include "math/MaximaSymbolFormatter.h"
 
@@ -109,7 +113,8 @@ MaximaSession::MaximaSession(QObject *parent)
 
 MaximaSession::~MaximaSession()
 {
-    stop();
+    disconnect(this, nullptr, nullptr, nullptr);
+    stopProcess();
 }
 
 void MaximaSession::setMaximaExecutable(const QString &path)
@@ -231,6 +236,13 @@ bool MaximaSession::start()
 
 void MaximaSession::stop()
 {
+    const auto pending = takePendingRequests();
+    stopProcess();
+    failRequests(pending, i18n("Evaluation cancelled (Maxima was stopped)."));
+}
+
+void MaximaSession::stopProcess()
+{
     m_timeoutTimer.stop();
     const bool wasBusy = isBusy();
     m_queue.clear();
@@ -253,15 +265,37 @@ void MaximaSession::stop()
     m_stdoutScanOffset = 0;
     setStatusText(QStringLiteral("Stopped"));
     Q_EMIT runningChanged();
-    if (wasBusy) {
-        Q_EMIT busyChanged();
+    Q_EMIT busyChanged();
+}
+
+QQueue<MaximaSession::PendingRequest> MaximaSession::takePendingRequests()
+{
+    auto pending = std::exchange(m_queue, {});
+    if (m_hasCurrent) {
+        pending.prepend(m_current);
+        m_hasCurrent = false;
+    }
+    return pending;
+}
+
+void MaximaSession::failRequests(const QQueue<PendingRequest> &requests, const QString &reason)
+{
+    for (const PendingRequest &request : requests) {
+        MaximaEvalResult result;
+        result.cellId = request.cellId;
+        result.requestId = request.requestId;
+        result.executionCount = request.execCount;
+        result.errorMessage = reason;
+        Q_EMIT evaluationFinished(result);
     }
 }
 
 void MaximaSession::restart()
 {
-    stop();
+    const auto pending = takePendingRequests();
+    stopProcess();
     start();
+    failRequests(pending, i18n("Evaluation cancelled (Maxima was restarted)."));
 }
 
 QList<MaximaEvalResult> MaximaSession::takePendingFailures(const QString &currentError,
@@ -271,6 +305,7 @@ QList<MaximaEvalResult> MaximaSession::takePendingFailures(const QString &curren
     if (m_hasCurrent) {
         MaximaEvalResult res;
         res.cellId = m_current.cellId;
+        res.requestId = m_current.requestId;
         res.executionCount = m_current.execCount;
         res.success = false;
         res.errorMessage = currentError;
@@ -281,6 +316,7 @@ QList<MaximaEvalResult> MaximaSession::takePendingFailures(const QString &curren
         const PendingRequest req = m_queue.dequeue();
         MaximaEvalResult res;
         res.cellId = req.cellId;
+        res.requestId = req.requestId;
         res.executionCount = 0;
         res.success = false;
         res.errorMessage = queuedError;
@@ -342,6 +378,16 @@ void MaximaSession::interrupt()
     abortAndRestart(QStringLiteral("Evaluation interrupted."),
                     QStringLiteral("Evaluation cancelled (Maxima was interrupted)."),
                     QStringLiteral("Interrupted & restarted"));
+}
+
+void MaximaSession::cancelQueuedCellEvaluations(const QString &cellId)
+{
+    const auto removed = m_queue.removeIf([&cellId](const PendingRequest &request) {
+        return request.cellId == cellId;
+    });
+    if (removed > 0) {
+        Q_EMIT busyChanged();
+    }
 }
 
 QString MaximaSession::normalizeExpression(const QString &expr)
@@ -472,12 +518,14 @@ QString MaximaSession::formatInteractivePromptError(const QString &question)
 void MaximaSession::evaluate(const QString &cellId,
                              const QString &expression,
                              bool preferFloat,
-                             int precision)
+                             int precision,
+                             const QString &requestId)
 {
     const QString normalized = normalizeExpression(expression);
     if (normalized.isEmpty()) {
         MaximaEvalResult emptyRes;
         emptyRes.cellId = cellId;
+        emptyRes.requestId = requestId;
         emptyRes.success = true;
         Q_EMIT evaluationFinished(emptyRes);
         return;
@@ -486,6 +534,7 @@ void MaximaSession::evaluate(const QString &cellId,
     if (!isRunning() && !start()) {
         MaximaEvalResult errRes;
         errRes.cellId = cellId;
+        errRes.requestId = requestId;
         errRes.success = false;
         errRes.errorMessage = QStringLiteral("Maxima is not running. Check the Maxima path in Settings.");
         Q_EMIT evaluationFinished(errRes);
@@ -494,6 +543,7 @@ void MaximaSession::evaluate(const QString &cellId,
 
     PendingRequest req;
     req.cellId = cellId;
+    req.requestId = requestId;
     req.expression = normalized;
     req.preferFloat = preferFloat;
     req.precision = qBound(4, precision, 64);
@@ -978,6 +1028,7 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
                                           req.cellId,
                                           req.execCount,
                                           m_formatSymbols);
+    res.requestId = req.requestId;
 
     if (res.success && !m_plotFilePath.isEmpty() && QFile::exists(m_plotFilePath)) {
         QFile pf(m_plotFilePath);

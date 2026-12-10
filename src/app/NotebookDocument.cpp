@@ -56,7 +56,6 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     connect(&m_maxima, &MaximaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::statusTextChanged, this, &NotebookDocument::sessionStateChanged);
-    connect(&m_maxima, &MaximaSession::evaluationStarted, this, &NotebookDocument::handleMaximaStarted);
     connect(&m_maxima, &MaximaSession::evaluationFinished, this, &NotebookDocument::handleMaximaFinished);
     connect(&m_maxima, &MaximaSession::sessionError, this, &NotebookDocument::setLastError);
 
@@ -399,14 +398,22 @@ QString NotebookDocument::addImageCell(int insertRow, ImageSpec image)
 
 void NotebookDocument::removeCellDirect(int row)
 {
-    QString linkedMathId;
-    if (const NotebookCell *c = m_cells.cellAt(row)) {
-        linkedMathId = c->boundMathCellId;
-        if (c->type == CellType::Latex) {
-            cancelLatexRender(c->id);
-        }
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell) {
+        return;
     }
+    const QString cellId = cell->id;
+    const QString linkedMathId = cell->boundMathCellId;
+    if (cell->type == CellType::Latex) {
+        cancelLatexRender(cellId);
+    }
+    m_pendingCellEvaluations.remove(cellId);
+    m_maxima.cancelQueuedCellEvaluations(cellId);
+    m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
+    m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
+    m_latex.cancelJob(cellId);
     m_cells.removeCell(row);
+    Q_EMIT cellRemoved(cellId);
     if (!linkedMathId.isEmpty()) {
         const int mathRow = m_cells.indexOfId(linkedMathId);
         if (const NotebookCell *mathCell = m_cells.cellAt(mathRow)) {
@@ -466,6 +473,11 @@ void NotebookDocument::moveCellDown(int row)
 
 void NotebookDocument::evaluateCell(int row)
 {
+    evaluateCellForRequest(row, QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void NotebookDocument::evaluateCellForRequest(int row, const QString &requestId)
+{
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell) return;
 
@@ -489,18 +501,22 @@ void NotebookDocument::evaluateCell(int row)
         return;
     }
 
+    const QString cellId = cell->id;
+    const QString input = cell->input;
+
     // Intercept Maxima ? topic (exact) and ?? topic (search) queries into the Reference panel
-    const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(cell->input);
+    const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(input);
     if (helpQuery.isHelpQuery) {
         cell->errorMessage.clear();
         m_cells.notifyCellChanged(row, {CellModel::ErrorMessageRole});
         Q_EMIT helpLookupRequested(helpQuery.topic, helpQuery.exact);
-        Q_EMIT cellEvaluationFinished(cell->id, true);
+        Q_EMIT cellEvaluationFinished(cellId, requestId, true);
         return;
     }
 
     syncToolPaths();
     clearLastError();
+    m_pendingCellEvaluations[cellId].insert(requestId);
     cell->busy = true;
     cell->errorMessage.clear();
     m_cells.notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
@@ -508,10 +524,17 @@ void NotebookDocument::evaluateCell(int row)
     const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
-    m_maxima.evaluate(cell->id, cell->input, preferFloat, precision);
+    if (m_pendingCellEvaluations.value(cellId).contains(requestId)) {
+        m_maxima.evaluate(cellId, input, preferFloat, precision, requestId);
+    }
 }
 
 void NotebookDocument::evaluateAll()
+{
+    evaluateAllForRequest(QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void NotebookDocument::evaluateAllForRequest(const QString &requestId)
 {
     syncToolPaths();
     clearLastError();
@@ -519,7 +542,7 @@ void NotebookDocument::evaluateAll()
         const NotebookCell *cell = m_cells.cellAt(i);
         if (!cell) continue;
         if (cell->type == CellType::Math && !cell->input.trimmed().isEmpty()) {
-            evaluateCell(i);
+            evaluateCellForRequest(i, requestId);
         } else if (cell->type == CellType::Plot) {
             renderPlotCell(i);
         } else if (cell->type == CellType::Markdown) {
@@ -945,32 +968,16 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
 void NotebookDocument::interruptMaxima()
 {
     m_maxima.interrupt();
-    abortPendingCells(QStringLiteral("Evaluation cancelled (Maxima was interrupted)."));
 }
 
 void NotebookDocument::restartMaxima()
 {
     syncToolPaths();
     m_maxima.restart();
-    abortPendingCells(QStringLiteral("Evaluation cancelled (Maxima was restarted)."));
     m_variables.clear();
     m_functions.clear();
     m_sessionSymbols.clear();
     Q_EMIT symbolsChanged();
-}
-
-void NotebookDocument::abortPendingCells(const QString &reason)
-{
-    // Requests still queued in MaximaSession are dropped on interrupt/restart without a
-    // result; release their cells so neither the UI nor waiting MCP calls hang.
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        NotebookCell *c = m_cells.mutableCellAt(i);
-        if (!c || !c->busy) continue;
-        c->busy = false;
-        c->errorMessage = reason;
-        m_cells.notifyCellChanged(i, {CellModel::BusyRole, CellModel::ErrorMessageRole});
-        Q_EMIT cellEvaluationFinished(c->id, false);
-    }
 }
 
 void NotebookDocument::clearOutputs()
@@ -1011,26 +1018,21 @@ void NotebookDocument::clearOutputs()
     m_undoStack.push(new ClearOutputsCommand(this, std::move(snapshots), i18n("Clear Outputs")));
 }
 
-void NotebookDocument::handleMaximaStarted(const QString &cellId)
-{
-    const int row = m_cells.indexOfId(cellId);
-    if (row < 0) return;
-    if (NotebookCell *cell = m_cells.mutableCellAt(row)) {
-        cell->busy = true;
-        m_cells.notifyCellChanged(row, {CellModel::BusyRole});
-    }
-}
-
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 {
     if (isExpressionRequestId(result.cellId)) {
         Q_EMIT expressionEvaluated(result);
     }
 
-    const int row = m_cells.indexOfId(result.cellId);
-    if (row >= 0) {
+    auto pending = m_pendingCellEvaluations.find(result.cellId);
+    if (pending != m_pendingCellEvaluations.end() && pending->remove(result.requestId)) {
+        const bool stillBusy = !pending->isEmpty();
+        if (!stillBusy) {
+            m_pendingCellEvaluations.erase(pending);
+        }
+        const int row = m_cells.indexOfId(result.cellId);
         if (NotebookCell *cell = m_cells.mutableCellAt(row)) {
-            cell->busy = false;
+            cell->busy = stillBusy;
             cell->executionCount = result.executionCount;
             if (result.success) {
                 cell->outputLatex = result.latex;
@@ -1068,7 +1070,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                     renderPlotCell(row);
                 }
             }
-            Q_EMIT cellEvaluationFinished(result.cellId, result.success);
+            Q_EMIT cellEvaluationFinished(result.cellId, result.requestId, result.success);
         }
     }
 

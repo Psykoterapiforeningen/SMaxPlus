@@ -144,6 +144,18 @@ private Q_SLOTS:
         QCOMPARE(parseOne(sent).value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
                  McpProtocol::ErrorInvalidRequest);
 
+        for (const QByteArray &request : {QByteArrayLiteral("[]"), QByteArrayLiteral("true"),
+                                          QByteArrayLiteral(R"({"jsonrpc":"1.0","id":{},"method":"ping"})"),
+                                          QByteArrayLiteral(R"({"jsonrpc":"2.0","id":false})")}) {
+            sent.clear();
+            proto.handleMessage(request);
+            QCOMPARE(sent.size(), 1);
+            const auto response = parseOne(sent);
+            QVERIFY(response.value(QStringLiteral("id")).isNull());
+            QCOMPARE(response.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+                     McpProtocol::ErrorInvalidRequest);
+        }
+
         // Unknown method
         sent.clear();
         proto.handleMessage(req(10, QStringLiteral("resources/list")));
