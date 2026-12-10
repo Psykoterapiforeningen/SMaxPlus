@@ -1,5 +1,6 @@
 #include "engine/MaximaReference.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -419,6 +420,62 @@ private Q_SLOTS:
         ref.fetchManualEntry(QStringLiteral("describe"));
         QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 15000);
         QVERIFY(ref.currentManualText().contains(QStringLiteral("Function: describe")));
+    }
+
+    void testTimeoutsAndSetExecutableRefreshesIndex()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        auto makeScript = [&](const QString &name, const QByteArray &body) {
+            const QString p = dir.filePath(name);
+            QFile f(p);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                f.write(body);
+                f.close();
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            }
+            return p;
+        };
+
+        const QString hangScript = makeScript(QStringLiteral("hang.sh"), "#!/bin/sh\nsleep 10\n");
+        const QString idxScript1 = makeScript(QStringLiteral("idx1.sh"), "#!/bin/sh\necho '[alpha_sym, beta_sym]'\n");
+        const QString idxScript2 = makeScript(QStringLiteral("idx2.sh"), "#!/bin/sh\necho '[gamma_sym, delta_sym, epsilon_sym]'\n");
+        QVERIFY(QFileInfo::exists(hangScript));
+        QVERIFY(QFileInfo::exists(idxScript1));
+        QVERIFY(QFileInfo::exists(idxScript2));
+
+        // 1. Manual lookup timeout kills hanging process cleanly
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(150);
+            ref.setMaximaExecutable(hangScript);
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            ref.fetchManualEntry(QStringLiteral("integrate"));
+            QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 3000);
+            QCOMPARE(ref.currentManualError(), QStringLiteral("Maxima manual lookup timed out."));
+            QVERIFY(elapsed.elapsed() < 3000);
+        }
+
+        // 2. setMaximaExecutable refreshes m_indexedSymbols even when already populated
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(idxScript1);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 2, 3000);
+
+            ref.setMaximaExecutable(idxScript2);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 3, 3000);
+
+            ref.setMaximaExecutable(QString());
+            QCOMPARE(ref.indexedSymbolCount(), 0);
+        }
+#endif
     }
 };
 

@@ -866,6 +866,7 @@ Kirigami.AbstractCard {
                 }
 
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
             }
 
             // Automatic fallback note + Maxima 2D Unicode pretty-print when needed or selected
@@ -885,6 +886,7 @@ Kirigami.AbstractCard {
                 contentWidth: unicodeLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
                 contentHeight: unicodeLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
                 Controls.TextArea {
                     id: unicodeLabel
@@ -899,6 +901,7 @@ Kirigami.AbstractCard {
                 }
 
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
             }
 
             // Linear, raw LaTeX, or plain Maxima code preview

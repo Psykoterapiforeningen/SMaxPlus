@@ -4,7 +4,56 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTimer>
 #include <algorithm>
+
+namespace {
+
+void reapProcessAsync(QProcess *proc)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
+    });
+    proc->kill();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    }
+}
+
+void reapProcessSync(QProcess *proc, int timeoutMs = 500)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() != QProcess::NotRunning) {
+        proc->kill();
+        proc->waitForFinished(timeoutMs);
+    }
+}
+
+} // namespace
 
 MaximaReference::MaximaReference(QObject *parent)
     : QObject(parent)
@@ -15,23 +64,17 @@ MaximaReference::MaximaReference(QObject *parent)
 
 MaximaReference::~MaximaReference()
 {
-    if (m_manualProcess) {
-        m_manualProcess->disconnect(this);
-        if (m_manualProcess->state() != QProcess::NotRunning) {
-            m_manualProcess->kill();
-            m_manualProcess->waitForFinished(500);
-        }
-        m_manualProcess->deleteLater();
-        m_manualProcess = nullptr;
-    }
-    if (m_indexProcess) {
-        m_indexProcess->disconnect(this);
-        if (m_indexProcess->state() != QProcess::NotRunning) {
-            m_indexProcess->kill();
-            m_indexProcess->waitForFinished(500);
-        }
-        m_indexProcess->deleteLater();
-        m_indexProcess = nullptr;
+    QProcess *manualProc = m_manualProcess;
+    m_manualProcess = nullptr;
+    reapProcessSync(manualProc);
+
+    QProcess *indexProc = m_indexProcess;
+    m_indexProcess = nullptr;
+    reapProcessSync(indexProc);
+
+    const auto children = findChildren<QProcess *>();
+    for (QProcess *proc : children) {
+        reapProcessSync(proc);
     }
 }
 
@@ -42,7 +85,20 @@ void MaximaReference::setMaximaExecutable(const QString &path)
     }
     m_executable = path;
     m_manualCache.clear();
-    if (!m_executable.trimmed().isEmpty() && m_indexedSymbols.isEmpty()) {
+
+    if (m_indexProcess) {
+        QProcess *prev = m_indexProcess;
+        m_indexProcess = nullptr;
+        reapProcessAsync(prev);
+    }
+
+    const bool hadSymbols = !m_indexedSymbols.isEmpty();
+    m_indexedSymbols.clear();
+    if (hadSymbols) {
+        Q_EMIT indexedSymbolsChanged();
+    }
+
+    if (!m_executable.trimmed().isEmpty()) {
         refreshSymbolIndex();
     }
 }
@@ -50,6 +106,16 @@ void MaximaReference::setMaximaExecutable(const QString &path)
 QString MaximaReference::maximaExecutable() const
 {
     return m_executable;
+}
+
+void MaximaReference::setProcessTimeoutMs(int timeoutMs)
+{
+    m_processTimeoutMs = qMax(50, timeoutMs);
+}
+
+int MaximaReference::processTimeoutMs() const
+{
+    return m_processTimeoutMs;
 }
 
 QStringList MaximaReference::categories() const
@@ -1252,12 +1318,9 @@ void MaximaReference::fetchManualEntry(const QString &topic)
 
     // Cancel any previous in-flight lookup
     if (m_manualProcess) {
-        m_manualProcess->disconnect(this);
-        if (m_manualProcess->state() != QProcess::NotRunning) {
-            m_manualProcess->kill();
-        }
-        m_manualProcess->deleteLater();
+        QProcess *prev = m_manualProcess;
         m_manualProcess = nullptr;
+        reapProcessAsync(prev);
     }
 
     m_manualLoading = true;
@@ -1266,10 +1329,28 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     Q_EMIT manualStateChanged();
 
     auto *proc = new QProcess(this);
+    auto *timer = new QTimer(proc);
+    timer->setSingleShot(true);
     m_manualProcess = proc;
     proc->setProcessChannelMode(QProcess::SeparateChannels);
 
-    connect(proc, &QProcess::finished, this, [this, proc, trimmed, cacheKey](int exitCode, QProcess::ExitStatus exitStatus) {
+    connect(timer, &QTimer::timeout, this, [this, proc, trimmed]() {
+        if (m_manualProcess != proc) {
+            return;
+        }
+        m_manualProcess = nullptr;
+        reapProcessAsync(proc);
+        if (m_currentManualTopic.compare(trimmed, Qt::CaseInsensitive) == 0) {
+            m_manualLoading = false;
+            m_currentManualText.clear();
+            m_currentManualBlocks.clear();
+            m_currentManualError = QStringLiteral("Maxima manual lookup timed out.");
+            Q_EMIT manualStateChanged();
+        }
+    });
+
+    connect(proc, &QProcess::finished, this, [this, proc, timer, trimmed, cacheKey](int exitCode, QProcess::ExitStatus exitStatus) {
+        timer->stop();
         if (m_manualProcess != proc) {
             proc->deleteLater();
             return;
@@ -1299,8 +1380,13 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         }
     });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, trimmed](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, timer, trimmed](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
+        timer->stop();
         if (m_manualProcess != proc) {
+            proc->deleteLater();
             return;
         }
         m_manualProcess = nullptr;
@@ -1323,6 +1409,7 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
         "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))")
                                   .arg(escaped);
+    timer->start(m_processTimeoutMs);
     proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=%1").arg(batchExpr)});
 }
 
@@ -1335,15 +1422,27 @@ void MaximaReference::refreshSymbolIndex()
         return;
     }
     if (m_indexProcess) {
-        m_indexProcess->deleteLater();
+        QProcess *prev = m_indexProcess;
         m_indexProcess = nullptr;
+        reapProcessAsync(prev);
     }
 
     auto *proc = new QProcess(this);
+    auto *timer = new QTimer(proc);
+    timer->setSingleShot(true);
     m_indexProcess = proc;
     proc->setProcessChannelMode(QProcess::SeparateChannels);
 
-    connect(proc, &QProcess::finished, this, [this, proc](int, QProcess::ExitStatus) {
+    connect(timer, &QTimer::timeout, this, [this, proc]() {
+        if (m_indexProcess != proc) {
+            return;
+        }
+        m_indexProcess = nullptr;
+        reapProcessAsync(proc);
+    });
+
+    connect(proc, &QProcess::finished, this, [this, proc, timer](int, QProcess::ExitStatus) {
+        timer->stop();
         if (m_indexProcess != proc) {
             proc->deleteLater();
             return;
@@ -1359,14 +1458,20 @@ void MaximaReference::refreshSymbolIndex()
         }
     });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, timer](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
+        timer->stop();
         if (m_indexProcess != proc) {
+            proc->deleteLater();
             return;
         }
         m_indexProcess = nullptr;
         proc->deleteLater();
     });
 
+    timer->start(m_processTimeoutMs);
     proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=linel:10000$ display2d:false$ apropos(\"\");")});
 }
 

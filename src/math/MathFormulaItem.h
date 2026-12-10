@@ -43,12 +43,12 @@ Q_SIGNALS:
     void fontSizeChanged();
 
 private:
-    void rebuildLayout();
+    void relayout();
 
     QString m_latex;
     QColor m_textColor = QColor(QStringLiteral("#232629"));
     QColor m_accentColor = QColor(QStringLiteral("#3daee9"));
     qreal m_fontSize = 18.0;
     MathAst::ParseResult m_parsed;
-    MathFormulaRenderer::BoxMetrics m_rootMetrics;
+    MathFormulaRenderer::Layout m_layout;
 };
