@@ -350,7 +350,13 @@ QString NotebookDocument::addLatexCell(int insertRow)
 
 QString NotebookDocument::addImageCell(int insertRow)
 {
+    return addImageCell(insertRow, {});
+}
+
+QString NotebookDocument::addImageCell(int insertRow, ImageSpec image)
+{
     NotebookCell cell = CellModel::createDefaultCell(CellType::Image);
+    cell.image = std::move(image);
     const QString newId = cell.id;
     const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Image Cell")));
@@ -393,17 +399,31 @@ void NotebookDocument::removeCell(int row)
     m_undoStack.push(new RemoveCellCommand(this, row, label));
 }
 
+void NotebookDocument::moveCell(int fromRow, int toRow)
+{
+    if (!m_cells.cellAt(fromRow) || !m_cells.cellAt(toRow) || fromRow == toRow) {
+        return;
+    }
+    QString label = i18n("Move Cell");
+    if (toRow == fromRow - 1) {
+        label = i18n("Move Cell Up");
+    } else if (toRow == fromRow + 1) {
+        label = i18n("Move Cell Down");
+    }
+    m_undoStack.push(new MoveCellCommand(this, fromRow, toRow, label));
+}
+
 void NotebookDocument::moveCellUp(int row)
 {
-    if (row > 0 && row < m_cells.rowCount()) {
-        m_undoStack.push(new MoveCellCommand(this, row, row - 1, i18n("Move Cell Up")));
+    if (row > 0) {
+        moveCell(row, row - 1);
     }
 }
 
 void NotebookDocument::moveCellDown(int row)
 {
-    if (row >= 0 && row + 1 < m_cells.rowCount()) {
-        m_undoStack.push(new MoveCellCommand(this, row, row + 1, i18n("Move Cell Down")));
+    if (row >= 0 && row < m_cells.rowCount() - 1) {
+        moveCell(row, row + 1);
     }
 }
 
@@ -1075,6 +1095,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
 
     if (!useExternal) {
+        const QString prevSvgPath = cell->latexSvgPath;
         cell->latexFallback = true;
         cell->latexBusy = false;
         cell->latexError.clear();
@@ -1091,11 +1112,13 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
             CellModel::LatexRevisionRole,
             CellModel::EditingRole,
         });
+        removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
         return;
     }
 
     if (cell->input.trimmed().isEmpty()) {
+        const QString prevSvgPath = cell->latexSvgPath;
         cell->latexFallback = false;
         cell->latexBusy = false;
         cell->latexError.clear();
@@ -1112,6 +1135,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
             CellModel::LatexRevisionRole,
             CellModel::EditingRole,
         });
+        removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
         return;
     }
@@ -1159,7 +1183,9 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
     cell->latexBusy = false;
     cell->latexError = errorMessage;
     const bool ok = errorMessage.isEmpty();
+    QString prevSvgPath;
     if (ok) {
+        prevSvgPath = cell->latexSvgPath;
         cell->latexSvgPath = outputSvgPath;
         cell->latexRevision++;
         if (closeOnSuccess) {
@@ -1176,6 +1202,9 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
         CellModel::LatexRevisionRole,
         CellModel::EditingRole,
     });
+    if (ok && prevSvgPath != cell->latexSvgPath) {
+        removeTempFileIfOwned(prevSvgPath);
+    }
     Q_EMIT latexUpdated(requestId, ok);
 }
 
@@ -1282,48 +1311,12 @@ bool NotebookDocument::setImageFromFile(int row, const QString &filePath, bool e
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
-    const QString cleanPath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
-    QFile f(cleanPath);
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        setLastError(i18n("Could not open image file: %1", filePath));
-        return false;
-    }
-    const QByteArray bytes = f.readAll();
-    f.close();
-    if (bytes.isEmpty()) {
-        setLastError(i18n("Image file is empty: %1", filePath));
-        return false;
-    }
-
-    const QString mime = detectImageMimeType(cleanPath, bytes);
-    if (!isSupportedImageMimeType(mime)) {
-        setLastError(i18n("Unsupported image format. Supported formats: PNG, JPEG, SVG, WebP, GIF, BMP."));
-        return false;
-    }
-
-    // Validate image decodability
-    if (mime == QStringLiteral("image/svg+xml")) {
-        QSvgRenderer svg(bytes);
-        if (!svg.isValid()) {
-            setLastError(i18n("Invalid SVG image file: %1", filePath));
-            return false;
-        }
-    } else {
-        QBuffer buf;
-        buf.setData(bytes);
-        buf.open(QIODevice::ReadOnly);
-        QImageReader reader(&buf);
-        if (!reader.canRead()) {
-            setLastError(i18n("Could not decode image file: %1", filePath));
-            return false;
-        }
-    }
-
     ImageSpec after = cell->image;
-    after.embedded = embed;
-    after.mimeType = mime;
-    after.filePath = makeStoredImagePath(cleanPath, m_filePath);
-    after.data = embed ? bytes : QByteArray();
+    QString error;
+    if (!loadImageSpecFromFile(filePath, embed, after, error)) {
+        setLastError(error);
+        return false;
+    }
 
     if (after == cell->image) {
         refreshImageCell(row);
@@ -1337,6 +1330,53 @@ bool NotebookDocument::setImageFromFile(int row, const QString &filePath, bool e
         cell->image,
         std::move(after),
         i18n("Set Image")));
+    return true;
+}
+
+bool NotebookDocument::loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const
+{
+    const QString cleanPath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+    QFile f(cleanPath);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        error = i18n("Could not open image file: %1", filePath);
+        return false;
+    }
+    const QByteArray bytes = f.readAll();
+    f.close();
+    if (bytes.isEmpty()) {
+        error = i18n("Image file is empty: %1", filePath);
+        return false;
+    }
+
+    const QString mime = detectImageMimeType(cleanPath, bytes);
+    if (!isSupportedImageMimeType(mime)) {
+        error = i18n("Unsupported image format. Supported formats: PNG, JPEG, SVG, WebP, GIF, BMP.");
+        return false;
+    }
+
+    // Validate image decodability
+    if (mime == QStringLiteral("image/svg+xml")) {
+        QSvgRenderer svg(bytes);
+        if (!svg.isValid()) {
+            error = i18n("Invalid SVG image file: %1", filePath);
+            return false;
+        }
+    } else {
+        QBuffer buf;
+        buf.setData(bytes);
+        buf.open(QIODevice::ReadOnly);
+        QImageReader reader(&buf);
+        if (!reader.canRead()) {
+            error = i18n("Could not decode image file: %1", filePath);
+            return false;
+        }
+    }
+
+    image.embedded = embed;
+    image.mimeType = mime;
+    image.filePath = makeStoredImagePath(cleanPath, m_filePath);
+    image.data = embed ? bytes : QByteArray();
+
     return true;
 }
 
@@ -1651,12 +1691,25 @@ bool NotebookDocument::copyImageCellToClipboard(int row)
     return true;
 }
 
+void NotebookDocument::removeTempFileIfOwned(const QString &path) const
+{
+    if (path.isEmpty() || !m_plotTempDir.isValid()) {
+        return;
+    }
+    const QString tempRoot = QDir::cleanPath(QDir(m_plotTempDir.path()).absolutePath());
+    const QString fileDir = QDir::cleanPath(QFileInfo(path).absolutePath());
+    if (fileDir == tempRoot) {
+        QFile::remove(path);
+    }
+}
+
 void NotebookDocument::refreshImageCell(int row)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell || cell->type != CellType::Image) {
         return;
     }
+    const QString prevPreviewPath = cell->imagePreviewPath;
     cell->imageError.clear();
     cell->imagePreviewPath.clear();
     cell->imageNaturalWidth = 0;
@@ -1761,6 +1814,9 @@ void NotebookDocument::refreshImageCell(int row)
         CellModel::ImageHasContentRole,
         CellModel::SummaryRole,
     });
+    if (prevPreviewPath != cell->imagePreviewPath) {
+        removeTempFileIfOwned(prevPreviewPath);
+    }
 }
 
 void NotebookDocument::refreshAllImageCells()

@@ -52,17 +52,17 @@ class AppSettings : public QObject
     Q_PROPERTY(bool mcpAllowSettingsChanges READ mcpAllowSettingsChanges WRITE setMcpAllowSettingsChanges NOTIFY mcpSettingsChanged)
 
     // Dockable side panel layout properties
-    Q_PROPERTY(QStringList leftPanelViews READ leftPanelViews NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QStringList rightPanelViews READ rightPanelViews NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QStringList visibleLeftPanelViews READ visibleLeftPanelViews NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QStringList visibleRightPanelViews READ visibleRightPanelViews NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QStringList hiddenViews READ hiddenViews NOTIFY panelLayoutChanged)
-    Q_PROPERTY(bool leftPanelVisible READ leftPanelVisible WRITE setLeftPanelVisible NOTIFY panelLayoutChanged)
-    Q_PROPERTY(bool rightPanelVisible READ rightPanelVisible WRITE setRightPanelVisible NOTIFY panelLayoutChanged)
-    Q_PROPERTY(int leftPanelWidth READ leftPanelWidth WRITE setLeftPanelWidth NOTIFY panelLayoutChanged)
-    Q_PROPERTY(int rightPanelWidth READ rightPanelWidth WRITE setRightPanelWidth NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QString activeLeftView READ activeLeftView WRITE setActiveLeftView NOTIFY panelLayoutChanged)
-    Q_PROPERTY(QString activeRightView READ activeRightView WRITE setActiveRightView NOTIFY panelLayoutChanged)
+    Q_PROPERTY(QStringList leftPanelViews READ leftPanelViews NOTIFY panelViewsChanged)
+    Q_PROPERTY(QStringList rightPanelViews READ rightPanelViews NOTIFY panelViewsChanged)
+    Q_PROPERTY(QStringList visibleLeftPanelViews READ visibleLeftPanelViews NOTIFY panelViewsChanged)
+    Q_PROPERTY(QStringList visibleRightPanelViews READ visibleRightPanelViews NOTIFY panelViewsChanged)
+    Q_PROPERTY(QStringList hiddenViews READ hiddenViews NOTIFY panelViewsChanged)
+    Q_PROPERTY(bool leftPanelVisible READ leftPanelVisible WRITE setLeftPanelVisible NOTIFY panelVisibilityChanged)
+    Q_PROPERTY(bool rightPanelVisible READ rightPanelVisible WRITE setRightPanelVisible NOTIFY panelVisibilityChanged)
+    Q_PROPERTY(int leftPanelWidth READ leftPanelWidth WRITE setLeftPanelWidth NOTIFY panelWidthChanged)
+    Q_PROPERTY(int rightPanelWidth READ rightPanelWidth WRITE setRightPanelWidth NOTIFY panelWidthChanged)
+    Q_PROPERTY(QString activeLeftView READ activeLeftView WRITE setActiveLeftView NOTIFY activeViewChanged)
+    Q_PROPERTY(QString activeRightView READ activeRightView WRITE setActiveRightView NOTIFY activeViewChanged)
 
 public:
     explicit AppSettings(QObject *parent = nullptr);
@@ -224,7 +224,10 @@ Q_SIGNALS:
     void formatMaximaSymbolsChanged();
     void editorAssistanceChanged();
     void mcpSettingsChanged();
-    void panelLayoutChanged();
+    void panelViewsChanged();
+    void panelVisibilityChanged();
+    void panelWidthChanged();
+    void activeViewChanged();
 
 private:
     void load();
