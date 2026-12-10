@@ -105,6 +105,15 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
     connect(doc, &NotebookDocument::helpLookupRequested, this, [this](const QString &query, bool exact) {
         openReference(query, exact);
     });
+    auto emitInspectorIfActive = [this, doc]() {
+        if (doc == currentDocument() && !m_inspectorCellId.isEmpty()) {
+            Q_EMIT inspectorCellChanged();
+        }
+    };
+    connect(doc->cellModel(), &QAbstractItemModel::rowsMoved, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::rowsInserted, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::rowsRemoved, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::modelReset, this, emitInspectorIfActive);
 }
 
 void WorkspaceManager::showNotification(const QString &text, int type)
