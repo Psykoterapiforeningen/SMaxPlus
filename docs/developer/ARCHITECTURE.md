@@ -204,6 +204,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Bounds parser nesting and reports malformed expressions. Parse failures and unsupported TeX macros trigger `fallbackRecommended`.
 - **`MathFormulaRenderer` & `MathFormulaItem`** (`QQuickPaintedItem`):
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
+  - Measurement and painting use the same geometry for scripts, operator bounds, radical indices, and matrix cells. Aligned equations and piecewise cases use their environment’s column alignment.
   - Bounds recursion independently in both measurement and painting.
   - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
