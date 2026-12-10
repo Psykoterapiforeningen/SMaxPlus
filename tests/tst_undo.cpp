@@ -321,6 +321,228 @@ private Q_SLOTS:
         QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.alignment, QStringLiteral("right"));
     }
 
+    void testInspectorCellRowTracksStructuralChanges()
+    {
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QCOMPARE(ws.currentDocument(), doc2);
+
+        const QString plotA = doc2->addPlotCell(); // row 1
+        const QString plotB = doc2->addPlotCell(); // row 2
+        QCOMPARE(doc2->cellModel()->rowCount(), 3);
+
+        QSignalSpy spy(&ws, &WorkspaceManager::inspectorCellChanged);
+        ws.setInspectorCellId(plotB);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(ws.inspectorCellRow(), 2);
+
+        // Moving the inspected cell updates inspectorCellRow and re-emits inspectorCellChanged
+        doc2->moveCellUp(2);
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 2);
+
+        // Undo/redo move keeps inspectorCellRow synchronized
+        doc2->undo();
+        QCOMPARE(ws.inspectorCellRow(), 2);
+        QCOMPARE(spy.count(), 3);
+
+        doc2->redo();
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 4);
+
+        // Inserting/removing a cell before the inspected cell shifts inspectorCellRow
+        doc2->addMathCell(0);
+        QCOMPARE(ws.inspectorCellRow(), 2);
+        QCOMPARE(spy.count(), 5);
+
+        doc2->removeCell(0);
+        QCOMPARE(ws.inspectorCellRow(), 1);
+        QCOMPARE(spy.count(), 6);
+
+        // Model reset (setCells) also re-emits inspectorCellChanged
+        QVector<NotebookCell> reordered;
+        reordered.append(*doc2->cellModel()->cellAt(1)); // plotB -> row 0
+        reordered.append(*doc2->cellModel()->cellAt(2)); // plotA -> row 1
+        reordered.append(*doc2->cellModel()->cellAt(0)); // math  -> row 2
+        doc2->cellModel()->setCells(std::move(reordered));
+        QCOMPARE(ws.inspectorCellRow(), 0);
+        QCOMPARE(spy.count(), 7);
+
+        // Structural changes in an inactive document must not emit inspectorCellChanged
+        doc1->addPlotCell();
+        doc1->moveCellUp(1);
+        QCOMPARE(spy.count(), 7);
+
+        // Zero 3D view rotation angles persist accurately without snapping back to defaults
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("mode"), QStringLiteral("plot3d"));
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("viewRotX"), 0.0);
+        doc2->cellModel()->updatePlotField(0, QStringLiteral("viewRotZ"), 0.0);
+        const QVariantMap cellMap = doc2->cellModel()->getCellMap(0);
+        QCOMPARE(cellMap.value(QStringLiteral("plotViewRotX")).toDouble(), 0.0);
+        QCOMPARE(cellMap.value(QStringLiteral("plotViewRotZ")).toDouble(), 0.0);
+    }
+
+    void testNonUndoableMetadataKeepsDirtyAcrossUndo()
+    {
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        ws.newNotebook();
+        NotebookDocument *doc = ws.currentDocument();
+        QVERIFY(doc != nullptr);
+        doc->addPlotCell();
+        doc->setDirty(false);
+        doc->clearUndoStack();
+        QVERIFY(!doc->isDirty());
+
+        auto verifySurvivesEditUndo = [&](auto mutateFn) {
+            doc->setDirty(false);
+            QVERIFY(!doc->isDirty());
+            mutateFn();
+            QVERIFY(doc->isDirty());
+            // Push an undoable cell edit and undo it; dirty must stay true!
+            doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+            QVERIFY(doc->canUndo());
+            doc->undo();
+            QVERIFY(doc->isDirty());
+        };
+
+        verifySurvivesEditUndo([&]() {
+            doc->setLatexPreamble(QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}"));
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->setExportMath2dAsLatex(!doc->exportMath2dAsLatex());
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->setExportPdfCellFrames(!doc->exportPdfCellFrames());
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->setExportTexNumberedHeadings(!doc->exportTexNumberedHeadings());
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->setTitle(QStringLiteral("Renamed Notebook"));
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->cellModel()->updateOutputViewMode(0, QStringLiteral("linear"));
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->cellModel()->setCollapsed(0, true);
+        });
+        verifySurvivesEditUndo([&]() {
+            doc->cellModel()->updatePlotField(1, QStringLiteral("collapsed"), true);
+        });
+    }
+
+    void testImageMetadataUndoAfterSaveAsAndEmbeddedRebase()
+    {
+        QTemporaryDir rootDir;
+        QVERIFY(rootDir.isValid());
+        QVERIFY(QDir(rootDir.path()).mkpath(QStringLiteral("dirA")));
+        QVERIFY(QDir(rootDir.path()).mkpath(QStringLiteral("dirB")));
+
+        const QString pngPath = rootDir.filePath(QStringLiteral("dirA/pic.png"));
+        QImage img(12, 12, QImage::Format_ARGB32);
+        img.fill(Qt::blue);
+        QVERIFY(img.save(pngPath, "PNG"));
+
+        const QString nbA = rootDir.filePath(QStringLiteral("dirA/nb.smax"));
+        const QString nbB = rootDir.filePath(QStringLiteral("dirB/nb2.smax"));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+
+        // Save initial notebook in dirA
+        QVERIFY(ws.saveDocumentAs(doc, QUrl::fromLocalFile(nbA)));
+
+        // Add a linked image and an embedded image from dirA/pic.png
+        const QString linkedId = doc->addImageCell();
+        const int linkedRow = doc->cellModel()->indexOfId(linkedId);
+        QVERIFY(doc->setImageFromFile(linkedRow, pngPath, false));
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.filePath, QStringLiteral("pic.png"));
+
+        const QString embeddedId = doc->addImageCell();
+        const int embeddedRow = doc->cellModel()->indexOfId(embeddedId);
+        QVERIFY(doc->setImageFromFile(embeddedRow, pngPath, true));
+        QCOMPARE(doc->cellModel()->cellAt(embeddedRow)->image.filePath, QStringLiteral("pic.png"));
+
+        // Edit metadata on the linked image before Save As
+        doc->setImageCaption(linkedRow, QStringLiteral("Before Save As"));
+        doc->setImageWidthPercent(linkedRow, 60);
+        doc->setImageAlignment(linkedRow, QStringLiteral("left"));
+
+        // Save As to dirB/nb2.smax
+        QVERIFY(ws.saveDocumentAs(doc, QUrl::fromLocalFile(nbB)));
+
+        const QString expectedRebased = QStringLiteral("../dirA/pic.png");
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.filePath, expectedRebased);
+        QCOMPARE(doc->cellModel()->cellAt(embeddedRow)->image.filePath, expectedRebased);
+
+        // Undoing metadata edits after Save As must NOT revert the rebased linked filePath
+        doc->undo(); // alignment
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.alignment, QStringLiteral("center"));
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.filePath, expectedRebased);
+
+        doc->undo(); // width
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.widthPercent, 0);
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.filePath, expectedRebased);
+
+        doc->undo(); // caption
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.caption, QString());
+        QCOMPARE(doc->cellModel()->cellAt(linkedRow)->image.filePath, expectedRebased);
+        QCOMPARE(NotebookDocument::resolveImagePath(doc->cellModel()->cellAt(linkedRow)->image.filePath, doc->filePath()),
+                 QDir::cleanPath(pngPath));
+
+        // Converting the embedded image to linked without specifying a new path must succeed
+        // because Save As rebased its remembered filePath
+        QVERIFY(doc->convertImageToLinked(embeddedRow, QString()));
+        QVERIFY(!doc->cellModel()->cellAt(embeddedRow)->image.embedded);
+        QCOMPARE(doc->cellModel()->cellAt(embeddedRow)->image.filePath, expectedRebased);
+    }
+
+    void testRemoveCellRedoRefreshesSnapshot()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+
+        NotebookCell mathCell;
+        mathCell.id = QStringLiteral("math-refresh-1");
+        mathCell.type = CellType::Math;
+        mathCell.input = QStringLiteral("1+1");
+        mathCell.executionCount = 1;
+        mathCell.outputLatex = QStringLiteral("2");
+        mathCell.outputLinear = QStringLiteral("2");
+        mathCell.output2D = QStringLiteral("2");
+        doc.cellModel()->setCells({mathCell});
+        doc.clearUndoStack();
+
+        // Delete, then undo
+        doc.removeCell(0);
+        QCOMPARE(doc.cellModel()->rowCount(), 0);
+        doc.undo();
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        QCOMPARE(doc.cellModel()->cellAt(0)->outputLinear, QStringLiteral("2"));
+
+        // Simulate re-evaluation with new outputs while redo is still on the stack
+        NotebookCell *restored = doc.cellModel()->mutableCellAt(0);
+        QVERIFY(restored != nullptr);
+        restored->executionCount = 2;
+        restored->outputLatex = QStringLiteral("42");
+        restored->outputLinear = QStringLiteral("42");
+        restored->output2D = QStringLiteral("42");
+
+        // Redo delete, then undo a second time: new outputs must be preserved
+        doc.redo();
+        QCOMPARE(doc.cellModel()->rowCount(), 0);
+        doc.undo();
+        QCOMPARE(doc.cellModel()->rowCount(), 1);
+        QCOMPARE(doc.cellModel()->cellAt(0)->executionCount, 2);
+        QCOMPARE(doc.cellModel()->cellAt(0)->outputLatex, QStringLiteral("42"));
+        QCOMPARE(doc.cellModel()->cellAt(0)->outputLinear, QStringLiteral("42"));
+        QCOMPARE(doc.cellModel()->cellAt(0)->output2D, QStringLiteral("42"));
+    }
+
     void testImageMetadataEditsDoNotRewriteTempFile()
     {
         QStandardPaths::setTestModeEnabled(true);

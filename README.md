@@ -56,7 +56,7 @@ Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cel
 ## Features
 
 - **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
-- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
+- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, one-sided limits, binomial coefficients, matrices, and Greek letters in 2D math notation with aligned equations, stacked limits, and stretching delimiters. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
 - **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise.
 - **Image Cells**: Insert **Image cells** (`Ctrl+Shift+I`) from files, drag-and-drop, or the clipboard (PNG, JPEG, SVG, WebP, GIF, and BMP). Images are embedded inside your notebook by default for easy sharing—or can be linked to external files—with captions, width scaling, alignment, and storage controls in the **Inspector**, and full export to PDF, LaTeX, and Markdown.
 - **Interactive 2D & 3D Plotting**:
@@ -65,6 +65,7 @@ Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cel
   - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Inspector**, with separate light, dark, or classic themes for editing and exporting.
 - **Customizable Workspace**: Collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
 - **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format.
+- **Compact Layout**: Notebook and plot actions wrap as the pane narrows, and full-width images fit inside the notebook.
 - **Built-in Guides**: Open the **Help** menu (**Alt+H** in English) for interactive SMaxPlus, Maxima, and Gnuplot guides with runnable examples.
 - **Optional AI Assistant Integration**: Connect MCP-compatible AI assistants to inspect and edit open notebooks, evaluate expressions, and render plots (disabled by default).
 

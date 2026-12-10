@@ -214,11 +214,13 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 
 ### 4.6 Native 2D Math Renderer (`src/math/`)
 - **`LatexParser`**:
-  - Preprocesses Maxima `tex1()` quirks (stripping outer `$$`/`\[`, normalizing Maxima's conditional `\ifx\endpmatrix\undefined\pmatrix{\else\begin{pmatrix}\fi ...` wrappers into standard `\begin{pmatrix}...\end{pmatrix}`).
-  - Recursive-descent parser producing a typed `MathAst::Node` tree supporting `Fraction` (`\frac` and TeX infix `\over`), `Sqrt` (square and nth roots), `Script` (`_`, `^`, primes `'`), `BigOp` (`\int`, `\iint`, `\sum`, `\prod`, `\lim` with bounds), `Delimited` (`\left` / `\right`), `Matrix` (`pmatrix`, `bmatrix`, `vmatrix`, `matrix`, `array`, `cases`), Greek letters, math operators, known functions, font styles (`\it`, `\rm`, `\bf`, `\mathrm`, `\mathbf`), and spacing commands.
-  - Tracks `unknownCommandCount` so unsupported TeX macros trigger `fallbackRecommended`.
+  - Preprocesses Maxima `tex1()` quirks (removing comments and display wrappers, normalizing Maxima's conditional `\ifx\endpmatrix\undefined\pmatrix{\else\begin{pmatrix}\fi ...` wrappers into standard `\begin{pmatrix}...\end{pmatrix}`).
+  - Recursive-descent parser producing a typed `MathAst::Node` tree supporting `Fraction` (`\frac` and TeX infix `\over`), `Sqrt` (square and nth roots), `Script` (`_`, `^`, primes `'`), `BigOp` (`\int`, `\iint`, `\sum`, `\prod`, `\lim` with bounds), `Delimited` (`\left` / `\right`), `Matrix` (`pmatrix`, `bmatrix`, `vmatrix`, `matrix`, `array`, `cases`), binomial coefficients (`\\choose` and `\\binom`), Greek letters, one-sided limit arrows, matrix power delimiters, math operators, known functions, font styles (`\it`, `\rm`, `\bf`, `\mathrm`, `\mathbf`), and spacing commands.
+  - Bounds parser nesting and reports malformed expressions. Parse failures and unsupported TeX macros trigger `fallbackRecommended`.
 - **`MathFormulaRenderer` & `MathFormulaItem`** (`QQuickPaintedItem`):
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
+  - Measurement and painting use the same geometry for scripts, operator bounds, radical indices, and matrix cells. Aligned equations and piecewise cases use their environment’s column alignment.
+  - Bounds recursion independently in both measurement and painting.
   - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
@@ -249,6 +251,8 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
   - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
+  - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
   - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - Cell focus follows stable cell IDs through row insertions, moves, and removals. Dock snippets target the active expanded Math cell or create a new Math cell.
@@ -272,10 +276,10 @@ flowchart LR
     Tools --> Ref["MaximaReference"]
 ```
 
-- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if not running, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
+- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if MCP is enabled and no server is listening, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
 - **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), caps incoming buffers, detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
 - **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
-- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (blocking asynchronously with `timeout_ms` plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
 
 ---
 

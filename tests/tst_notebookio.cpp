@@ -1412,6 +1412,92 @@ private Q_SLOTS:
         QCOMPARE(ws.documents().size(), 1);
         QVERIFY(!ws.hasDirtyDocuments());
     }
+
+    void testEvaluateImageCellRefreshesWithoutDirtying()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("eval_img.png"));
+        {
+            QImage img(32, 24, QImage::Format_ARGB32);
+            img.fill(Qt::red);
+            QVERIFY(img.save(pngPath, "PNG"));
+        }
+
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString imgId = doc.addImageCell();
+        const int imgRow = doc.cellModel()->indexOfId(imgId);
+        QVERIFY(imgRow >= 0);
+        QVERIFY(doc.setImageFromFile(imgRow, pngPath, false));
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalWidth, 32);
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalHeight, 24);
+
+        // Replace linked image on disk and clear dirty state before evaluating
+        {
+            QImage img2(48, 16, QImage::Format_ARGB32);
+            img2.fill(Qt::green);
+            QVERIFY(img2.save(pngPath, "PNG"));
+        }
+        doc.setDirty(false);
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QSignalSpy symSpy(&doc, &NotebookDocument::symbolsChanged);
+
+        doc.evaluateCell(imgRow);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(evalSpy.count(), 0);
+        QCOMPARE(symSpy.count(), 0);
+        QVERIFY(!doc.maximaBusy());
+        QVERIFY(!doc.isDirty());
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalWidth, 48);
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalHeight, 16);
+    }
+
+    void testEvaluateImageCellPreservesMaximaSymbols()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        AppSettings settings;
+        settings.setMaximaPath(maximaBin);
+        NotebookDocument doc(&settings);
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        QVERIFY(mathRow >= 0);
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("xVal: 42; fTest(t) := t + 1;"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(mathRow);
+        QTRY_COMPARE_WITH_TIMEOUT(evalSpy.count(), 1, 15000);
+        QVERIFY(!doc.variables().isEmpty());
+        QVERIFY(!doc.functions().isEmpty());
+
+        const QVariantList savedVars = doc.variables();
+        const QVariantList savedFuncs = doc.functions();
+
+        const QString imgId = doc.addImageCell();
+        const int imgRow = doc.cellModel()->indexOfId(imgId);
+        QVERIFY(imgRow >= 0);
+        doc.setDirty(false);
+        evalSpy.clear();
+        QSignalSpy symSpy(&doc, &NotebookDocument::symbolsChanged);
+
+        doc.evaluateCell(imgRow);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(evalSpy.count(), 0);
+        QCOMPARE(symSpy.count(), 0);
+        QVERIFY(!doc.isDirty());
+        QCOMPARE(doc.variables(), savedVars);
+        QCOMPARE(doc.functions(), savedFuncs);
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)

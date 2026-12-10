@@ -36,6 +36,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+To run just the built-in 2D math renderer regressions, add `-R tst_latexparser` to the test command. These tests cover Maxima-style notation and expression nesting limits without launching Maxima.
+
 To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):
 
 ```bash
@@ -45,6 +47,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
   test $? -eq 124
 '
 ```
+
+When checking compact layouts, narrow the notebook with both dock panels open. Check that the insertion and plot actions wrap and that a 100% image fits with a visible scrollbar. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
 
 To check menu mnemonics under the desktop style, launch the app and press **Alt** to show the access keys. Check that the **Cell**, **View**, and **Help** actions each have distinct keys and that **Variables & Symbols** and **Apply & Plot** retain their ampersands.
 

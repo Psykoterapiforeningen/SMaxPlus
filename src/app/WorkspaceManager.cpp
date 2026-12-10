@@ -105,6 +105,15 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
     connect(doc, &NotebookDocument::helpLookupRequested, this, [this](const QString &query, bool exact) {
         openReference(query, exact);
     });
+    auto emitInspectorIfActive = [this, doc]() {
+        if (doc == currentDocument() && !m_inspectorCellId.isEmpty()) {
+            Q_EMIT inspectorCellChanged();
+        }
+    };
+    connect(doc->cellModel(), &QAbstractItemModel::rowsMoved, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::rowsInserted, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::rowsRemoved, this, emitInspectorIfActive);
+    connect(doc->cellModel(), &QAbstractItemModel::modelReset, this, emitInspectorIfActive);
 }
 
 void WorkspaceManager::showNotification(const QString &text, int type)
@@ -443,7 +452,7 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
     QVector<NotebookCell> cellsToSave = doc->cellModel()->cells();
     if (changingPath) {
         for (NotebookCell &c : cellsToSave) {
-            if (c.type != CellType::Image || c.image.embedded || c.image.filePath.isEmpty()) {
+            if (c.type != CellType::Image || c.image.filePath.isEmpty()) {
                 continue;
             }
             const QString absPath = NotebookDocument::resolveImagePath(c.image.filePath, oldPath);

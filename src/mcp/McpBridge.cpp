@@ -1,6 +1,9 @@
 #include "McpBridge.h"
 #include "McpServer.h"
 
+#include <KConfig>
+#include <KConfigGroup>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLocalSocket>
@@ -38,8 +41,11 @@ bool McpBridge::connectToServer(QLocalSocket *socket,
     }
     socket->abort();
 
-    if (!guiExecutable.isEmpty() && launchTimeoutMs > 0) {
-        QProcess::startDetached(guiExecutable, QStringList());
+    // The bridge runs before the GUI sets its KDE application name.
+    const KConfig config(QStringLiteral("smaxplusrc"));
+    const bool enabled = config.group(QStringLiteral("MCP")).readEntry(QStringLiteral("Enabled"), false);
+    if (enabled && !guiExecutable.isEmpty() && launchTimeoutMs > 0
+        && QProcess::startDetached(guiExecutable, QStringList())) {
 
         QElapsedTimer elapsed;
         elapsed.start();
