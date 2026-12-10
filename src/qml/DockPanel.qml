@@ -79,13 +79,17 @@ Rectangle {
                     id: tabFlick
                     Layout.fillWidth: true
                     implicitHeight: tabStripRow.implicitHeight
+                                   + (tabStripRow.implicitWidth > width ? tabScrollBar.implicitHeight : 0)
                     contentWidth: tabStripRow.implicitWidth
                     contentHeight: tabStripRow.implicitHeight
                     flickableDirection: Flickable.HorizontalFlick
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
-                    Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                    Controls.ScrollBar.horizontal: Controls.ScrollBar {
+                        id: tabScrollBar
+                        policy: Controls.ScrollBar.AsNeeded
+                    }
 
                     WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -265,7 +269,7 @@ Rectangle {
                         id: tabDropIndicator
                         visible: tabStripDropArea.hasValidDropTarget
                         y: 2
-                        height: Math.max(0, tabFlick.height - 4)
+                        height: Math.max(0, tabStripRow.height - 4)
                         width: 3
                         radius: 1.5
                         color: Kirigami.Theme.highlightColor
@@ -278,6 +282,7 @@ Rectangle {
                 // Hide this panel button
                 Controls.ToolButton {
                     id: hidePanelBtn
+                    Layout.alignment: Qt.AlignTop
                     icon.name: panel.panelSide === "left" ? "sidebar-collapse-left" : "sidebar-collapse-right"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
