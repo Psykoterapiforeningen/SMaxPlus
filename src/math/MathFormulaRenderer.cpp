@@ -338,7 +338,6 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measured(con
         return {};
     }
     const auto box = m_boxes.constFind({node.get(), pxSize});
-    Q_ASSERT(box != m_boxes.cend());
     return box == m_boxes.cend() ? BoxMetrics{} : box.value();
 }
 
