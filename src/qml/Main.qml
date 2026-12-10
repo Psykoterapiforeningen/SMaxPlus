@@ -475,7 +475,7 @@ Kirigami.ApplicationWindow {
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("C&lear Outputs")
+                            text: i18n("&Clear Outputs")
                             icon.name: "edit-clear-all"
                             enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.clearOutputs()
@@ -542,14 +542,14 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("inspector")
                         }
                         Controls.Action {
-                            text: i18n("Variables & &Symbols")
+                            text: i18n("Variables && &Symbols")
                             icon.name: "code-variable"
                             checkable: true
                             checked: root.isViewCurrentlyShown("symbols")
                             onTriggered: AppSettings.toggleView("symbols")
                         }
                         Controls.Action {
-                            text: i18n("Maxima &Reference")
+                            text: i18n("Maxima Re&ference")
                             icon.name: "help-contents"
                             checkable: true
                             checked: root.isViewCurrentlyShown("reference")
@@ -606,7 +606,7 @@ Kirigami.ApplicationWindow {
                             }
                         }
                         Controls.Action {
-                            text: i18n("Reset Panel &Layout")
+                            text: i18n("Reset Panel La&yout")
                             icon.name: "view-restore"
                             onTriggered: AppSettings.resetPanelLayout()
                         }
@@ -617,13 +617,13 @@ Kirigami.ApplicationWindow {
                         title: i18n("&Help")
 
                         Controls.Action {
-                            text: i18n("&Maxima Reference Panel")
+                            text: i18n("Maxima &Reference Panel")
                             icon.name: "help-contents"
                             onTriggered: Workspace.openReference("", true)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("SMaxPlus &Guide")
+                            text: i18n("&SMaxPlus Guide")
                             icon.name: "help-contents"
                             onTriggered: root.openGuide(0)
                         }
@@ -900,7 +900,18 @@ Kirigami.ApplicationWindow {
             handle: Rectangle {
                 implicitWidth: 5
                 implicitHeight: 5
-                color: Controls.SplitHandle.pressed
+                readonly property bool handlePressed: Controls.SplitHandle.pressed
+                onHandlePressedChanged: {
+                    if (!handlePressed) {
+                        if (leftDockPanel.visible && leftDockPanel.width >= 180) {
+                            AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
+                        }
+                        if (rightDockPanel.visible && rightDockPanel.width >= 200) {
+                            AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
+                        }
+                    }
+                }
+                color: handlePressed
                        ? Kirigami.Theme.highlightColor
                        : (Controls.SplitHandle.hovered
                           ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
@@ -930,12 +941,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.leftPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 18, workspaceHost.width * 0.45)
-
-                onWidthChanged: {
-                    if (visible && width >= 180) {
-                        leftWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -985,12 +990,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.rightPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 13
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 20, workspaceHost.width * 0.48)
-
-                onWidthChanged: {
-                    if (visible && width >= 200) {
-                        rightWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeRightView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -1094,18 +1093,6 @@ Kirigami.ApplicationWindow {
             id: dragOverlay
             anchors.fill: parent
             z: 50
-        }
-
-        Timer {
-            id: leftWidthSaveTimer
-            interval: 150
-            onTriggered: if (leftDockPanel.visible && leftDockPanel.width >= 180) AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
-        }
-
-        Timer {
-            id: rightWidthSaveTimer
-            interval: 150
-            onTriggered: if (rightDockPanel.visible && rightDockPanel.width >= 200) AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
         }
     }
 
