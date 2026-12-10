@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QUuid>
 #include <algorithm>
 
@@ -251,14 +252,28 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     }
     QJsonParseError parseErr;
     const QJsonDocument doc = QJsonDocument::fromJson(data, &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+    if (parseErr.error != QJsonParseError::NoError) {
         if (errorOut) {
             *errorOut = i18n("Could not read notebook file: %1", parseErr.errorString());
         }
         return false;
     }
+    if (!doc.isObject()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Invalid notebook file: root JSON value must be an object.");
+        }
+        return false;
+    }
 
     const QJsonObject root = doc.object();
+    const QJsonValue cellsVal = root.value(QStringLiteral("cells"));
+    if (!cellsVal.isArray()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Invalid notebook file: missing \"cells\" array.");
+        }
+        return false;
+    }
+
     out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
     out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
     out->exportOptions = NotebookExportOptions{};
@@ -270,7 +285,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     }
     out->cells.clear();
 
-    const QJsonArray arr = root.value(QStringLiteral("cells")).toArray();
+    const QJsonArray arr = cellsVal.toArray();
     for (const QJsonValue &val : arr) {
         if (!val.isObject()) {
             continue;
@@ -326,8 +341,8 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     const QString &latexPreamble,
                                     const NotebookExportOptions &exportOptions)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
         if (errorOut) {
             *errorOut = QStringLiteral("Could not open %1 for writing: %2").arg(filePath, file.errorString());
         }
@@ -335,8 +350,15 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
     }
     const QByteArray payload = toJson(title, cells, latexPreamble, exportOptions);
     if (file.write(payload) != payload.size()) {
+        file.cancelWriting();
         if (errorOut) {
-            *errorOut = QStringLiteral("Failed writing notebook to %1.").arg(filePath);
+            *errorOut = QStringLiteral("Failed writing notebook to %1: %2").arg(filePath, file.errorString());
+        }
+        return false;
+    }
+    if (!file.commit()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed saving notebook to %1: %2").arg(filePath, file.errorString());
         }
         return false;
     }

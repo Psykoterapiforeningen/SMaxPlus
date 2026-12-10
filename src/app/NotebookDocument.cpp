@@ -80,7 +80,33 @@ void NotebookDocument::setTitle(const QString &title)
 {
     if (m_title == title) return;
     m_title = title;
+    setDirty(true);
     Q_EMIT titleChanged();
+}
+
+void NotebookDocument::loadTitle(const QString &title)
+{
+    if (m_title == title) return;
+    m_title = title;
+    Q_EMIT titleChanged();
+}
+
+bool NotebookDocument::isPlaceholderTitle(const QString &title)
+{
+    const QString trimmed = title.trimmed();
+    if (trimmed.isEmpty() || trimmed == QStringLiteral("Untitled Notebook")) {
+        return true;
+    }
+    const QString prefix = QStringLiteral("Notebook ");
+    if (trimmed.startsWith(prefix) && trimmed.size() > prefix.size()) {
+        for (int i = prefix.size(); i < trimmed.size(); ++i) {
+            if (!trimmed.at(i).isDigit()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 QString NotebookDocument::latexPreamble() const { return m_latexPreamble; }
@@ -142,8 +168,8 @@ void NotebookDocument::setFilePath(const QString &path)
     if (m_filePath == path) return;
     const QString oldPath = m_filePath;
     m_filePath = path;
-    if (!path.isEmpty()) {
-        setTitle(QFileInfo(path).completeBaseName());
+    if (!path.isEmpty() && isPlaceholderTitle(m_title)) {
+        loadTitle(QFileInfo(path).completeBaseName());
     }
     // Rebase relative linked image paths when saving to a new location
     for (int i = 0; i < m_cells.rowCount(); ++i) {

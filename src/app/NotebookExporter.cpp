@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
@@ -34,14 +35,27 @@ constexpr qreal kTexMaxFormulaWidthPt = 430.0;
 
 bool writeUtf8File(const QString &path, const QString &text, QString *errorOut)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
         if (errorOut) {
             *errorOut = QStringLiteral("Could not write to %1: %2").arg(path, f.errorString());
         }
         return false;
     }
-    f.write(text.toUtf8());
+    const QByteArray bytes = text.toUtf8();
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed writing to %1: %2").arg(path, f.errorString());
+        }
+        return false;
+    }
+    if (!f.commit()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed saving %1: %2").arg(path, f.errorString());
+        }
+        return false;
+    }
     return true;
 }
 
