@@ -159,13 +159,31 @@ Item {
 
         // Category filter chips (visible in browse/search mode)
         Flickable {
+            id: catFlick
             visible: root.selectedTopic.length === 0
             Layout.fillWidth: true
             implicitHeight: catRow.implicitHeight
             contentWidth: catRow.implicitWidth
             contentHeight: catRow.implicitHeight
+            flickableDirection: Flickable.HorizontalFlick
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                    const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                    const maxX = Math.max(0, catFlick.contentWidth - catFlick.width)
+                    if (maxX <= 0) {
+                        event.accepted = false
+                        return
+                    }
+                    catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX - delta * 0.5))
+                    event.accepted = true
+                }
+            }
 
             Row {
                 id: catRow
@@ -697,6 +715,7 @@ Item {
                                 }
 
                                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
                             }
                         }
                     }

@@ -275,7 +275,7 @@ QString WorkspaceManager::pathWithExtension(const QString &path, const QString &
 NotebookDocument *WorkspaceManager::createNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
+    doc->setTitle(i18n("Notebook %1", m_untitledCounter++));
     doc->applyTheme(m_currentTheme);
     doc->addMathCell();
     doc->clearUndoStack();
@@ -385,7 +385,7 @@ QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
 NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QString *errorOut)
 {
     if (path.isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("No file path given.");
+        if (errorOut) *errorOut = i18n("No file path given.");
         return nullptr;
     }
     SerializedNotebook loaded;
@@ -412,7 +412,7 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     m_documents.append(doc);
     Q_EMIT documentsChanged();
     setCurrentIndex(m_documents.size() - 1);
-    showNotification(QStringLiteral("Opened %1").arg(QFileInfo(path).fileName()), 1);
+    showNotification(i18n("Opened %1", QFileInfo(path).fileName()), 1);
     return doc;
 }
 
@@ -424,14 +424,14 @@ bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
 bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, QString *errorOut)
 {
     if (!doc) {
-        if (errorOut) *errorOut = QStringLiteral("No notebook to save.");
+        if (errorOut) *errorOut = i18n("No notebook to save.");
         return false;
     }
     if (!path.isEmpty()) {
         doc->setFilePath(path);
     }
     if (doc->filePath().isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("The notebook has no file path yet; use Save As.");
+        if (errorOut) *errorOut = i18n("The notebook has no file path yet; use Save As.");
         return false;
     }
     QString err;
@@ -446,7 +446,7 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         return false;
     }
     doc->setDirty(false);
-    showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
+    showNotification(i18n("Saved %1", QFileInfo(doc->filePath()).fileName()), 1);
     return true;
 }
 
@@ -483,11 +483,11 @@ bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
 bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
 {
     if (!doc) {
-        if (errorOut) *errorOut = QStringLiteral("No notebook to export.");
+        if (errorOut) *errorOut = i18n("No notebook to export.");
         return false;
     }
     if (rawPath.isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("No file path given.");
+        if (errorOut) *errorOut = i18n("No file path given.");
         return false;
     }
     const QString path = pathWithExtension(rawPath, format);
@@ -619,11 +619,11 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         }
         ok = NotebookExporter::exportPdf(path, doc->title(), cells, &err, exportOpts, &pdfAssets);
     } else {
-        err = QStringLiteral("Unsupported export format: %1").arg(format);
+        err = i18n("Unsupported export format: %1", format);
     }
 
     if (!ok) {
-        const QString msg = err.isEmpty() ? QStringLiteral("Export failed.") : err;
+        const QString msg = err.isEmpty() ? i18n("Export failed.") : err;
         showNotification(msg, 3);
         if (errorOut) *errorOut = msg;
         return false;
@@ -662,7 +662,7 @@ bool WorkspaceManager::exportCellPlotUrl(int row, const QUrl &fileUrl, const QSt
     }
     const bool ok = doc->exportPlotImage(row, path, format);
     if (ok) {
-        showNotification(QStringLiteral("Exported plot to %1").arg(QFileInfo(path).fileName()), 1);
+        showNotification(i18n("Exported plot to %1", QFileInfo(path).fileName()), 1);
     } else {
         showNotification(doc->lastError(), 3);
     }
@@ -768,13 +768,13 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
     NotebookDocument *doc = currentDocument();
     if (!doc) return false;
     if (format != QStringLiteral("svg") && format != QStringLiteral("png")) {
-        showNotification(QStringLiteral("Unsupported plot format: %1").arg(format), 3);
+        showNotification(i18n("Unsupported plot format: %1", format), 3);
         return false;
     }
 
     QTemporaryDir tmpDir;
     if (!tmpDir.isValid()) {
-        showNotification(QStringLiteral("Failed to create temporary directory for plot copy."), 3);
+        showNotification(i18n("Failed to create temporary directory for plot copy."), 3);
         return false;
     }
     const QString path = tmpDir.filePath(QStringLiteral("plot.") + format);
@@ -785,14 +785,14 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
 
     QClipboard *cb = QGuiApplication::clipboard();
     if (!cb) {
-        showNotification(QStringLiteral("Clipboard is unavailable."), 3);
+        showNotification(i18n("Clipboard is unavailable."), 3);
         return false;
     }
 
     if (format == QStringLiteral("svg")) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            showNotification(QStringLiteral("Failed to read rendered SVG."), 3);
+            showNotification(i18n("Failed to read rendered SVG."), 3);
             return false;
         }
         const QByteArray svgBytes = file.readAll();
@@ -800,17 +800,17 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
         mime->setData(QStringLiteral("image/svg+xml"), svgBytes);
         mime->setText(QString::fromUtf8(svgBytes));
         cb->setMimeData(mime);
-        showNotification(QStringLiteral("Copied plot SVG to clipboard"), 0);
+        showNotification(i18n("Copied plot SVG to clipboard"), 0);
         return true;
     }
 
     QImage image(path);
     if (image.isNull()) {
-        showNotification(QStringLiteral("Failed to load rendered PNG image."), 3);
+        showNotification(i18n("Failed to load rendered PNG image."), 3);
         return false;
     }
     cb->setImage(image);
-    showNotification(QStringLiteral("Copied plot PNG to clipboard"), 0);
+    showNotification(i18n("Copied plot PNG to clipboard"), 0);
     return true;
 }
 
