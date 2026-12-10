@@ -89,6 +89,16 @@ QString WorkspaceManager::referenceQuery() const { return m_referenceQuery; }
 bool WorkspaceManager::referenceExact() const { return m_referenceExact; }
 int WorkspaceManager::referenceRequestRevision() const { return m_referenceRequestRevision; }
 
+bool WorkspaceManager::consumeReferenceRequest()
+{
+    if (m_referenceRequestRevision == m_lastHandledReferenceRevision) {
+        return false;
+    }
+    m_lastHandledReferenceRevision = m_referenceRequestRevision;
+    return true;
+}
+
+
 void WorkspaceManager::attachDocument(NotebookDocument *doc)
 {
     if (!doc) return;
@@ -133,7 +143,7 @@ void WorkspaceManager::openReference(const QString &query, bool exact)
 void WorkspaceManager::createWelcomeNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(QStringLiteral("Welcome to SMaxPlus"));
+    doc->loadTitle(QStringLiteral("Welcome to SMaxPlus"));
     doc->applyTheme(m_currentTheme);
 
     QVector<NotebookCell> cells;
@@ -265,7 +275,7 @@ QString WorkspaceManager::pathWithExtension(const QString &path, const QString &
 NotebookDocument *WorkspaceManager::createNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(QStringLiteral("Notebook %1").arg(m_untitledCounter++));
+    doc->loadTitle(i18n("Notebook %1", m_untitledCounter++));
     doc->applyTheme(m_currentTheme);
     doc->addMathCell();
     doc->clearUndoStack();
@@ -298,18 +308,70 @@ void WorkspaceManager::closeNotebook(int index)
         return;
     }
 
-    if (m_currentIndex >= m_documents.size()) {
-        m_currentIndex = m_documents.size() - 1;
+    const bool removedCurrent = index == m_currentIndex;
+    const bool indexChanged = index < m_currentIndex;
+    if (indexChanged) {
+        --m_currentIndex;
+    } else if (removedCurrent) {
+        m_currentIndex = qMin(index, m_documents.size() - 1);
     }
-    m_inspectorCellId.clear();
+    if (removedCurrent) {
+        m_inspectorCellId.clear();
+    }
     Q_EMIT documentsChanged();
-    Q_EMIT currentIndexChanged();
-    Q_EMIT inspectorCellChanged();
+    if (indexChanged || removedCurrent) {
+        Q_EMIT currentIndexChanged();
+    }
+    if (removedCurrent) {
+        Q_EMIT inspectorCellChanged();
+    }
 }
 
 void WorkspaceManager::closeDocument(NotebookDocument *doc)
 {
     closeNotebook(indexOfDocument(doc));
+}
+
+NotebookDocument *WorkspaceManager::documentAt(int index) const
+{
+    if (index < 0 || index >= m_documents.size()) {
+        return nullptr;
+    }
+    return m_documents.at(index);
+}
+
+bool WorkspaceManager::containsDocument(NotebookDocument *doc) const
+{
+    return doc && indexOfDocument(doc) >= 0;
+}
+
+void WorkspaceManager::activateDocument(NotebookDocument *doc)
+{
+    const int index = indexOfDocument(doc);
+    if (index >= 0) {
+        setCurrentIndex(index);
+    }
+}
+
+bool WorkspaceManager::hasDirtyDocuments() const
+{
+    for (const NotebookDocument *doc : m_documents) {
+        if (doc && doc->isDirty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QVariantList WorkspaceManager::dirtyDocuments() const
+{
+    QVariantList list;
+    for (NotebookDocument *doc : m_documents) {
+        if (doc && doc->isDirty()) {
+            list.append(QVariant::fromValue(doc));
+        }
+    }
+    return list;
 }
 
 QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
@@ -323,7 +385,7 @@ QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
 NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QString *errorOut)
 {
     if (path.isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("No file path given.");
+        if (errorOut) *errorOut = i18n("No file path given.");
         return nullptr;
     }
     SerializedNotebook loaded;
@@ -335,10 +397,12 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     }
 
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->setTitle(loaded.title);
+    doc->setFilePath(path);
+    if (!NotebookDocument::isPlaceholderTitle(loaded.title)) {
+        doc->loadTitle(loaded.title);
+    }
     doc->loadLatexPreamble(loaded.latexPreamble);
     doc->loadExportOptions(loaded.exportOptions);
-    doc->setFilePath(path);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
@@ -350,7 +414,7 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     m_documents.append(doc);
     Q_EMIT documentsChanged();
     setCurrentIndex(m_documents.size() - 1);
-    showNotification(QStringLiteral("Opened %1").arg(QFileInfo(path).fileName()), 1);
+    showNotification(i18n("Opened %1", QFileInfo(path).fileName()), 1);
     return doc;
 }
 
@@ -362,20 +426,35 @@ bool WorkspaceManager::openNotebookUrl(const QUrl &fileUrl)
 bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, QString *errorOut)
 {
     if (!doc) {
-        if (errorOut) *errorOut = QStringLiteral("No notebook to save.");
+        if (errorOut) *errorOut = i18n("No notebook to save.");
         return false;
     }
-    if (!path.isEmpty()) {
-        doc->setFilePath(path);
-    }
-    if (doc->filePath().isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("The notebook has no file path yet; use Save As.");
+    const QString oldPath = doc->filePath();
+    const QString targetPath = !path.isEmpty() ? path : oldPath;
+    if (targetPath.isEmpty()) {
+        if (errorOut) *errorOut = i18n("The notebook has no file path yet; use Save As.");
         return false;
     }
+    const bool changingPath = !path.isEmpty() && targetPath != oldPath;
+    const QString targetTitle = (changingPath && NotebookDocument::isPlaceholderTitle(doc->title()))
+        ? QFileInfo(targetPath).completeBaseName()
+        : doc->title();
+
+    QVector<NotebookCell> cellsToSave = doc->cellModel()->cells();
+    if (changingPath) {
+        for (NotebookCell &c : cellsToSave) {
+            if (c.type != CellType::Image || c.image.embedded || c.image.filePath.isEmpty()) {
+                continue;
+            }
+            const QString absPath = NotebookDocument::resolveImagePath(c.image.filePath, oldPath);
+            c.image.filePath = NotebookDocument::makeStoredImagePath(absPath, targetPath);
+        }
+    }
+
     QString err;
-    if (!NotebookSerializer::saveToFile(doc->filePath(),
-                                        doc->title(),
-                                        doc->cellModel()->cells(),
+    if (!NotebookSerializer::saveToFile(targetPath,
+                                        targetTitle,
+                                        cellsToSave,
                                         &err,
                                         doc->latexPreamble(),
                                         doc->exportOptions())) {
@@ -383,23 +462,24 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         if (errorOut) *errorOut = err;
         return false;
     }
+    if (changingPath) {
+        doc->setFilePath(targetPath);
+    }
     doc->setDirty(false);
-    showNotification(QStringLiteral("Saved %1").arg(QFileInfo(doc->filePath()).fileName()), 1);
+    showNotification(i18n("Saved %1", QFileInfo(doc->filePath()).fileName()), 1);
     return true;
 }
 
-bool WorkspaceManager::saveCurrentNotebook()
+bool WorkspaceManager::saveDocument(NotebookDocument *doc)
 {
-    NotebookDocument *doc = currentDocument();
     if (!doc || doc->filePath().isEmpty()) {
         return false;
     }
     return saveNotebook(doc);
 }
 
-bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
+bool WorkspaceManager::saveDocumentAs(NotebookDocument *doc, const QUrl &fileUrl)
 {
-    NotebookDocument *doc = currentDocument();
     if (!doc) {
         return false;
     }
@@ -410,14 +490,24 @@ bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
     return saveNotebook(doc, path);
 }
 
+bool WorkspaceManager::saveCurrentNotebook()
+{
+    return saveDocument(currentDocument());
+}
+
+bool WorkspaceManager::saveCurrentNotebookAs(const QUrl &fileUrl)
+{
+    return saveDocumentAs(currentDocument(), fileUrl);
+}
+
 bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawPath, const QString &format, QString *errorOut)
 {
     if (!doc) {
-        if (errorOut) *errorOut = QStringLiteral("No notebook to export.");
+        if (errorOut) *errorOut = i18n("No notebook to export.");
         return false;
     }
     if (rawPath.isEmpty()) {
-        if (errorOut) *errorOut = QStringLiteral("No file path given.");
+        if (errorOut) *errorOut = i18n("No file path given.");
         return false;
     }
     const QString path = pathWithExtension(rawPath, format);
@@ -437,10 +527,12 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         return ids;
     };
 
-    auto renderCompanionPlotAssets = [&](NotebookExportAssets &assets) {
+    auto renderCompanionPlotAssets = [&](NotebookExportAssets &assets, bool latexSafe) {
         const QSet<QString> extracted = extractedMathIds();
         const QFileInfo fi(path);
-        const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+        const QString assetDirName = latexSafe
+                                         ? NotebookExporter::latexAssetDirName(path)
+                                         : (fi.completeBaseName() + QStringLiteral("_assets"));
         const QString assetDirAbs = fi.dir().filePath(assetDirName);
         bool dirCreatedByUs = false;
         const bool dirExistedBefore = QDir(assetDirAbs).exists();
@@ -488,11 +580,11 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
 
     if (format == QStringLiteral("md")) {
         NotebookExportAssets mdAssets;
-        renderCompanionPlotAssets(mdAssets);
+        renderCompanionPlotAssets(mdAssets, false);
         ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err, exportOpts, &mdAssets);
     } else if (format == QStringLiteral("tex")) {
         NotebookExportAssets texAssets;
-        renderCompanionPlotAssets(texAssets);
+        renderCompanionPlotAssets(texAssets, true);
         ok = NotebookExporter::exportLatex(path, doc->title(), cells, &err, doc->latexPreamble(), exportOpts, &texAssets);
     } else if (format == QStringLiteral("mac")) {
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), cells, &err);
@@ -549,11 +641,11 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         }
         ok = NotebookExporter::exportPdf(path, doc->title(), cells, &err, exportOpts, &pdfAssets);
     } else {
-        err = QStringLiteral("Unsupported export format: %1").arg(format);
+        err = i18n("Unsupported export format: %1", format);
     }
 
     if (!ok) {
-        const QString msg = err.isEmpty() ? QStringLiteral("Export failed.") : err;
+        const QString msg = err.isEmpty() ? i18n("Export failed.") : err;
         showNotification(msg, 3);
         if (errorOut) *errorOut = msg;
         return false;
@@ -592,7 +684,7 @@ bool WorkspaceManager::exportCellPlotUrl(int row, const QUrl &fileUrl, const QSt
     }
     const bool ok = doc->exportPlotImage(row, path, format);
     if (ok) {
-        showNotification(QStringLiteral("Exported plot to %1").arg(QFileInfo(path).fileName()), 1);
+        showNotification(i18n("Exported plot to %1", QFileInfo(path).fileName()), 1);
     } else {
         showNotification(doc->lastError(), 3);
     }
@@ -698,13 +790,13 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
     NotebookDocument *doc = currentDocument();
     if (!doc) return false;
     if (format != QStringLiteral("svg") && format != QStringLiteral("png")) {
-        showNotification(QStringLiteral("Unsupported plot format: %1").arg(format), 3);
+        showNotification(i18n("Unsupported plot format: %1", format), 3);
         return false;
     }
 
     QTemporaryDir tmpDir;
     if (!tmpDir.isValid()) {
-        showNotification(QStringLiteral("Failed to create temporary directory for plot copy."), 3);
+        showNotification(i18n("Failed to create temporary directory for plot copy."), 3);
         return false;
     }
     const QString path = tmpDir.filePath(QStringLiteral("plot.") + format);
@@ -715,14 +807,14 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
 
     QClipboard *cb = QGuiApplication::clipboard();
     if (!cb) {
-        showNotification(QStringLiteral("Clipboard is unavailable."), 3);
+        showNotification(i18n("Clipboard is unavailable."), 3);
         return false;
     }
 
     if (format == QStringLiteral("svg")) {
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            showNotification(QStringLiteral("Failed to read rendered SVG."), 3);
+            showNotification(i18n("Failed to read rendered SVG."), 3);
             return false;
         }
         const QByteArray svgBytes = file.readAll();
@@ -730,17 +822,17 @@ bool WorkspaceManager::copyCellPlot(int row, const QString &format)
         mime->setData(QStringLiteral("image/svg+xml"), svgBytes);
         mime->setText(QString::fromUtf8(svgBytes));
         cb->setMimeData(mime);
-        showNotification(QStringLiteral("Copied plot SVG to clipboard"), 0);
+        showNotification(i18n("Copied plot SVG to clipboard"), 0);
         return true;
     }
 
     QImage image(path);
     if (image.isNull()) {
-        showNotification(QStringLiteral("Failed to load rendered PNG image."), 3);
+        showNotification(i18n("Failed to load rendered PNG image."), 3);
         return false;
     }
     cb->setImage(image);
-    showNotification(QStringLiteral("Copied plot PNG to clipboard"), 0);
+    showNotification(i18n("Copied plot PNG to clipboard"), 0);
     return true;
 }
 

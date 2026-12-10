@@ -2,9 +2,12 @@
 <component type="desktop-application">
   <id>dk.insanitysmp.smaxplus</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <name>SMaxPlus</name>
   <summary>Mathematical notebook powered by Maxima and Gnuplot</summary>
+  <developer id="dk.insanitysmp">
+    <name>The Insanity SMP</name>
+  </developer>
   <description>
     <p>
       SMaxPlus is a mathematical notebook application. It pairs persistent
@@ -13,13 +16,19 @@
     </p>
   </description>
   <launchable type="desktop-id">dk.insanitysmp.smaxplus.desktop</launchable>
+  <url type="homepage">https://github.com/Psykoterapiforeningen/SMaxPlus</url>
   <url type="bugtracker">https://github.com/Psykoterapiforeningen/SMaxPlus/issues</url>
   <provides>
     <binary>smaxplus</binary>
+    <mediatype>application/x-smaxplus-notebook</mediatype>
   </provides>
   <categories>
     <category>Education</category>
     <category>Science</category>
     <category>Math</category>
   </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.2.1" date="2026-04-06" />
+  </releases>
 </component>

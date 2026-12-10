@@ -57,6 +57,9 @@ public:
     void setMaximaExecutable(const QString &path);
     QString maximaExecutable() const;
 
+    void setProcessTimeoutMs(int timeoutMs);
+    int processTimeoutMs() const;
+
     QStringList categories() const;
     int indexedSymbolCount() const;
     bool manualLoading() const;
@@ -138,6 +141,7 @@ private:
     static bool isIdentStart(QChar ch);
 
     QString m_executable;
+    int m_processTimeoutMs = 15000;
     QVector<MaximaDocEntry> m_catalog;
     QHash<QString, int> m_catalogIndex;
     QStringList m_indexedSymbols;

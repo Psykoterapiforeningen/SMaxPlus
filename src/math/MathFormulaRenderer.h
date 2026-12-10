@@ -12,12 +12,26 @@ class QPainter;
 
 class MathFormulaRenderer
 {
+    struct LayoutData;
+    class LayoutBuilder;
+
 public:
     struct BoxMetrics {
         qreal width = 0.0;
         qreal ascent = 0.0;
         qreal descent = 0.0;
         qreal height() const { return ascent + descent; }
+    };
+
+    class Layout
+    {
+    public:
+        QSizeF size() const { return m_size; }
+
+    private:
+        friend class MathFormulaRenderer;
+        QSizeF m_size;
+        std::shared_ptr<const LayoutData> m_data;
     };
 
     static constexpr qreal kPaddingX = 10.0;
@@ -27,6 +41,10 @@ public:
 
     static BoxMetrics measure(const MathAst::NodePtr &node, qreal pxSize);
     static QSizeF layoutSize(const MathAst::ParseResult &parsed, qreal fontSize, BoxMetrics *rootMetricsOut = nullptr);
+
+    static Layout prepareLayout(const MathAst::ParseResult &parsed, qreal fontSize);
+
+    static void paint(QPainter *painter, const Layout &layout, const QColor &textColor);
 
     static void paint(QPainter *painter,
                       const MathAst::ParseResult &parsed,
@@ -49,19 +67,5 @@ public:
                                 QSizeF *logicalSizeOut = nullptr);
 
 private:
-    static BoxMetrics measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth);
-    static void drawNode(QPainter *p,
-                         const MathAst::NodePtr &node,
-                         qreal x,
-                         qreal baselineY,
-                         qreal pxSize,
-                         const QColor &textColor,
-                         int depth);
-    static void drawDelimiter(QPainter *p,
-                              const QString &delim,
-                              qreal x,
-                              qreal topY,
-                              qreal height,
-                              qreal pxSize,
-                              const QColor &textColor);
+    static Layout buildLayout(const MathAst::ParseResult &parsed, qreal fontSize, const BoxMetrics *rootMetrics);
 };

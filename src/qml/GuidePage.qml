@@ -69,7 +69,7 @@ Kirigami.ScrollablePage {
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
@@ -237,10 +237,10 @@ Kirigami.ScrollablePage {
 
             Repeater {
                 model: [
-                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", expr: "sin(x)/x, 1/x, -1/x" },
-                    { title: i18n("3D Ripple Surface"), mode: "plot3d", expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
-                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", expr: "sin(3*t), sin(2*t)" },
-                    { title: i18n("Polar Rose Curve"), mode: "polar", expr: "cos(4*t)" }
+                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", modeLabel: i18n("2D Plot"), expr: "sin(x)/x, 1/x, -1/x" },
+                    { title: i18n("3D Ripple Surface"), mode: "plot3d", modeLabel: i18n("3D Surface"), expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
+                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", modeLabel: i18n("Parametric"), expr: "sin(3*t), sin(2*t)" },
+                    { title: i18n("Polar Rose Curve"), mode: "polar", modeLabel: i18n("Polar"), expr: "cos(4*t)" }
                 ]
                 delegate: Kirigami.AbstractCard {
                     required property var modelData
@@ -252,7 +252,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             spacing: 2
                             Controls.Label {
-                                text: modelData.title + " (" + modelData.mode + ")"
+                                text: i18n("%1 (%2)", modelData.title, modelData.modeLabel)
                                 font.bold: true
                             }
                             Controls.Label {
