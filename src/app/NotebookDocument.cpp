@@ -472,6 +472,11 @@ void NotebookDocument::moveCellUp(int row)
     }
 }
 
+void NotebookDocument::moveCellTo(int fromRow, int toRow)
+{
+    moveCell(fromRow, toRow);
+}
+
 void NotebookDocument::moveCellDown(int row)
 {
     if (row >= 0 && row < m_cells.rowCount() - 1) {

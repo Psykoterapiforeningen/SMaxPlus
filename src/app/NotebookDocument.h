@@ -124,6 +124,7 @@ public:
     Q_INVOKABLE void removeCell(int row);
     Q_INVOKABLE void moveCellUp(int row);
     Q_INVOKABLE void moveCellDown(int row);
+    Q_INVOKABLE void moveCellTo(int fromRow, int toRow);
 
     Q_INVOKABLE void evaluateCell(int row);
     Q_INVOKABLE void evaluateAll();

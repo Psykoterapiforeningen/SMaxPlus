@@ -15,6 +15,38 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testMoveCellToUndoRedo()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString a = doc.addMathCell();
+        const QString b = doc.addPlotCell();
+        const QString c = doc.addMarkdownCell();
+
+        // Drag first cell to the end
+        doc.moveCellTo(0, 2);
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, b);
+        QCOMPARE(doc.cellModel()->cellAt(1)->id, c);
+        QCOMPARE(doc.cellModel()->cellAt(2)->id, a);
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, a);
+        QCOMPARE(doc.cellModel()->cellAt(2)->id, c);
+
+        // Drag last cell to the start
+        doc.moveCellTo(2, 0);
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, c);
+        QCOMPARE(doc.cellModel()->cellAt(1)->id, a);
+
+        // Invalid / no-op moves do not change anything or add undo steps
+        doc.moveCellTo(1, 1);
+        doc.moveCellTo(-1, 0);
+        doc.moveCellTo(0, 7);
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, c);
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, a);
+    }
+
     void testAddRemoveMoveCellUndoRedo()
     {
         AppSettings settings;
