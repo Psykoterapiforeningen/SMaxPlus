@@ -202,6 +202,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Tracks `unknownCommandCount` so unsupported TeX macros trigger `fallbackRecommended`.
 - **`MathFormulaRenderer` & `MathFormulaItem`** (`QQuickPaintedItem`):
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
+  - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
