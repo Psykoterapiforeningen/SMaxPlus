@@ -84,16 +84,19 @@ Kirigami.Dialog {
 
             Controls.CheckBox {
                 id: math2dAsLatexCheck
+                Layout.fillWidth: true
                 text: i18n("Export 2D Math results as LaTeX instead of graphics")
             }
 
             Controls.CheckBox {
                 id: texNumberedHeadingsCheck
+                Layout.fillWidth: true
                 text: i18n("Use numbered section headings when converting notes to TeX")
             }
 
             Controls.CheckBox {
                 id: pdfCellFramesCheck
+                Layout.fillWidth: true
                 text: i18n("Include notebook cell frames and execution badges in PDF")
             }
         }

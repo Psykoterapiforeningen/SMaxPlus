@@ -24,6 +24,11 @@ Kirigami.ApplicationWindow {
     property string pendingPlotExportFormat: "svg"
     property string draggingViewId: ""
     property string draggingSourceSide: ""
+    property bool allowWindowClose: false
+    property string pendingCloseMode: "" // "", "tab", "quit"
+    property var pendingCloseQueue: []
+    property var pendingPromptDoc: null
+    property var saveDialogTargetDoc: null
 
     readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
     readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
@@ -84,11 +89,15 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function openGuide(tabIndex) {
+    function openHelpPage(component, properties) {
         if (root.pageStack.layers.depth > 1) {
-            root.pageStack.layers.pop()
+            root.pageStack.layers.pop(null)
         }
-        root.pageStack.layers.push(guidePageComponent, { initialTab: tabIndex })
+        root.pageStack.layers.push(component, properties)
+    }
+
+    function openGuide(tabIndex) {
+        openHelpPage(guidePageComponent, { initialTab: tabIndex })
     }
 
     function runExampleInNotebook(expr) {
@@ -118,13 +127,118 @@ Kirigami.ApplicationWindow {
         root.requestScrollToCell(row)
     }
 
+    onClosing: (close) => {
+        if (root.allowWindowClose) {
+            close.accepted = true
+            return
+        }
+        if (root.pendingCloseMode !== "") {
+            close.accepted = false
+            return
+        }
+        const dirty = Workspace.dirtyDocuments()
+        if (dirty.length === 0) {
+            close.accepted = true
+            return
+        }
+        close.accepted = false
+        root.pendingCloseMode = "quit"
+        root.pendingCloseQueue = dirty
+        root.promptNextQuitDocument()
+    }
+
+    function resetPendingClose() {
+        pendingCloseMode = ""
+        pendingCloseQueue = []
+        pendingPromptDoc = null
+    }
+
+    function openSaveDialogFor(doc) {
+        saveDialogTargetDoc = doc
+        saveDialog.open()
+    }
+
+    function requestCloseNotebook(index) {
+        if (pendingCloseMode !== "") return
+        const doc = Workspace.documentAt(index)
+        if (!doc) return
+        if (!doc.dirty) {
+            Workspace.closeDocument(doc)
+            return
+        }
+        Workspace.activateDocument(doc)
+        pendingCloseMode = "tab"
+        pendingCloseQueue = []
+        pendingPromptDoc = doc
+        unsavedChangesDialog.open()
+    }
+
+    function promptNextQuitDocument() {
+        while (pendingCloseQueue.length > 0) {
+            const nextDoc = pendingCloseQueue[0]
+            pendingCloseQueue = pendingCloseQueue.slice(1)
+            if (nextDoc && Workspace.containsDocument(nextDoc) && nextDoc.dirty) {
+                pendingPromptDoc = nextDoc
+                Workspace.activateDocument(nextDoc)
+                unsavedChangesDialog.open()
+                return
+            }
+        }
+        resetPendingClose()
+        allowWindowClose = true
+        Qt.callLater(root.close)
+    }
+
+    function handleUnsavedPromptSave() {
+        const doc = pendingPromptDoc
+        if (!doc) {
+            resetPendingClose()
+            return
+        }
+        if (doc.filePath.length > 0) {
+            const ok = Workspace.saveDocument(doc)
+            if (pendingCloseMode === "tab") {
+                if (ok) {
+                    Workspace.closeDocument(doc)
+                }
+                resetPendingClose()
+            } else if (pendingCloseMode === "quit") {
+                if (ok) {
+                    Qt.callLater(root.promptNextQuitDocument)
+                } else {
+                    resetPendingClose()
+                }
+            }
+        } else {
+            openSaveDialogFor(doc)
+        }
+    }
+
+    function handleUnsavedPromptDiscard() {
+        const doc = pendingPromptDoc
+        if (pendingCloseMode === "tab") {
+            if (doc) {
+                Workspace.closeDocument(doc)
+            }
+            resetPendingClose()
+        } else if (pendingCloseMode === "quit") {
+            Qt.callLater(root.promptNextQuitDocument)
+        } else {
+            resetPendingClose()
+        }
+    }
+
+    function handleUnsavedPromptCancel() {
+        resetPendingClose()
+    }
+
     function triggerSave() {
         const doc = Workspace.currentDocument
         if (!doc) return
         if (doc.filePath.length > 0) {
-            Workspace.saveCurrentNotebook()
+            Workspace.saveDocument(doc)
         } else {
-            saveDialog.open()
+            openSaveDialogFor(doc)
         }
     }
 
@@ -215,7 +329,7 @@ Kirigami.ApplicationWindow {
                             icon.name: "document-save-as"
                             shortcut: "Ctrl+Shift+S"
                             enabled: Workspace.currentDocument !== null
-                            onTriggered: saveDialog.open()
+                            onTriggered: root.openSaveDialogFor(Workspace.currentDocument)
                         }
                         Controls.Menu {
                             title: i18n("&Export")
@@ -248,14 +362,14 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Close Notebook")
                             icon.name: "tab-close"
                             shortcut: "Ctrl+W"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: Workspace.closeNotebook(Workspace.currentIndex)
+                            enabled: Workspace.currentDocument !== null && root.pendingCloseMode === ""
+                            onTriggered: root.requestCloseNotebook(Workspace.currentIndex)
                         }
                         Controls.Action {
                             text: i18n("&Quit")
                             icon.name: "application-exit"
                             shortcut: "Ctrl+Q"
-                            onTriggered: Qt.quit()
+                            onTriggered: root.close()
                         }
                     }
 
@@ -549,7 +663,7 @@ Kirigami.ApplicationWindow {
                         Controls.Action {
                             text: i18n("&About SMaxPlus")
                             icon.name: "help-about"
-                            onTriggered: root.pageStack.layers.push(aboutPageComponent)
+                            onTriggered: root.openHelpPage(aboutPageComponent, {})
                         }
                     }
                 }
@@ -630,7 +744,7 @@ Kirigami.ApplicationWindow {
                                     opacity: hovered ? 1.0 : 0.65
                                     Controls.ToolTip.visible: hovered
                                     Controls.ToolTip.text: i18n("Close Notebook")
-                                    onClicked: Workspace.closeNotebook(tabBtn.index)
+                                    onClicked: root.requestCloseNotebook(tabBtn.index)
                                 }
                             }
                         }
@@ -1016,6 +1130,26 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Unsaved Changes Prompt
+    Kirigami.PromptDialog {
+        id: unsavedChangesDialog
+        title: i18n("Unsaved Changes")
+        subtitle: root.pendingPromptDoc
+                  ? i18n("Save changes to \"%1\" before closing?", root.pendingPromptDoc.title)
+                  : ""
+        dialogType: Kirigami.PromptDialog.Warning
+        standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
+        modal: true
+        closePolicy: Controls.Popup.CloseOnEscape
+
+        onAccepted: root.handleUnsavedPromptSave()
+        onDiscarded: {
+            unsavedChangesDialog.close()
+            root.handleUnsavedPromptDiscard()
+        }
+        onRejected: root.handleUnsavedPromptCancel()
+    }
+
     // File Dialogs
     FileDialog {
         id: openDialog
@@ -1031,7 +1165,29 @@ Kirigami.ApplicationWindow {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "smax"
         nameFilters: [i18n("SMaxPlus Notebooks (*.smax)")]
-        onAccepted: Workspace.saveCurrentNotebookAs(selectedFile)
+        onAccepted: {
+            const target = root.saveDialogTargetDoc || Workspace.currentDocument
+            root.saveDialogTargetDoc = null
+            const ok = target ? Workspace.saveDocumentAs(target, selectedFile) : false
+            if (root.pendingCloseMode === "tab") {
+                if (ok && target) {
+                    Workspace.closeDocument(target)
+                }
+                root.resetPendingClose()
+            } else if (root.pendingCloseMode === "quit") {
+                if (ok) {
+                    Qt.callLater(root.promptNextQuitDocument)
+                } else {
+                    root.resetPendingClose()
+                }
+            }
+        }
+        onRejected: {
+            root.saveDialogTargetDoc = null
+            if (root.pendingCloseMode !== "") {
+                root.resetPendingClose()
+            }
+        }
     }
 
     FileDialog {

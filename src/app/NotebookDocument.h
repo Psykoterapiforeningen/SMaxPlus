@@ -87,6 +87,9 @@ public:
     QString redoText() const;
 
     void removeCellDirect(int row);
+    void moveCell(int fromRow, int toRow);
+    QString addImageCell(int insertRow, ImageSpec image);
+    bool loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const;
 
     void applyTheme(const GnuplotTheme &theme);
     void syncToolPaths();
