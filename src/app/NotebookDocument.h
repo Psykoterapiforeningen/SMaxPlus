@@ -85,6 +85,7 @@ public:
 
     QString filePath() const;
     void setFilePath(const QString &path);
+    Q_INVOKABLE QUrl suggestedSaveUrl(const QUrl &currentFolder) const;
 
     bool isDirty() const;
     void setDirty(bool dirty);

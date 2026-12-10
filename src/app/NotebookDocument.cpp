@@ -228,6 +228,35 @@ void NotebookDocument::setFilePath(const QString &path)
     Q_EMIT filePathChanged();
 }
 
+QUrl NotebookDocument::suggestedSaveUrl(const QUrl &currentFolder) const
+{
+    if (!m_filePath.isEmpty()) {
+        return QUrl::fromLocalFile(QFileInfo(m_filePath).absoluteFilePath());
+    }
+
+    QString fileName = m_title.trimmed();
+    for (QChar &character : fileName) {
+        if (character.category() == QChar::Other_Control
+            || QStringLiteral("<>:\"/\\|?*").contains(character)) {
+            character = QLatin1Char('_');
+        }
+    }
+    while (fileName.endsWith(QLatin1Char('.')) || fileName.endsWith(QLatin1Char(' '))) {
+        fileName.chop(1);
+    }
+    if (fileName.isEmpty() || fileName == QStringLiteral(".") || fileName == QStringLiteral("..")) {
+        fileName = QStringLiteral("Untitled Notebook");
+    }
+    if (!fileName.endsWith(QStringLiteral(".smax"), Qt::CaseInsensitive)) {
+        fileName += QStringLiteral(".smax");
+    }
+
+    const QString folderPath = currentFolder.isLocalFile() && !currentFolder.toLocalFile().isEmpty()
+        ? currentFolder.toLocalFile()
+        : QDir::currentPath();
+    return QUrl::fromLocalFile(QDir(folderPath).absoluteFilePath(fileName));
+}
+
 bool NotebookDocument::isDirty() const { return m_dirty; }
 void NotebookDocument::setDirty(bool dirty)
 {
