@@ -312,7 +312,28 @@ private Q_SLOTS:
 
         // Session symbols include 'a'
         const QJsonObject symRes = callSync(tools, QStringLiteral("get_symbols"));
-        QVERIFY(!payloadOf(symRes).value(QStringLiteral("variables")).toArray().isEmpty());
+        const QJsonArray savedVars = payloadOf(symRes).value(QStringLiteral("variables")).toArray();
+        QVERIFY(!savedVars.isEmpty());
+
+        // Evaluating an Image cell must not invoke Maxima, mark dirty, or wipe session symbols
+        const QJsonObject imgRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("image")},
+        });
+        QVERIFY(!imgRes.value(QStringLiteral("isError")).toBool());
+        const QString imgId = payloadOf(imgRes).value(QStringLiteral("cell_id")).toString();
+        workspace.currentDocument()->setDirty(false);
+
+        const QJsonObject imgEvalRes = callSync(tools, QStringLiteral("evaluate_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), imgId},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!imgEvalRes.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(imgEvalRes).value(QStringLiteral("timed_out")).toBool(), false);
+        QCOMPARE(payloadOf(imgEvalRes).value(QStringLiteral("type")).toString(), QStringLiteral("image"));
+        QVERIFY(!workspace.currentDocument()->isDirty());
+
+        const QJsonObject symAfter = callSync(tools, QStringLiteral("get_symbols"));
+        QCOMPARE(payloadOf(symAfter).value(QStringLiteral("variables")).toArray(), savedVars);
     }
 
     void testGnuplotRender()
@@ -470,6 +491,25 @@ private Q_SLOTS:
             {QStringLiteral("input"), QStringLiteral("nope")},
         });
         QVERIFY(badInput.value(QStringLiteral("isError")).toBool());
+
+        // Evaluating a linked Image cell refreshes dimensions without marking dirty
+        {
+            QImage resized(40, 30, QImage::Format_ARGB32);
+            resized.fill(Qt::yellow);
+            QVERIFY(resized.save(pngPath, "PNG"));
+        }
+        workspace.currentDocument()->setDirty(false);
+        const QJsonObject evalImgRes = callSync(tools, QStringLiteral("evaluate_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!evalImgRes.value(QStringLiteral("isError")).toBool());
+        const QJsonObject evalImgPayload = payloadOf(evalImgRes);
+        QCOMPARE(evalImgPayload.value(QStringLiteral("timed_out")).toBool(), false);
+        QCOMPARE(evalImgPayload.value(QStringLiteral("type")).toString(), QStringLiteral("image"));
+        QCOMPARE(evalImgPayload.value(QStringLiteral("image")).toObject().value(QStringLiteral("naturalWidth")).toInt(), 40);
+        QCOMPARE(evalImgPayload.value(QStringLiteral("image")).toObject().value(QStringLiteral("naturalHeight")).toInt(), 30);
+        QVERIFY(!workspace.currentDocument()->isDirty());
     }
 };
 

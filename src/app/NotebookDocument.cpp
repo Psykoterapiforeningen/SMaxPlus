@@ -448,6 +448,13 @@ void NotebookDocument::evaluateCell(int row)
         renderLatexCell(row, true);
         return;
     }
+    if (cell->type == CellType::Image) {
+        refreshImageCell(row);
+        return;
+    }
+    if (cell->type != CellType::Math) {
+        return;
+    }
 
     // Intercept Maxima ? topic (exact) and ?? topic (search) queries into the Reference panel
     const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(cell->input);

@@ -1344,7 +1344,7 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         }
         m_manualProcess = nullptr;
         reapProcessAsync(proc);
-        if (m_currentManualTopic.compare(trimmed, Qt::CaseInsensitive) == 0) {
+        if (m_currentManualTopic == trimmed) {
             m_manualLoading = false;
             m_currentManualText.clear();
             m_currentManualBlocks.clear();
