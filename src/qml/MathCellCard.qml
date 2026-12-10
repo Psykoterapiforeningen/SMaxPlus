@@ -111,7 +111,18 @@ Kirigami.AbstractCard {
         return Kirigami.Theme.disabledTextColor
     }
 
+    Timer {
+        id: assistanceCoalesceTimer
+        interval: 0
+        repeat: false
+        onTriggered: card.refreshEditorAssistanceNow()
+    }
+
     function refreshEditorAssistance() {
+        assistanceCoalesceTimer.restart()
+    }
+
+    function refreshEditorAssistanceNow() {
         if (!mathEditor.activeFocus) {
             card.ghostData = ({ available: false })
             card.calltipData = ({ active: false })
@@ -204,12 +215,20 @@ Kirigami.AbstractCard {
 
     Connections {
         target: AppSettings
-        function onEditorAssistanceChanged() { card.refreshEditorAssistance() }
+        function onEditorAssistanceChanged() {
+            if (mathEditor.activeFocus) {
+                card.refreshEditorAssistance()
+            }
+        }
     }
 
     Connections {
         target: MaximaRef
-        function onIndexedSymbolsChanged() { card.refreshEditorAssistance() }
+        function onIndexedSymbolsChanged() {
+            if (mathEditor.activeFocus) {
+                card.refreshEditorAssistance()
+            }
+        }
     }
 
     Connections {
@@ -377,9 +396,17 @@ Kirigami.AbstractCard {
                         card.focusedEditorChanged(mathEditor)
                         card.refreshEditorAssistance()
                     } else {
+                        assistanceCoalesceTimer.stop()
                         completionPopup.close()
                         card.ghostData = ({ available: false })
                         card.calltipData = ({ active: false })
+                    }
+                }
+
+                Keys.onShortcutOverride: (event) => {
+                    if (event.key === Qt.Key_Escape
+                        && (completionPopup.visible || (card.ghostData && card.ghostData.available))) {
+                        event.accepted = true
                     }
                 }
 
@@ -1054,12 +1081,23 @@ Kirigami.AbstractCard {
                 border.color: Kirigami.Theme.disabledTextColor
 
                 Image {
+                    id: capturedPlotImage
                     anchors.fill: parent
                     anchors.margins: Kirigami.Units.smallSpacing
                     fillMode: Image.PreserveAspectFit
-                    cache: false
+                    cache: true
+                    asynchronous: true
                     smooth: true
-                    sourceSize.width: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    readonly property int desiredSourceWidth: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    property int debouncedSourceWidth: card.effectivePlotWidth
+                    onDesiredSourceWidthChanged: capturedPlotResizeTimer.restart()
+                    Timer {
+                        id: capturedPlotResizeTimer
+                        interval: 120
+                        repeat: false
+                        onTriggered: capturedPlotImage.debouncedSourceWidth = capturedPlotImage.desiredSourceWidth
+                    }
+                    sourceSize.width: debouncedSourceWidth
                     source: card.capturedPlotSvgPath.length > 0
                             ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)
                             : ""

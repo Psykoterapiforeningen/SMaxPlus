@@ -32,6 +32,15 @@ Kirigami.ApplicationWindow {
 
     readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
     readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
+    readonly property bool windowShortcutsEnabled: root.pageStack.layers.depth === 1
+                                                   && !settingsDialog.opened
+                                                   && !notebookConfigDialog.opened
+                                                   && !openDialog.visible
+                                                   && !saveDialog.visible
+                                                   && !exportDialog.visible
+                                                   && !exportPlotDialog.visible
+    readonly property bool notebookShortcutsEnabled: Workspace.currentDocument !== null
+                                                     && windowShortcutsEnabled
 
     function isViewCurrentlyShown(viewId) {
         // Touch reactive properties so QML re-evaluates on every layout change
@@ -308,12 +317,14 @@ Kirigami.ApplicationWindow {
                             text: i18n("&New Notebook")
                             icon.name: "document-new"
                             shortcut: "Ctrl+N"
+                            enabled: root.windowShortcutsEnabled
                             onTriggered: Workspace.newNotebook()
                         }
                         Controls.Action {
                             text: i18n("&Open Notebook…")
                             icon.name: "document-open"
                             shortcut: "Ctrl+O"
+                            enabled: root.windowShortcutsEnabled
                             onTriggered: openDialog.open()
                         }
                         Controls.MenuSeparator {}
@@ -321,14 +332,14 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Save")
                             icon.name: "document-save"
                             shortcut: "Ctrl+S"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: root.triggerSave()
                         }
                         Controls.Action {
                             text: i18n("Save &As…")
                             icon.name: "document-save-as"
                             shortcut: "Ctrl+Shift+S"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: root.openSaveDialogFor(Workspace.currentDocument)
                         }
                         Controls.Menu {
@@ -362,7 +373,7 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Close Notebook")
                             icon.name: "tab-close"
                             shortcut: "Ctrl+W"
-                            enabled: Workspace.currentDocument !== null && root.pendingCloseMode === ""
+                            enabled: root.notebookShortcutsEnabled && root.pendingCloseMode === ""
                             onTriggered: root.requestCloseNotebook(Workspace.currentIndex)
                         }
                         Controls.Action {
@@ -382,11 +393,8 @@ Kirigami.ApplicationWindow {
                                   : i18n("&Undo")
                             icon.name: "edit-undo"
                             shortcut: "Ctrl+Z"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                                      && Workspace.currentDocument.canUndo
-                                     && root.pageStack.layers.depth === 1
-                                     && !settingsDialog.opened
-                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.undo()
                         }
                         Controls.Action {
@@ -395,11 +403,8 @@ Kirigami.ApplicationWindow {
                                   : i18n("&Redo")
                             icon.name: "edit-redo"
                             shortcut: "Ctrl+Shift+Z"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                                      && Workspace.currentDocument.canRedo
-                                     && root.pageStack.layers.depth === 1
-                                     && !settingsDialog.opened
-                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.redo()
                         }
                     }
@@ -411,13 +416,13 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Notebook Settings…")
                             icon.name: "configure"
                             shortcut: "Ctrl+Shift+,"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: notebookConfigDialog.open()
                         }
                         Controls.Action {
                             text: i18n("Re-render &LaTeX Cells")
                             icon.name: "view-refresh"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.renderAllLatexCells()
                         }
                     }
@@ -429,7 +434,7 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Evaluate All")
                             icon.name: "media-playback-start"
                             shortcut: "Ctrl+Shift+Return"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.evaluateAll()
                         }
                         Controls.MenuSeparator {}
@@ -437,42 +442,42 @@ Kirigami.ApplicationWindow {
                             text: i18n("Insert &Math Cell")
                             icon.name: "accessories-calculator"
                             shortcut: "Ctrl+Shift+M"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertMathCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &Gnuplot Cell")
                             icon.name: "office-chart-line"
                             shortcut: "Ctrl+Shift+G"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertPlotCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert Markdown &Note")
                             icon.name: "document-edit"
                             shortcut: "Ctrl+Shift+N"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertMarkdownCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &LaTeX Cell")
                             icon.name: "dblatex-symbolic"
                             shortcut: "Ctrl+Shift+L"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertLatexCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &Image Cell")
                             icon.name: "insert-image"
                             shortcut: "Ctrl+Shift+I"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertImageCell(false)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
                             text: i18n("C&lear Outputs")
                             icon.name: "edit-clear-all"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.clearOutputs()
                         }
                     }
@@ -484,13 +489,13 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Interrupt Evaluation")
                             icon.name: "media-playback-stop"
                             shortcut: "Esc"
-                            enabled: Workspace.currentDocument !== null && Workspace.currentDocument.maximaBusy
+                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.maximaBusy
                             onTriggered: Workspace.currentDocument.interruptMaxima()
                         }
                         Controls.Action {
                             text: i18n("&Restart Maxima Kernel")
                             icon.name: "view-refresh"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.restartMaxima()
                         }
                     }
@@ -658,6 +663,7 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Configure SMaxPlus…")
                             icon.name: "configure"
                             shortcut: "Ctrl+,"
+                            enabled: !settingsDialog.opened && !notebookConfigDialog.opened
                             onTriggered: settingsDialog.open()
                         }
                         Controls.Action {
@@ -894,7 +900,18 @@ Kirigami.ApplicationWindow {
             handle: Rectangle {
                 implicitWidth: 5
                 implicitHeight: 5
-                color: Controls.SplitHandle.pressed
+                readonly property bool handlePressed: Controls.SplitHandle.pressed
+                onHandlePressedChanged: {
+                    if (!handlePressed) {
+                        if (leftDockPanel.visible && leftDockPanel.width >= 180) {
+                            AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
+                        }
+                        if (rightDockPanel.visible && rightDockPanel.width >= 200) {
+                            AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
+                        }
+                    }
+                }
+                color: handlePressed
                        ? Kirigami.Theme.highlightColor
                        : (Controls.SplitHandle.hovered
                           ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
@@ -924,12 +941,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.leftPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 18, workspaceHost.width * 0.45)
-
-                onWidthChanged: {
-                    if (visible && width >= 180) {
-                        leftWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -979,12 +990,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.rightPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 13
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 20, workspaceHost.width * 0.48)
-
-                onWidthChanged: {
-                    if (visible && width >= 200) {
-                        rightWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeRightView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -1088,18 +1093,6 @@ Kirigami.ApplicationWindow {
             id: dragOverlay
             anchors.fill: parent
             z: 50
-        }
-
-        Timer {
-            id: leftWidthSaveTimer
-            interval: 150
-            onTriggered: if (leftDockPanel.visible && leftDockPanel.width >= 180) AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
-        }
-
-        Timer {
-            id: rightWidthSaveTimer
-            interval: 150
-            onTriggered: if (rightDockPanel.visible && rightDockPanel.width >= 200) AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
         }
     }
 
