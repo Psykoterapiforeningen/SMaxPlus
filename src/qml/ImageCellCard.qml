@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -32,6 +31,9 @@ Kirigami.AbstractCard {
     property bool pendingLinkMode: false
 
     signal activated()
+    signal requestOpenImage(int cellRow, bool linkOnly)
+    signal requestLinkSave(int cellRow, string defaultSuffix)
+    signal requestExportImage(int cellRow, string defaultSuffix)
 
     readonly property real kLargeEmbeddedBytes: 10 * 1024 * 1024
     readonly property bool isLargeEmbedded: card.imageEmbedded && card.imageByteSize > kLargeEmbeddedBytes
@@ -48,70 +50,33 @@ Kirigami.AbstractCard {
         return i18n("%1 MB", (bytes / (1024 * 1024)).toFixed(1))
     }
 
+    function defaultFileSuffix() {
+        if (card.imageMimeType === "image/jpeg") return "jpg"
+        if (card.imageMimeType === "image/svg+xml") return "svg"
+        if (card.imageMimeType === "image/webp") return "webp"
+        if (card.imageMimeType === "image/gif") return "gif"
+        if (card.imageMimeType === "image/bmp") return "bmp"
+        return "png"
+    }
+
     function openImagePicker(linkOnly) {
         card.activated()
-        card.pendingLinkMode = Boolean(linkOnly)
-        openImageDialog.open()
+        card.requestOpenImage(card.cellRow, Boolean(linkOnly))
     }
 
     showClickFeedback: false
 
-    FileDialog {
-        id: openImageDialog
-        title: card.pendingLinkMode ? i18n("Link Image File") : i18n("Choose Image")
-        fileMode: FileDialog.OpenFile
-        nameFilters: [
-            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
-            i18n("PNG (*.png)"),
-            i18n("JPEG (*.jpg *.jpeg)"),
-            i18n("SVG (*.svg)"),
-            i18n("WebP (*.webp)"),
-            i18n("GIF (*.gif)"),
-            i18n("BMP (*.bmp)"),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (card.document) {
-                card.document.setImageFromUrl(card.cellRow, selectedFile, !card.pendingLinkMode)
-            }
-        }
-    }
-
-    FileDialog {
-        id: linkSaveDialog
-        title: i18n("Save and Link Image")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: card.imageMimeType === "image/jpeg" ? "jpg"
-                       : (card.imageMimeType === "image/svg+xml" ? "svg"
-                       : (card.imageMimeType === "image/webp" ? "webp"
-                       : (card.imageMimeType === "image/gif" ? "gif"
-                       : (card.imageMimeType === "image/bmp" ? "bmp" : "png"))))
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (card.document) {
-                card.document.convertImageToLinkedUrl(card.cellRow, selectedFile)
-            }
-        }
-    }
-
-    FileDialog {
-        id: exportImageDialog
-        title: i18n("Save Image As")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: card.imageMimeType === "image/jpeg" ? "jpg"
-                       : (card.imageMimeType === "image/svg+xml" ? "svg"
-                       : (card.imageMimeType === "image/webp" ? "webp"
-                       : (card.imageMimeType === "image/gif" ? "gif"
-                       : (card.imageMimeType === "image/bmp" ? "bmp" : "png"))))
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            Workspace.exportCellImageUrl(card.cellRow, selectedFile)
+    // Subtle Breeze left accent rail
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: {
+            if (card.imageError.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.isActive || bodyFocusScope.activeFocus) return Kirigami.Theme.highlightColor
+            return "transparent"
         }
     }
 
@@ -202,7 +167,7 @@ Kirigami.AbstractCard {
                 Controls.ToolTip.text: i18n("Save image to file…")
                 onClicked: {
                     card.activated()
-                    exportImageDialog.open()
+                    card.requestExportImage(card.cellRow, card.defaultFileSuffix())
                 }
             }
 
@@ -258,7 +223,7 @@ Kirigami.AbstractCard {
                 Kirigami.Action {
                     text: i18n("Link to File…")
                     icon.name: "insert-link"
-                    onTriggered: linkSaveDialog.open()
+                    onTriggered: card.requestLinkSave(card.cellRow, card.defaultFileSuffix())
                 }
             ]
         }
@@ -346,23 +311,28 @@ Kirigami.AbstractCard {
                             color: Kirigami.Theme.disabledTextColor
                         }
 
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
+                        Flow {
+                            id: imageActions
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: Kirigami.Units.smallSpacing
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Choose Image…")
                                 icon.name: "document-open"
                                 onClicked: card.openImagePicker(false)
                             }
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Link File…")
                                 icon.name: "insert-link"
                                 onClicked: card.openImagePicker(true)
                             }
 
                             Controls.Button {
+                                width: Math.min(implicitWidth, imageActions.width)
                                 text: i18n("Paste from Clipboard")
                                 icon.name: "edit-paste"
                                 onClicked: {
@@ -399,12 +369,15 @@ Kirigami.AbstractCard {
                         return renderedImage.implicitHeight > 0 ? renderedImage.implicitHeight : Kirigami.Units.gridUnit * 10
                     }
 
+                    // Reserve height from the stable width so a scrollbar cannot cause a layout loop.
                     implicitHeight: targetHeight + Kirigami.Units.smallSpacing
 
                     Rectangle {
                         id: imageFrame
-                        width: imageContainer.targetWidth
-                        height: imageContainer.targetHeight
+                        width: Math.max(0, Math.min(imageContainer.width, imageContainer.targetWidth))
+                        height: card.imageNaturalWidth > 0 && card.imageNaturalHeight > 0
+                                ? Math.max(24, width * card.imageNaturalHeight / card.imageNaturalWidth)
+                                : imageContainer.targetHeight
                         x: card.imageAlignment === "left"
                            ? 0
                            : (card.imageAlignment === "right"
@@ -418,15 +391,35 @@ Kirigami.AbstractCard {
                         Image {
                             id: renderedImage
                             anchors.fill: parent
-                            cache: false
-                            asynchronous: false
+                            cache: true
+                            asynchronous: true
                             smooth: true
                             mipmap: true
                             fillMode: Image.PreserveAspectFit
+                            readonly property int desiredSvgWidth: Math.ceil(imageContainer.targetWidth * 2)
+                            readonly property int desiredSvgHeight: Math.ceil(imageContainer.targetHeight * 2)
+                            property int debouncedSvgWidth: 0
+                            property int debouncedSvgHeight: 0
+                            Component.onCompleted: {
+                                debouncedSvgWidth = desiredSvgWidth
+                                debouncedSvgHeight = desiredSvgHeight
+                            }
+                            onDesiredSvgWidthChanged: svgResizeTimer.restart()
+                            onDesiredSvgHeightChanged: svgResizeTimer.restart()
+                            Timer {
+                                id: svgResizeTimer
+                                interval: 120
+                                repeat: false
+                                onTriggered: {
+                                    renderedImage.debouncedSvgWidth = renderedImage.desiredSvgWidth
+                                    renderedImage.debouncedSvgHeight = renderedImage.desiredSvgHeight
+                                }
+                            }
                             sourceSize: card.imageMimeType === "image/svg+xml"
-                                        ? Qt.size(Math.ceil(imageContainer.targetWidth * 2),
-                                                  Math.ceil(imageContainer.targetHeight * 2))
-                                        : Qt.size(0, 0)
+                                        ? Qt.size(debouncedSvgWidth, debouncedSvgHeight)
+                                        : ((card.imageNaturalWidth > 2048 || card.imageNaturalHeight > 2048)
+                                           ? Qt.size(2048, 2048)
+                                           : Qt.size(0, 0))
                             source: card.imagePreviewPath.length > 0
                                     ? ((card.imagePreviewPath.startsWith("/") ? "file://" : "file:///")
                                        + card.imagePreviewPath + "?v=" + card.imageRevision)

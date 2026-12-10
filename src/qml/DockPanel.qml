@@ -81,8 +81,25 @@ Rectangle {
                     implicitHeight: tabStripRow.implicitHeight
                     contentWidth: tabStripRow.implicitWidth
                     contentHeight: tabStripRow.implicitHeight
+                    flickableDirection: Flickable.HorizontalFlick
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+
+                    Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+                    WheelHandler {
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: (event) => {
+                            const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                            const maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
+                            if (maxX <= 0) {
+                                event.accepted = false
+                                return
+                            }
+                            tabFlick.contentX = Math.max(0, Math.min(maxX, tabFlick.contentX - delta * 0.5))
+                            event.accepted = true
+                        }
+                    }
 
                     Row {
                         id: tabStripRow
@@ -211,6 +228,7 @@ Rectangle {
                                         icon.name: "go-previous"
                                         visible: panel.viewIds.length > 1
                                         enabled: tabDelegate.index > 0
+                                        height: visible ? implicitHeight : 0
                                         onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.panelSide, tabDelegate.index - 1)
                                     }
                                     Controls.MenuItem {
@@ -218,6 +236,7 @@ Rectangle {
                                         icon.name: "go-next"
                                         visible: panel.viewIds.length > 1
                                         enabled: tabDelegate.index + 1 < panel.viewIds.length
+                                        height: visible ? implicitHeight : 0
                                         onTriggered: panel.moveViewRequested(tabDelegate.modelData, panel.panelSide, tabDelegate.index + 1)
                                     }
                                     Controls.MenuSeparator {
@@ -251,8 +270,8 @@ Rectangle {
                         radius: 1.5
                         color: Kirigami.Theme.highlightColor
                         z: 20
-                        x: Math.max(0, Math.min(tabFlick.width - width,
-                            tabStripRow.mapToItem(tabFlick, tabStripDropArea.dropIndicatorRowX, 0).x - 1))
+                        x: Math.max(tabFlick.contentX, Math.min(tabFlick.contentX + tabFlick.width - width,
+                            tabStripDropArea.dropIndicatorRowX - 1))
                     }
                 }
 

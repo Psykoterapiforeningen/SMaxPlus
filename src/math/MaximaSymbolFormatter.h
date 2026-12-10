@@ -15,11 +15,9 @@ public:
     // fractions, exponents, and matrices.
     static QString format2DText(const QString &text);
 
-    // Format Maxima symbols inside quoted strings of a Gnuplot command or script,
-    // skipping directives whose strings are paths, terminal specs, or tic formats.
+    // Format Maxima symbols in literal Gnuplot labels and titles.
     static QString formatGnuplotScriptStrings(const QString &script);
 
-    // Format Maxima symbols inside quoted strings on a single Gnuplot command line
-    // (such as a plot/splot line with legend titles).
+    // Format labels and titles on a single Gnuplot command line.
     static QString formatGnuplotLineStrings(const QString &line);
 };

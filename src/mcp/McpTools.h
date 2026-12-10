@@ -89,7 +89,7 @@ private:
     QJsonObject settingsToJson() const;
 
     // Applies plot/image fields from a JSON object to the cell at row. Returns false on validation error.
-    bool applyPlotFields(NotebookDocument *doc, int row, const QJsonObject &plot, QString *error) const;
+    void applyPlotFields(NotebookDocument *doc, int row, const QJsonObject &plot) const;
     bool applyImageFields(NotebookDocument *doc, int row, const QJsonObject &image, QString *error) const;
 
     // Async helpers

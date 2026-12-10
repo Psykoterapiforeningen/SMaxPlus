@@ -12,7 +12,7 @@ Item {
     property string selectedTopic: ""
     property var detailEntry: null
     property var searchResults: []
-    property int lastHandledRevision: -1
+    property bool completed: false
 
     signal insertSnippet(string snippet)
     signal tryExample(string maximaExpr)
@@ -53,11 +53,15 @@ Item {
         MaximaRef.fetchManualEntry(t)
     }
 
-    function applyWorkspaceRequest() {
-        if (Workspace.referenceRequestRevision === root.lastHandledRevision) {
-            return
+    function refreshDocument() {
+        root.refreshSearch()
+        if (root.selectedTopic.length > 0) {
+            root.detailEntry = MaximaRef.lookupEntry(root.selectedTopic, root.sessionVars(), root.sessionFuncs())
         }
-        root.lastHandledRevision = Workspace.referenceRequestRevision
+    }
+
+    function applyWorkspaceRequest() {
+        if (!root.completed || !Workspace.consumeReferenceRequest()) return
         const q = (Workspace.referenceQuery || "").trim()
         if (q.length === 0) {
             root.selectedTopic = ""
@@ -99,10 +103,13 @@ Item {
     }
 
     Component.onCompleted: {
-        refreshSearch()
-        if (Workspace.referenceRequestRevision > 0) {
-            applyWorkspaceRequest()
-        }
+        completed = true
+        refreshDocument()
+        applyWorkspaceRequest()
+    }
+
+    onDocumentChanged: {
+        if (completed) refreshDocument()
     }
 
     Connections {
@@ -118,12 +125,7 @@ Item {
     Connections {
         target: root.document
         ignoreUnknownSignals: true
-        function onSymbolsChanged() {
-            root.refreshSearch()
-            if (root.selectedTopic.length > 0) {
-                root.detailEntry = MaximaRef.lookupEntry(root.selectedTopic, root.sessionVars(), root.sessionFuncs())
-            }
-        }
+        function onSymbolsChanged() { root.refreshDocument() }
     }
 
     ColumnLayout {
@@ -159,13 +161,31 @@ Item {
 
         // Category filter chips (visible in browse/search mode)
         Flickable {
+            id: catFlick
             visible: root.selectedTopic.length === 0
             Layout.fillWidth: true
             implicitHeight: catRow.implicitHeight
             contentWidth: catRow.implicitWidth
             contentHeight: catRow.implicitHeight
+            flickableDirection: Flickable.HorizontalFlick
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                    const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                    const maxX = Math.max(0, catFlick.contentWidth - catFlick.width)
+                    if (maxX <= 0) {
+                        event.accepted = false
+                        return
+                    }
+                    catFlick.contentX = Math.max(0, Math.min(maxX, catFlick.contentX - delta * 0.5))
+                    event.accepted = true
+                }
+            }
 
             Row {
                 id: catRow
@@ -698,6 +718,7 @@ Item {
                                 }
 
                                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
                             }
                         }
                     }

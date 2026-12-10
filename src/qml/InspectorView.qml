@@ -26,33 +26,43 @@ Controls.ScrollView {
     readonly property int targetRow: {
         void(refreshTick)
         if (!document) return -1
-        if (cellId.length > 0) {
-            const idx = document.cells.count > 0 ? Workspace.inspectorCellRow : -1
-            if (idx >= 0) {
-                const selected = document.cells.getCellMap(idx)
-                if (selected.cellType === 1 || selected.cellType === 4
-                        || (selected.cellType === 0 && selected.capturedPlotScript && selected.capturedPlotScript.length > 0)) {
-                    return idx
-                }
+        const preferred = (cellId.length > 0 && document.cells.count > 0) ? Workspace.inspectorCellRow : -1
+        return document.cells.findInspectableRow(preferred)
+    }
+
+    function hasTargetSelectionRole(roles) {
+        for (let i = 0; i < roles.length; ++i) {
+            const r = roles[i]
+            if (r === CellModel.TypeRole
+                    || r === CellModel.CapturedPlotScriptRole
+                    || r === CellModel.LinkedPlotCellIdRole
+                    || r === CellModel.BoundMathCellIdRole) {
+                return true
             }
         }
-        const n = document.cells.count
-        let fallbackMathRow = -1
-        for (let i = 0; i < n; ++i) {
-            const m = document.cells.getCellMap(i)
-            if (m.cellType === 1 || m.cellType === 4) {
-                return i
-            }
-            if (m.capturedPlotScript && m.capturedPlotScript.length > 0) {
-                if (!m.linkedPlotCellId || m.linkedPlotCellId.length === 0) {
-                    return i
-                }
-                if (fallbackMathRow < 0) {
-                    fallbackMathRow = i
-                }
+        return false
+    }
+
+    function hasInspectorRelevantRole(roles) {
+        for (let i = 0; i < roles.length; ++i) {
+            const r = roles[i]
+            if (r === CellModel.TypeRole
+                    || r === CellModel.ExecutionCountRole
+                    || r === CellModel.CapturedPlotScriptRole
+                    || r === CellModel.CapturedPlotGeneratedScriptRole
+                    || r === CellModel.CapturedPlotSvgPathRole
+                    || r === CellModel.CapturedPlotErrorRole
+                    || r === CellModel.CapturedPlotRevisionRole
+                    || (r >= CellModel.PlotModeRole && r <= CellModel.PlotRevisionRole)
+                    || r === CellModel.BoundMathCellIdRole
+                    || r === CellModel.BoundAutoUpdateRole
+                    || r === CellModel.BoundPlotScriptRole
+                    || r === CellModel.LinkedPlotCellIdRole
+                    || (r >= CellModel.ImageEmbeddedRole && r <= CellModel.ImageHasContentRole)) {
+                return true
             }
         }
-        return fallbackMathRow
+        return false
     }
 
     readonly property var targetCell: {
@@ -269,7 +279,18 @@ Controls.ScrollView {
 
     Connections {
         target: root.document ? root.document.cells : null
-        function onDataChanged() { root.refreshTick++ }
+        function onDataChanged(topLeft, bottomRight, roles) {
+            if (roles && roles.length > 0 && !root.hasInspectorRelevantRole(roles)) {
+                return
+            }
+            if (root.targetRow >= 0 && topLeft && bottomRight
+                    && (bottomRight.row < root.targetRow || topLeft.row > root.targetRow)) {
+                if (roles && roles.length > 0 && !root.hasTargetSelectionRole(roles)) {
+                    return
+                }
+            }
+            root.refreshTick++
+        }
         function onCountChanged() { root.refreshTick++ }
     }
 
@@ -917,13 +938,24 @@ Controls.ScrollView {
                 }
 
                 Image {
+                    id: inspectorPlotImage
                     anchors.fill: parent
                     anchors.margins: Kirigami.Units.smallSpacing
                     visible: parent.svgPath.length > 0
                     fillMode: Image.PreserveAspectFit
-                    cache: false
+                    cache: true
+                    asynchronous: true
                     smooth: true
-                    sourceSize.width: Math.max(root.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    readonly property int desiredSourceWidth: Math.max(root.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    property int debouncedSourceWidth: root.effectivePlotWidth
+                    onDesiredSourceWidthChanged: inspectorPlotResizeTimer.restart()
+                    Timer {
+                        id: inspectorPlotResizeTimer
+                        interval: 120
+                        repeat: false
+                        onTriggered: inspectorPlotImage.debouncedSourceWidth = inspectorPlotImage.desiredSourceWidth
+                    }
+                    sourceSize.width: debouncedSourceWidth
                     source: parent.svgPath.length > 0
                             ? ((parent.svgPath.startsWith("/") ? "file://" : "file:///") + parent.svgPath + "?v=" + parent.svgRev)
                             : ""
@@ -1485,7 +1517,7 @@ Controls.ScrollView {
                     Layout.fillWidth: true
                     visible: !AppSettings.plotConfigAutoUpdate
                     icon.name: "media-playback-start"
-                    text: i18n("Apply & Plot")
+                    text: i18n("Apply && Plot")
                     highlighted: true
                     enabled: AppSettings.gnuplotAvailable
                     onClicked: root.applyAndRender()

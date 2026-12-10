@@ -81,6 +81,7 @@ SMaxPlusAI/
 ├── .gitignore                           # Ignores build/, dist/, artifacts/, .ccache/
 ├── dk.insanitysmp.smaxplus.desktop      # XDG desktop entry
 ├── dk.insanitysmp.smaxplus.metainfo.xml # AppStream metadata
+├── dk.insanitysmp.smaxplus.xml          # Shared-MIME-Info registration for *.smax
 ├── icons/
 │   └── dk.insanitysmp.smaxplus.svg      # Breeze-styled scalable app icon
 ├── docs/
@@ -166,7 +167,7 @@ Persists all user preferences in `KSharedConfig::openConfig()` across five group
 Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecutable`, exposing `maximaAvailable` / `gnuplotAvailable` so the UI displays non-blocking `Kirigami.InlineMessage` guidance when a binary is missing. Also centralizes dock-layout transitions (`toggleView`, `showAndFocusView`, `moveViewToPanel`, `resetPanelLayout`) with invariant validation (`ensureValidLayout`) so every known tool view always belongs to exactly one panel.
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
-- **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
+- **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks the active tab and its Inspector selection, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
 - **`NotebookDocument`** owns one `CellModel`, one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, coalesced text edits, plot configuration/view edits, Maxima plot extract/unbind, and clear outputs), one dedicated `MaximaSession`, one `GnuplotEngine`, and a per-document `QTemporaryDir` for rendered SVG plots. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart.
 - **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), and `CellType::Markdown`, plus cell add/remove/reorder and summary generation for the Document Outline and collapsed cell headers.
 
@@ -190,18 +191,22 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   3. `parametric`: `set parametric`, `set trange`, equal aspect ratio, paired `(x(t), y(t))` curves.
   4. `polar`: `set polar`, polar grid, `r = f(t)` curves.
   5. `script`: raw user Gnuplot script wrapped with the resolved terminal/output preamble.
-- **`convertPowersToGnuplot()`** translates `^` → `**` (outside quotes) and Maxima constants `%pi` → `pi`, `%e` → `exp(1)` in structured modes.
+- **`convertPowersToGnuplot()`** translates `^` → `**` and the Maxima constants `%pi` → `pi` and `%e` → `exp(1)` in structured expressions, preserving quoted strings and modulo operators.
+- **`MaximaSymbolFormatter`** applies Unicode symbol formatting to literal Gnuplot labels and titles while preserving escape sequences and line continuations.
 - **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.
 - **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, applies the resolved Breeze or Classic Gnuplot theme, and optionally injects `PlotSpec` overrides (size, title, axis labels, ranges, grid, legend, 3D view angles) while preserving Maxima's sampled inline data.
 - Runs `gnuplot` asynchronously (`renderScriptAsync`, cancelling any superseded render for the same cell) for non-blocking UI updates, and synchronously (`renderScriptSync`) for SVG/PNG/PDF export.
 
 ### 4.6 Native 2D Math Renderer (`src/math/`)
 - **`LatexParser`**:
-  - Preprocesses Maxima `tex1()` quirks (stripping outer `$$`/`\[`, normalizing Maxima's conditional `\ifx\endpmatrix\undefined\pmatrix{\else\begin{pmatrix}\fi ...` wrappers into standard `\begin{pmatrix}...\end{pmatrix}`).
-  - Recursive-descent parser producing a typed `MathAst::Node` tree supporting `Fraction` (`\frac` and TeX infix `\over`), `Sqrt` (square and nth roots), `Script` (`_`, `^`, primes `'`), `BigOp` (`\int`, `\iint`, `\sum`, `\prod`, `\lim` with bounds), `Delimited` (`\left` / `\right`), `Matrix` (`pmatrix`, `bmatrix`, `vmatrix`, `matrix`, `array`, `cases`), Greek letters, math operators, known functions, font styles (`\it`, `\rm`, `\bf`, `\mathrm`, `\mathbf`), and spacing commands.
-  - Tracks `unknownCommandCount` so unsupported TeX macros trigger `fallbackRecommended`.
+  - Preprocesses Maxima `tex1()` quirks (removing comments and display wrappers, normalizing Maxima's conditional `\ifx\endpmatrix\undefined\pmatrix{\else\begin{pmatrix}\fi ...` wrappers into standard `\begin{pmatrix}...\end{pmatrix}`).
+  - Recursive-descent parser producing a typed `MathAst::Node` tree supporting `Fraction` (`\frac` and TeX infix `\over`), `Sqrt` (square and nth roots), `Script` (`_`, `^`, primes `'`), `BigOp` (`\int`, `\iint`, `\sum`, `\prod`, `\lim` with bounds), `Delimited` (`\left` / `\right`), `Matrix` (`pmatrix`, `bmatrix`, `vmatrix`, `matrix`, `array`, `cases`), binomial coefficients (`\\choose` and `\\binom`), Greek letters, one-sided limit arrows, matrix power delimiters, math operators, known functions, font styles (`\it`, `\rm`, `\bf`, `\mathrm`, `\mathbf`), and spacing commands.
+  - Bounds parser nesting and reports malformed expressions. Parse failures and unsupported TeX macros trigger `fallbackRecommended`.
 - **`MathFormulaRenderer` & `MathFormulaItem`** (`QQuickPaintedItem`):
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
+  - Measurement and painting use the same geometry for scripts, operator bounds, radical indices, and matrix cells. Aligned equations and piecewise cases use their environment’s column alignment.
+  - Bounds recursion independently in both measurement and painting.
+  - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
@@ -220,6 +225,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 - **Unified Non-Overlapping Window Header (`Main.qml`)**:
   - Stacked inside `Kirigami.ApplicationWindow.header` (avoiding `Kirigami.ApplicationWindow.menuBar` overlay collisions):
     - **Row 1 (Slim 28px Breeze MenuBar)**: Standard `Controls.MenuBar` (`File`, `Edit`, `Cell`, `Maxima`, `View`, `Help`), relying on the desktop's native window titlebar and controls.
+    - Menu actions use distinct mnemonics within each English menu. Literal ampersands in menu actions and button text use `&&`.
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
@@ -230,8 +236,11 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
   - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
+  - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
   - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
+  - Cell focus follows stable cell IDs through row insertions, moves, and removals. Dock snippets target the active expanded Math cell or create a new Math cell.
   - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, or **Gnuplot Guide** tabs, featuring clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima, Gnuplot, and KDE HIG documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
 
 ---
@@ -252,10 +261,10 @@ flowchart LR
     Tools --> Ref["MaximaReference"]
 ```
 
-- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if not running, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
-- **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
+- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if MCP is enabled and no server is listening, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
+- **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), caps incoming buffers, detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
 - **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
-- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`), Maxima evaluation (blocking asynchronously with `timeout_ms` plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
 
 ---
 
