@@ -1,7 +1,10 @@
 #include "engine/MaximaReference.h"
 
+#include <QElapsedTimer>
+#include <QFile>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestMaximaReference : public QObject
@@ -184,6 +187,191 @@ private Q_SLOTS:
         QVERIFY(hasHeading && hasSig && hasPara && hasCode);
     }
 
+    void testManualBlockParsingSixSpaceExampleNoHang()
+    {
+        // Regression test for Issue #40: a 6-space indented line inside Examples:
+        // previously triggered an infinite loop in parseManualBlocks().
+        const QString cleaned = QStringLiteral(
+            " -- Function: foo\n"
+            "          foo (<x>)\n\n"
+            "     Computes foo.\n\n"
+            "     Examples:\n\n"
+            "      foo(1) => 2\n\n"
+            "      foo(2) => 4\n\n"
+            "     Trailing paragraph.\n");
+
+        const QVariantList blocks = MaximaReference::parseManualBlocks(cleaned);
+        bool hasSixSpaceCode = false;
+        bool hasTrailingPara = false;
+        for (const QVariant &v : blocks) {
+            const QVariantMap m = v.toMap();
+            const QString type = m.value(QStringLiteral("type")).toString();
+            const QString text = m.value(QStringLiteral("text")).toString();
+            if (type == QStringLiteral("code")
+                && text.contains(QStringLiteral("foo(1) => 2"))
+                && text.contains(QStringLiteral("foo(2) => 4"))) {
+                hasSixSpaceCode = true;
+            }
+            if (type == QStringLiteral("paragraph") && text.contains(QStringLiteral("Trailing paragraph."))) {
+                hasTrailingPara = true;
+            }
+        }
+        QVERIFY(hasSixSpaceCode);
+        QVERIFY(hasTrailingPara);
+    }
+
+    void testCleanDescribeOutputPreservesQuotedPrompt()
+    {
+        // Manual entries like `describe` quote "Enter space-separated numbers" inside examples;
+        // cleanDescribeOutput must not truncate the entry.
+        const QString describeManual = QStringLiteral(
+            ";;; Loading #P\"/usr/lib/ecl/sockets.fas\"\n\n"
+            " -- Function: describe\n"
+            "          describe (<string>)\n\n"
+            "     Displays documentation.\n\n"
+            "     Example:\n\n"
+            "          (%i1) ?? integ\n"
+            "           0: integrate  (Functions and Variables for Integration)\n"
+            "          Enter space-separated numbers, `all' or `none': 0\n\n"
+            "           -- Function: integrate (<expr>, <x>)\n"
+            "true\n");
+
+        const QString cleaned = MaximaReference::cleanDescribeOutput(describeManual, QStringLiteral("describe"));
+        QVERIFY(cleaned.contains(QStringLiteral("-- Function: describe")));
+        QVERIFY(cleaned.contains(QStringLiteral("Displays documentation.")));
+        QVERIFY(cleaned.contains(QStringLiteral("Enter space-separated numbers")));
+
+        // Leading disambiguation menu (even with leading Lisp diagnostics and wrapped lines) IS stripped.
+        const QString menuRaw = QStringLiteral(
+            ";;; Loading #P\"/usr/lib/ecl/sockets.fas\"\n\n"
+            " 0: integrate_use_rootsof  (Functions and Variables for\n"
+            "    Integration)\n"
+            " 1: integrate  (Functions and Variables for Integration)\n"
+            "Enter space-separated numbers, `all' or `none': \n\n"
+            " -- Function: integrate\n\n"
+            "     Computes an integral.\n"
+            "true\n");
+
+        const QString cleanedMenu = MaximaReference::cleanDescribeOutput(menuRaw, QStringLiteral("integrate"));
+        QVERIFY(!cleanedMenu.contains(QStringLiteral("Enter space-separated numbers")));
+        QVERIFY(cleanedMenu.contains(QStringLiteral("-- Function: integrate")));
+        QVERIFY(cleanedMenu.contains(QStringLiteral("Computes an integral.")));
+    }
+
+    void testCaseSensitiveSymbolDeduplication()
+    {
+        // parseAproposOutput preserves case-distinct symbols
+        const QStringList apropos = MaximaReference::parseAproposOutput(QStringLiteral("[X, x, Foo, foo, foo]"));
+        QCOMPARE(apropos.size(), 4);
+        QVERIFY(apropos.contains(QStringLiteral("X")));
+        QVERIFY(apropos.contains(QStringLiteral("x")));
+        QVERIFY(apropos.contains(QStringLiteral("Foo")));
+        QVERIFY(apropos.contains(QStringLiteral("foo")));
+
+        MaximaReference ref;
+        QVariantMap varUpper;
+        varUpper.insert(QStringLiteral("name"), QStringLiteral("Xval"));
+        varUpper.insert(QStringLiteral("value"), QStringLiteral("10"));
+        QVariantMap varLower;
+        varLower.insert(QStringLiteral("name"), QStringLiteral("xval"));
+        varLower.insert(QStringLiteral("value"), QStringLiteral("20"));
+
+        const QVariantList userVars = {varUpper, varLower};
+        const QStringList sessionSyms = {QStringLiteral("AlphaSym"), QStringLiteral("alphasym")};
+
+        // completions() preserves both Xval and xval, and both AlphaSym and alphasym
+        const QVariantList varComps = ref.completions(QStringLiteral("xv"), 2, userVars, {}, sessionSyms);
+        QStringList varNames;
+        for (const QVariant &v : varComps) {
+            varNames.append(v.toMap().value(QStringLiteral("name")).toString());
+        }
+        QVERIFY(varNames.contains(QStringLiteral("Xval")));
+        QVERIFY(varNames.contains(QStringLiteral("xval")));
+
+        const QVariantList symComps = ref.completions(QStringLiteral("alpha"), 5, userVars, {}, sessionSyms);
+        QStringList symNames;
+        for (const QVariant &v : symComps) {
+            symNames.append(v.toMap().value(QStringLiteral("name")).toString());
+        }
+        QVERIFY(symNames.contains(QStringLiteral("AlphaSym")));
+        QVERIFY(symNames.contains(QStringLiteral("alphasym")));
+
+        // searchReference() preserves both Xval and xval
+        const QVariantList searchRes = ref.searchReference(QStringLiteral("xval"), QStringLiteral("All"), userVars, {}, sessionSyms);
+        QStringList searchNames;
+        for (const QVariant &v : searchRes) {
+            searchNames.append(v.toMap().value(QStringLiteral("name")).toString());
+        }
+        QVERIFY(searchNames.contains(QStringLiteral("Xval")));
+        QVERIFY(searchNames.contains(QStringLiteral("xval")));
+    }
+
+    void testManualCacheCaseSensitivityAndFailureRecovery()
+    {
+#ifndef Q_OS_UNIX
+        QSKIP("POSIX shell mock executable test runs on Unix only");
+#else
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+
+        const QString sentinelPath = tempDir.filePath(QStringLiteral("failed_once"));
+        const QString mockMaximaPath = tempDir.filePath(QStringLiteral("mock_maxima.sh"));
+
+        QFile script(mockMaximaPath);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Text));
+        const QString scriptContent = QStringLiteral(
+            "#!/bin/sh\n"
+            "args=\"$*\"\n"
+            "case \"$args\" in\n"
+            "  *'apropos'*) echo '[li, LI]'; exit 0 ;;\n"
+            "  *'\"LI\"'*) echo 'No exact match found for topic \"LI\".'; exit 0 ;;\n"
+            "  *'\"li\"'*)\n"
+            "    printf ' -- Function: li\\n\\n     Polylogarithm function.\\ntrue\\n'\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  *'\"retry_topic\"'*)\n"
+            "    if [ ! -f '%1' ]; then\n"
+            "      touch '%1'\n"
+            "      exit 1\n"
+            "    fi\n"
+            "    printf ' -- Function: retry_topic\\n\\n     Recovered after transient failure.\\ntrue\\n'\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "esac\n"
+            "exit 0\n")
+                                          .arg(sentinelPath);
+        script.write(scriptContent.toUtf8());
+        script.close();
+        QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+        MaximaReference ref;
+        ref.setMaximaExecutable(mockMaximaPath);
+
+        // 1. Looking up "LI" (no match) must NOT poison the cache for "li"
+        ref.fetchManualEntry(QStringLiteral("LI"));
+        QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 5000);
+        QVERIFY(ref.currentManualText().isEmpty());
+        QVERIFY(!ref.currentManualError().isEmpty());
+
+        ref.fetchManualEntry(QStringLiteral("li"));
+        QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 5000);
+        QVERIFY(ref.currentManualError().isEmpty());
+        QVERIFY(ref.currentManualText().contains(QStringLiteral("Polylogarithm function.")));
+
+        // 2. Non-zero exit code must NOT be cached as an empty entry
+        ref.fetchManualEntry(QStringLiteral("retry_topic"));
+        QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 5000);
+        QVERIFY(ref.currentManualText().isEmpty());
+        QVERIFY(ref.currentManualError().contains(QStringLiteral("Failed")));
+
+        // Retrying the same topic must re-invoke Maxima and succeed
+        ref.fetchManualEntry(QStringLiteral("retry_topic"));
+        QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 5000);
+        QVERIFY(ref.currentManualError().isEmpty());
+        QVERIFY(ref.currentManualText().contains(QStringLiteral("Recovered after transient failure.")));
+#endif
+    }
+
     void testLiveMaximaDescribeAndIndex()
     {
         const QString maximaExe = QStandardPaths::findExecutable(QStringLiteral("maxima"));
@@ -227,6 +415,67 @@ private Q_SLOTS:
             if (type == QStringLiteral("code")) hasCode = true;
         }
         QVERIFY(hasHeading && hasSig && hasPara && hasCode);
+
+        // `describe` manual entry itself quotes "Enter space-separated numbers" in its example
+        ref.fetchManualEntry(QStringLiteral("describe"));
+        QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 15000);
+        QVERIFY(ref.currentManualText().contains(QStringLiteral("Function: describe")));
+    }
+
+    void testTimeoutsAndSetExecutableRefreshesIndex()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        auto makeScript = [&](const QString &name, const QByteArray &body) {
+            const QString p = dir.filePath(name);
+            QFile f(p);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                f.write(body);
+                f.close();
+                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            }
+            return p;
+        };
+
+        const QString hangScript = makeScript(QStringLiteral("hang.sh"), "#!/bin/sh\nsleep 10\n");
+        const QString idxScript1 = makeScript(QStringLiteral("idx1.sh"), "#!/bin/sh\necho '[alpha_sym, beta_sym]'\n");
+        const QString idxScript2 = makeScript(QStringLiteral("idx2.sh"), "#!/bin/sh\necho '[gamma_sym, delta_sym, epsilon_sym]'\n");
+        QVERIFY(QFileInfo::exists(hangScript));
+        QVERIFY(QFileInfo::exists(idxScript1));
+        QVERIFY(QFileInfo::exists(idxScript2));
+
+        // 1. Manual lookup timeout kills hanging process cleanly
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(150);
+            ref.setMaximaExecutable(hangScript);
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            ref.fetchManualEntry(QStringLiteral("integrate"));
+            QTRY_VERIFY_WITH_TIMEOUT(!ref.manualLoading(), 3000);
+            QCOMPARE(ref.currentManualError(), QStringLiteral("Maxima manual lookup timed out."));
+            QVERIFY(elapsed.elapsed() < 3000);
+        }
+
+        // 2. setMaximaExecutable refreshes m_indexedSymbols even when already populated
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(idxScript1);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 2, 3000);
+
+            ref.setMaximaExecutable(idxScript2);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 3, 3000);
+
+            ref.setMaximaExecutable(QString());
+            QCOMPARE(ref.indexedSymbolCount(), 0);
+        }
+#endif
     }
 };
 

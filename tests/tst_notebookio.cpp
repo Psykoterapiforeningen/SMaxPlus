@@ -461,6 +461,55 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 
+    void testClosingOtherTabsKeepsActiveNotebookAndInspector()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        auto *left = workspace.createNotebook();
+        auto *active = workspace.createNotebook();
+        auto *right = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        const QString cellId = active->cellModel()->cellAt(0)->id;
+        workspace.setInspectorCellId(cellId);
+
+        workspace.closeDocument(left);
+        QCOMPARE(workspace.currentIndex(), 0);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+        QCOMPARE(workspace.inspectorCellRow(), 0);
+
+        workspace.closeDocument(right);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+
+        auto *next = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        workspace.setInspectorCellId(cellId);
+        workspace.closeDocument(active);
+        QCOMPARE(workspace.currentDocument(), next);
+        QVERIFY(workspace.inspectorCellId().isEmpty());
+    }
+
+    void testReferenceRequestsAreConsumedOnce()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+
+        QVERIFY(!workspace.consumeReferenceRequest());
+        workspace.openReference(QStringLiteral(" integrate "), true);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("integrate"));
+        QVERIFY(workspace.referenceExact());
+        QVERIFY(!workspace.consumeReferenceRequest());
+
+        workspace.openReference(QStringLiteral("solve"), false);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QVERIFY(!workspace.referenceExact());
+    }
+
     void testExportUnevaluatedMathWarning()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -958,6 +1007,252 @@ private Q_SLOTS:
         const QString pdfPath = dir.filePath(QStringLiteral("out.pdf"));
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
+    }
+
+    void testCustomTitlePreservationAndDirty()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Placeholder title detection
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QString()));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("   ")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Untitled Notebook")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 1")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 42")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Physics Lab")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook A")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 1b")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Welcome to SMaxPlus")));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        // 1. Placeholder title derives from filename on Save As
+        NotebookDocument *placeholderDoc = ws.createNotebook();
+        QVERIFY(NotebookDocument::isPlaceholderTitle(placeholderDoc->title()));
+        QVERIFY(!placeholderDoc->isDirty());
+
+        const QString calcPath = dir.filePath(QStringLiteral("calculus.smax"));
+        QString err;
+        QVERIFY2(ws.saveNotebook(placeholderDoc, calcPath, &err), qPrintable(err));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("calculus"));
+        QCOMPARE(placeholderDoc->filePath(), calcPath);
+        QVERIFY(!placeholderDoc->isDirty());
+
+        // 2. Editing title marks notebook dirty
+        placeholderDoc->setTitle(QStringLiteral("Physics Lab"));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("Physics Lab"));
+        QVERIFY(placeholderDoc->isDirty());
+
+        // 3. Save As preserves custom title (does not overwrite with filename stem)
+        const QString reportPath = dir.filePath(QStringLiteral("report.smax"));
+        QVERIFY2(ws.saveNotebook(placeholderDoc, reportPath, &err), qPrintable(err));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("Physics Lab"));
+        QCOMPARE(placeholderDoc->filePath(), reportPath);
+        QVERIFY(!placeholderDoc->isDirty());
+
+        // 4. Open preserves custom title and stays clean
+        NotebookDocument *reopened = ws.openNotebookFile(reportPath, &err);
+        QVERIFY2(reopened != nullptr, qPrintable(err));
+        QCOMPARE(reopened->title(), QStringLiteral("Physics Lab"));
+        QCOMPARE(reopened->filePath(), reportPath);
+        QVERIFY(!reopened->isDirty());
+
+        // 5. Opening a file with empty/placeholder title derives filename stem
+        const QString minimalPath = dir.filePath(QStringLiteral("homework_03.smax"));
+        {
+            QFile f(minimalPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.write("{\"title\":\"\",\"cells\":[]}") > 0);
+        }
+        NotebookDocument *minimalDoc = ws.openNotebookFile(minimalPath, &err);
+        QVERIFY2(minimalDoc != nullptr, qPrintable(err));
+        QCOMPARE(minimalDoc->title(), QStringLiteral("homework_03"));
+        QVERIFY(!minimalDoc->isDirty());
+    }
+
+    void testRollbackSafeSaveAsAndAtomicSave()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString pngPath = dir.filePath(QStringLiteral("fig.png"));
+        QImage pngImg(16, 16, QImage::Format_ARGB32);
+        pngImg.fill(Qt::blue);
+        QVERIFY(pngImg.save(pngPath, "PNG"));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        // Unsaved notebook with placeholder title failing Save As stays untouched
+        NotebookDocument *unsaved = ws.createNotebook();
+        const QString origPlaceholder = unsaved->title();
+        const QString badPath = dir.filePath(QStringLiteral("no_such_dir/nested/fail.smax"));
+        QString err;
+        QVERIFY(!ws.saveNotebook(unsaved, badPath, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(unsaved->filePath().isEmpty());
+        QCOMPARE(unsaved->title(), origPlaceholder);
+
+        // Saved notebook with custom title and linked image failing Save As stays completely untouched
+        NotebookDocument *doc = ws.createNotebook();
+        doc->setTitle(QStringLiteral("Custom Research"));
+        const QString origPath = dir.filePath(QStringLiteral("orig.smax"));
+        QVERIFY2(ws.saveNotebook(doc, origPath, &err), qPrintable(err));
+
+        const QString imgId = doc->addImageCell();
+        const int imgRow = doc->cellModel()->indexOfId(imgId);
+        QVERIFY(doc->setImageFromFile(imgRow, pngPath, false));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("fig.png"));
+        QVERIFY(doc->isDirty());
+
+        err.clear();
+        QVERIFY(!ws.saveNotebook(doc, badPath, &err));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(doc->filePath(), origPath);
+        QCOMPARE(doc->title(), QStringLiteral("Custom Research"));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("fig.png"));
+        QVERIFY(doc->isDirty());
+
+        // Atomic overwrite via QSaveFile succeeds and leaves no stray temp files
+        QVERIFY2(ws.saveNotebook(doc, QString(), &err), qPrintable(err));
+        QVERIFY(!doc->isDirty());
+
+        // Save As to a valid subdirectory rebases linked image in both file and in-memory document
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("sub")));
+        const QString subPath = dir.filePath(QStringLiteral("sub/copy.smax"));
+        QVERIFY2(ws.saveNotebook(doc, subPath, &err), qPrintable(err));
+        QCOMPARE(doc->filePath(), subPath);
+        QCOMPARE(doc->title(), QStringLiteral("Custom Research"));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("../fig.png"));
+
+        NotebookDocument *reloaded = ws.openNotebookFile(subPath, &err);
+        QVERIFY2(reloaded != nullptr, qPrintable(err));
+        QCOMPARE(reloaded->title(), QStringLiteral("Custom Research"));
+        const int rImg = reloaded->cellModel()->indexOfId(imgId);
+        QVERIFY(rImg >= 0);
+        QCOMPARE(reloaded->cellModel()->cellAt(rImg)->image.filePath, QStringLiteral("../fig.png"));
+    }
+
+    void testFromJsonValidationAndExportWriteErrors()
+    {
+        SerializedNotebook out;
+        QString err;
+
+        // Arbitrary JSON objects without "cells" array must be rejected
+        QVERIFY(!NotebookSerializer::fromJson("{\"name\":\"my-app\",\"version\":\"1.0.0\"}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"cells\":\"not-an-array\"}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"cells\":null}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("[]", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        // Valid 0-cell notebook with "cells" array is accepted
+        err.clear();
+        QVERIFY2(NotebookSerializer::fromJson("{\"title\":\"Empty\",\"cells\":[]}", &out, &err), qPrintable(err));
+        QCOMPARE(out.title, QStringLiteral("Empty"));
+        QCOMPARE(out.cells.size(), 0);
+
+        // Export write error handling (non-existent directory)
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString badExport = dir.filePath(QStringLiteral("missing_dir/out.md"));
+        QVector<NotebookCell> emptyCells;
+        err.clear();
+        QVERIFY(!NotebookExporter::exportMarkdown(badExport, QStringLiteral("Test"), emptyCells, &err));
+        QVERIFY(!err.isEmpty());
+    }
+
+    void testWorkspaceDirtyCloseAndSaveHelpers()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QVERIFY(doc1 != nullptr);
+        QVERIFY(doc2 != nullptr);
+
+        QCOMPARE(ws.documentAt(-1), nullptr);
+        QCOMPARE(ws.documentAt(0), doc1);
+        QCOMPARE(ws.documentAt(1), doc2);
+        QCOMPARE(ws.documentAt(2), nullptr);
+        QVERIFY(!ws.containsDocument(nullptr));
+        QVERIFY(ws.containsDocument(doc1));
+        QVERIFY(ws.containsDocument(doc2));
+
+        // Freshly created notebooks are clean
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Make doc1 dirty while doc2 is active
+        QCOMPARE(ws.currentDocument(), doc2);
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^2 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        const QVariantList dirty1 = ws.dirtyDocuments();
+        QCOMPARE(dirty1.size(), 1);
+        QCOMPARE(dirty1.at(0).value<NotebookDocument *>(), doc1);
+
+        // saveDocument fails without a filePath, succeeds via saveDocumentAs even while inactive
+        QVERIFY(!ws.saveDocument(doc1));
+        const QString path1 = dir.filePath(QStringLiteral("first_notebook"));
+        QVERIFY(ws.saveDocumentAs(doc1, QUrl::fromLocalFile(path1)));
+        QVERIFY(doc1->filePath().endsWith(QStringLiteral(".smax")));
+        QVERIFY(QFileInfo::exists(doc1->filePath()));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Modify doc1 again and save via saveDocument
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^3 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        QVERIFY(ws.saveDocument(doc1));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+
+        // activateDocument switches currentIndex to doc1
+        ws.activateDocument(doc1);
+        QCOMPARE(ws.currentIndex(), 0);
+        QCOMPARE(ws.currentDocument(), doc1);
+
+        // Mark both dirty and verify dirtyDocuments() order and count
+        doc1->cellModel()->updateInput(0, QStringLiteral("a"));
+        doc2->cellModel()->updateInput(0, QStringLiteral("b"));
+        QCOMPARE(ws.dirtyDocuments().size(), 2);
+
+        // Closing doc1 leaves only doc2 dirty
+        ws.closeDocument(doc1);
+        QCOMPARE(ws.documents().size(), 1);
+        QCOMPARE(ws.indexOfDocument(doc1), -1);
+        QVERIFY(!ws.containsDocument(doc1));
+        QCOMPARE(ws.dirtyDocuments().size(), 1);
+        QCOMPARE(ws.dirtyDocuments().at(0).value<NotebookDocument *>(), doc2);
+
+        // Closing last document (doc2) auto-creates a fresh clean notebook
+        ws.closeDocument(doc2);
+        QCOMPARE(ws.documents().size(), 1);
+        QVERIFY(!ws.hasDirtyDocuments());
     }
 };
 

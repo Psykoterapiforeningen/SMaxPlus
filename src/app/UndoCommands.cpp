@@ -17,6 +17,13 @@ bool isSingleStepTextChange(const QString &before, const QString &after)
     }
     return true;
 }
+
+void resetRuntimeBusyFlags(NotebookCell &cell)
+{
+    cell.busy = false;
+    cell.plotBusy = false;
+    cell.latexBusy = false;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -35,6 +42,7 @@ InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
     , m_row(row)
     , m_renderPlotAfterInsert(renderPlotAfterInsert)
 {
+    resetRuntimeBusyFlags(m_cell);
 }
 
 void InsertCellCommand::undo()
@@ -46,6 +54,7 @@ void InsertCellCommand::undo()
 
     if (const NotebookCell *current = model->cellAt(row)) {
         m_cell = *current;
+        resetRuntimeBusyFlags(m_cell);
     }
     m_row = row;
     m_doc->removeCellDirect(row);
@@ -56,6 +65,7 @@ void InsertCellCommand::redo()
     if (!m_doc) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    resetRuntimeBusyFlags(m_cell);
     model->insertCell(m_cell, insertAt);
     m_row = insertAt;
 
@@ -82,6 +92,7 @@ RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
     const CellModel *model = m_doc->cellModel();
     if (const NotebookCell *cell = model->cellAt(row)) {
         m_removedCell = *cell;
+        resetRuntimeBusyFlags(m_removedCell);
         if (m_removedCell.type == CellType::Math) {
             const auto &allCells = model->cells();
             for (const NotebookCell &other : allCells) {
@@ -104,6 +115,7 @@ void RemoveCellCommand::undo()
     if (!m_doc || m_removedCell.id.isEmpty()) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    resetRuntimeBusyFlags(m_removedCell);
     model->insertCell(m_removedCell, insertAt);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
@@ -518,8 +530,16 @@ void EditImageStateCommand::applyState(const ImageSpec &spec)
     CellModel *model = m_doc->cellModel();
     const int row = model->indexOfId(m_cellId);
     if (row < 0) return;
+    const NotebookCell *cell = model->cellAt(row);
+    const bool sourceChanged = !cell
+        || cell->image.embedded != spec.embedded
+        || cell->image.data != spec.data
+        || cell->image.mimeType != spec.mimeType
+        || cell->image.filePath != spec.filePath;
     model->restoreImageState(row, spec);
-    m_doc->refreshImageCell(row);
+    if (sourceChanged) {
+        m_doc->refreshImageCell(row);
+    }
 }
 
 void EditImageStateCommand::undo()

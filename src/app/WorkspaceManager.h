@@ -43,6 +43,7 @@ public:
     QString referenceQuery() const;
     bool referenceExact() const;
     int referenceRequestRevision() const;
+    Q_INVOKABLE bool consumeReferenceRequest();
 
     // Programmatic (non-dialog) API used by the MCP server and tests.
     QVector<NotebookDocument *> documents() const;
@@ -53,7 +54,7 @@ public:
     // Saves doc. When path is non-empty, the document is re-targeted to it first (Save As).
     bool saveNotebook(NotebookDocument *doc, const QString &path = QString(), QString *errorOut = nullptr);
     bool exportNotebook(NotebookDocument *doc, const QString &path, const QString &format, QString *errorOut = nullptr);
-    void closeDocument(NotebookDocument *doc);
+    Q_INVOKABLE void closeDocument(NotebookDocument *doc);
     // Appends the extension for format ("smax", "pdf", "tex", "md", "mac", "svg", "png") when missing.
     static QString pathWithExtension(const QString &path, const QString &format);
     static QStringList notebookExportFormats();
@@ -61,10 +62,17 @@ public:
     Q_INVOKABLE void createWelcomeNotebook();
     Q_INVOKABLE void newNotebook();
     Q_INVOKABLE void closeNotebook(int index);
+    Q_INVOKABLE NotebookDocument *documentAt(int index) const;
+    Q_INVOKABLE bool containsDocument(NotebookDocument *doc) const;
+    Q_INVOKABLE void activateDocument(NotebookDocument *doc);
+    Q_INVOKABLE bool hasDirtyDocuments() const;
+    Q_INVOKABLE QVariantList dirtyDocuments() const;
 
     Q_INVOKABLE bool openNotebookUrl(const QUrl &fileUrl);
     Q_INVOKABLE bool saveCurrentNotebook();
     Q_INVOKABLE bool saveCurrentNotebookAs(const QUrl &fileUrl);
+    Q_INVOKABLE bool saveDocument(NotebookDocument *doc);
+    Q_INVOKABLE bool saveDocumentAs(NotebookDocument *doc, const QUrl &fileUrl);
 
     Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE bool exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format);
@@ -106,5 +114,6 @@ private:
     QString m_referenceQuery;
     bool m_referenceExact = true;
     int m_referenceRequestRevision = 0;
+    int m_lastHandledReferenceRevision = 0;
     int m_untitledCounter = 1;
 };
