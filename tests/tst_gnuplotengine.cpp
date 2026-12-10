@@ -209,6 +209,43 @@ private Q_SLOTS:
         QVERIFY(mDisc.expressions.isEmpty());
     }
 
+    void testExpressionQuotesAndConstantBoundaries()
+    {
+        QCOMPARE(GnuplotEngine::convertPowersToGnuplot(
+                     QStringLiteral(R"(sprintf("%e, \"%pi^2", x) + '%pi' + x%e + x %e + %pi^2 + %e + %pi_2)")),
+                 QStringLiteral(R"(sprintf("%e, \"%pi^2", x) + '%pi' + x%e + x %e + pi**2 + exp(1) + %pi_2)"));
+        QCOMPARE(GnuplotEngine::splitTopLevelExpressions(QStringLiteral(R"(["\"]", x], '\\', "\",", a)")),
+                 QStringList({QStringLiteral(R"(["\"]", x])"), QStringLiteral(R"('\\')"),
+                              QStringLiteral(R"("\",")"), QStringLiteral("a")}));
+    }
+
+    void testMaximaPlotDomainOptions()
+    {
+        const MaximaPlotMetadata surface = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral(R"(plot3d([x+2*y, f("u\", x", y)], [xtics,0,1], [y,-3,4], [x,1,2]))"), {});
+        QCOMPARE(surface.mode, QStringLiteral("plot3d"));
+        QCOMPARE(surface.expressions, QStringLiteral(R"(x+2*y, f("u\", x", y))"));
+        QVERIFY(surface.hasXRange);
+        QCOMPARE(surface.xMin, 1.0);
+        QCOMPARE(surface.xMax, 2.0);
+        QVERIFY(surface.hasYRange);
+        QCOMPARE(surface.yMin, -3.0);
+        QCOMPARE(surface.yMax, 4.0);
+
+        const MaximaPlotMetadata renamed = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral(R"(plot3d(u+f("v\", u", v), [xtics,0,1], [u,1,2], [v,3,4]))"), {});
+        QCOMPARE(renamed.expressions, QStringLiteral(R"(x+f("v\", u", y))"));
+
+        const MaximaPlotMetadata contour = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d(sin(x),[x,0,1])$ contour_plot(x^2+y,[x,-2,2],[y,-1,1])$"), {});
+        QCOMPARE(contour.mode, QStringLiteral("plot2d"));
+        QVERIFY(!contour.hasStructuredExpressions);
+        QVERIFY(contour.hasXRange);
+        QCOMPARE(contour.xMin, -2.0);
+        QVERIFY(contour.hasYRange);
+        QCOMPARE(contour.yMax, 1.0);
+    }
+
     void testRestyleMaximaPlotWithOverrides()
     {
         const QString maximaGp = QStringLiteral(
@@ -336,6 +373,22 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
     }
 
+    void testRestyleContinuedPlotTitles()
+    {
+        const QString raw = QStringLiteral(
+            "set title \"alpha \\\n"
+            "theta\"\n"
+            "plot 'pi.dat' using 1:2, \\\n"
+            "     '-' title \"%pi\"\n"
+            "0 0\n"
+            "e\n");
+        const QString formatted = GnuplotEngine::restyleMaximaPlotScript(
+            raw, GnuplotTheme{}, QStringLiteral("/tmp/alpha.svg"), QStringLiteral("svg"), 700, 420);
+        QVERIFY(formatted.contains(QStringLiteral("set title \"α \\\nθ\"")));
+        QVERIFY(formatted.contains(QStringLiteral("plot 'pi.dat' using 1:2, \\\n     '-' title \"π\"")));
+        QVERIFY(formatted.contains(QStringLiteral("set output \"/tmp/alpha.svg\"")));
+    }
+
     void testMaximaSymbolFormattingInPlots()
     {
         GnuplotTheme theme;
@@ -395,6 +448,16 @@ private Q_SLOTS:
             maximaGp, rawTheme, QStringLiteral("/tmp/restyle_raw.svg"), QStringLiteral("svg"), 700, 420);
         QVERIFY(restyledRaw.contains(QStringLiteral("set xlabel \"%pi x\"")));
         QVERIFY(restyledRaw.contains(QStringLiteral("'-' title \"sin(%pi*x)\"")));
+    }
+
+    void testNestedCommentsInMaximaPlotCall()
+    {
+        const QString cmd = QStringLiteral(
+            "plot2d(sin(x), [x, -3, 3]); /* outer /* inner */ plot2d(cos(x), [x, -1, 1]) */");
+        const MaximaPlotMetadata meta = GnuplotEngine::parseMaximaPlot(cmd, QString());
+        QVERIFY(meta.hasStructuredExpressions);
+        QCOMPARE(meta.mode, QStringLiteral("plot2d"));
+        QCOMPARE(meta.expressions, QStringLiteral("sin(x)"));
     }
 
     void testAsyncFailedToStartSingleEmission()
@@ -485,16 +548,6 @@ private Q_SLOTS:
             QCOMPARE(signalCount, 0);
         }
 #endif
-    }
-
-    void testNestedCommentsInMaximaPlotCall()
-    {
-        const QString cmd = QStringLiteral(
-            "plot2d(sin(x), [x, -3, 3]); /* outer /* inner */ plot2d(cos(x), [x, -1, 1]) */");
-        const MaximaPlotMetadata meta = GnuplotEngine::parseMaximaPlot(cmd, QString());
-        QVERIFY(meta.hasStructuredExpressions);
-        QCOMPARE(meta.mode, QStringLiteral("plot2d"));
-        QCOMPARE(meta.expressions, QStringLiteral("sin(x)"));
     }
 };
 

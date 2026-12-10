@@ -26,8 +26,27 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    // Subtle Breeze left accent rail
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: (card.isActive || mdEditor.activeFocus) ? Kirigami.Theme.highlightColor : "transparent"
+    }
+
     Connections {
         target: card
+        function onCellEditingChanged() {
+            if (card.cellEditing && !card.cellCollapsed) {
+                Qt.callLater(() => {
+                    if (card.cellEditing && !card.cellCollapsed) {
+                        mdEditor.forceActiveFocus()
+                    }
+                })
+            }
+        }
         function onCellInputChanged() {
             if (mdEditor.text !== card.cellInput) {
                 const pos = Math.min(mdEditor.cursorPosition, card.cellInput.length)
@@ -117,6 +136,7 @@ Kirigami.AbstractCard {
 
             MouseArea {
                 anchors.fill: parent
+                onClicked: card.activated()
                 onDoubleClicked: {
                     card.activated()
                     card.document.cells.setEditing(card.cellRow, true)

@@ -422,6 +422,24 @@ private Q_SLOTS:
         QVERIFY(ref.currentManualText().contains(QStringLiteral("Function: describe")));
     }
 
+    void testNestedComments()
+    {
+        const QString code = QStringLiteral("/* outer /* inner */ still_comment */ integrate(x, x)");
+        const int innerWordPos = code.indexOf(QStringLiteral("still_comment")) + 3;
+        const MaximaToken tokInside = MaximaReference::extractTokenAtCursor(code, innerWordPos);
+        QVERIFY(tokInside.inStringOrComment);
+
+        const int outerWordPos = code.indexOf(QStringLiteral("integrate")) + 3;
+        const MaximaToken tokOutside = MaximaReference::extractTokenAtCursor(code, outerWordPos);
+        QVERIFY(!tokOutside.inStringOrComment);
+        QCOMPARE(tokOutside.fullWord, QStringLiteral("integrate"));
+
+        const QString callInComment = QStringLiteral("/* outer /* inner */ integrate(x, ");
+        MaximaReference ref;
+        const QVariantMap ctx = ref.calltipContext(callInComment, callInComment.size(), {});
+        QCOMPARE(ctx.value(QStringLiteral("active")).toBool(), false);
+    }
+
     void testTimeoutsAndSetExecutableRefreshesIndex()
     {
 #ifdef Q_OS_WIN
@@ -476,24 +494,6 @@ private Q_SLOTS:
             QCOMPARE(ref.indexedSymbolCount(), 0);
         }
 #endif
-    }
-
-    void testNestedComments()
-    {
-        const QString code = QStringLiteral("/* outer /* inner */ still_comment */ integrate(x, x)");
-        const int innerWordPos = code.indexOf(QStringLiteral("still_comment")) + 3;
-        const MaximaToken tokInside = MaximaReference::extractTokenAtCursor(code, innerWordPos);
-        QVERIFY(tokInside.inStringOrComment);
-
-        const int outerWordPos = code.indexOf(QStringLiteral("integrate")) + 3;
-        const MaximaToken tokOutside = MaximaReference::extractTokenAtCursor(code, outerWordPos);
-        QVERIFY(!tokOutside.inStringOrComment);
-        QCOMPARE(tokOutside.fullWord, QStringLiteral("integrate"));
-
-        const QString callInComment = QStringLiteral("/* outer /* inner */ integrate(x, ");
-        MaximaReference ref;
-        const QVariantMap ctx = ref.calltipContext(callInComment, callInComment.size(), {});
-        QCOMPARE(ctx.value(QStringLiteral("active")).toBool(), false);
     }
 };
 

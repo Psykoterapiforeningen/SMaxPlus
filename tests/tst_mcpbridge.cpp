@@ -128,6 +128,15 @@ private Q_SLOTS:
         QCOMPARE(addResult.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("input")).toString(),
                  bigText);
 
+        // A second window can probe the socket and disconnect without sending a request.
+        QLocalSocket probe;
+        probe.connectToServer(sockName);
+        QVERIFY(probe.waitForConnected(1000));
+        QCoreApplication::processEvents();
+        probe.disconnectFromServer();
+        QTRY_COMPARE(probe.state(), QLocalSocket::UnconnectedState);
+        QVERIFY(server.isClientConnected());
+
         // Second client rejected with JSON-RPC error
         QLocalSocket extra;
         extra.connectToServer(sockName);

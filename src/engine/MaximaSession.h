@@ -43,6 +43,9 @@ public:
     void setFormatSymbols(bool enabled);
     bool formatSymbols() const;
 
+    void setTimeoutMs(int timeoutMs);
+    int timeoutMs() const;
+
     bool isRunning() const;
     bool isBusy() const;
     QString statusText() const;
@@ -62,6 +65,7 @@ public:
 
     static QString normalizeExpression(const QString &expr);
     static QString escapeForMaximaString(const QString &str);
+    static QString formatInteractivePromptError(const QString &question);
     static QString generateRequestToken();
     static QString buildEvalCommand(const QString &expression,
                                     const QString &token,
@@ -80,7 +84,6 @@ public:
     static QString selectErrorMessage(const QString &preErr,
                                       const QString &postErr,
                                       const QString &stderrText = {});
-    static QString formatInteractivePromptError(const QString &question);
     static MaximaEvalResult parseEvalBlock(const QString &rawBlock,
                                            const QString &stderrText,
                                            const QString &token,
@@ -112,7 +115,12 @@ private:
     void handleReadyReadStderr();
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
     void handleProcessError(QProcess::ProcessError error);
+    void handleTimeout();
     void completeCurrentRequest(const QString &rawBlock);
+    QList<MaximaEvalResult> takePendingFailures(const QString &currentError, const QString &queuedError);
+    void abortAndRestart(const QString &currentError,
+                         const QString &queuedError,
+                         const QString &restartedStatus);
     void setStatusText(const QString &text);
 
     QString m_executable;

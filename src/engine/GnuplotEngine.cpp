@@ -85,6 +85,27 @@ QString unescapeGnuplotQuoted(const QString &raw)
     return out;
 }
 
+bool isQuote(QChar ch)
+{
+    return ch == u'"' || ch == u'\'';
+}
+
+// Return the position of the closing quote, or the end of the string.
+qsizetype quotedEnd(QStringView text, qsizetype start)
+{
+    const QChar quote = text.at(start);
+    for (qsizetype i = start + 1; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (i + 1 < text.size() && ((quote == u'"' && ch == u'\\')
+                                    || (quote == u'\'' && ch == quote && text.at(i + 1) == quote))) {
+            ++i;
+        } else if (ch == quote) {
+            return i;
+        }
+    }
+    return text.size();
+}
+
 bool extractGnuplotQuotedArg(const QString &trimmedLine, const QString &prefix, QString *out)
 {
     if (!trimmedLine.startsWith(prefix)) {
@@ -95,25 +116,19 @@ bool extractGnuplotQuotedArg(const QString &trimmedLine, const QString &prefix, 
         return false;
     }
     const QChar quote = rest.at(0);
-    if (quote != QLatin1Char('"') && quote != QLatin1Char('\'')) {
+    if (!isQuote(quote)) {
         return false;
     }
-    QString content;
-    for (int i = 1; i < rest.size(); ++i) {
-        const QChar ch = rest.at(i);
-        if (ch == QLatin1Char('\\') && quote == QLatin1Char('"') && i + 1 < rest.size()) {
-            content.append(ch);
-            content.append(rest.at(++i));
-        } else if (ch == quote) {
-            if (out) {
-                *out = (quote == QLatin1Char('"')) ? unescapeGnuplotQuoted(content) : content;
-            }
-            return true;
-        } else {
-            content.append(ch);
-        }
+    const qsizetype end = quotedEnd(rest, 0);
+    if (end == rest.size()) {
+        return false;
     }
-    return false;
+    if (out) {
+        const QString content = rest.mid(1, end - 1);
+        *out = quote == u'"' ? unescapeGnuplotQuoted(content)
+                           : QString(content).replace(QStringLiteral("''"), QStringLiteral("'"));
+    }
+    return true;
 }
 
 bool parseSimpleNumber(const QString &expr, double *out)
@@ -161,48 +176,39 @@ bool isIdentChar(QChar ch)
     return ch.isLetterOrNumber() || ch == QLatin1Char('_') || ch == QLatin1Char('%');
 }
 
-QString renameIdentifierOutsideQuotes(const QString &expr, const QString &fromVar, const QString &toVar)
+QString renameIdentifiersOutsideQuotes(QStringView expr, QStringView xVar, QStringView yVar = {},
+                                       QChar firstTarget = u'x')
 {
-    if (fromVar.isEmpty() || fromVar == toVar) {
-        return expr;
-    }
     QString out;
-    out.reserve(expr.size() + 8);
-    bool inSingle = false;
-    bool inDouble = false;
-    const int n = expr.size();
-    const int flen = fromVar.size();
-    for (int i = 0; i < n; ) {
+    out.reserve(expr.size());
+    for (qsizetype i = 0; i < expr.size();) {
         const QChar ch = expr.at(i);
-        if (ch == QLatin1Char('\'') && !inDouble) {
-            inSingle = !inSingle;
-            out.append(ch);
-            ++i;
-            continue;
-        }
-        if (ch == QLatin1Char('"') && !inSingle) {
-            inDouble = !inDouble;
-            out.append(ch);
-            ++i;
-            continue;
-        }
-        if (!inSingle && !inDouble && i + flen <= n && expr.mid(i, flen) == fromVar) {
-            const bool prevOk = (i == 0) || !isIdentChar(expr.at(i - 1));
-            const bool nextOk = (i + flen == n) || !isIdentChar(expr.at(i + flen));
-            // Do not rename function call names (followed by '(')
-            int peek = i + flen;
-            while (peek < n && expr.at(peek).isSpace()) {
+        if (isQuote(ch)) {
+            const qsizetype end = qMin(quotedEnd(expr, i) + 1, expr.size());
+            out += expr.mid(i, end - i);
+            i = end;
+        } else if (isIdentChar(ch)) {
+            const qsizetype start = i++;
+            while (i < expr.size() && isIdentChar(expr.at(i))) {
+                ++i;
+            }
+            const auto token = expr.mid(start, i - start);
+            qsizetype peek = i;
+            while (peek < expr.size() && expr.at(peek).isSpace()) {
                 ++peek;
             }
-            const bool isFuncCall = (peek < n && expr.at(peek) == QLatin1Char('('));
-            if (prevOk && nextOk && !isFuncCall) {
-                out.append(toVar);
-                i += flen;
-                continue;
+            const bool isFunction = peek < expr.size() && expr.at(peek) == u'(';
+            if (!isFunction && token == xVar) {
+                out += firstTarget;
+            } else if (!isFunction && token == yVar) {
+                out += u'y';
+            } else {
+                out += token;
             }
+        } else {
+            out += ch;
+            ++i;
         }
-        out.append(ch);
-        ++i;
     }
     return out;
 }
@@ -261,6 +267,7 @@ bool extractLastMaximaPlotCall(const QString &input, QString *funcNameOut, QStri
         };
         checkCall(QStringLiteral("plot2d"));
         checkCall(QStringLiteral("plot3d"));
+        checkCall(QStringLiteral("contour_plot"));
     }
 
     if (lastStart < 0) {
@@ -323,21 +330,21 @@ bool stripOuterBrackets(const QString &s, QString *innerOut)
     }
     // Verify the opening '[' matches the final ']'
     int depth = 0;
-    bool inSingle = false;
-    bool inDouble = false;
-    for (int i = 0; i < t.size(); ++i) {
+    for (qsizetype i = 0; i < t.size(); ++i) {
         const QChar ch = t.at(i);
-        if (ch == QLatin1Char('\'') && !inDouble) inSingle = !inSingle;
-        else if (ch == QLatin1Char('"') && !inSingle) inDouble = !inDouble;
-        else if (!inSingle && !inDouble) {
-            if (ch == QLatin1Char('[')) ++depth;
-            else if (ch == QLatin1Char(']')) {
-                --depth;
-                if (depth == 0 && i < t.size() - 1) {
-                    return false;
-                }
+        if (isQuote(ch)) {
+            i = quotedEnd(t, i);
+            if (i == t.size()) {
+                return false;
             }
+        } else if (ch == u'[') {
+            ++depth;
+        } else if (ch == u']' && --depth == 0 && i < t.size() - 1) {
+            return false;
         }
+    }
+    if (depth != 0) {
+        return false;
     }
     if (innerOut) {
         *innerOut = t.mid(1, t.size() - 2).trimmed();
@@ -606,93 +613,85 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
         if (!args.isEmpty()) {
             const QString exprArg = args.first().trimmed();
 
-            // Extract domain variable names from trailing [var, min, max] args
-            QStringList domainVars;
-            for (int i = 1; i < args.size(); ++i) {
+            const bool is3D = funcName == QStringLiteral("plot3d");
+            const bool isContour = funcName == QStringLiteral("contour_plot");
+            static const QRegularExpression identifierRe(QStringLiteral(R"(^[\p{L}_%][\p{L}\p{N}_%]*$)"));
+            // These options take multiple arguments and can look like [variable, min, max].
+            static const QStringList nonDomainOptions = {
+                QStringLiteral("color"), QStringLiteral("color_bar_tics"), QStringLiteral("grid"),
+                QStringLiteral("label"), QStringLiteral("legend"), QStringLiteral("levels"),
+                QStringLiteral("palette"), QStringLiteral("point_type"), QStringLiteral("sample"),
+                QStringLiteral("style"), QStringLiteral("title"), QStringLiteral("xlabel"),
+                QStringLiteral("xbounds"), QStringLiteral("xtics"), QStringLiteral("ybounds"),
+                QStringLiteral("ylabel"), QStringLiteral("ytics"), QStringLiteral("xy_scale"),
+                QStringLiteral("z"), QStringLiteral("zlabel"), QStringLiteral("ztics"),
+                QStringLiteral("gnuplot_curve_titles"), QStringLiteral("gnuplot_curve_styles"),
+            };
+            struct Domain {
+                QString name;
+                double min = 0;
+                double max = 0;
+                bool hasRange = false;
+            };
+            Domain xDomain;
+            Domain yDomain;
+            QList<Domain> otherDomains;
+            for (qsizetype i = 1; i < args.size(); ++i) {
                 QString inner;
-                if (stripOuterBrackets(args.at(i), &inner)) {
-                    const QStringList parts = splitTopLevelExpressions(inner);
-                    if (parts.size() == 3) {
-                        const QString varName = parts.at(0).trimmed();
-                        double lo = 0.0;
-                        double hi = 0.0;
-                        if (!varName.isEmpty()
-                            && varName != QStringLiteral("x") // still record x
-                            && varName != QStringLiteral("y")
-                            && varName != QStringLiteral("title")
-                            && varName != QStringLiteral("xlabel")
-                            && varName != QStringLiteral("ylabel")
-                            && varName != QStringLiteral("zlabel")
-                            && varName != QStringLiteral("legend")
-                            && varName != QStringLiteral("style")
-                            && varName != QStringLiteral("color")
-                            && varName != QStringLiteral("nticks")
-                            && varName != QStringLiteral("grid")) {
-                            if (parseSimpleNumber(parts.at(1), &lo) && parseSimpleNumber(parts.at(2), &hi) && lo < hi) {
-                                domainVars.append(varName);
-                                if (domainVars.size() == 1 && !meta.hasXRange) {
-                                    meta.xMin = lo;
-                                    meta.xMax = hi;
-                                    meta.hasXRange = true;
-                                } else if (domainVars.size() == 2 && !meta.hasYRange) {
-                                    meta.yMin = lo;
-                                    meta.yMax = hi;
-                                    meta.hasYRange = true;
-                                }
-                            }
-                        } else if ((varName == QStringLiteral("x") || varName == QStringLiteral("y"))
-                                   && parseSimpleNumber(parts.at(1), &lo) && parseSimpleNumber(parts.at(2), &hi) && lo < hi) {
-                            domainVars.append(varName);
-                            if (varName == QStringLiteral("x") && !meta.hasXRange) {
-                                meta.xMin = lo;
-                                meta.xMax = hi;
-                                meta.hasXRange = true;
-                            } else if (varName == QStringLiteral("y") && !meta.hasYRange) {
-                                meta.yMin = lo;
-                                meta.yMax = hi;
-                                meta.hasYRange = true;
-                            }
-                        }
-                    }
+                if (!stripOuterBrackets(args.at(i), &inner)) {
+                    continue;
+                }
+                const QStringList parts = splitTopLevelExpressions(inner);
+                if (parts.size() != 3 || !identifierRe.match(parts.first()).hasMatch()
+                    || nonDomainOptions.contains(parts.first())) {
+                    continue;
+                }
+                Domain domain{parts.first()};
+                domain.hasRange = parseSimpleNumber(parts.at(1), &domain.min)
+                                  && parseSimpleNumber(parts.at(2), &domain.max)
+                                  && domain.min < domain.max;
+                if (domain.name == u"x") {
+                    xDomain = domain;
+                } else if (domain.name == u"y") {
+                    yDomain = domain;
+                } else if (domain.hasRange) {
+                    otherDomains.append(domain);
                 }
             }
+            if (xDomain.name.isEmpty() && !otherDomains.isEmpty()) {
+                xDomain = otherDomains.takeFirst();
+            }
+            if ((is3D || isContour) && yDomain.name.isEmpty() && !otherDomains.isEmpty()) {
+                yDomain = otherDomains.takeFirst();
+            }
+            if (!meta.hasXRange && xDomain.hasRange) {
+                meta.xMin = xDomain.min;
+                meta.xMax = xDomain.max;
+                meta.hasXRange = true;
+            }
+            if (!meta.hasYRange && yDomain.hasRange) {
+                meta.yMin = yDomain.min;
+                meta.yMax = yDomain.max;
+                meta.hasYRange = true;
+            }
 
-            if (funcName == QStringLiteral("plot3d")) {
+            const QString &plot2dVar = xDomain.name.isEmpty() ? yDomain.name : xDomain.name;
+            if (isContour) {
+                // A contour needs Maxima's sampled output even when its expression is simple.
+                meta.mode = QStringLiteral("plot2d");
+            } else if (is3D) {
                 meta.mode = QStringLiteral("plot3d");
                 QString inner;
-                if (stripOuterBrackets(exprArg, &inner)) {
-                    const QStringList listItems = splitTopLevelExpressions(inner);
-                    // A 3-element list in plot3d is typically a parametric surface [fx, fy, fz]
-                    if (listItems.size() != 3) {
-                        QStringList normalized;
-                        for (QString item : listItems) {
-                            if (domainVars.size() >= 1 && domainVars.at(0) != QStringLiteral("x")) {
-                                item = renameIdentifierOutsideQuotes(item, domainVars.at(0), QStringLiteral("__smax_x__"));
-                            }
-                            if (domainVars.size() >= 2 && domainVars.at(1) != QStringLiteral("y")) {
-                                item = renameIdentifierOutsideQuotes(item, domainVars.at(1), QStringLiteral("__smax_y__"));
-                            }
-                            item.replace(QStringLiteral("__smax_x__"), QStringLiteral("x"));
-                            item.replace(QStringLiteral("__smax_y__"), QStringLiteral("y"));
-                            normalized.append(item.trimmed());
-                        }
-                        if (!normalized.isEmpty()) {
-                            meta.expressions = normalized.join(QStringLiteral(", "));
-                            meta.hasStructuredExpressions = true;
-                        }
+                const bool isList = stripOuterBrackets(exprArg, &inner);
+                const QStringList items = isList ? splitTopLevelExpressions(inner) : QStringList{exprArg};
+                // A 3-element list in plot3d is typically a parametric surface [fx, fy, fz].
+                if (!exprArg.isEmpty() && (!isList || items.size() != 3)) {
+                    QStringList normalized;
+                    for (const QString &item : items) {
+                        normalized.append(renameIdentifiersOutsideQuotes(item, xDomain.name, yDomain.name));
                     }
-                } else if (!exprArg.isEmpty()) {
-                    QString item = exprArg;
-                    if (domainVars.size() >= 1 && domainVars.at(0) != QStringLiteral("x")) {
-                        item = renameIdentifierOutsideQuotes(item, domainVars.at(0), QStringLiteral("__smax_x__"));
-                    }
-                    if (domainVars.size() >= 2 && domainVars.at(1) != QStringLiteral("y")) {
-                        item = renameIdentifierOutsideQuotes(item, domainVars.at(1), QStringLiteral("__smax_y__"));
-                    }
-                    item.replace(QStringLiteral("__smax_x__"), QStringLiteral("x"));
-                    item.replace(QStringLiteral("__smax_y__"), QStringLiteral("y"));
-                    meta.expressions = item.trimmed();
-                    meta.hasStructuredExpressions = true;
+                    meta.expressions = normalized.join(QStringLiteral(", "));
+                    meta.hasStructuredExpressions = !normalized.isEmpty();
                 }
             } else {
                 // plot2d
@@ -722,8 +721,8 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
                                 }
                             }
                             if (paramVar != QStringLiteral("t")) {
-                                fx = renameIdentifierOutsideQuotes(fx, paramVar, QStringLiteral("t"));
-                                fy = renameIdentifierOutsideQuotes(fy, paramVar, QStringLiteral("t"));
+                                fx = renameIdentifiersOutsideQuotes(fx, paramVar, {}, u't');
+                                fy = renameIdentifiersOutsideQuotes(fy, paramVar, {}, u't');
                             }
                             meta.expressions = fx + QStringLiteral(", ") + fy;
                             meta.hasStructuredExpressions = true;
@@ -742,8 +741,8 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
                                     break;
                                 }
                                 QString norm = item.trimmed();
-                                if (!domainVars.isEmpty() && domainVars.first() != QStringLiteral("x")) {
-                                    norm = renameIdentifierOutsideQuotes(norm, domainVars.first(), QStringLiteral("x"));
+                                if (!plot2dVar.isEmpty()) {
+                                    norm = renameIdentifiersOutsideQuotes(norm, plot2dVar);
                                 }
                                 if (!norm.isEmpty()) {
                                     exprs.append(norm);
@@ -758,8 +757,8 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
                     }
                 } else if (!exprArg.isEmpty()) {
                     QString norm = exprArg;
-                    if (!domainVars.isEmpty() && domainVars.first() != QStringLiteral("x")) {
-                        norm = renameIdentifierOutsideQuotes(norm, domainVars.first(), QStringLiteral("x"));
+                    if (!plot2dVar.isEmpty()) {
+                        norm = renameIdentifiersOutsideQuotes(norm, plot2dVar);
                     }
                     meta.mode = QStringLiteral("plot2d");
                     meta.expressions = norm;
@@ -813,67 +812,65 @@ QString GnuplotEngine::convertPowersToGnuplot(const QString &expr)
 {
     QString out;
     out.reserve(expr.size() + 8);
-    bool inSingle = false;
-    bool inDouble = false;
-    for (int i = 0; i < expr.size(); ++i) {
+    QChar previous;
+    for (qsizetype i = 0; i < expr.size();) {
         const QChar ch = expr.at(i);
-        if (ch == QLatin1Char('\'') && !inDouble) {
-            inSingle = !inSingle;
-            out.append(ch);
-        } else if (ch == QLatin1Char('"') && !inSingle) {
-            inDouble = !inDouble;
-            out.append(ch);
-        } else if (!inSingle && !inDouble && ch == QLatin1Char('^')) {
-            out.append(QStringLiteral("**"));
+        if (isQuote(ch)) {
+            const qsizetype end = qMin(quotedEnd(expr, i) + 1, expr.size());
+            out += QStringView(expr).mid(i, end - i);
+            i = end;
+        } else if (ch == u'^') {
+            out += QStringLiteral("**");
+            ++i;
+        } else if (ch == u'%' && (previous.isNull() || QStringView(u"([{,+-*/^<>=!&|?:~%").contains(previous))) {
+            qsizetype end = i + 1;
+            while (end < expr.size() && isIdentChar(expr.at(end)) && expr.at(end) != u'%') {
+                ++end;
+            }
+            const auto token = QStringView(expr).mid(i, end - i);
+            if (token == u"%pi") {
+                out += QStringLiteral("pi");
+            } else if (token == u"%e") {
+                out += QStringLiteral("exp(1)");
+            } else {
+                out += token;
+            }
+            previous = expr.at(end - 1);
+            i = end;
+            continue;
         } else {
-            out.append(ch);
+            out += ch;
+            ++i;
+        }
+        if (!ch.isSpace()) {
+            previous = ch;
         }
     }
-    // Common Maxima constant shorthands -> Gnuplot equivalents
-    static const QRegularExpression rePi(QStringLiteral(R"(%pi\b)"));
-    static const QRegularExpression reE(QStringLiteral(R"(%e\b)"));
-    out.replace(rePi, QStringLiteral("pi"));
-    out.replace(reE, QStringLiteral("exp(1)"));
     return out;
 }
 
 QStringList GnuplotEngine::splitTopLevelExpressions(const QString &exprList)
 {
     QStringList parts;
-    QString current;
     int depth = 0;
-    bool inSingle = false;
-    bool inDouble = false;
-
-    for (int i = 0; i < exprList.size(); ++i) {
+    qsizetype start = 0;
+    for (qsizetype i = 0; i < exprList.size(); ++i) {
         const QChar ch = exprList.at(i);
-        if (ch == QLatin1Char('\'') && !inDouble) {
-            inSingle = !inSingle;
-            current.append(ch);
-        } else if (ch == QLatin1Char('"') && !inSingle) {
-            inDouble = !inDouble;
-            current.append(ch);
-        } else if (!inSingle && !inDouble) {
-            if (ch == QLatin1Char('(') || ch == QLatin1Char('[')) {
-                ++depth;
-                current.append(ch);
-            } else if (ch == QLatin1Char(')') || ch == QLatin1Char(']')) {
-                depth = qMax(0, depth - 1);
-                current.append(ch);
-            } else if (depth == 0 && ch == QLatin1Char(',')) {
-                const QString trimmed = current.trimmed();
-                if (!trimmed.isEmpty()) {
-                    parts.append(trimmed);
-                }
-                current.clear();
-            } else {
-                current.append(ch);
+        if (isQuote(ch)) {
+            i = quotedEnd(exprList, i);
+        } else if (ch == u'(' || ch == u'[') {
+            ++depth;
+        } else if (ch == u')' || ch == u']') {
+            depth = qMax(0, depth - 1);
+        } else if (depth == 0 && ch == u',') {
+            const QString part = exprList.mid(start, i - start).trimmed();
+            if (!part.isEmpty()) {
+                parts.append(part);
             }
-        } else {
-            current.append(ch);
+            start = i + 1;
         }
     }
-    const QString last = current.trimmed();
+    const QString last = exprList.mid(start).trimmed();
     if (!last.isEmpty()) {
         parts.append(last);
     }
@@ -1232,9 +1229,6 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                 }
             }
 
-            if (fmtSyms) {
-                line = MaximaSymbolFormatter::formatGnuplotLineStrings(line);
-            }
             if (breeze) {
                 line.replace(QStringLiteral("rgb \"#0000ff\""), QStringLiteral("rgb \"%1\"").arg(accent));
                 line.replace(QStringLiteral("rgb \"#ffffff\""), QStringLiteral("rgb \"%1\"").arg(bg));
@@ -1242,10 +1236,6 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
             out += line + QLatin1Char('\n');
             pastPlotCmd = true;
             continue;
-        }
-
-        if (theme.formatSymbols) {
-            line = MaximaSymbolFormatter::formatGnuplotLineStrings(line);
         }
 
         if (breeze) {
@@ -1263,7 +1253,7 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
         out += line + QLatin1Char('\n');
     }
     out += QStringLiteral("unset output\n");
-    return out;
+    return theme.formatSymbols ? MaximaSymbolFormatter::formatGnuplotScriptStrings(out) : out;
 }
 
 void GnuplotEngine::renderScriptAsync(const QString &requestId,

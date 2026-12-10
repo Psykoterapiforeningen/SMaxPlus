@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -8,14 +9,89 @@ Kirigami.ScrollablePage {
     id: page
 
     property NotebookDocument document: null
-    property int activeCellRow: -1
-    property var activeEditorItem: null
+    property string activeCellId: ""
+    property Item activeEditorItem: null
     property string pendingFocusCellId: ""
+    property int pendingImageRow: -1
+    property bool pendingImageLinkMode: false
+    property string pendingImageSuffix: "png"
+
+    FileDialog {
+        id: sharedOpenImageDialog
+        title: page.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [
+            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
+            i18n("PNG (*.png)"),
+            i18n("JPEG (*.jpg *.jpeg)"),
+            i18n("SVG (*.svg)"),
+            i18n("WebP (*.webp)"),
+            i18n("GIF (*.gif)"),
+            i18n("BMP (*.bmp)"),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.document && page.pendingImageRow >= 0) {
+                page.document.setImageFromUrl(page.pendingImageRow, selectedFile, !page.pendingImageLinkMode)
+            }
+        }
+    }
+
+    FileDialog {
+        id: sharedLinkSaveDialog
+        title: i18n("Save and Link Image")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: page.pendingImageSuffix
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.document && page.pendingImageRow >= 0) {
+                page.document.convertImageToLinkedUrl(page.pendingImageRow, selectedFile)
+            }
+        }
+    }
+
+    FileDialog {
+        id: sharedExportImageDialog
+        title: i18n("Save Image As")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: page.pendingImageSuffix
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.pendingImageRow >= 0) {
+                Workspace.exportCellImageUrl(page.pendingImageRow, selectedFile)
+            }
+        }
+    }
 
     onDocumentChanged: {
-        activeCellRow = -1
+        activeCellId = ""
         activeEditorItem = null
         pendingFocusCellId = ""
+    }
+
+    onActiveCellIdChanged: {
+        activeEditorItem = null
+        if (pendingFocusCellId !== activeCellId) {
+            pendingFocusCellId = ""
+        }
+    }
+
+    Connections {
+        target: page.document ? page.document.cells : null
+        function onRowsRemoved() { page.clearMissingActiveCell() }
+        function onModelReset() { page.clearMissingActiveCell() }
+    }
+
+    function clearMissingActiveCell() {
+        if (document && activeCellId.length > 0 && document.cells.rowOfId(activeCellId) < 0) {
+            activeCellId = ""
+        }
     }
 
     signal requestSave()
@@ -34,10 +110,9 @@ Kirigami.ScrollablePage {
 
     function insertCellOfType(cellType, appendToEnd) {
         if (!document) return ""
-        const count = document.cells.count
-        const insertRow = (!appendToEnd && activeCellRow >= 0 && activeCellRow < count)
-                          ? (activeCellRow + 1)
-                          : count
+        const model = document.cells
+        const activeRow = model.rowOfId(activeCellId)
+        const insertRow = !appendToEnd && activeRow >= 0 ? activeRow + 1 : model.count
         let newId = ""
         if (cellType === "math") {
             newId = document.addMathCell(insertRow)
@@ -54,12 +129,14 @@ Kirigami.ScrollablePage {
         }
         if (newId.length === 0) return ""
 
+        activeCellId = newId
         pendingFocusCellId = newId
-        activeCellRow = insertRow
         Qt.callLater(function() {
-            if (insertRow >= 0 && insertRow < cellListView.count) {
-                cellListView.positionViewAtIndex(insertRow, ListView.Contain)
-                const delegateItem = cellListView.itemAtIndex(insertRow)
+            if (page.pendingFocusCellId !== newId || !page.document) return
+            const row = page.document.cells.rowOfId(newId)
+            if (row >= 0) {
+                cellListView.positionViewAtIndex(row, ListView.Contain)
+                const delegateItem = cellListView.itemAtIndex(row)
                 if (delegateItem && page.pendingFocusCellId === newId) {
                     page.pendingFocusCellId = ""
                     delegateItem.focusCellEditor()
@@ -90,32 +167,32 @@ Kirigami.ScrollablePage {
     }
 
     function insertIntoActiveCell(snippet) {
-        if (activeEditorItem && activeEditorItem.insert) {
+        if (activeEditorItem && activeEditorItem.visible && activeEditorItem.insert) {
             activeEditorItem.insert(activeEditorItem.cursorPosition, snippet)
             activeEditorItem.forceActiveFocus()
             return
         }
         if (!document) return
         const model = document.cells
-        if (activeCellRow >= 0 && activeCellRow < model.count) {
-            const m = model.getCellMap(activeCellRow)
-            if (m.cellType === 0) {
-                model.updateInput(activeCellRow, (m.cellInput || "") + snippet)
+        const activeRow = model.rowOfId(activeCellId)
+        if (activeRow >= 0) {
+            const cell = model.getCellMap(activeRow)
+            if (cell.cellType === 0 && !cell.cellCollapsed) {
+                model.updateInput(activeRow, (cell.cellInput || "") + snippet)
                 return
             }
         }
         document.beginUndoMacro(i18n("Insert Math Cell"))
-        document.addMathCell()
-        const newRow = model.count - 1
-        model.updateInput(newRow, snippet)
+        const newId = document.addMathCell()
+        model.updateInput(model.rowOfId(newId), snippet)
         document.endUndoMacro()
-        activeCellRow = newRow
+        activeCellId = newId
     }
 
     function scrollToCell(row) {
-        if (row >= 0 && row < cellListView.count) {
+        if (document && row >= 0 && row < cellListView.count) {
             cellListView.positionViewAtIndex(row, ListView.Contain)
-            activeCellRow = row
+            activeCellId = document.cells.getCellMap(row).cellId
         }
     }
 
@@ -441,10 +518,17 @@ Kirigami.ScrollablePage {
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
                     stableCardWidth: page.stableCardWidth
-                    isActive: page.activeCellRow === cellWrapper.index
+                    isActive: page.activeCellId === cellWrapper.cellId
                     onFocusedEditorChanged: (editorItem) => {
-                        page.activeCellRow = cellWrapper.index
-                        page.activeEditorItem = editorItem
+                        if (!cellCollapsed) {
+                            page.activeCellId = cellWrapper.cellId
+                            page.activeEditorItem = editorItem
+                        }
+                    }
+                    onCellCollapsedChanged: {
+                        if (cellCollapsed && isActive) {
+                            page.activeEditorItem = null
+                        }
                     }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
                     onJumpToCell: (targetId) => {
@@ -498,9 +582,9 @@ Kirigami.ScrollablePage {
                     boundAutoUpdate: cellWrapper.boundAutoUpdate
                     boundPlotScript: cellWrapper.boundPlotScript
                     stableCardWidth: page.stableCardWidth
-                    isActive: page.activeCellRow === cellWrapper.index
+                    isActive: page.activeCellId === cellWrapper.cellId
                     onActivated: {
-                        page.activeCellRow = cellWrapper.index
+                        page.activeCellId = cellWrapper.cellId
                         Workspace.setInspectorCellId(cellWrapper.cellId)
                     }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
@@ -523,8 +607,8 @@ Kirigami.ScrollablePage {
                     cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
-                    isActive: page.activeCellRow === cellWrapper.index
-                    onActivated: page.activeCellRow = cellWrapper.index
+                    isActive: page.activeCellId === cellWrapper.cellId
+                    onActivated: page.activeCellId = cellWrapper.cellId
                 }
             }
 
@@ -542,8 +626,8 @@ Kirigami.ScrollablePage {
                     latexBusy: cellWrapper.latexBusy
                     latexRevision: cellWrapper.latexRevision
                     latexFallback: cellWrapper.latexFallback
-                    isActive: page.activeCellRow === cellWrapper.index
-                    onActivated: page.activeCellRow = cellWrapper.index
+                    isActive: page.activeCellId === cellWrapper.cellId
+                    onActivated: page.activeCellId = cellWrapper.cellId
                     onRequestOpenNotebookConfig: page.requestOpenNotebookConfig()
                 }
             }
@@ -570,10 +654,25 @@ Kirigami.ScrollablePage {
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
                     stableCardWidth: page.stableCardWidth
-                    isActive: page.activeCellRow === cellWrapper.index
+                    isActive: page.activeCellId === cellWrapper.cellId
                     onActivated: {
-                        page.activeCellRow = cellWrapper.index
+                        page.activeCellId = cellWrapper.cellId
                         Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
+                    onRequestOpenImage: (row, linkOnly) => {
+                        page.pendingImageRow = row
+                        page.pendingImageLinkMode = linkOnly
+                        sharedOpenImageDialog.open()
+                    }
+                    onRequestLinkSave: (row, suffix) => {
+                        page.pendingImageRow = row
+                        page.pendingImageSuffix = suffix
+                        sharedLinkSaveDialog.open()
+                    }
+                    onRequestExportImage: (row, suffix) => {
+                        page.pendingImageRow = row
+                        page.pendingImageSuffix = suffix
+                        sharedExportImageDialog.open()
                     }
                 }
             }

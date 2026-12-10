@@ -89,6 +89,9 @@ public:
     QString redoText() const;
 
     void removeCellDirect(int row);
+    void moveCell(int fromRow, int toRow);
+    QString addImageCell(int insertRow, ImageSpec image);
+    bool loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const;
 
     void applyTheme(const GnuplotTheme &theme);
     void syncToolPaths();
@@ -196,6 +199,7 @@ private:
     void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
     void abortPendingCells(const QString &reason);
+    void removeTempFileIfOwned(const QString &path) const;
 
     AppSettings *m_settings = nullptr;
     QString m_id;
