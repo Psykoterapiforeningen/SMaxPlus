@@ -614,7 +614,7 @@ void LatexEngine::renderAsync(const QString &requestId,
         finishJob(requestId, QString(), QStringLiteral("Failed to run pdflatex: %1").arg(proc->errorString()));
     });
 
-    timer->start(kPdflatexTimeoutMs);
+    timer->start(m_pdflatexTimeoutMs);
     proc->start(m_pdflatexExecutable, pdflatexArguments(jobName));
 }
 
@@ -736,7 +736,7 @@ bool LatexEngine::renderSync(const QString &texDocument,
     QProcess pdfProc;
     pdfProc.setWorkingDirectory(workDir);
     pdfProc.start(m_pdflatexExecutable, pdflatexArguments(jobName));
-    if (!pdfProc.waitForFinished(kPdflatexTimeoutMs)) {
+    if (!pdfProc.waitForFinished(m_pdflatexTimeoutMs)) {
         pdfProc.kill();
         pdfProc.waitForFinished(1000);
         if (errorOut) {
