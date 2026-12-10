@@ -356,7 +356,7 @@ Kirigami.ApplicationWindow {
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("C&lear Outputs")
+                            text: i18n("&Clear Outputs")
                             icon.name: "edit-clear-all"
                             enabled: Workspace.currentDocument !== null
                             onTriggered: Workspace.currentDocument.clearOutputs()
@@ -423,14 +423,14 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("inspector")
                         }
                         Controls.Action {
-                            text: i18n("Variables & &Symbols")
+                            text: i18n("Variables && &Symbols")
                             icon.name: "code-variable"
                             checkable: true
                             checked: root.isViewCurrentlyShown("symbols")
                             onTriggered: AppSettings.toggleView("symbols")
                         }
                         Controls.Action {
-                            text: i18n("Maxima &Reference")
+                            text: i18n("Maxima Re&ference")
                             icon.name: "help-contents"
                             checkable: true
                             checked: root.isViewCurrentlyShown("reference")
@@ -487,7 +487,7 @@ Kirigami.ApplicationWindow {
                             }
                         }
                         Controls.Action {
-                            text: i18n("Reset Panel &Layout")
+                            text: i18n("Reset Panel La&yout")
                             icon.name: "view-restore"
                             onTriggered: AppSettings.resetPanelLayout()
                         }
@@ -498,13 +498,13 @@ Kirigami.ApplicationWindow {
                         title: i18n("&Help")
 
                         Controls.Action {
-                            text: i18n("&Maxima Reference Panel")
+                            text: i18n("Maxima &Reference Panel")
                             icon.name: "help-contents"
                             onTriggered: Workspace.openReference("", true)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("SMaxPlus &Guide")
+                            text: i18n("&SMaxPlus Guide")
                             icon.name: "help-contents"
                             onTriggered: root.openGuide(0)
                         }
