@@ -235,6 +235,8 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
   - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
+  - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
   - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - Cell focus follows stable cell IDs through row insertions, moves, and removals. Dock snippets target the active expanded Math cell or create a new Math cell.

@@ -281,9 +281,12 @@ Kirigami.AbstractCard {
             border.width: 1
             border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
 
-            RowLayout {
+            Flow {
                 id: boundBannerRow
-                anchors.fill: parent
+                anchors.top: parent.top
+                anchors.topMargin: Kirigami.Units.smallSpacing
+                anchors.left: parent.left
+                anchors.right: parent.right
                 anchors.leftMargin: Kirigami.Units.smallSpacing
                 anchors.rightMargin: Kirigami.Units.smallSpacing
                 spacing: Kirigami.Units.smallSpacing
@@ -294,13 +297,14 @@ Kirigami.AbstractCard {
                     implicitHeight: Kirigami.Units.iconSizes.small
                 }
                 Controls.Label {
-                    Layout.fillWidth: true
+                    width: Math.min(implicitWidth, boundBannerRow.width)
                     text: i18n("Bound to Maxima evaluation")
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.textColor
                     elide: Text.ElideRight
                 }
                 Controls.ToolButton {
+                    width: Math.min(implicitWidth, boundBannerRow.width)
                     icon.name: "go-up"
                     text: i18n("Focus Math Cell")
                     display: Controls.AbstractButton.TextBesideIcon
@@ -308,6 +312,7 @@ Kirigami.AbstractCard {
                     onClicked: card.jumpToCell(card.boundMathCellId)
                 }
                 Controls.CheckBox {
+                    width: Math.min(implicitWidth, boundBannerRow.width)
                     text: i18n("Auto-update")
                     font: Kirigami.Theme.smallFont
                     checked: card.boundAutoUpdate
@@ -316,6 +321,7 @@ Kirigami.AbstractCard {
                     onToggled: card.document.cells.updatePlotField(card.cellRow, "boundAutoUpdate", checked)
                 }
                 Controls.Button {
+                    width: Math.min(implicitWidth, boundBannerRow.width)
                     icon.name: "unlock"
                     text: i18n("Make Independent")
                     font: Kirigami.Theme.smallFont
@@ -539,11 +545,14 @@ Kirigami.AbstractCard {
         }
 
         // Interactive zoom/pan/rotate + export toolbar
-        RowLayout {
+        Flow {
+            id: plotActions
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: Kirigami.Units.smallSpacing
 
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: card.plotCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
                 Controls.ToolTip.visible: hovered
@@ -552,6 +561,7 @@ Kirigami.AbstractCard {
             }
 
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-in"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -559,6 +569,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-out"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -566,6 +577,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "go-previous"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -573,6 +585,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "go-next"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -580,6 +593,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "object-rotate-left"
                 visible: card.plotMode === "plot3d"
                 Controls.ToolTip.visible: hovered
@@ -587,6 +601,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "object-rotate-right"
                 visible: card.plotMode === "plot3d"
                 Controls.ToolTip.visible: hovered
@@ -594,6 +609,7 @@ Kirigami.AbstractCard {
                 onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-original"
                 enabled: card.plotMode !== "script"
                 Controls.ToolTip.visible: hovered
@@ -601,9 +617,8 @@ Kirigami.AbstractCard {
                 onClicked: card.document.resetPlotView(card.cellRow)
             }
 
-            Item { Layout.fillWidth: true }
-
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "code-context"
                 checkable: true
                 checked: card.showGeneratedScript
@@ -613,6 +628,7 @@ Kirigami.AbstractCard {
                 onClicked: card.showGeneratedScript = !card.showGeneratedScript
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "document-export"
                 text: i18n("SVG")
                 display: Controls.AbstractButton.TextBesideIcon
@@ -621,6 +637,7 @@ Kirigami.AbstractCard {
                 onClicked: card.requestExportPlot(card.cellRow, "svg")
             }
             Controls.ToolButton {
+                width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "image-x-generic"
                 text: i18n("PNG")
                 display: Controls.AbstractButton.TextBesideIcon
