@@ -316,6 +316,11 @@ Kirigami.AbstractCard {
                 onClicked: card.document.evaluateCell(card.cellRow)
             }
 
+            CellDragHandle {
+                document: card.document
+                cellRow: card.cellRow
+            }
+
             Controls.ToolButton {
                 icon.name: "go-up"
                 display: Controls.AbstractButton.IconOnly
