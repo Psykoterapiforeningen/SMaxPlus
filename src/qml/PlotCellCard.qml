@@ -657,12 +657,23 @@ Kirigami.AbstractCard {
             border.color: Kirigami.Theme.disabledTextColor
 
             Image {
+                id: plotSvgImage
                 anchors.fill: parent
                 anchors.margins: Kirigami.Units.smallSpacing
                 fillMode: Image.PreserveAspectFit
-                cache: false
+                cache: true
+                asynchronous: true
                 smooth: true
-                sourceSize.width: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                readonly property int desiredSourceWidth: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                property int debouncedSourceWidth: card.effectivePlotWidth
+                onDesiredSourceWidthChanged: plotSvgResizeTimer.restart()
+                Timer {
+                    id: plotSvgResizeTimer
+                    interval: 120
+                    repeat: false
+                    onTriggered: plotSvgImage.debouncedSourceWidth = plotSvgImage.desiredSourceWidth
+                }
+                sourceSize.width: debouncedSourceWidth
                 source: card.plotSvgPath.length > 0
                         ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
                         : ""

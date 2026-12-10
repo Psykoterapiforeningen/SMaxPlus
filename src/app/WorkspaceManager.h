@@ -43,6 +43,7 @@ public:
     QString referenceQuery() const;
     bool referenceExact() const;
     int referenceRequestRevision() const;
+    Q_INVOKABLE bool consumeReferenceRequest();
 
     // Programmatic (non-dialog) API used by the MCP server and tests.
     QVector<NotebookDocument *> documents() const;
@@ -113,5 +114,6 @@ private:
     QString m_referenceQuery;
     bool m_referenceExact = true;
     int m_referenceRequestRevision = 0;
+    int m_lastHandledReferenceRevision = 0;
     int m_untitledCounter = 1;
 };

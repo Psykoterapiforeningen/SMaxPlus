@@ -1,5 +1,6 @@
 #include "CellModel.h"
 
+#include <KLocalizedString>
 #include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
@@ -122,7 +123,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         if (c.type == CellType::Plot) {
             s = !c.plot.title.trimmed().isEmpty()
                     ? c.plot.title.trimmed()
-                    : (c.plot.mode == QStringLiteral("script") ? QStringLiteral("Custom Gnuplot") : c.plot.expressions.trimmed());
+                    : (c.plot.mode == QStringLiteral("script") ? i18n("Custom Gnuplot") : c.plot.expressions.trimmed());
         } else if (c.type == CellType::Image) {
             if (!c.image.caption.trimmed().isEmpty()) {
                 s = c.image.caption.trimmed().section(QLatin1Char('\n'), 0, 0);
@@ -139,11 +140,11 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
             }
         }
         if (s.isEmpty()) {
-            return c.type == CellType::Math ? QStringLiteral("Empty Math Cell")
-                 : c.type == CellType::Plot ? QStringLiteral("Plot Cell")
-                 : c.type == CellType::Latex ? QStringLiteral("LaTeX Cell")
-                 : c.type == CellType::Image ? QStringLiteral("Image Cell")
-                                             : QStringLiteral("Markdown Note");
+            return c.type == CellType::Math ? i18n("Empty Math Cell")
+                 : c.type == CellType::Plot ? i18n("Plot Cell")
+                 : c.type == CellType::Latex ? i18n("LaTeX Cell")
+                 : c.type == CellType::Image ? i18n("Image Cell")
+                                             : i18n("Markdown Note");
         }
         return s.left(42);
     }
@@ -270,6 +271,24 @@ QHash<int, QByteArray> CellModel::roleNames() const
 
 const QVector<NotebookCell> &CellModel::cells() const { return m_cells; }
 
+void CellModel::rebuildIndices()
+{
+    m_idToRow.clear();
+    m_boundMathIdToPlotRow.clear();
+    m_idToRow.reserve(m_cells.size());
+    for (int i = 0; i < m_cells.size(); ++i) {
+        const NotebookCell &c = m_cells.at(i);
+        if (!c.id.isEmpty()) {
+            m_idToRow.insert(c.id, i);
+        }
+        if (c.type == CellType::Plot
+            && !c.boundMathCellId.isEmpty()
+            && !m_boundMathIdToPlotRow.contains(c.boundMathCellId)) {
+            m_boundMathIdToPlotRow.insert(c.boundMathCellId, i);
+        }
+    }
+}
+
 void CellModel::setCells(QVector<NotebookCell> cells)
 {
     beginResetModel();
@@ -279,18 +298,17 @@ void CellModel::setCells(QVector<NotebookCell> cells)
             c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         }
     }
+    rebuildIndices();
     endResetModel();
     Q_EMIT countChanged();
 }
 
 int CellModel::indexOfId(const QString &id) const
 {
-    for (int i = 0; i < m_cells.size(); ++i) {
-        if (m_cells.at(i).id == id) {
-            return i;
-        }
+    if (id.isEmpty()) {
+        return -1;
     }
-    return -1;
+    return m_idToRow.value(id, -1);
 }
 
 int CellModel::rowOfId(const QString &id) const
@@ -303,12 +321,35 @@ int CellModel::findBoundPlotRow(const QString &mathCellId) const
     if (mathCellId.isEmpty()) {
         return -1;
     }
-    for (int i = 0; i < m_cells.size(); ++i) {
-        if (m_cells.at(i).type == CellType::Plot && m_cells.at(i).boundMathCellId == mathCellId) {
-            return i;
+    return m_boundMathIdToPlotRow.value(mathCellId, -1);
+}
+
+int CellModel::findInspectableRow(int preferredRow) const
+{
+    if (preferredRow >= 0 && preferredRow < m_cells.size()) {
+        const NotebookCell &selected = m_cells.at(preferredRow);
+        if (selected.type == CellType::Plot
+            || selected.type == CellType::Image
+            || (selected.type == CellType::Math && !selected.capturedPlotScript.isEmpty())) {
+            return preferredRow;
         }
     }
-    return -1;
+    int fallbackMathRow = -1;
+    for (int i = 0; i < m_cells.size(); ++i) {
+        const NotebookCell &c = m_cells.at(i);
+        if (c.type == CellType::Plot || c.type == CellType::Image) {
+            return i;
+        }
+        if (!c.capturedPlotScript.isEmpty()) {
+            if (findBoundPlotRow(c.id) < 0) {
+                return i;
+            }
+            if (fallbackMathRow < 0) {
+                fallbackMathRow = i;
+            }
+        }
+    }
+    return fallbackMathRow;
 }
 
 const NotebookCell *CellModel::cellAt(int row) const
@@ -365,6 +406,7 @@ QString CellModel::insertCell(NotebookCell cell, int insertRow)
 
     beginInsertRows(QModelIndex(), insertRow, insertRow);
     m_cells.insert(insertRow, std::move(cell));
+    rebuildIndices();
     endInsertRows();
     Q_EMIT countChanged();
     if (!boundMathId.isEmpty()) {
@@ -387,6 +429,7 @@ bool CellModel::removeCell(int row)
 
     beginRemoveRows(QModelIndex(), row, row);
     m_cells.removeAt(row);
+    rebuildIndices();
     endRemoveRows();
     Q_EMIT countChanged();
 
@@ -426,6 +469,7 @@ bool CellModel::moveCell(int fromRow, int toRow)
         return false;
     }
     m_cells.move(fromRow, toRow);
+    rebuildIndices();
     endMoveRows();
     Q_EMIT cellsModified();
     return true;
@@ -435,6 +479,9 @@ void CellModel::notifyCellChanged(int row, const QVector<int> &roles)
 {
     if (row < 0 || row >= m_cells.size()) {
         return;
+    }
+    if (roles.isEmpty() || roles.contains(IdRole) || roles.contains(BoundMathCellIdRole)) {
+        rebuildIndices();
     }
     const QModelIndex idx = index(row);
     Q_EMIT dataChanged(idx, idx, roles);

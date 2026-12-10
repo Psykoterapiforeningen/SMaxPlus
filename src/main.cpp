@@ -59,7 +59,7 @@ int main(int argc, char *argv[])
     KAboutData aboutData(
         QStringLiteral("smaxplus"),
         i18nc("@title", "SMaxPlus"),
-        QStringLiteral("1.0.0"),
+        QStringLiteral(SMAXPLUS_VERSION),
         i18n("Mathematical notebook powered by Maxima and Gnuplot"),
         KAboutLicense::GPL_V3,
         i18n("© 2026 The Insanity SMP"),
