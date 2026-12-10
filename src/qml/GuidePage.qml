@@ -61,7 +61,7 @@ Kirigami.ScrollablePage {
                 text: i18n(
                     "SMaxPlus is a mathematical notebook combining persistent **Maxima** computer algebra sessions with 2D mathematical typesetting and integrated **Gnuplot** plotting.\n\n" +
                     "### Notebook Cells\n" +
-                    "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima**, or copy results with one click. In **2D Math**, delimiters stretch around tall expressions and integral limits stay clear of each other. PDF and TeX exports follow each cell's selected format so exported files read like a clean report (select **Maxima** on a cell when you want its plain Maxima code included).\n" +
+                    "- **Math Cells**: Write Maxima expressions with syntax highlighting and press **Shift+Enter** to evaluate. Switch output display between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima**, or copy results with one click. The **2D Math** view typesets binomial coefficients, one-sided limits, and matrix powers, with stretching delimiters and non-overlapping integral limits. PDF and TeX exports follow each cell's selected format so exported files read like a clean report (select **Maxima** on a cell when you want its plain Maxima code included).\n" +
                     "- **Gnuplot Cells**: Graph 2D functions, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts with zoom, pan, 3D rotation, full Inspector configuration, and SVG/PNG export.\n" +
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
                     "- **LaTeX Cells**: Write bare display math or full LaTeX prose and environments (`align`, tables, custom macros). Uses `pdflatex` + `dvisvgm` when installed (configurable in Settings) and falls back automatically to the built-in math renderer. Customize per-notebook packages and macros via **Notebook → Notebook Settings…** or the **Preamble** button.\n" +
@@ -69,8 +69,9 @@ Kirigami.ScrollablePage {
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, or via **View → Move View to Panel**.\n\n" +
                     "### Keyboard Shortcuts\n" +
+                    "- **Alt** and the underlined menu letter open a menu. Press an underlined letter in the open menu to run its action.\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
@@ -237,10 +238,10 @@ Kirigami.ScrollablePage {
 
             Repeater {
                 model: [
-                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", expr: "sin(x)/x, 1/x, -1/x" },
-                    { title: i18n("3D Ripple Surface"), mode: "plot3d", expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
-                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", expr: "sin(3*t), sin(2*t)" },
-                    { title: i18n("Polar Rose Curve"), mode: "polar", expr: "cos(4*t)" }
+                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", modeLabel: i18n("2D Plot"), expr: "sin(x)/x, 1/x, -1/x" },
+                    { title: i18n("3D Ripple Surface"), mode: "plot3d", modeLabel: i18n("3D Surface"), expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
+                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", modeLabel: i18n("Parametric"), expr: "sin(3*t), sin(2*t)" },
+                    { title: i18n("Polar Rose Curve"), mode: "polar", modeLabel: i18n("Polar"), expr: "cos(4*t)" }
                 ]
                 delegate: Kirigami.AbstractCard {
                     required property var modelData
@@ -252,7 +253,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             spacing: 2
                             Controls.Label {
-                                text: modelData.title + " (" + modelData.mode + ")"
+                                text: i18n("%1 (%2)", modelData.title, modelData.modeLabel)
                                 font.bold: true
                             }
                             Controls.Label {

@@ -24,9 +24,23 @@ Kirigami.ApplicationWindow {
     property string pendingPlotExportFormat: "svg"
     property string draggingViewId: ""
     property string draggingSourceSide: ""
+    property bool allowWindowClose: false
+    property string pendingCloseMode: "" // "", "tab", "quit"
+    property var pendingCloseQueue: []
+    property var pendingPromptDoc: null
+    property var saveDialogTargetDoc: null
 
     readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
     readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
+    readonly property bool windowShortcutsEnabled: root.pageStack.layers.depth === 1
+                                                   && !settingsDialog.opened
+                                                   && !notebookConfigDialog.opened
+                                                   && !openDialog.visible
+                                                   && !saveDialog.visible
+                                                   && !exportDialog.visible
+                                                   && !exportPlotDialog.visible
+    readonly property bool notebookShortcutsEnabled: Workspace.currentDocument !== null
+                                                     && windowShortcutsEnabled
 
     function isViewCurrentlyShown(viewId) {
         // Touch reactive properties so QML re-evaluates on every layout change
@@ -84,11 +98,15 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function openGuide(tabIndex) {
+    function openHelpPage(component, properties) {
         if (root.pageStack.layers.depth > 1) {
-            root.pageStack.layers.pop()
+            root.pageStack.layers.pop(null)
         }
-        root.pageStack.layers.push(guidePageComponent, { initialTab: tabIndex })
+        root.pageStack.layers.push(component, properties)
+    }
+
+    function openGuide(tabIndex) {
+        openHelpPage(guidePageComponent, { initialTab: tabIndex })
     }
 
     function runExampleInNotebook(expr) {
@@ -118,13 +136,118 @@ Kirigami.ApplicationWindow {
         root.requestScrollToCell(row)
     }
 
+    onClosing: (close) => {
+        if (root.allowWindowClose) {
+            close.accepted = true
+            return
+        }
+        if (root.pendingCloseMode !== "") {
+            close.accepted = false
+            return
+        }
+        const dirty = Workspace.dirtyDocuments()
+        if (dirty.length === 0) {
+            close.accepted = true
+            return
+        }
+        close.accepted = false
+        root.pendingCloseMode = "quit"
+        root.pendingCloseQueue = dirty
+        root.promptNextQuitDocument()
+    }
+
+    function resetPendingClose() {
+        pendingCloseMode = ""
+        pendingCloseQueue = []
+        pendingPromptDoc = null
+    }
+
+    function openSaveDialogFor(doc) {
+        saveDialogTargetDoc = doc
+        saveDialog.open()
+    }
+
+    function requestCloseNotebook(index) {
+        if (pendingCloseMode !== "") return
+        const doc = Workspace.documentAt(index)
+        if (!doc) return
+        if (!doc.dirty) {
+            Workspace.closeDocument(doc)
+            return
+        }
+        Workspace.activateDocument(doc)
+        pendingCloseMode = "tab"
+        pendingCloseQueue = []
+        pendingPromptDoc = doc
+        unsavedChangesDialog.open()
+    }
+
+    function promptNextQuitDocument() {
+        while (pendingCloseQueue.length > 0) {
+            const nextDoc = pendingCloseQueue[0]
+            pendingCloseQueue = pendingCloseQueue.slice(1)
+            if (nextDoc && Workspace.containsDocument(nextDoc) && nextDoc.dirty) {
+                pendingPromptDoc = nextDoc
+                Workspace.activateDocument(nextDoc)
+                unsavedChangesDialog.open()
+                return
+            }
+        }
+        resetPendingClose()
+        allowWindowClose = true
+        Qt.callLater(root.close)
+    }
+
+    function handleUnsavedPromptSave() {
+        const doc = pendingPromptDoc
+        if (!doc) {
+            resetPendingClose()
+            return
+        }
+        if (doc.filePath.length > 0) {
+            const ok = Workspace.saveDocument(doc)
+            if (pendingCloseMode === "tab") {
+                if (ok) {
+                    Workspace.closeDocument(doc)
+                }
+                resetPendingClose()
+            } else if (pendingCloseMode === "quit") {
+                if (ok) {
+                    Qt.callLater(root.promptNextQuitDocument)
+                } else {
+                    resetPendingClose()
+                }
+            }
+        } else {
+            openSaveDialogFor(doc)
+        }
+    }
+
+    function handleUnsavedPromptDiscard() {
+        const doc = pendingPromptDoc
+        if (pendingCloseMode === "tab") {
+            if (doc) {
+                Workspace.closeDocument(doc)
+            }
+            resetPendingClose()
+        } else if (pendingCloseMode === "quit") {
+            Qt.callLater(root.promptNextQuitDocument)
+        } else {
+            resetPendingClose()
+        }
+    }
+
+    function handleUnsavedPromptCancel() {
+        resetPendingClose()
+    }
+
     function triggerSave() {
         const doc = Workspace.currentDocument
         if (!doc) return
         if (doc.filePath.length > 0) {
-            Workspace.saveCurrentNotebook()
+            Workspace.saveDocument(doc)
         } else {
-            saveDialog.open()
+            openSaveDialogFor(doc)
         }
     }
 
@@ -194,12 +317,14 @@ Kirigami.ApplicationWindow {
                             text: i18n("&New Notebook")
                             icon.name: "document-new"
                             shortcut: "Ctrl+N"
+                            enabled: root.windowShortcutsEnabled
                             onTriggered: Workspace.newNotebook()
                         }
                         Controls.Action {
                             text: i18n("&Open Notebook…")
                             icon.name: "document-open"
                             shortcut: "Ctrl+O"
+                            enabled: root.windowShortcutsEnabled
                             onTriggered: openDialog.open()
                         }
                         Controls.MenuSeparator {}
@@ -207,15 +332,15 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Save")
                             icon.name: "document-save"
                             shortcut: "Ctrl+S"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: root.triggerSave()
                         }
                         Controls.Action {
                             text: i18n("Save &As…")
                             icon.name: "document-save-as"
                             shortcut: "Ctrl+Shift+S"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: saveDialog.open()
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: root.openSaveDialogFor(Workspace.currentDocument)
                         }
                         Controls.Menu {
                             title: i18n("&Export")
@@ -248,14 +373,14 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Close Notebook")
                             icon.name: "tab-close"
                             shortcut: "Ctrl+W"
-                            enabled: Workspace.currentDocument !== null
-                            onTriggered: Workspace.closeNotebook(Workspace.currentIndex)
+                            enabled: root.notebookShortcutsEnabled && root.pendingCloseMode === ""
+                            onTriggered: root.requestCloseNotebook(Workspace.currentIndex)
                         }
                         Controls.Action {
                             text: i18n("&Quit")
                             icon.name: "application-exit"
                             shortcut: "Ctrl+Q"
-                            onTriggered: Qt.quit()
+                            onTriggered: root.close()
                         }
                     }
 
@@ -268,11 +393,8 @@ Kirigami.ApplicationWindow {
                                   : i18n("&Undo")
                             icon.name: "edit-undo"
                             shortcut: "Ctrl+Z"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                                      && Workspace.currentDocument.canUndo
-                                     && root.pageStack.layers.depth === 1
-                                     && !settingsDialog.opened
-                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.undo()
                         }
                         Controls.Action {
@@ -281,11 +403,8 @@ Kirigami.ApplicationWindow {
                                   : i18n("&Redo")
                             icon.name: "edit-redo"
                             shortcut: "Ctrl+Shift+Z"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                                      && Workspace.currentDocument.canRedo
-                                     && root.pageStack.layers.depth === 1
-                                     && !settingsDialog.opened
-                                     && !notebookConfigDialog.opened
                             onTriggered: Workspace.currentDocument.redo()
                         }
                     }
@@ -297,13 +416,13 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Notebook Settings…")
                             icon.name: "configure"
                             shortcut: "Ctrl+Shift+,"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: notebookConfigDialog.open()
                         }
                         Controls.Action {
                             text: i18n("Re-render &LaTeX Cells")
                             icon.name: "view-refresh"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.renderAllLatexCells()
                         }
                     }
@@ -315,7 +434,7 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Evaluate All")
                             icon.name: "media-playback-start"
                             shortcut: "Ctrl+Shift+Return"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.evaluateAll()
                         }
                         Controls.MenuSeparator {}
@@ -323,42 +442,42 @@ Kirigami.ApplicationWindow {
                             text: i18n("Insert &Math Cell")
                             icon.name: "accessories-calculator"
                             shortcut: "Ctrl+Shift+M"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertMathCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &Gnuplot Cell")
                             icon.name: "office-chart-line"
                             shortcut: "Ctrl+Shift+G"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertPlotCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert Markdown &Note")
                             icon.name: "document-edit"
                             shortcut: "Ctrl+Shift+N"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertMarkdownCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &LaTeX Cell")
                             icon.name: "dblatex-symbolic"
                             shortcut: "Ctrl+Shift+L"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertLatexCell(false)
                         }
                         Controls.Action {
                             text: i18n("Insert &Image Cell")
                             icon.name: "insert-image"
                             shortcut: "Ctrl+Shift+I"
-                            enabled: Workspace.currentDocument !== null && root.pageStack.layers.depth === 1
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertImageCell(false)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("C&lear Outputs")
+                            text: i18n("&Clear Outputs")
                             icon.name: "edit-clear-all"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.clearOutputs()
                         }
                     }
@@ -370,13 +489,13 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Interrupt Evaluation")
                             icon.name: "media-playback-stop"
                             shortcut: "Esc"
-                            enabled: Workspace.currentDocument !== null && Workspace.currentDocument.maximaBusy
+                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.maximaBusy
                             onTriggered: Workspace.currentDocument.interruptMaxima()
                         }
                         Controls.Action {
                             text: i18n("&Restart Maxima Kernel")
                             icon.name: "view-refresh"
-                            enabled: Workspace.currentDocument !== null
+                            enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.restartMaxima()
                         }
                     }
@@ -423,14 +542,14 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("inspector")
                         }
                         Controls.Action {
-                            text: i18n("Variables & &Symbols")
+                            text: i18n("Variables && &Symbols")
                             icon.name: "code-variable"
                             checkable: true
                             checked: root.isViewCurrentlyShown("symbols")
                             onTriggered: AppSettings.toggleView("symbols")
                         }
                         Controls.Action {
-                            text: i18n("Maxima &Reference")
+                            text: i18n("Maxima Re&ference")
                             icon.name: "help-contents"
                             checkable: true
                             checked: root.isViewCurrentlyShown("reference")
@@ -487,7 +606,7 @@ Kirigami.ApplicationWindow {
                             }
                         }
                         Controls.Action {
-                            text: i18n("Reset Panel &Layout")
+                            text: i18n("Reset Panel La&yout")
                             icon.name: "view-restore"
                             onTriggered: AppSettings.resetPanelLayout()
                         }
@@ -498,13 +617,13 @@ Kirigami.ApplicationWindow {
                         title: i18n("&Help")
 
                         Controls.Action {
-                            text: i18n("&Maxima Reference Panel")
+                            text: i18n("Maxima &Reference Panel")
                             icon.name: "help-contents"
                             onTriggered: Workspace.openReference("", true)
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
-                            text: i18n("SMaxPlus &Guide")
+                            text: i18n("&SMaxPlus Guide")
                             icon.name: "help-contents"
                             onTriggered: root.openGuide(0)
                         }
@@ -544,12 +663,13 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Configure SMaxPlus…")
                             icon.name: "configure"
                             shortcut: "Ctrl+,"
+                            enabled: !settingsDialog.opened && !notebookConfigDialog.opened
                             onTriggered: settingsDialog.open()
                         }
                         Controls.Action {
                             text: i18n("&About SMaxPlus")
                             icon.name: "help-about"
-                            onTriggered: root.pageStack.layers.push(aboutPageComponent)
+                            onTriggered: root.openHelpPage(aboutPageComponent, {})
                         }
                     }
                 }
@@ -630,7 +750,7 @@ Kirigami.ApplicationWindow {
                                     opacity: hovered ? 1.0 : 0.65
                                     Controls.ToolTip.visible: hovered
                                     Controls.ToolTip.text: i18n("Close Notebook")
-                                    onClicked: Workspace.closeNotebook(tabBtn.index)
+                                    onClicked: root.requestCloseNotebook(tabBtn.index)
                                 }
                             }
                         }
@@ -780,7 +900,18 @@ Kirigami.ApplicationWindow {
             handle: Rectangle {
                 implicitWidth: 5
                 implicitHeight: 5
-                color: Controls.SplitHandle.pressed
+                readonly property bool handlePressed: Controls.SplitHandle.pressed
+                onHandlePressedChanged: {
+                    if (!handlePressed) {
+                        if (leftDockPanel.visible && leftDockPanel.width >= 180) {
+                            AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
+                        }
+                        if (rightDockPanel.visible && rightDockPanel.width >= 200) {
+                            AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
+                        }
+                    }
+                }
+                color: handlePressed
                        ? Kirigami.Theme.highlightColor
                        : (Controls.SplitHandle.hovered
                           ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
@@ -810,12 +941,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.leftPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 18, workspaceHost.width * 0.45)
-
-                onWidthChanged: {
-                    if (visible && width >= 180) {
-                        leftWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -865,12 +990,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.rightPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 13
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 20, workspaceHost.width * 0.48)
-
-                onWidthChanged: {
-                    if (visible && width >= 200) {
-                        rightWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeRightView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -975,18 +1094,6 @@ Kirigami.ApplicationWindow {
             anchors.fill: parent
             z: 50
         }
-
-        Timer {
-            id: leftWidthSaveTimer
-            interval: 150
-            onTriggered: if (leftDockPanel.visible && leftDockPanel.width >= 180) AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
-        }
-
-        Timer {
-            id: rightWidthSaveTimer
-            interval: 150
-            onTriggered: if (rightDockPanel.visible && rightDockPanel.width >= 200) AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
-        }
     }
 
     // Settings Dialog (KDE HIG FormLayout)
@@ -1016,6 +1123,26 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Unsaved Changes Prompt
+    Kirigami.PromptDialog {
+        id: unsavedChangesDialog
+        title: i18n("Unsaved Changes")
+        subtitle: root.pendingPromptDoc
+                  ? i18n("Save changes to \"%1\" before closing?", root.pendingPromptDoc.title)
+                  : ""
+        dialogType: Kirigami.PromptDialog.Warning
+        standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
+        modal: true
+        closePolicy: Controls.Popup.CloseOnEscape
+
+        onAccepted: root.handleUnsavedPromptSave()
+        onDiscarded: {
+            unsavedChangesDialog.close()
+            root.handleUnsavedPromptDiscard()
+        }
+        onRejected: root.handleUnsavedPromptCancel()
+    }
+
     // File Dialogs
     FileDialog {
         id: openDialog
@@ -1031,7 +1158,29 @@ Kirigami.ApplicationWindow {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "smax"
         nameFilters: [i18n("SMaxPlus Notebooks (*.smax)")]
-        onAccepted: Workspace.saveCurrentNotebookAs(selectedFile)
+        onAccepted: {
+            const target = root.saveDialogTargetDoc || Workspace.currentDocument
+            root.saveDialogTargetDoc = null
+            const ok = target ? Workspace.saveDocumentAs(target, selectedFile) : false
+            if (root.pendingCloseMode === "tab") {
+                if (ok && target) {
+                    Workspace.closeDocument(target)
+                }
+                root.resetPendingClose()
+            } else if (root.pendingCloseMode === "quit") {
+                if (ok) {
+                    Qt.callLater(root.promptNextQuitDocument)
+                } else {
+                    root.resetPendingClose()
+                }
+            }
+        }
+        onRejected: {
+            root.saveDialogTargetDoc = null
+            if (root.pendingCloseMode !== "") {
+                root.resetPendingClose()
+            }
+        }
     }
 
     FileDialog {
