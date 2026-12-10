@@ -168,7 +168,7 @@ Controls.ScrollView {
             return
         }
         const cellChanged = forceAll || (lastSyncedCellId !== c.cellId)
-        lastSyncedCellId = c.cellId
+        lastSyncedCellId = c.cellId || ""
 
         if (c.cellType === 4) {
             if (cellChanged || !imageCaptionField.activeFocus) {
