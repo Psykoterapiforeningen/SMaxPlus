@@ -48,6 +48,10 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         });
 
     connect(&m_cells, &CellModel::cellsModified, this, [this]() { setDirty(true); });
+    connect(&m_cells, &CellModel::nonUndoableStateChanged, this, [this]() {
+        m_undoStack.resetClean();
+        setDirty(true);
+    });
 
     connect(&m_maxima, &MaximaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
@@ -81,6 +85,7 @@ void NotebookDocument::setTitle(const QString &title)
 {
     if (m_title == title) return;
     m_title = title;
+    m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT titleChanged();
 }
@@ -115,6 +120,7 @@ void NotebookDocument::setLatexPreamble(const QString &preamble)
 {
     if (m_latexPreamble == preamble) return;
     m_latexPreamble = preamble;
+    m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT latexPreambleChanged();
     renderAllLatexCells();
@@ -141,6 +147,7 @@ void NotebookDocument::setExportMath2dAsLatex(bool enabled)
 {
     if (m_exportOptions.math2dAsLatex == enabled) return;
     m_exportOptions.math2dAsLatex = enabled;
+    m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT exportOptionsChanged();
 }
@@ -150,6 +157,7 @@ void NotebookDocument::setExportPdfCellFrames(bool enabled)
 {
     if (m_exportOptions.pdfCellFrames == enabled) return;
     m_exportOptions.pdfCellFrames = enabled;
+    m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT exportOptionsChanged();
 }
@@ -159,6 +167,7 @@ void NotebookDocument::setExportTexNumberedHeadings(bool enabled)
 {
     if (m_exportOptions.texNumberedHeadings == enabled) return;
     m_exportOptions.texNumberedHeadings = enabled;
+    m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT exportOptionsChanged();
 }
@@ -172,10 +181,11 @@ void NotebookDocument::setFilePath(const QString &path)
     if (!path.isEmpty() && isPlaceholderTitle(m_title)) {
         loadTitle(QFileInfo(path).completeBaseName());
     }
-    // Rebase relative linked image paths when saving to a new location
+    // Rebase relative image paths (linked and remembered source paths on embedded images)
+    // when saving to a new location
     for (int i = 0; i < m_cells.rowCount(); ++i) {
         NotebookCell *c = m_cells.mutableCellAt(i);
-        if (!c || c->type != CellType::Image || c->image.embedded || c->image.filePath.isEmpty()) {
+        if (!c || c->type != CellType::Image || c->image.filePath.isEmpty()) {
             continue;
         }
         const QString absPath = resolveImagePath(c->image.filePath, oldPath);
@@ -1485,13 +1495,15 @@ void NotebookDocument::setImageCaption(int row, const QString &caption)
     if (!cell || cell->type != CellType::Image || cell->image.caption == caption) {
         return;
     }
-    ImageSpec after = cell->image;
+    const EditImageMetadataCommand::ImageMetadata before{
+        cell->image.caption, cell->image.widthPercent, cell->image.alignment};
+    EditImageMetadataCommand::ImageMetadata after = before;
     after.caption = caption;
-    m_undoStack.push(new EditImageStateCommand(
+    m_undoStack.push(new EditImageMetadataCommand(
         this,
         cell->id,
         QStringLiteral("imageCaption"),
-        cell->image,
+        before,
         std::move(after),
         i18n("Edit Image Caption")));
 }
@@ -1506,13 +1518,15 @@ void NotebookDocument::setImageWidthPercent(int row, int widthPercent)
     if (cell->image.widthPercent == clamped) {
         return;
     }
-    ImageSpec after = cell->image;
+    const EditImageMetadataCommand::ImageMetadata before{
+        cell->image.caption, cell->image.widthPercent, cell->image.alignment};
+    EditImageMetadataCommand::ImageMetadata after = before;
     after.widthPercent = clamped;
-    m_undoStack.push(new EditImageStateCommand(
+    m_undoStack.push(new EditImageMetadataCommand(
         this,
         cell->id,
         QStringLiteral("imageWidthPercent"),
-        cell->image,
+        before,
         std::move(after),
         i18n("Resize Image")));
 }
@@ -1529,13 +1543,15 @@ void NotebookDocument::setImageAlignment(int row, const QString &alignment)
     if (cell->image.alignment == norm) {
         return;
     }
-    ImageSpec after = cell->image;
+    const EditImageMetadataCommand::ImageMetadata before{
+        cell->image.caption, cell->image.widthPercent, cell->image.alignment};
+    EditImageMetadataCommand::ImageMetadata after = before;
     after.alignment = norm;
-    m_undoStack.push(new EditImageStateCommand(
+    m_undoStack.push(new EditImageMetadataCommand(
         this,
         cell->id,
         QStringLiteral("imageAlignment"),
-        cell->image,
+        before,
         std::move(after),
         i18n("Align Image")));
 }

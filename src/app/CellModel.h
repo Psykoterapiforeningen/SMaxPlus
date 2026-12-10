@@ -237,6 +237,7 @@ public:
                                      QVector<int> *rolesOut = nullptr);
     void restorePlotState(int row, const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate);
     void restoreImageState(int row, const ImageSpec &spec);
+    void restoreImageMetadata(int row, const QString &caption, int widthPercent, const QString &alignment);
 
     Q_INVOKABLE QVariantMap getCellMap(int row) const;
     Q_INVOKABLE int rowOfId(const QString &id) const;
@@ -250,6 +251,7 @@ public:
 Q_SIGNALS:
     void countChanged();
     void cellsModified();
+    void nonUndoableStateChanged();
 
 private:
     static QString cellTypeToString(CellType type);

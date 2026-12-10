@@ -13,6 +13,7 @@ enum UndoCommandId {
     EditInputCommandId = 1001,
     EditPlotStateCommandId = 1002,
     EditImageStateCommandId = 1003,
+    EditImageMetadataCommandId = 1004,
 };
 
 class InsertCellCommand : public QUndoCommand
@@ -211,12 +212,49 @@ public:
     void redo() override;
 
 private:
-    void applyState(const ImageSpec &spec);
+    void applyState(const ImageSpec &spec, const QString &absPath);
 
     NotebookDocument *m_doc = nullptr;
     QString m_cellId;
     QString m_mergeKey;
     ImageSpec m_beforeImage;
     ImageSpec m_afterImage;
+    QString m_beforeAbsPath;
+    QString m_afterAbsPath;
+    qint64 m_timestampMs = 0;
+};
+
+class EditImageMetadataCommand : public QUndoCommand
+{
+public:
+    struct ImageMetadata {
+        QString caption;
+        int widthPercent = 0;
+        QString alignment = QStringLiteral("center");
+
+        bool operator==(const ImageMetadata &) const = default;
+    };
+
+    EditImageMetadataCommand(NotebookDocument *doc,
+                             QString cellId,
+                             QString mergeKey,
+                             ImageMetadata beforeMetadata,
+                             ImageMetadata afterMetadata,
+                             const QString &text,
+                             QUndoCommand *parent = nullptr);
+
+    int id() const override { return EditImageMetadataCommandId; }
+    bool mergeWith(const QUndoCommand *other) override;
+    void undo() override;
+    void redo() override;
+
+private:
+    void applyMetadata(const ImageMetadata &meta);
+
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_mergeKey;
+    ImageMetadata m_before;
+    ImageMetadata m_after;
     qint64 m_timestampMs = 0;
 };
