@@ -30,6 +30,7 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 - **i18n**: Wrap all user-facing strings in `i18n()` / `i18nc()`.
 - Don't write or change anything on GitHub without user approval
 - Avoid user-facing excessive technical jargon.
+- **Contributing** Follow the guidelines in `CONTRIBUTING.md`.
 - **Tests**:
   - Register new suites with `smax_add_test()` in `tests/CMakeLists.txt`.
   - Windows CI does not install `maxima`: check `QStandardPaths::findExecutable("maxima")` and `QSKIP(...)` when absent.
