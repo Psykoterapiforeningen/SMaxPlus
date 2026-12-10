@@ -6,6 +6,8 @@
 #include "app/WorkspaceManager.h"
 #include "engine/MaximaReference.h"
 
+#include <KLocalizedString>
+
 #include <QBuffer>
 #include <QFileInfo>
 #include <QImage>
@@ -1430,7 +1432,8 @@ void McpTools::registerEvaluationTools()
     addTool({
         QStringLiteral("evaluate_cell"),
         QStringLiteral("Evaluate Cell"),
-        QStringLiteral("Evaluate a Math cell in Maxima (or render a Plot cell / finish editing a Markdown cell) and wait for the result. On timeout, returns the cell's still-running state."),
+        i18n("Evaluate a Math cell in Maxima, render a Plot or LaTeX cell, or finish editing a Markdown cell. "
+             "On timeout, returns the cell's still-running state."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
@@ -1582,7 +1585,8 @@ void McpTools::registerEvaluationTools()
     addTool({
         QStringLiteral("evaluate_all"),
         QStringLiteral("Evaluate All Cells"),
-        QStringLiteral("Evaluate every Math and Plot cell in a notebook in order and wait for completion."),
+        i18n("Evaluate nonempty Math cells in notebook order, render Plot and LaTeX cells, and finish editing Markdown cells. "
+             "Waits for the evaluations and renders to complete."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("timeout_ms"), timeoutProp()},
@@ -2305,8 +2309,8 @@ void McpTools::registerSettingsTools()
             {QStringLiteral("numeric_precision"), schemaProp(QStringLiteral("integer"), QStringLiteral("Floating-point precision (4-64)."))},
             {QStringLiteral("prefer_float_output"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Prefer floating-point approximations (numer: true)."))},
             {QStringLiteral("editor_font_size"), schemaProp(QStringLiteral("integer"), QStringLiteral("Editor font size in points (8-28)."))},
-            {QStringLiteral("plot_width"), schemaProp(QStringLiteral("integer"), QStringLiteral("Default plot width in pixels (320-2000)."))},
-            {QStringLiteral("plot_height"), schemaProp(QStringLiteral("integer"), QStringLiteral("Default plot height in pixels (200-1400)."))},
+            {QStringLiteral("plot_width"), schemaProp(QStringLiteral("integer"), i18n("Default plot width in pixels (320–2400)."))},
+            {QStringLiteral("plot_height"), schemaProp(QStringLiteral("integer"), i18n("Default plot height in pixels (200–1600)."))},
             {QStringLiteral("sync_plot_theme_with_breeze"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Sync Gnuplot colors with KDE Breeze theme."))},
             {QStringLiteral("default_plot_style"), schemaEnum({QStringLiteral("breeze"), QStringLiteral("breeze_light"),
                                                                QStringLiteral("breeze_dark"), QStringLiteral("gnuplot")},

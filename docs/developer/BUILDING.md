@@ -66,12 +66,14 @@ curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main
 
 | Option | Description |
 | --- | --- |
+| `--prefix <dir>` | Set the installation prefix. Defaults to `~/.local` for regular users and `/usr/local` for root. |
 | `--system` | Install to `/usr/local` instead of `~/.local` |
 | `--prerelease` | Include prereleases when selecting the latest release |
 | `--version <tag>` | Install a specific release tag |
 | `--main` | Install the latest `main` branch CI build |
 | `--commit <sha>` | Install a CI build for a specific commit SHA |
 | `--token <token>` | GitHub token for downloading CI artifacts |
+| `--repo <owner/repo>` | Fetch releases or builds from a different GitHub repository. |
 | `--uninstall` | Remove an existing installation |
 
 ### Windows (`scripts/install.ps1`)
@@ -80,11 +82,16 @@ To pass parameters when running from the web, invoke the scriptblock directly (f
 
 | Parameter | Description |
 | --- | --- |
+| `-InstallDir <dir>` | Set the installation directory. Defaults to `%LOCALAPPDATA%\SMaxPlus`. |
 | `-Prerelease` | Include prereleases when selecting the latest release |
 | `-Version <tag>` | Install a specific release tag |
 | `-Main` | Install the latest `main` branch CI build |
 | `-Commit <sha>` | Install a CI build for a specific commit SHA |
 | `-Token <token>` | GitHub token for downloading CI artifacts |
+| `-Repo <owner/repo>` | Fetch releases or builds from a different GitHub repository. |
+| `-NoPath` | Skip adding the installation directory to the user PATH. |
+| `-NoShortcut` | Skip creating a Start Menu shortcut. |
+| `-DesktopShortcut` | Also create a Desktop shortcut. |
 | `-Uninstall` | Remove an existing installation |
 
 > **Note:** Installing from `main` or a specific commit downloads GitHub Actions build artifacts, which requires GitHub authentication (either sign in with `gh auth login`, set `GITHUB_TOKEN`, or pass `--token` / `-Token`).

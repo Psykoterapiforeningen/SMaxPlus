@@ -142,13 +142,13 @@ void WorkspaceManager::createWelcomeNotebook()
     intro.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     intro.type = CellType::Markdown;
     intro.editing = false;
-    intro.input = QStringLiteral(
+    intro.input = i18n(
         "## Welcome to SMaxPlus\n"
         "A mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
         "- **Evaluate**: Press **Shift+Enter** inside any cell (**Ctrl+Shift+Enter** for all cells).\n"
         "- **LaTeX Cells**: Insert rich LaTeX math or prose (**Ctrl+Shift+L**) with optional per-notebook packages and macros in **Notebook Settings…** (**Ctrl+Shift+,**).\n"
         "- **Autocomplete & Reference**: Press **Tab** or **Ctrl+Space** for Maxima completions and parameter hints, and **F1** (or `? topic`) to look up documentation in the **Reference** panel.\n"
-        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Plot**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
+        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
         "- **Undo & Collapse**: Use **Ctrl+Z** / **Ctrl+Shift+Z** to undo or redo edits, and click a cell's left chevron to collapse it (plots also have a separate chevron to collapse just the image).\n"
         "- **Themes & AI**: Open **Settings** (**Ctrl+,**) to switch themes and Light/Dark mode, customize plot styles, or enable the optional local **AI / MCP Server**.");
     cells.append(intro);

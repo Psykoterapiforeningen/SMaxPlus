@@ -1,4 +1,6 @@
 #include "McpProtocol.h"
+
+#include <KLocalizedString>
 #include "McpTools.h"
 
 #include <QJsonDocument>
@@ -148,7 +150,9 @@ void McpProtocol::handleRequest(const QJsonValue &id, const QString &method, con
                 {QStringLiteral("version"), QStringLiteral("1.0.0")},
             }},
             {QStringLiteral("instructions"),
-             QStringLiteral("SMaxPlus mathematical notebook server. Use list_notebooks / get_notebook to inspect open tabs, add_cell / update_cell to edit Math, Plot, and Markdown cells live, evaluate_cell / evaluate_expression to run Maxima, and render_plot to view Gnuplot plots.")},
+             i18n("SMaxPlus mathematical notebook server. Use list_notebooks or get_notebook to inspect open tabs. "
+                  "Use add_cell or update_cell with Math, Plot, Markdown, LaTeX, and Image cells. "
+                  "Use evaluate_cell or evaluate_expression to run Maxima, and render_plot to view Gnuplot plots.")},
         };
         sendResult(id, result);
         return;
