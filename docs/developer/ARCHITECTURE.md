@@ -190,7 +190,8 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   3. `parametric`: `set parametric`, `set trange`, equal aspect ratio, paired `(x(t), y(t))` curves.
   4. `polar`: `set polar`, polar grid, `r = f(t)` curves.
   5. `script`: raw user Gnuplot script wrapped with the resolved terminal/output preamble.
-- **`convertPowersToGnuplot()`** translates `^` → `**` (outside quotes) and Maxima constants `%pi` → `pi`, `%e` → `exp(1)` in structured modes.
+- **`convertPowersToGnuplot()`** translates `^` → `**` and the Maxima constants `%pi` → `pi` and `%e` → `exp(1)` in structured expressions, preserving quoted strings and modulo operators.
+- **`MaximaSymbolFormatter`** applies Unicode symbol formatting to literal Gnuplot labels and titles while preserving escape sequences and line continuations.
 - **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.
 - **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, applies the resolved Breeze or Classic Gnuplot theme, and optionally injects `PlotSpec` overrides (size, title, axis labels, ranges, grid, legend, 3D view angles) while preserving Maxima's sampled inline data.
 - Runs `gnuplot` asynchronously (`renderScriptAsync`, cancelling any superseded render for the same cell) for non-blocking UI updates, and synchronously (`renderScriptSync`) for SVG/PNG/PDF export.
