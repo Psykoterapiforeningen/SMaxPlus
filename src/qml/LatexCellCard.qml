@@ -276,9 +276,11 @@ Kirigami.AbstractCard {
                 visible: card.latexFallback
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
-                text: !AppSettings.usePdflatex
-                      ? i18n("Built-in math renderer (pdflatex disabled in Settings)")
-                      : i18n("Built-in math renderer (pdflatex or dvisvgm not found)")
+                text: card.document && !card.document.externalLatexAllowed
+                      ? i18n("Built-in math renderer. To use external LaTeX, choose Notebook → Trust Notebook LaTeX.")
+                      : !AppSettings.usePdflatex
+                          ? i18n("Built-in math renderer (pdflatex disabled in Settings)")
+                          : i18n("Built-in math renderer (pdflatex or dvisvgm not found)")
             }
         }
     }

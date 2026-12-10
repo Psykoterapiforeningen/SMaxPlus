@@ -18,7 +18,7 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 ### Runtime Tools
 - `maxima` — symbolic computer algebra engine
 - `gnuplot` — 2D/3D plotting engine
-- `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings)
+- `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings). For LaTeX regression tests, install both tools. Opened notebooks use the built-in renderer until the user chooses **Notebook → Trust Notebook LaTeX…**
 
 ## Build & Run
 

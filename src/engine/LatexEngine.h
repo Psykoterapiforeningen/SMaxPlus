@@ -5,7 +5,10 @@
 #include <QObject>
 #include <QString>
 
+#include <memory>
+
 class QProcess;
+class QTemporaryDir;
 class QTimer;
 
 class LatexEngine : public QObject
@@ -54,7 +57,7 @@ private:
     struct ActiveJob {
         QProcess *process = nullptr;
         QTimer *timer = nullptr;
-        QString dviPath;
+        std::unique_ptr<QTemporaryDir> directory;
         QString svgPath;
         int stage = 0; // 0 = pdflatex, 1 = dvisvgm
         bool cancelled = false;
@@ -63,7 +66,6 @@ private:
     void cancelJob(const QString &requestId);
     void finishJob(const QString &requestId, const QString &outputSvgPath, const QString &errorMessage);
     void startDvisvgmStage(const QString &requestId);
-    static QString sanitizeJobName(const QString &requestId);
 
     QString m_pdflatexExecutable;
     QString m_dvisvgmExecutable;

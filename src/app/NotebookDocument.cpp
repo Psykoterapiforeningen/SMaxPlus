@@ -100,6 +100,29 @@ void NotebookDocument::loadLatexPreamble(const QString &preamble)
     Q_EMIT latexPreambleChanged();
 }
 
+bool NotebookDocument::externalLatexAllowed() const
+{
+    return m_externalLatexAllowed;
+}
+
+void NotebookDocument::requireLatexTrust()
+{
+    if (m_externalLatexAllowed) {
+        m_externalLatexAllowed = false;
+        m_latex.cancelAll();
+        Q_EMIT externalLatexAllowedChanged();
+    }
+}
+
+void NotebookDocument::trustExternalLatex()
+{
+    if (!m_externalLatexAllowed) {
+        m_externalLatexAllowed = true;
+        Q_EMIT externalLatexAllowedChanged();
+        renderAllLatexCells();
+    }
+}
+
 NotebookExportOptions NotebookDocument::exportOptions() const { return m_exportOptions; }
 
 void NotebookDocument::loadExportOptions(const NotebookExportOptions &options)
@@ -1046,7 +1069,8 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     }
 
     syncToolPaths();
-    const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
+    const bool useExternal = externalLatexAllowed()
+        && (m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable());
 
     if (!useExternal) {
         cell->latexFallback = true;

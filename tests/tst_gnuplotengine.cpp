@@ -256,6 +256,33 @@ private Q_SLOTS:
         QVERIFY(out.contains(QStringLiteral("0 0")));
     }
 
+    void testRejectsUnsupportedRenderInput()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output = directory.filePath(QStringLiteral("plot.svg"));
+        const GnuplotTheme theme = GnuplotEngine::breezeLightTheme();
+        PlotSpec spec;
+        spec.expressions = QStringLiteral("sin(x); cos(x)");
+        QVERIFY(GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400).isEmpty());
+        spec.expressions = QStringLiteral("sin(x)\ncos(x)");
+        QVERIFY(GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400).isEmpty());
+
+        spec.mode = QStringLiteral("script");
+        spec.rawScript = QStringLiteral("print 1\nplot sin(x)");
+        const QString script = GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400);
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(QStringLiteral("unused-gnuplot"));
+        QString error;
+        QVERIFY(!engine.renderScriptSync(script, output, &error));
+        QVERIFY(error.contains(QStringLiteral("unsupported"), Qt::CaseInsensitive));
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.renderScriptAsync(QStringLiteral("plot"), script, output);
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.front().at(1).toString(), QString());
+        QCOMPARE(finished.front().at(3).toString(), error);
+    }
+
     void testLiveGnuplotRenderStylesAndOverrides()
     {
         const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
@@ -331,6 +358,38 @@ private Q_SLOTS:
             maximaGp, breeze, svgMaxBreeze, QStringLiteral("svg"), 900, 450, &overrides);
         QVERIFY2(engine.renderScriptSync(maxBreezeScript, svgMaxBreeze, &err), qPrintable(err));
         QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
+    }
+
+    void testLiveRenderMaximaSurface()
+    {
+        const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gpBin.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(gpBin);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output = directory.filePath(QStringLiteral("surface.svg"));
+        const QString captured = QStringLiteral(
+            "reset\n"
+            "unset output\n"
+            "unset multiplot\n"
+            "set clip two\n"
+            "set zero 0.0\n"
+            "set term GNUTERM noenhanced\n"
+            "set xyplane relative 0\n"
+            "if (GPVAL_VERSION >= 6.0) set pm3d hidden3d border lw 0.5 lt rgb \"#000000\"\n"
+            "set pm3d depthorder\n"
+            "set palette model HSV functions 0.333+0.500*gray, 0.700, 1.000\n"
+            "set datafile missing \"NaN\"\n"
+            "splot \"-\" title \"x^2-y^2\" with pm3d\n"
+            "0 0 0\n0 1 -1\n\n1 0 1\n1 1 0\ne\n");
+        const QString script = GnuplotEngine::restyleMaximaPlotScript(
+            captured, GnuplotEngine::breezeLightTheme(), output, QStringLiteral("svg"), 600, 400);
+        QString error;
+        QVERIFY2(engine.renderScriptSync(script, output, &error), qPrintable(error));
+        QVERIFY(QFileInfo(output).size() > 0);
     }
 
     void testMaximaSymbolFormattingInPlots()
