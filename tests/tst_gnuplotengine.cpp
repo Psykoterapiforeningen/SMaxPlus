@@ -1,6 +1,9 @@
 #include "engine/GnuplotEngine.h"
 
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -392,6 +395,96 @@ private Q_SLOTS:
             maximaGp, rawTheme, QStringLiteral("/tmp/restyle_raw.svg"), QStringLiteral("svg"), 700, 420);
         QVERIFY(restyledRaw.contains(QStringLiteral("set xlabel \"%pi x\"")));
         QVERIFY(restyledRaw.contains(QStringLiteral("'-' title \"sin(%pi*x)\"")));
+    }
+
+    void testAsyncFailedToStartSingleEmission()
+    {
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
+        QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+        engine.renderScriptAsync(QStringLiteral("req-missing"), QStringLiteral("plot sin(x)\n"), QStringLiteral("/tmp/none.svg"));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+
+        // Wait briefly to ensure no duplicate renderFinished emission occurs
+        QTest::qWait(100);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("req-missing"));
+        QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+    }
+
+    void testAsyncTimeoutSupersedeAndDestructorCleanup()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString hangScript = dir.filePath(QStringLiteral("hang.sh"));
+        {
+            QFile f(hangScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\nsleep 10\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        // 1. Timeout kills hanging process and emits renderFinished once
+        {
+            GnuplotEngine engine;
+            engine.setGnuplotExecutable(hangScript);
+            engine.setRenderTimeoutMs(150);
+            QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            engine.renderScriptAsync(QStringLiteral("hang-1"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("out1.svg")));
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+            QVERIFY(elapsed.elapsed() < 3000);
+            QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("hang-1"));
+            QCOMPARE(spy.at(0).at(3).toString(), QStringLiteral("Gnuplot timed out."));
+
+            QTest::qWait(100);
+            QCOMPARE(spy.count(), 1);
+        }
+
+        // 2. Superseding an active request reaps the old process without double-emitting
+        {
+            GnuplotEngine engine;
+            engine.setGnuplotExecutable(hangScript);
+            engine.setRenderTimeoutMs(5000);
+            QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("dup1.svg")));
+            engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
+            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("plot x\n"), dir.filePath(QStringLiteral("dup2.svg")));
+
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+            QTest::qWait(100);
+            QCOMPARE(spy.count(), 1);
+            QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+        }
+
+        // 3. Destroying GnuplotEngine with multiple active processes does not crash or emit signals
+        {
+            int signalCount = 0;
+            QElapsedTimer elapsed;
+            {
+                GnuplotEngine engine;
+                engine.setGnuplotExecutable(hangScript);
+                engine.setRenderTimeoutMs(10000);
+                QObject::connect(&engine, &GnuplotEngine::renderFinished, [&signalCount]() {
+                    ++signalCount;
+                });
+                engine.renderScriptAsync(QStringLiteral("a"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("a.svg")));
+                engine.renderScriptAsync(QStringLiteral("b"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("b.svg")));
+                engine.renderScriptAsync(QStringLiteral("c"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("c.svg")));
+                elapsed.start();
+            }
+            QVERIFY(elapsed.elapsed() < 3000);
+            QCOMPARE(signalCount, 0);
+        }
+#endif
     }
 };
 

@@ -7,8 +7,53 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
 
 namespace {
+
+void reapProcessAsync(QProcess *proc)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
+    });
+    proc->kill();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    }
+}
+
+void reapProcessSync(QProcess *proc, int timeoutMs = 500)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() != QProcess::NotRunning) {
+        proc->kill();
+        proc->waitForFinished(timeoutMs);
+    }
+}
 
 const QStringList kBreezeSeriesColors = {
     QStringLiteral("#3daee9"), // Breeze Plasma Blue
@@ -342,14 +387,15 @@ GnuplotEngine::GnuplotEngine(QObject *parent)
 
 GnuplotEngine::~GnuplotEngine()
 {
-    for (QProcess *proc : std::as_const(m_activeProcesses)) {
-        if (proc) {
-            proc->kill();
-            proc->waitForFinished(500);
-            proc->deleteLater();
-        }
-    }
+    const auto active = std::move(m_activeProcesses);
     m_activeProcesses.clear();
+    for (QProcess *proc : active) {
+        reapProcessSync(proc);
+    }
+    const auto children = findChildren<QProcess *>();
+    for (QProcess *proc : children) {
+        reapProcessSync(proc);
+    }
 }
 
 void GnuplotEngine::setGnuplotExecutable(const QString &path)
@@ -360,6 +406,16 @@ void GnuplotEngine::setGnuplotExecutable(const QString &path)
 QString GnuplotEngine::gnuplotExecutable() const
 {
     return m_executable;
+}
+
+void GnuplotEngine::setRenderTimeoutMs(int timeoutMs)
+{
+    m_renderTimeoutMs = qMax(50, timeoutMs);
+}
+
+int GnuplotEngine::renderTimeoutMs() const
+{
+    return m_renderTimeoutMs;
 }
 
 bool GnuplotEngine::resolveUseBreezeStyle(const QString &plotStyle, bool appDefaultBreeze)
@@ -1217,19 +1273,36 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
         return;
     }
 
-    if (m_activeProcesses.contains(requestId)) {
-        if (QProcess *prev = m_activeProcesses.take(requestId)) {
-            disconnect(prev, nullptr, this, nullptr);
-            prev->kill();
-            prev->deleteLater();
-        }
+    if (QProcess *prev = m_activeProcesses.take(requestId)) {
+        reapProcessAsync(prev);
     }
 
     auto *proc = new QProcess(this);
+    auto *timer = new QTimer(proc);
+    timer->setSingleShot(true);
     m_activeProcesses.insert(requestId, proc);
 
+    connect(timer, &QTimer::timeout, this,
+            [this, proc, requestId, script]() {
+                if (m_activeProcesses.value(requestId) != proc) {
+                    return;
+                }
+                m_activeProcesses.remove(requestId);
+                reapProcessAsync(proc);
+                Q_EMIT renderFinished(
+                    requestId,
+                    QString(),
+                    script,
+                    QStringLiteral("Gnuplot timed out."));
+            });
+
     connect(proc, &QProcess::finished, this,
-            [this, proc, requestId, outputPath, script](int exitCode, QProcess::ExitStatus status) {
+            [this, proc, timer, requestId, outputPath, script](int exitCode, QProcess::ExitStatus status) {
+                timer->stop();
+                if (m_activeProcesses.value(requestId) != proc) {
+                    proc->deleteLater();
+                    return;
+                }
                 m_activeProcesses.remove(requestId);
                 const QString errOut = QString::fromUtf8(proc->readAllStandardError()).trimmed();
                 proc->deleteLater();
@@ -1258,8 +1331,13 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
             });
 
     connect(proc, &QProcess::errorOccurred, this,
-            [this, proc, requestId, script](QProcess::ProcessError) {
-                if (!m_activeProcesses.contains(requestId)) {
+            [this, proc, timer, requestId, script](QProcess::ProcessError err) {
+                if (err != QProcess::FailedToStart) {
+                    return;
+                }
+                timer->stop();
+                if (m_activeProcesses.value(requestId) != proc) {
+                    proc->deleteLater();
                     return;
                 }
                 m_activeProcesses.remove(requestId);
@@ -1269,9 +1347,12 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                 Q_EMIT renderFinished(requestId, QString(), script, msg);
             });
 
+    timer->start(m_renderTimeoutMs);
     proc->start(m_executable, {});
-    proc->write(script.toUtf8());
-    proc->closeWriteChannel();
+    if (proc->state() != QProcess::NotRunning) {
+        proc->write(script.toUtf8());
+        proc->closeWriteChannel();
+    }
 }
 
 bool GnuplotEngine::renderScriptSync(const QString &script,
@@ -1294,8 +1375,9 @@ bool GnuplotEngine::renderScriptSync(const QString &script,
     }
     proc.write(script.toUtf8());
     proc.closeWriteChannel();
-    if (!proc.waitForFinished(10000)) {
+    if (!proc.waitForFinished(m_renderTimeoutMs)) {
         proc.kill();
+        proc.waitForFinished(1000);
         if (errorOut) {
             *errorOut = QStringLiteral("Gnuplot timed out.");
         }
