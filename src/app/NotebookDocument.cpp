@@ -69,6 +69,7 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 
 NotebookDocument::~NotebookDocument()
 {
+    m_pendingLatexRenders.clear();
     m_latex.cancelAll();
     m_maxima.stop();
 }
@@ -368,6 +369,9 @@ void NotebookDocument::removeCellDirect(int row)
     QString linkedMathId;
     if (const NotebookCell *c = m_cells.cellAt(row)) {
         linkedMathId = c->boundMathCellId;
+        if (c->type == CellType::Latex) {
+            cancelLatexRender(c->id);
+        }
     }
     m_cells.removeCell(row);
     if (!linkedMathId.isEmpty()) {
@@ -1084,12 +1088,25 @@ QString NotebookDocument::latexFallbackText(const QString &source) const
     return LatexEngine::stripMathDelimitersForFallback(source);
 }
 
+void NotebookDocument::cancelLatexRender(const QString &cellId)
+{
+    const auto it = m_pendingLatexRenders.find(cellId);
+    if (it == m_pendingLatexRenders.end()) {
+        return;
+    }
+    const QString reqId = it.value().requestId;
+    m_pendingLatexRenders.erase(it);
+    m_latex.cancelJob(reqId);
+}
+
 void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell || cell->type != CellType::Latex) {
         return;
     }
+
+    cancelLatexRender(cell->id);
 
     syncToolPaths();
     const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
@@ -1140,10 +1157,13 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
         return;
     }
 
+    const quint64 token = ++m_nextLatexRenderToken;
+    const QString requestId = QStringLiteral("%1#%2").arg(cell->id).arg(token);
+
     cell->latexFallback = false;
     cell->latexBusy = true;
     cell->latexError.clear();
-    m_latexCloseEditorOnSuccess.insert(cell->id, closeEditorOnSuccess);
+    m_pendingLatexRenders.insert(cell->id, {requestId, closeEditorOnSuccess});
     m_cells.notifyCellChanged(row, {
         CellModel::LatexFallbackRole,
         CellModel::LatexBusyRole,
@@ -1152,8 +1172,8 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
 
     const QString texDoc = LatexEngine::buildDocument(cell->input, m_latexPreamble, m_theme.foreground);
     const QString svgPath = m_plotTempDir.filePath(
-        QStringLiteral("latex_%1_%2.svg").arg(cell->id).arg(cell->latexRevision + 1));
-    m_latex.renderAsync(cell->id, texDoc, m_plotTempDir.path(), svgPath);
+        QStringLiteral("latex_%1_%2.svg").arg(cell->id).arg(token));
+    m_latex.renderAsync(requestId, texDoc, m_plotTempDir.path(), svgPath);
 }
 
 void NotebookDocument::renderAllLatexCells()
@@ -1170,8 +1190,16 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
                                            const QString &outputSvgPath,
                                            const QString &errorMessage)
 {
-    const bool closeOnSuccess = m_latexCloseEditorOnSuccess.take(requestId);
-    const int row = m_cells.indexOfId(requestId);
+    const qsizetype sep = requestId.lastIndexOf(QLatin1Char('#'));
+    const QString cellId = (sep >= 0) ? requestId.left(sep) : requestId;
+    const auto pendingIt = m_pendingLatexRenders.find(cellId);
+    if (pendingIt == m_pendingLatexRenders.end() || pendingIt.value().requestId != requestId) {
+        return;
+    }
+    const bool closeOnSuccess = pendingIt.value().closeEditorOnSuccess;
+    m_pendingLatexRenders.erase(pendingIt);
+
+    const int row = m_cells.indexOfId(cellId);
     if (row < 0) {
         return;
     }
@@ -1205,7 +1233,7 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
     if (ok && prevSvgPath != cell->latexSvgPath) {
         removeTempFileIfOwned(prevSvgPath);
     }
-    Q_EMIT latexUpdated(requestId, ok);
+    Q_EMIT latexUpdated(cellId, ok);
 }
 
 // ---------------------------------------------------------------------------
