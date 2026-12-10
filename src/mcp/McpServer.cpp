@@ -9,6 +9,8 @@
 #include <QRegularExpression>
 #include <QTimer>
 
+#include <memory>
+
 namespace {
 
 constexpr qsizetype MaxBufferBytes = 16 * 1024 * 1024; // 16 MiB safety cap
@@ -171,6 +173,7 @@ void McpServer::handleNewConnection()
             continue;
         }
 
+        sock->setReadBufferSize(MaxBufferBytes + 1);
         m_client = sock;
         m_readBuffer.clear();
         m_clientName = QStringLiteral("MCP client");
@@ -190,11 +193,17 @@ void McpServer::handleNewConnection()
 
 void McpServer::rejectExtraClient(QLocalSocket *extra)
 {
-    auto *buf = new QByteArray();
+    if (extra->state() == QLocalSocket::UnconnectedState) {
+        extra->deleteLater();
+        return;
+    }
+    extra->setReadBufferSize(MaxBufferBytes + 1);
     auto *timer = new QTimer(extra);
     timer->setSingleShot(true);
 
-    auto sendRejectionAndClose = [extra, buf](const QJsonValue &id) {
+    const auto sendRejectionAndClose = [extra, timer](const QJsonValue &id) {
+        timer->stop();
+        disconnect(extra, &QLocalSocket::readyRead, nullptr, nullptr);
         const QByteArray frame = McpProtocol::makeErrorFrame(
             id,
             -32000,
@@ -203,32 +212,34 @@ void McpServer::rejectExtraClient(QLocalSocket *extra)
         extra->write("\n");
         extra->flush();
         extra->disconnectFromServer();
-        delete buf;
     };
 
     connect(extra, &QLocalSocket::disconnected, extra, &QObject::deleteLater);
-    connect(extra, &QLocalSocket::readyRead, extra, [extra, buf, timer, sendRejectionAndClose]() {
-        buf->append(extra->readAll());
-        const qsizetype nl = buf->indexOf('\n');
-        if (nl < 0) {
+    auto buffer = std::make_shared<QByteArray>();
+    const auto readRequest = [extra, buffer, sendRejectionAndClose]() {
+        buffer->append(extra->read(MaxBufferBytes + 1 - buffer->size()));
+        const qsizetype nl = buffer->indexOf('\n');
+        if (nl < 0 && buffer->size() <= MaxBufferBytes) {
             return;
         }
-        timer->stop();
-        const QByteArray line = buf->left(nl).trimmed();
         QJsonValue id = QJsonValue::Null;
-        QJsonParseError err;
-        const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
-        if (err.error == QJsonParseError::NoError && doc.isObject() && doc.object().contains(QStringLiteral("id"))) {
-            id = doc.object().value(QStringLiteral("id"));
+        if (nl >= 0 && nl < MaxBufferBytes) {
+            const QJsonDocument doc = QJsonDocument::fromJson(buffer->left(nl).trimmed());
+            if (doc.isObject() && doc.object().contains(QStringLiteral("id"))) {
+                id = doc.object().value(QStringLiteral("id"));
+            }
         }
-        disconnect(extra, &QLocalSocket::readyRead, nullptr, nullptr);
+        buffer->clear();
         sendRejectionAndClose(id);
-    });
-    connect(timer, &QTimer::timeout, extra, [extra, buf, sendRejectionAndClose]() {
-        disconnect(extra, &QLocalSocket::readyRead, nullptr, nullptr);
+    };
+    connect(extra, &QLocalSocket::readyRead, extra, readRequest);
+    connect(timer, &QTimer::timeout, extra, [sendRejectionAndClose]() {
         sendRejectionAndClose(QJsonValue::Null);
     });
     timer->start(2000);
+    if (extra->bytesAvailable() > 0) {
+        readRequest();
+    }
 }
 
 void McpServer::handleClientReadyRead()
@@ -236,8 +247,10 @@ void McpServer::handleClientReadyRead()
     if (!m_client) {
         return;
     }
-    m_readBuffer.append(m_client->readAll());
+    m_readBuffer.append(m_client->read(MaxBufferBytes + 1 - m_readBuffer.size()));
     if (m_readBuffer.size() > MaxBufferBytes) {
+        m_readBuffer.clear();
+        disconnect(m_client, &QLocalSocket::readyRead, this, &McpServer::handleClientReadyRead);
         sendToClient(McpProtocol::makeErrorFrame(
             QJsonValue::Null,
             McpProtocol::ErrorInvalidRequest,

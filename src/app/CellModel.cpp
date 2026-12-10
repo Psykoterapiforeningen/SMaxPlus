@@ -1,5 +1,6 @@
 #include "CellModel.h"
 
+#include <KLocalizedString>
 #include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
@@ -122,7 +123,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         if (c.type == CellType::Plot) {
             s = !c.plot.title.trimmed().isEmpty()
                     ? c.plot.title.trimmed()
-                    : (c.plot.mode == QStringLiteral("script") ? QStringLiteral("Custom Gnuplot") : c.plot.expressions.trimmed());
+                    : (c.plot.mode == QStringLiteral("script") ? i18n("Custom Gnuplot") : c.plot.expressions.trimmed());
         } else if (c.type == CellType::Image) {
             if (!c.image.caption.trimmed().isEmpty()) {
                 s = c.image.caption.trimmed().section(QLatin1Char('\n'), 0, 0);
@@ -139,11 +140,11 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
             }
         }
         if (s.isEmpty()) {
-            return c.type == CellType::Math ? QStringLiteral("Empty Math Cell")
-                 : c.type == CellType::Plot ? QStringLiteral("Plot Cell")
-                 : c.type == CellType::Latex ? QStringLiteral("LaTeX Cell")
-                 : c.type == CellType::Image ? QStringLiteral("Image Cell")
-                                             : QStringLiteral("Markdown Note");
+            return c.type == CellType::Math ? i18n("Empty Math Cell")
+                 : c.type == CellType::Plot ? i18n("Plot Cell")
+                 : c.type == CellType::Latex ? i18n("LaTeX Cell")
+                 : c.type == CellType::Image ? i18n("Image Cell")
+                                             : i18n("Markdown Note");
         }
         return s.left(42);
     }
