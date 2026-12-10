@@ -166,6 +166,9 @@ refresh_desktop_caches() {
     if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "${PREFIX}/share/applications" ]]; then
         $SUDO update-desktop-database "${PREFIX}/share/applications" >/dev/null 2>&1 || true
     fi
+    if command -v update-mime-database >/dev/null 2>&1 && [[ -d "${PREFIX}/share/mime" ]]; then
+        $SUDO update-mime-database "${PREFIX}/share/mime" >/dev/null 2>&1 || true
+    fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d "${PREFIX}/share/icons/hicolor" ]]; then
         $SUDO gtk-update-icon-cache -f -t "${PREFIX}/share/icons/hicolor" >/dev/null 2>&1 || true
     fi
@@ -180,6 +183,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
         "${PREFIX}/bin/smaxplus" \
         "${PREFIX}/share/applications/dk.insanitysmp.smaxplus.desktop" \
         "${PREFIX}/share/metainfo/dk.insanitysmp.smaxplus.metainfo.xml" \
+        "${PREFIX}/share/mime/packages/dk.insanitysmp.smaxplus.xml" \
         "${PREFIX}/share/icons/hicolor/scalable/apps/dk.insanitysmp.smaxplus.svg"
     refresh_desktop_caches
     echo "SMaxPlus uninstalled."
@@ -637,6 +641,11 @@ fi
 if [[ -f "${STAGE_DIR}/usr/share/metainfo/dk.insanitysmp.smaxplus.metainfo.xml" ]]; then
     $SUDO install -Dm644 "${STAGE_DIR}/usr/share/metainfo/dk.insanitysmp.smaxplus.metainfo.xml" \
         "${PREFIX}/share/metainfo/dk.insanitysmp.smaxplus.metainfo.xml"
+fi
+
+if [[ -f "${STAGE_DIR}/usr/share/mime/packages/dk.insanitysmp.smaxplus.xml" ]]; then
+    $SUDO install -Dm644 "${STAGE_DIR}/usr/share/mime/packages/dk.insanitysmp.smaxplus.xml" \
+        "${PREFIX}/share/mime/packages/dk.insanitysmp.smaxplus.xml"
 fi
 
 if [[ -f "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/dk.insanitysmp.smaxplus.svg" ]]; then

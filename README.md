@@ -1,22 +1,19 @@
 # SMaxPlus
 
-A desktop mathematical notebook application for symbolic math, formatted notes, and interactive 2D/3D plotting, powered by **Maxima** and **Gnuplot**.
+[![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 
-## Features
+A mathematical notebook application powered by Maxima and Gnuplot.
 
-- **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
-- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
-- **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise.
-- **Image Cells**: Insert **Image cells** (`Ctrl+Shift+I`) from files, drag-and-drop, or the clipboard (PNG, JPEG, SVG, WebP, GIF, and BMP). Images are embedded inside your notebook by default for easy sharing—or can be linked to external files—with captions, width scaling, alignment, and storage controls in the **Inspector**, and full export to PDF, LaTeX, and Markdown.
-- **Interactive 2D & 3D Plotting**:
-  - Create dedicated **Plot cells** for 2D graphs, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts.
-  - Capture Maxima `plot2d` and `plot3d` outputs inline and extract them into linked, editable Plot cells with one click.
-  - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Inspector**, with separate light, dark, or classic themes for editing and exporting.
-- **Customizable Workspace**: Collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
-- **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format.
-- **Compact Layout**: Notebook and plot actions wrap as the pane narrows, and full-width images fit inside the notebook.
-- **Built-in Guides**: Open the **Help** menu anytime for interactive SMaxPlus, Maxima, and Gnuplot guides with runnable examples.
-- **Optional AI Assistant Integration**: Connect MCP-compatible AI assistants to inspect and edit open notebooks, evaluate expressions, and render plots (disabled by default).
+SMaxPlus is a desktop mathematical notebook application for symbolic math, formatted notes, and interactive 2D/3D plotting.
+
+## Table of Contents
+
+- [Install](#install)
+- [Usage](#usage)
+- [Features](#features)
+- [AI Assistant Integration (MCP)](#ai-assistant-integration-mcp)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Install
 
@@ -46,6 +43,32 @@ Installs SMaxPlus to `%LOCALAPPDATA%\SMaxPlus`, adds it to your user `PATH`, and
 
 > Looking for system-wide installation, prereleases, branch builds, or building from source? See the [Building & Testing Guide](docs/developer/BUILDING.md).
 
+## Usage
+
+Launch SMaxPlus from your application menu or terminal:
+
+```bash
+smaxplus
+```
+
+Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Use the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, customize plots, or browse Maxima documentation, and export finished notebooks to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
+
+## Features
+
+- **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
+- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
+- **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise.
+- **Image Cells**: Insert **Image cells** (`Ctrl+Shift+I`) from files, drag-and-drop, or the clipboard (PNG, JPEG, SVG, WebP, GIF, and BMP). Images are embedded inside your notebook by default for easy sharing—or can be linked to external files—with captions, width scaling, alignment, and storage controls in the **Inspector**, and full export to PDF, LaTeX, and Markdown.
+- **Interactive 2D & 3D Plotting**:
+  - Create dedicated **Plot cells** for 2D graphs, 3D surfaces, parametric curves, polar plots, or custom Gnuplot scripts.
+  - Capture Maxima `plot2d` and `plot3d` outputs inline and extract them into linked, editable Plot cells with one click.
+  - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Inspector**, with separate light, dark, or classic themes for editing and exporting.
+- **Customizable Workspace**: Collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
+- **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format.
+- **Compact Layout**: Notebook and plot actions wrap as the pane narrows, and full-width images fit inside the notebook.
+- **Built-in Guides**: Open the **Help** menu anytime for interactive SMaxPlus, Maxima, and Gnuplot guides with runnable examples.
+- **Optional AI Assistant Integration**: Connect MCP-compatible AI assistants to inspect and edit open notebooks, evaluate expressions, and render plots (disabled by default).
+
 ## AI Assistant Integration (MCP)
 
 SMaxPlus includes an optional **Model Context Protocol (MCP)** server so AI assistants can work directly with your open notebooks.
@@ -67,10 +90,14 @@ SMaxPlus includes an optional **Model Context Protocol (MCP)** server so AI assi
 
 A status indicator next to the Maxima indicator in the tab bar shows when an assistant is connected; click it anytime to open MCP settings.
 
-## Development & Contributing
+## Contributing
 
 Interested in building SMaxPlus from source or contributing to the project?
 
 - [Building & Testing Guide](docs/developer/BUILDING.md) — dependencies, build commands, tests, and advanced installer options
 - [Architecture Overview](docs/developer/ARCHITECTURE.md) — codebase layout, core subsystems, and CI/CD details
 - [Contributing Guidelines](CONTRIBUTING.md) — contribution workflow and project guidelines
+
+## License
+
+[GPL-3.0](LICENSE.txt)

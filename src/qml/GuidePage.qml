@@ -238,10 +238,10 @@ Kirigami.ScrollablePage {
 
             Repeater {
                 model: [
-                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", expr: "sin(x)/x, 1/x, -1/x" },
-                    { title: i18n("3D Ripple Surface"), mode: "plot3d", expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
-                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", expr: "sin(3*t), sin(2*t)" },
-                    { title: i18n("Polar Rose Curve"), mode: "polar", expr: "cos(4*t)" }
+                    { title: i18n("2D Sinc & Envelope"), mode: "plot2d", modeLabel: i18n("2D Plot"), expr: "sin(x)/x, 1/x, -1/x" },
+                    { title: i18n("3D Ripple Surface"), mode: "plot3d", modeLabel: i18n("3D Surface"), expr: "sin(sqrt(x^2 + y^2)) / sqrt(x^2 + y^2 + 0.01)" },
+                    { title: i18n("Parametric Lissajous Curve"), mode: "parametric", modeLabel: i18n("Parametric"), expr: "sin(3*t), sin(2*t)" },
+                    { title: i18n("Polar Rose Curve"), mode: "polar", modeLabel: i18n("Polar"), expr: "cos(4*t)" }
                 ]
                 delegate: Kirigami.AbstractCard {
                     required property var modelData
@@ -253,7 +253,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             spacing: 2
                             Controls.Label {
-                                text: modelData.title + " (" + modelData.mode + ")"
+                                text: i18n("%1 (%2)", modelData.title, modelData.modeLabel)
                                 font.bold: true
                             }
                             Controls.Label {
