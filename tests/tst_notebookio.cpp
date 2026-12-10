@@ -729,7 +729,7 @@ private Q_SLOTS:
 
         AppSettings settings;
         const auto resetLayout = qScopeGuard([&settings] { settings.resetPanelLayout(); });
-        QSignalSpy changed(&settings, &AppSettings::panelLayoutChanged);
+        QSignalSpy changed(&settings, &AppSettings::panelViewsChanged);
         QVERIFY(settings.leftPanelVisible());
         QVERIFY(settings.rightPanelVisible());
         QVERIFY(settings.visibleLeftPanelViews().isEmpty());
