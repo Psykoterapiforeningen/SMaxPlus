@@ -22,6 +22,8 @@ public:
     void setDvisvgmExecutable(const QString &path);
     QString dvisvgmExecutable() const;
 
+    void setTimeouts(int pdflatexMs, int dvisvgmMs);
+
     bool isAvailable() const;
 
     // Pure helpers (unit-testable without spawning processes)
@@ -67,5 +69,7 @@ private:
 
     QString m_pdflatexExecutable;
     QString m_dvisvgmExecutable;
+    int m_pdflatexTimeoutMs = 20000;
+    int m_dvisvgmTimeoutMs = 15000;
     QHash<QString, ActiveJob *> m_activeJobs;
 };

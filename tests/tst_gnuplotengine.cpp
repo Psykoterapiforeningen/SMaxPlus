@@ -1,6 +1,9 @@
 #include "engine/GnuplotEngine.h"
 
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -206,6 +209,43 @@ private Q_SLOTS:
         QVERIFY(mDisc.expressions.isEmpty());
     }
 
+    void testExpressionQuotesAndConstantBoundaries()
+    {
+        QCOMPARE(GnuplotEngine::convertPowersToGnuplot(
+                     QStringLiteral(R"(sprintf("%e, \"%pi^2", x) + '%pi' + x%e + x %e + %pi^2 + %e + %pi_2)")),
+                 QStringLiteral(R"(sprintf("%e, \"%pi^2", x) + '%pi' + x%e + x %e + pi**2 + exp(1) + %pi_2)"));
+        QCOMPARE(GnuplotEngine::splitTopLevelExpressions(QStringLiteral(R"(["\"]", x], '\\', "\",", a)")),
+                 QStringList({QStringLiteral(R"(["\"]", x])"), QStringLiteral(R"('\\')"),
+                              QStringLiteral(R"("\",")"), QStringLiteral("a")}));
+    }
+
+    void testMaximaPlotDomainOptions()
+    {
+        const MaximaPlotMetadata surface = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral(R"(plot3d([x+2*y, f("u\", x", y)], [xtics,0,1], [y,-3,4], [x,1,2]))"), {});
+        QCOMPARE(surface.mode, QStringLiteral("plot3d"));
+        QCOMPARE(surface.expressions, QStringLiteral(R"(x+2*y, f("u\", x", y))"));
+        QVERIFY(surface.hasXRange);
+        QCOMPARE(surface.xMin, 1.0);
+        QCOMPARE(surface.xMax, 2.0);
+        QVERIFY(surface.hasYRange);
+        QCOMPARE(surface.yMin, -3.0);
+        QCOMPARE(surface.yMax, 4.0);
+
+        const MaximaPlotMetadata renamed = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral(R"(plot3d(u+f("v\", u", v), [xtics,0,1], [u,1,2], [v,3,4]))"), {});
+        QCOMPARE(renamed.expressions, QStringLiteral(R"(x+f("v\", u", y))"));
+
+        const MaximaPlotMetadata contour = GnuplotEngine::parseMaximaPlot(
+            QStringLiteral("plot2d(sin(x),[x,0,1])$ contour_plot(x^2+y,[x,-2,2],[y,-1,1])$"), {});
+        QCOMPARE(contour.mode, QStringLiteral("plot2d"));
+        QVERIFY(!contour.hasStructuredExpressions);
+        QVERIFY(contour.hasXRange);
+        QCOMPARE(contour.xMin, -2.0);
+        QVERIFY(contour.hasYRange);
+        QCOMPARE(contour.yMax, 1.0);
+    }
+
     void testRestyleMaximaPlotWithOverrides()
     {
         const QString maximaGp = QStringLiteral(
@@ -333,6 +373,22 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
     }
 
+    void testRestyleContinuedPlotTitles()
+    {
+        const QString raw = QStringLiteral(
+            "set title \"alpha \\\n"
+            "theta\"\n"
+            "plot 'pi.dat' using 1:2, \\\n"
+            "     '-' title \"%pi\"\n"
+            "0 0\n"
+            "e\n");
+        const QString formatted = GnuplotEngine::restyleMaximaPlotScript(
+            raw, GnuplotTheme{}, QStringLiteral("/tmp/alpha.svg"), QStringLiteral("svg"), 700, 420);
+        QVERIFY(formatted.contains(QStringLiteral("set title \"α \\\nθ\"")));
+        QVERIFY(formatted.contains(QStringLiteral("plot 'pi.dat' using 1:2, \\\n     '-' title \"π\"")));
+        QVERIFY(formatted.contains(QStringLiteral("set output \"/tmp/alpha.svg\"")));
+    }
+
     void testMaximaSymbolFormattingInPlots()
     {
         GnuplotTheme theme;
@@ -402,6 +458,96 @@ private Q_SLOTS:
         QVERIFY(meta.hasStructuredExpressions);
         QCOMPARE(meta.mode, QStringLiteral("plot2d"));
         QCOMPARE(meta.expressions, QStringLiteral("sin(x)"));
+    }
+
+    void testAsyncFailedToStartSingleEmission()
+    {
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
+        QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+        engine.renderScriptAsync(QStringLiteral("req-missing"), QStringLiteral("plot sin(x)\n"), QStringLiteral("/tmp/none.svg"));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+
+        // Wait briefly to ensure no duplicate renderFinished emission occurs
+        QTest::qWait(100);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("req-missing"));
+        QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+    }
+
+    void testAsyncTimeoutSupersedeAndDestructorCleanup()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString hangScript = dir.filePath(QStringLiteral("hang.sh"));
+        {
+            QFile f(hangScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\nsleep 10\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        // 1. Timeout kills hanging process and emits renderFinished once
+        {
+            GnuplotEngine engine;
+            engine.setGnuplotExecutable(hangScript);
+            engine.setRenderTimeoutMs(150);
+            QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            engine.renderScriptAsync(QStringLiteral("hang-1"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("out1.svg")));
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+            QVERIFY(elapsed.elapsed() < 3000);
+            QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("hang-1"));
+            QCOMPARE(spy.at(0).at(3).toString(), QStringLiteral("Gnuplot timed out."));
+
+            QTest::qWait(100);
+            QCOMPARE(spy.count(), 1);
+        }
+
+        // 2. Superseding an active request reaps the old process without double-emitting
+        {
+            GnuplotEngine engine;
+            engine.setGnuplotExecutable(hangScript);
+            engine.setRenderTimeoutMs(5000);
+            QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+
+            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("dup1.svg")));
+            engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
+            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("plot x\n"), dir.filePath(QStringLiteral("dup2.svg")));
+
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
+            QTest::qWait(100);
+            QCOMPARE(spy.count(), 1);
+            QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+        }
+
+        // 3. Destroying GnuplotEngine with multiple active processes does not crash or emit signals
+        {
+            int signalCount = 0;
+            QElapsedTimer elapsed;
+            {
+                GnuplotEngine engine;
+                engine.setGnuplotExecutable(hangScript);
+                engine.setRenderTimeoutMs(10000);
+                QObject::connect(&engine, &GnuplotEngine::renderFinished, [&signalCount]() {
+                    ++signalCount;
+                });
+                engine.renderScriptAsync(QStringLiteral("a"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("a.svg")));
+                engine.renderScriptAsync(QStringLiteral("b"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("b.svg")));
+                engine.renderScriptAsync(QStringLiteral("c"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("c.svg")));
+                elapsed.start();
+            }
+            QVERIFY(elapsed.elapsed() < 3000);
+            QCOMPARE(signalCount, 0);
+        }
+#endif
     }
 };
 

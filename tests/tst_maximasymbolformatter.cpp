@@ -53,6 +53,35 @@ private Q_SLOTS:
         QCOMPARE(lines.at(1).indexOf(QLatin1Char('e')), 13);
     }
 
+    void testCombiningMarksStayWithReplacements()
+    {
+        QCOMPARE(MaximaSymbolFormatter::format2DText(QStringLiteral("alpha\u0302\u0301 + %pi\u0304\n-----")),
+                 QStringLiteral("  α\u0302\u0301   +  π\u0304\n-----"));
+    }
+
+    void testGnuplotScriptPreservesSyntax()
+    {
+        const QString script = QStringLiteral(
+            "set table '/tmp/pi'; set print '/tmp/alpha'; print 'theta'\n"
+            "set xtics format \"%e\"; plot '/home/pi/data.dat' using (sprintf(\"%e\", $1))\n"
+            "set title sprintf(\"%e\", 1); set xlabel \"%pi\" font \"alpha\"\n"
+            "plot \"/tmp/\\\"alpha.dat\" title \"pi\\nalpha\\n%pi\" with lines, \\\n"
+            "     'theta.dat' title 'theta''s curve' # \"pi\"\n"
+            "set ylabel \"alpha \\\n"
+            "theta\"; set key title \"pi\"\n"
+            "set title \"alpha");
+        const QString expected = QStringLiteral(
+            "set table '/tmp/pi'; set print '/tmp/alpha'; print 'theta'\n"
+            "set xtics format \"%e\"; plot '/home/pi/data.dat' using (sprintf(\"%e\", $1))\n"
+            "set title sprintf(\"%e\", 1); set xlabel \"π\" font \"alpha\"\n"
+            "plot \"/tmp/\\\"alpha.dat\" title \"π\\nα\\nπ\" with lines, \\\n"
+            "     'theta.dat' title 'θ''s curve' # \"pi\"\n"
+            "set ylabel \"α \\\n"
+            "θ\"; set key title \"π\"\n"
+            "set title \"alpha");
+        QCOMPARE(MaximaSymbolFormatter::formatGnuplotScriptStrings(script), expected);
+    }
+
     void testGnuplotScriptStrings()
     {
         const QString script = QStringLiteral(
