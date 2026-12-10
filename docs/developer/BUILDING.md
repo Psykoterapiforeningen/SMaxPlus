@@ -36,6 +36,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+To run the native math layout and parser tests alone, add `-R tst_latexparser` to the headless test command.
+
 To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):
 
 ```bash

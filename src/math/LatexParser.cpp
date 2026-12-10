@@ -205,6 +205,27 @@ void applyCombiningAccent(const NodePtr &node, QChar combiningMark)
     }
 }
 
+bool followsOperator(const QVector<NodePtr> &items)
+{
+    for (auto it = items.crbegin(); it != items.crend(); ++it) {
+        const NodePtr &node = *it;
+        if (node->kind == NodeKind::Space) {
+            continue;
+        }
+        if (node->kind == NodeKind::Operator) {
+            return true;
+        }
+        if (node->kind == NodeKind::Row && node->children.size() == 2
+            && node->children.first()->text == QStringLiteral(",")
+            && node->children.last()->kind == NodeKind::Space) {
+            return true;
+        }
+        return node->kind == NodeKind::Text && node->text.size() == 1
+            && QStringLiteral("([{+−").contains(node->text);
+    }
+    return true;
+}
+
 class ParserState
 {
 public:
@@ -400,7 +421,9 @@ private:
                 }
             }
 
-            NodePtr atom = parseAtomWithScripts(localRoman, localItalic, localBold);
+            NodePtr atom = parseAtomWithScripts(localRoman, localItalic, localBold,
+                                               (c == QLatin1Char('+') || c == QLatin1Char('-'))
+                                                   && followsOperator(items));
             if (atom) {
                 items.append(atom);
             }
@@ -423,11 +446,16 @@ private:
         return wrapItems(std::move(items));
     }
 
-    NodePtr parseAtomWithScripts(bool forceRoman, bool forceItalic, bool forceBold)
+    NodePtr parseAtomWithScripts(bool forceRoman, bool forceItalic, bool forceBold, bool unarySign)
     {
-        NodePtr base = parseAtom(forceRoman, forceItalic, forceBold);
+        bool namedFunction = false;
+        NodePtr base = parseAtom(forceRoman, forceItalic, forceBold, &namedFunction);
         if (!base) {
             return nullptr;
+        }
+
+        if (unarySign && base->kind == NodeKind::Operator) {
+            base->kind = NodeKind::Text;
         }
 
         NodePtr sub;
@@ -466,7 +494,10 @@ private:
             script->primary = base;
             script->secondary = sub;
             script->tertiary = sup;
-            return script;
+            base = std::move(script);
+        }
+        if (namedFunction) {
+            return Node::makeRow({std::move(base), Node::makeSpace(0.16)});
         }
         return base;
     }
@@ -533,11 +564,17 @@ private:
         if (rowHasContent) {
             mat->matrixRows.append(std::move(currentRow));
         }
-        Q_UNUSED(envName);
+        if (envName == QStringLiteral("align") || envName == QStringLiteral("align*")
+            || envName == QStringLiteral("aligned") || envName == QStringLiteral("split")) {
+            mat->matrixAlignment = MatrixAlignment::AlternatingRightLeft;
+        } else if (envName == QStringLiteral("cases")) {
+            mat->matrixAlignment = MatrixAlignment::Left;
+        }
         return mat;
     }
 
-    NodePtr parseAtom(bool forceRoman = false, bool forceItalic = false, bool forceBold = false)
+    NodePtr parseAtom(bool forceRoman = false, bool forceItalic = false, bool forceBold = false,
+                      bool *namedFunction = nullptr)
     {
         skipSpaces();
         if (atEnd()) {
@@ -703,11 +740,10 @@ private:
             }
 
             if (knownFunctions().contains(cmd)) {
-                auto row = Node::makeRow({
-                    Node::makeText(cmd, false, forceBold),
-                    Node::makeSpace(0.16),
-                });
-                return row;
+                if (namedFunction) {
+                    *namedFunction = true;
+                }
+                return Node::makeText(cmd, false, forceBold);
             }
             if (symbolMap().contains(cmd)) {
                 const bool italic = italicGreekSymbols().contains(cmd) && !forceRoman;
