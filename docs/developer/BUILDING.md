@@ -50,6 +50,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 '
 ```
 
+For a keyboard navigation check, use **Ctrl+Tab** and **Shift+Tab** from an editable cell. In Notebook Settings, use **Tab** from the LaTeX preamble to reach the dialog buttons. With MCP enabled, tab to its status indicator and open Settings with **Space**.
+
 When checking compact layouts, narrow the notebook with both dock panels open. Check that the insertion and plot actions wrap and that a 100% image fits with a visible scrollbar. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
 
 To check menu mnemonics under the desktop style, launch the app and press **Alt** to show the access keys. Check that the **Cell**, **View**, and **Help** actions each have distinct keys and that **Variables & Symbols** and **Apply & Plot** retain their ampersands.

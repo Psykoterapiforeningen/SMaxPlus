@@ -393,7 +393,8 @@ Controls.ScrollView {
                 Controls.ToolButton {
                     visible: root.targetCell !== null && Boolean(root.targetCell.imageHasContent) && !Boolean(root.targetCell.imageEmbedded)
                     icon.name: "view-refresh"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Reload linked image from disk")
                     onClicked: if (root.document && root.targetRow >= 0) root.document.refreshImageCell(root.targetRow)
                 }
@@ -632,7 +633,8 @@ Controls.ScrollView {
                             Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment === "left"
                             display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Align left")
                             onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "left")
                         }
@@ -642,7 +644,8 @@ Controls.ScrollView {
                             Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment !== "left" && root.targetCell.imageAlignment !== "right"
                             display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Align center")
                             onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "center")
                         }
@@ -652,7 +655,8 @@ Controls.ScrollView {
                             Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment === "right"
                             display: Controls.AbstractButton.IconOnly
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Align right")
                             onClicked: if (root.document && root.targetRow >= 0 && root.isImageCell) root.document.setImageAlignment(root.targetRow, "right")
                         }
@@ -741,7 +745,8 @@ Controls.ScrollView {
                 }
                 Controls.ToolButton {
                     icon.name: "view-refresh"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Apply changes and re-render plot")
                     onClicked: root.applyAndRender()
                 }
@@ -984,31 +989,36 @@ Controls.ScrollView {
 
                 Controls.Button {
                     icon.name: "zoom-in"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Zoom in")
                     onClicked: root.document.zoomPlotCell(root.targetRow, 0.7)
                 }
                 Controls.Button {
                     icon.name: "zoom-out"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Zoom out")
                     onClicked: root.document.zoomPlotCell(root.targetRow, 1.4)
                 }
                 Controls.Button {
                     icon.name: "go-previous"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Pan left")
                     onClicked: root.document.panPlotCell(root.targetRow, -0.2, 0.0)
                 }
                 Controls.Button {
                     icon.name: "go-next"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Pan right")
                     onClicked: root.document.panPlotCell(root.targetRow, 0.2, 0.0)
                 }
                 Controls.Button {
                     icon.name: "zoom-original"
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Reset view")
                     onClicked: root.document.resetPlotView(root.targetRow)
                 }
@@ -1021,10 +1031,34 @@ Controls.ScrollView {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Label { text: i18n("3D View:") }
-                Controls.Button { text: "←"; onClicked: root.document.rotatePlot3D(root.targetRow, 0, -15) }
-                Controls.Button { text: "→"; onClicked: root.document.rotatePlot3D(root.targetRow, 0, 15) }
-                Controls.Button { text: "↑"; onClicked: root.document.rotatePlot3D(root.targetRow, -10, 0) }
-                Controls.Button { text: "↓"; onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0) }
+                Controls.Button {
+                    text: "←"
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.text: i18n("Rotate 3D view left")
+                    onClicked: root.document.rotatePlot3D(root.targetRow, 0, -15)
+                }
+                Controls.Button {
+                    text: "→"
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.text: i18n("Rotate 3D view right")
+                    onClicked: root.document.rotatePlot3D(root.targetRow, 0, 15)
+                }
+                Controls.Button {
+                    text: "↑"
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.text: i18n("Rotate 3D view up")
+                    onClicked: root.document.rotatePlot3D(root.targetRow, -10, 0)
+                }
+                Controls.Button {
+                    text: "↓"
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.text: i18n("Rotate 3D view down")
+                    onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0)
+                }
             }
 
             // Collapsible Plot Configuration header + Auto-update toggle

@@ -225,6 +225,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 - **Unified Non-Overlapping Window Header (`Main.qml`)**:
   - Stacked inside `Kirigami.ApplicationWindow.header` (avoiding `Kirigami.ApplicationWindow.menuBar` overlay collisions):
     - **Row 1 (Slim 28px Breeze MenuBar)**: Standard `Controls.MenuBar` (`File`, `Edit`, `Cell`, `Maxima`, `View`, `Help`), relying on the desktop's native window titlebar and controls.
+    - Notebook tabs and icon-only actions expose accessible names. The MCP status indicator is a focusable button that opens Settings.
     - Menu actions use distinct mnemonics within each English menu. Literal ampersands in menu actions and button text use `&&`.
     - **Row 2 (Notebook Tabs)**: Custom `RowLayout` `TabButton` delegates (icon + left-aligned eliding label without mnemonic underlines + compact `window-close-symbolic` close button), `+` new tab button, and Maxima session status badge.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
@@ -236,6 +237,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
   - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - Cell editors support **Ctrl+Tab** and **Shift+Tab** to move focus while preserving plain **Tab** for editing and completion. The Notebook Settings preamble uses plain **Tab** to move forward.
   - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
   - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
   - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).

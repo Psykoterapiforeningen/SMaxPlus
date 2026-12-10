@@ -72,6 +72,7 @@ Kirigami.ScrollablePage {
                     "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "In narrow notebook panes, insertion and plot buttons wrap onto additional lines. Completion can open above the cursor when there is little room below.\n\n" +
                     "### Keyboard Shortcuts\n" +
+                    "- **Ctrl+Tab** moves focus out of a cell editor. **Shift+Tab** moves focus backward. In Notebook Settings, **Tab** leaves the LaTeX preamble editor.\n" +
                     "- **Alt** and the underlined menu letter open a menu. Press an underlined letter in the open menu to run its action.\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell\n" +
