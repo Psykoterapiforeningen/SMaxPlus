@@ -157,6 +157,8 @@ Item {
             }
         }
 
+        Controls.ButtonGroup { id: categoryButtons }
+
         // Category filter chips (visible in browse/search mode)
         Flickable {
             id: catFlick
@@ -195,6 +197,7 @@ Item {
                         required property string modelData
                         text: modelData
                         checkable: true
+                        Controls.ButtonGroup.group: categoryButtons
                         checked: root.selectedCategory === modelData
                         font: Kirigami.Theme.smallFont
                         topPadding: 2
@@ -326,7 +329,8 @@ Item {
                             icon.height: 14
                             display: Controls.AbstractButton.IconOnly
                             flat: true
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Insert into active Math cell")
                             onClicked: {
                                 const entry = MaximaRef.lookupEntry(resItem.modelData.name, root.sessionVars(), root.sessionFuncs())
@@ -360,7 +364,8 @@ Item {
                     Controls.ToolButton {
                         icon.name: "go-previous"
                         display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.text: i18n("Back to reference list")
                         onClicked: {
                             root.selectedTopic = ""

@@ -1461,34 +1461,36 @@ bool NotebookDocument::pasteImageFromClipboard(int row)
         }
     }
 
-    if (mimeData->hasImage()) {
-        const QImage img = cb->image();
-        if (!img.isNull()) {
-            QByteArray pngBytes;
-            QBuffer buf(&pngBytes);
-            buf.open(QIODevice::WriteOnly);
-            if (!img.save(&buf, "PNG")) {
-                setLastError(i18n("Failed to encode pasted image."));
-                return false;
-            }
-            ImageSpec after = cell->image;
-            after.embedded = true;
-            after.mimeType = QStringLiteral("image/png");
-            after.data = pngBytes;
-            after.filePath.clear();
-            m_undoStack.push(new EditImageStateCommand(
-                this,
-                cell->id,
-                QString(),
-                cell->image,
-                std::move(after),
-                i18n("Paste Image")));
-            return true;
+    const QString svgMimeType = QStringLiteral("image/svg+xml");
+    ImageSpec after = cell->image;
+    after.data = mimeData->data(svgMimeType);
+    if (!after.data.isEmpty() && QSvgRenderer(after.data).isValid()) {
+        after.mimeType = svgMimeType;
+    } else {
+        const QImage image = mimeData->hasImage() ? cb->image() : QImage();
+        if (image.isNull()) {
+            setLastError(i18n("Clipboard does not contain an image."));
+            return false;
         }
+        after.data.clear();
+        QBuffer buffer(&after.data);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            setLastError(i18n("Failed to encode pasted image."));
+            return false;
+        }
+        after.mimeType = QStringLiteral("image/png");
     }
-
-    setLastError(i18n("Clipboard does not contain an image."));
-    return false;
+    after.embedded = true;
+    after.filePath.clear();
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->image,
+        std::move(after),
+        i18n("Paste Image")));
+    return true;
 }
 
 void NotebookDocument::setImageCaption(int row, const QString &caption)

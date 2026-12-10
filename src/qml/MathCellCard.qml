@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
+import "EditorFocus.js" as EditorFocus
 
 Kirigami.AbstractCard {
     id: card
@@ -159,15 +160,12 @@ Kirigami.AbstractCard {
     }
 
     function activeInlineGhostSuffix() {
-        if (completionPopup.visible
-                && completionList.currentIndex >= 0
-                && completionList.currentIndex < card.completionItems.length) {
+        if (completionPopup.visible) {
             const item = card.completionItems[completionList.currentIndex]
-            if (item && item.ghostSuffix && item.ghostSuffix.length > 0) {
-                return item.ghostSuffix
-            }
+            return item && item.restOfLineEmpty === true ? (item.ghostSuffix || "") : ""
         }
-        return (card.ghostData && card.ghostData.available) ? (card.ghostData.ghostSuffix || "") : ""
+        return card.ghostData.available && card.ghostData.restOfLineEmpty === true
+                ? (card.ghostData.ghostSuffix || "") : ""
     }
 
     function refreshCompletionPopup(openIfFound) {
@@ -271,7 +269,8 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: card.cellCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
                 onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
@@ -321,7 +320,8 @@ Kirigami.AbstractCard {
                 icon.name: "go-up"
                 display: Controls.AbstractButton.IconOnly
                 enabled: card.cellRow > 0
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell up")
                 onClicked: card.document.moveCellUp(card.cellRow)
             }
@@ -330,7 +330,8 @@ Kirigami.AbstractCard {
                 icon.name: "go-down"
                 display: Controls.AbstractButton.IconOnly
                 enabled: card.document && card.cellRow + 1 < card.document.cells.count
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell down")
                 onClicked: card.document.moveCellDown(card.cellRow)
             }
@@ -338,7 +339,8 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "list-add"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Insert Math cell below")
                 onClicked: card.document.addMathCell(card.cellRow + 1)
             }
@@ -346,7 +348,8 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "edit-delete"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Delete cell")
                 onClicked: card.document.removeCell(card.cellRow)
             }
@@ -370,6 +373,7 @@ Kirigami.AbstractCard {
 
             Controls.TextArea {
                 id: mathEditor
+                Accessible.name: i18n("Math cell input")
                 anchors.fill: parent
                 text: card.cellInput
                 placeholderText: i18n("Enter Maxima expression… (Shift+Enter evaluate · Ctrl+Space complete · F1 docs)")
@@ -411,6 +415,7 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (EditorFocus.move(mathEditor, event, false)) return
                     if (event.matches(StandardKey.Undo)) {
                         event.accepted = true
                         completionPopup.close()
@@ -526,9 +531,7 @@ Kirigami.AbstractCard {
                         const _gd = card.ghostData
                         return card.activeInlineGhostSuffix()
                     }
-                    visible: mathEditor.activeFocus
-                             && suffixText.length > 0
-                             && (!card.ghostData.available || card.ghostData.restOfLineEmpty === true)
+                    visible: mathEditor.activeFocus && suffixText.length > 0
                     x: mathEditor.cursorRectangle.x
                     y: mathEditor.cursorRectangle.y
                     width: Math.max(0, mathEditor.width - mathEditor.cursorRectangle.x - mathEditor.rightPadding)
@@ -693,7 +696,8 @@ Kirigami.AbstractCard {
                                     icon.height: 14
                                     display: Controls.AbstractButton.IconOnly
                                     flat: true
-                                    Controls.ToolTip.visible: hovered
+                                    Accessible.name: Controls.ToolTip.text
+                                    Controls.ToolTip.visible: hovered || activeFocus
                                     Controls.ToolTip.text: i18n("Open in Reference (F1)")
                                     onClicked: {
                                         completionPopup.close()
@@ -1037,7 +1041,8 @@ Kirigami.AbstractCard {
                     width: Math.min(implicitWidth, capturedPlotActions.width)
                     icon.name: card.plotCollapsed ? "go-next" : "go-down"
                     display: Controls.AbstractButton.IconOnly
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
                     onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
                 }
