@@ -56,6 +56,20 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    // Subtle Breeze left accent rail
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: {
+            if (card.imageError.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.isActive || bodyFocusScope.activeFocus) return Kirigami.Theme.highlightColor
+            return "transparent"
+        }
+    }
+
     FileDialog {
         id: openImageDialog
         title: card.pendingLinkMode ? i18n("Link Image File") : i18n("Choose Image")

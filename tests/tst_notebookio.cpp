@@ -461,6 +461,55 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 
+    void testClosingOtherTabsKeepsActiveNotebookAndInspector()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        auto *left = workspace.createNotebook();
+        auto *active = workspace.createNotebook();
+        auto *right = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        const QString cellId = active->cellModel()->cellAt(0)->id;
+        workspace.setInspectorCellId(cellId);
+
+        workspace.closeDocument(left);
+        QCOMPARE(workspace.currentIndex(), 0);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+        QCOMPARE(workspace.inspectorCellRow(), 0);
+
+        workspace.closeDocument(right);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+
+        auto *next = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        workspace.setInspectorCellId(cellId);
+        workspace.closeDocument(active);
+        QCOMPARE(workspace.currentDocument(), next);
+        QVERIFY(workspace.inspectorCellId().isEmpty());
+    }
+
+    void testReferenceRequestsAreConsumedOnce()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+
+        QVERIFY(!workspace.consumeReferenceRequest());
+        workspace.openReference(QStringLiteral(" integrate "), true);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("integrate"));
+        QVERIFY(workspace.referenceExact());
+        QVERIFY(!workspace.consumeReferenceRequest());
+
+        workspace.openReference(QStringLiteral("solve"), false);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QVERIFY(!workspace.referenceExact());
+    }
+
     void testExportUnevaluatedMathWarning()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -969,7 +1018,7 @@ private Q_SLOTS:
         //    and single-pass .arg() so %20/%23/%3F are not corrupted by width/height substitution.
         const QString trickySubDir = dir.filePath(QStringLiteral("my dir #1"));
         QVERIFY(QDir().mkpath(trickySubDir));
-        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
+        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot & 50% test.png"));
         {
             QImage img(120, 80, QImage::Format_ARGB32);
             img.fill(Qt::red);
@@ -986,12 +1035,13 @@ private Q_SLOTS:
         mathCell.outputViewMode = QStringLiteral("math2d");
         pdfCells.append(mathCell);
 
-        NotebookExportAssets pdfAssets;
-        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
+        const QString queryLikePng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
+        NotebookExportAssets queryAssets;
+        queryAssets.mathGraphics.insert(0, {queryLikePng, 120.0, 80.0});
 
         const QString pdfHtml = NotebookExporter::buildPdfHtml(
-            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, pdfAssets);
-        const QString expectedUrl = QUrl::fromLocalFile(trickyPng).toString(QUrl::FullyEncoded).toHtmlEscaped();
+            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, queryAssets);
+        const QString expectedUrl = QUrl::fromLocalFile(queryLikePng).toString(QUrl::FullyEncoded).toHtmlEscaped();
         QVERIFY2(pdfHtml.contains(QStringLiteral("<img src=\"%1\" width=\"120\" height=\"80\"/>").arg(expectedUrl)),
                  qPrintable(pdfHtml));
         // Specifically verify %20 was not corrupted into "1200" or "800"
@@ -999,6 +1049,9 @@ private Q_SLOTS:
         QVERIFY(pdfHtml.contains(QStringLiteral("%23")));
         QVERIFY(pdfHtml.contains(QStringLiteral("%3F")));
         QVERIFY(pdfHtml.contains(QStringLiteral("%25")));
+
+        NotebookExportAssets pdfAssets;
+        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
 
         QString err;
         const QString pdfPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus #1.pdf"));
@@ -1110,6 +1163,83 @@ private Q_SLOTS:
         const QString macOut = NotebookExporter::toMaximaScript(QStringLiteral("Lab */ /* Test"), macCells);
         QVERIFY2(macOut.contains(QStringLiteral("/* SMaxPlus Maxima Export: Lab * / / * Test */")), qPrintable(macOut));
         QVERIFY2(macOut.contains(QStringLiteral("plot3d(sin(x)*cos(y), [x, -3, 3], [y, -5, 7]);")), qPrintable(macOut));
+    }
+
+    void testWorkspaceDirtyCloseAndSaveHelpers()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QVERIFY(doc1 != nullptr);
+        QVERIFY(doc2 != nullptr);
+
+        QCOMPARE(ws.documentAt(-1), nullptr);
+        QCOMPARE(ws.documentAt(0), doc1);
+        QCOMPARE(ws.documentAt(1), doc2);
+        QCOMPARE(ws.documentAt(2), nullptr);
+        QVERIFY(!ws.containsDocument(nullptr));
+        QVERIFY(ws.containsDocument(doc1));
+        QVERIFY(ws.containsDocument(doc2));
+
+        // Freshly created notebooks are clean
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Make doc1 dirty while doc2 is active
+        QCOMPARE(ws.currentDocument(), doc2);
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^2 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        const QVariantList dirty1 = ws.dirtyDocuments();
+        QCOMPARE(dirty1.size(), 1);
+        QCOMPARE(dirty1.at(0).value<NotebookDocument *>(), doc1);
+
+        // saveDocument fails without a filePath, succeeds via saveDocumentAs even while inactive
+        QVERIFY(!ws.saveDocument(doc1));
+        const QString path1 = dir.filePath(QStringLiteral("first_notebook"));
+        QVERIFY(ws.saveDocumentAs(doc1, QUrl::fromLocalFile(path1)));
+        QVERIFY(doc1->filePath().endsWith(QStringLiteral(".smax")));
+        QVERIFY(QFileInfo::exists(doc1->filePath()));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Modify doc1 again and save via saveDocument
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^3 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        QVERIFY(ws.saveDocument(doc1));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+
+        // activateDocument switches currentIndex to doc1
+        ws.activateDocument(doc1);
+        QCOMPARE(ws.currentIndex(), 0);
+        QCOMPARE(ws.currentDocument(), doc1);
+
+        // Mark both dirty and verify dirtyDocuments() order and count
+        doc1->cellModel()->updateInput(0, QStringLiteral("a"));
+        doc2->cellModel()->updateInput(0, QStringLiteral("b"));
+        QCOMPARE(ws.dirtyDocuments().size(), 2);
+
+        // Closing doc1 leaves only doc2 dirty
+        ws.closeDocument(doc1);
+        QCOMPARE(ws.documents().size(), 1);
+        QCOMPARE(ws.indexOfDocument(doc1), -1);
+        QVERIFY(!ws.containsDocument(doc1));
+        QCOMPARE(ws.dirtyDocuments().size(), 1);
+        QCOMPARE(ws.dirtyDocuments().at(0).value<NotebookDocument *>(), doc2);
+
+        // Closing last document (doc2) auto-creates a fresh clean notebook
+        ws.closeDocument(doc2);
+        QCOMPARE(ws.documents().size(), 1);
+        QVERIFY(!ws.hasDirtyDocuments());
     }
 };
 
