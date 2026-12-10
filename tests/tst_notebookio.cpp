@@ -461,6 +461,55 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 
+    void testClosingOtherTabsKeepsActiveNotebookAndInspector()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        auto *left = workspace.createNotebook();
+        auto *active = workspace.createNotebook();
+        auto *right = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        const QString cellId = active->cellModel()->cellAt(0)->id;
+        workspace.setInspectorCellId(cellId);
+
+        workspace.closeDocument(left);
+        QCOMPARE(workspace.currentIndex(), 0);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+        QCOMPARE(workspace.inspectorCellRow(), 0);
+
+        workspace.closeDocument(right);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+
+        auto *next = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        workspace.setInspectorCellId(cellId);
+        workspace.closeDocument(active);
+        QCOMPARE(workspace.currentDocument(), next);
+        QVERIFY(workspace.inspectorCellId().isEmpty());
+    }
+
+    void testReferenceRequestsAreConsumedOnce()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+
+        QVERIFY(!workspace.consumeReferenceRequest());
+        workspace.openReference(QStringLiteral(" integrate "), true);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("integrate"));
+        QVERIFY(workspace.referenceExact());
+        QVERIFY(!workspace.consumeReferenceRequest());
+
+        workspace.openReference(QStringLiteral("solve"), false);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QVERIFY(!workspace.referenceExact());
+    }
+
     void testExportUnevaluatedMathWarning()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -958,6 +1007,496 @@ private Q_SLOTS:
         const QString pdfPath = dir.filePath(QStringLiteral("out.pdf"));
         QVERIFY2(NotebookExporter::exportPdf(pdfPath, doc->title(), doc->cellModel()->cells(), &err), qPrintable(err));
         QVERIFY(QFileInfo(pdfPath).size() > 500);
+    }
+
+    void testExportPathsAndEscaping()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // 1. PDF image tags: paths with spaces, '#', '?', '&', and '%' must use QUrl::fromLocalFile
+        //    and single-pass .arg() so %20/%23/%3F are not corrupted by width/height substitution.
+        const QString trickySubDir = dir.filePath(QStringLiteral("my dir #1"));
+        QVERIFY(QDir().mkpath(trickySubDir));
+#ifdef Q_OS_WIN
+        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot & 50% test.png"));
+#else
+        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
+#endif
+        {
+            QImage img(120, 80, QImage::Format_ARGB32);
+            img.fill(Qt::red);
+            QVERIFY(img.save(trickyPng, "PNG"));
+        }
+
+        QVector<NotebookCell> pdfCells;
+        NotebookCell mathCell;
+        mathCell.id = QStringLiteral("m1");
+        mathCell.type = CellType::Math;
+        mathCell.input = QStringLiteral("x^2");
+        mathCell.outputLatex = QStringLiteral("x^2");
+        mathCell.outputLinear = QStringLiteral("x^2");
+        mathCell.outputViewMode = QStringLiteral("math2d");
+        pdfCells.append(mathCell);
+
+        NotebookExportAssets pdfAssets;
+        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
+
+        const QString pdfHtml = NotebookExporter::buildPdfHtml(
+            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, pdfAssets);
+        const QString expectedUrl = QUrl::fromLocalFile(trickyPng).toString(QUrl::FullyEncoded).toHtmlEscaped();
+        QVERIFY2(pdfHtml.contains(QStringLiteral("<img src=\"%1\" width=\"120\" height=\"80\"/>").arg(expectedUrl)),
+                 qPrintable(pdfHtml));
+        // Specifically verify %20 was not corrupted into "1200" or "800"
+        QVERIFY(pdfHtml.contains(QStringLiteral("%20")));
+        QVERIFY(pdfHtml.contains(QStringLiteral("%23")));
+#ifndef Q_OS_WIN
+        QVERIFY(pdfHtml.contains(QStringLiteral("%3F")));
+#endif
+        QVERIFY(pdfHtml.contains(QStringLiteral("%25")));
+
+        QString err;
+        const QString pdfPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus #1.pdf"));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Path Test"), pdfCells, &err, NotebookExportOptions{}, &pdfAssets),
+                 qPrintable(err));
+        QVERIFY(QFileInfo(pdfPath).size() > 500);
+
+        // 2. Markdown export: destinations with spaces or parentheses must be wrapped in <...>
+        QVector<NotebookCell> mdCells;
+        NotebookCell mdMath;
+        mdMath.id = QStringLiteral("mdm1");
+        mdMath.type = CellType::Math;
+        mdMath.input = QStringLiteral("x^2");
+        mdMath.outputLatex = QStringLiteral("x^2");
+        mdMath.outputLinear = QStringLiteral("x^2");
+        mdMath.outputViewMode = QStringLiteral("math2d");
+        mdMath.capturedPlotScript = QStringLiteral("plot sin(x)\n");
+        mdCells.append(mdMath);
+
+        NotebookCell mdPlot;
+        mdPlot.id = QStringLiteral("mdp1");
+        mdPlot.type = CellType::Plot;
+        mdPlot.plot.title = QStringLiteral("Wave [1]");
+        mdCells.append(mdPlot);
+
+        NotebookCell mdImg;
+        mdImg.id = QStringLiteral("mdi1");
+        mdImg.type = CellType::Image;
+        mdImg.image.embedded = true;
+        mdImg.image.mimeType = QStringLiteral("image/png");
+        mdImg.image.caption = QStringLiteral("Sample");
+        {
+            QFile pngFile(trickyPng);
+            QVERIFY(pngFile.open(QIODevice::ReadOnly));
+            mdImg.image.data = pngFile.readAll();
+        }
+        mdCells.append(mdImg);
+
+        NotebookExportAssets mdAssets;
+        mdAssets.mathGraphics.insert(0, {QStringLiteral("Welcome to SMaxPlus_assets/math_1.png"), 0.0, 0.0});
+        mdAssets.capturedPlotGraphics.insert(0, {QStringLiteral("Welcome to SMaxPlus_assets/captured_plot_1.png"), 0.0, 0.0});
+        mdAssets.plotGraphics.insert(1, {QStringLiteral("Welcome to SMaxPlus_assets/plot_2.png"), 0.0, 0.0});
+        mdAssets.imageGraphics.insert(2, {QStringLiteral("lab (1)_assets/image_3.png"), 0.0, 0.0});
+
+        NotebookExportOptions graphicOpts;
+        graphicOpts.math2dAsLatex = false;
+        const QString mdOut = NotebookExporter::toMarkdown(QStringLiteral("Welcome"), mdCells, graphicOpts, mdAssets);
+        QVERIFY(mdOut.contains(QStringLiteral("![Math Result](<Welcome to SMaxPlus_assets/math_1.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Plot](<Welcome to SMaxPlus_assets/captured_plot_1.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Wave \\[1\\]](<Welcome to SMaxPlus_assets/plot_2.png>)")));
+        QVERIFY(mdOut.contains(QStringLiteral("![Sample](<lab (1)_assets/image_3.png>)")));
+
+        const QString spacedMdPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus.md"));
+        QVERIFY2(NotebookExporter::exportMarkdown(spacedMdPath, QStringLiteral("Welcome"), mdCells, &err, graphicOpts), qPrintable(err));
+        {
+            QFile f(spacedMdPath);
+            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+            const QString text = QString::fromUtf8(f.readAll());
+            QVERIFY(text.contains(QStringLiteral("![Math Result](<Welcome to SMaxPlus_assets/math_1.png>)")));
+            QVERIFY(text.contains(QStringLiteral("![Sample](<Welcome to SMaxPlus_assets/image_3.png>)")));
+        }
+
+        // 3. LaTeX export: asset directory name is sanitized for TeX-special characters
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/report.tex")),
+                 QStringLiteral("report_assets"));
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/50% Lab #1 & {Notes} ~v2.tex")),
+                 QStringLiteral("50_Lab_1_Notes_v2_assets"));
+        QCOMPARE(NotebookExporter::latexAssetDirName(QStringLiteral("/tmp/%%%###.tex")),
+                 QStringLiteral("notebook_assets"));
+
+        const QString specialTexPath = dir.filePath(QStringLiteral("50% Lab #1 & {Notes} ~v2.tex"));
+        QVERIFY2(NotebookExporter::exportLatex(specialTexPath, QStringLiteral("Special"), mdCells, &err, QString(), graphicOpts), qPrintable(err));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("50_Lab_1_Notes_v2_assets/math_1.png"))));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("50_Lab_1_Notes_v2_assets/image_3.png"))));
+        {
+            QFile f(specialTexPath);
+            QVERIFY(f.open(QIODevice::ReadOnly | QIODevice::Text));
+            const QString tex = QString::fromUtf8(f.readAll());
+            QVERIFY(tex.contains(QStringLiteral("50_Lab_1_Notes_v2_assets/math_1.png")));
+            QVERIFY(tex.contains(QStringLiteral("50_Lab_1_Notes_v2_assets/image_3.png")));
+            QVERIFY(!tex.contains(QStringLiteral("50% Lab #1")));
+        }
+
+        // 3b. markdownToLatex: single-line $$...$$ followed by text must not swallow the rest of the cell
+        const QString inlineDisplayMd = QStringLiteral(
+            "$$x^2 + 1$$ is a polynomial.\n\n"
+            "Following paragraph stays intact.\n\n"
+            "$$a$$ and $$b$$ on one line.\n\n"
+            "$$E = mc^2$$\n");
+        const QString inlineDisplayTex = NotebookExporter::markdownToLatex(inlineDisplayMd, true);
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[x^2 + 1\\] is a polynomial.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("Following paragraph stays intact.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[a\\] and \\[b\\] on one line.")), qPrintable(inlineDisplayTex));
+        QVERIFY2(inlineDisplayTex.contains(QStringLiteral("\\[\nE = mc^2\n\\]")), qPrintable(inlineDisplayTex));
+
+        // 4. Maxima script export: plot3d uses yMin/yMax, and */ in title/expressions is escaped
+        QVector<NotebookCell> macCells;
+        NotebookCell plot3dCell;
+        plot3dCell.id = QStringLiteral("p3d");
+        plot3dCell.type = CellType::Plot;
+        plot3dCell.plot.mode = QStringLiteral("plot3d");
+        plot3dCell.plot.expressions = QStringLiteral("sin(x)*cos(y)");
+        plot3dCell.plot.xMin = -3.0;
+        plot3dCell.plot.xMax = 3.0;
+        plot3dCell.plot.yMin = -5.0;
+        plot3dCell.plot.yMax = 7.0;
+        macCells.append(plot3dCell);
+
+        const QString macOut = NotebookExporter::toMaximaScript(QStringLiteral("Lab */ /* Test"), macCells);
+        QVERIFY2(macOut.contains(QStringLiteral("/* SMaxPlus Maxima Export: Lab * / / * Test */")), qPrintable(macOut));
+        QVERIFY2(macOut.contains(QStringLiteral("plot3d(sin(x)*cos(y), [x, -3, 3], [y, -5, 7]);")), qPrintable(macOut));
+    }
+
+    void testCustomTitlePreservationAndDirty()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Placeholder title detection
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QString()));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("   ")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Untitled Notebook")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 1")));
+        QVERIFY(NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 42")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Physics Lab")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook A")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Notebook 1b")));
+        QVERIFY(!NotebookDocument::isPlaceholderTitle(QStringLiteral("Welcome to SMaxPlus")));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        // 1. Placeholder title derives from filename on Save As
+        NotebookDocument *placeholderDoc = ws.createNotebook();
+        QVERIFY(NotebookDocument::isPlaceholderTitle(placeholderDoc->title()));
+        QVERIFY(!placeholderDoc->isDirty());
+
+        const QString calcPath = dir.filePath(QStringLiteral("calculus.smax"));
+        QString err;
+        QVERIFY2(ws.saveNotebook(placeholderDoc, calcPath, &err), qPrintable(err));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("calculus"));
+        QCOMPARE(placeholderDoc->filePath(), calcPath);
+        QVERIFY(!placeholderDoc->isDirty());
+
+        // 2. Editing title marks notebook dirty
+        placeholderDoc->setTitle(QStringLiteral("Physics Lab"));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("Physics Lab"));
+        QVERIFY(placeholderDoc->isDirty());
+
+        // 3. Save As preserves custom title (does not overwrite with filename stem)
+        const QString reportPath = dir.filePath(QStringLiteral("report.smax"));
+        QVERIFY2(ws.saveNotebook(placeholderDoc, reportPath, &err), qPrintable(err));
+        QCOMPARE(placeholderDoc->title(), QStringLiteral("Physics Lab"));
+        QCOMPARE(placeholderDoc->filePath(), reportPath);
+        QVERIFY(!placeholderDoc->isDirty());
+
+        // 4. Open preserves custom title and stays clean
+        NotebookDocument *reopened = ws.openNotebookFile(reportPath, &err);
+        QVERIFY2(reopened != nullptr, qPrintable(err));
+        QCOMPARE(reopened->title(), QStringLiteral("Physics Lab"));
+        QCOMPARE(reopened->filePath(), reportPath);
+        QVERIFY(!reopened->isDirty());
+
+        // 5. Opening a file with empty/placeholder title derives filename stem
+        const QString minimalPath = dir.filePath(QStringLiteral("homework_03.smax"));
+        {
+            QFile f(minimalPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.write("{\"title\":\"\",\"cells\":[]}") > 0);
+        }
+        NotebookDocument *minimalDoc = ws.openNotebookFile(minimalPath, &err);
+        QVERIFY2(minimalDoc != nullptr, qPrintable(err));
+        QCOMPARE(minimalDoc->title(), QStringLiteral("homework_03"));
+        QVERIFY(!minimalDoc->isDirty());
+    }
+
+    void testRollbackSafeSaveAsAndAtomicSave()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString pngPath = dir.filePath(QStringLiteral("fig.png"));
+        QImage pngImg(16, 16, QImage::Format_ARGB32);
+        pngImg.fill(Qt::blue);
+        QVERIFY(pngImg.save(pngPath, "PNG"));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        // Unsaved notebook with placeholder title failing Save As stays untouched
+        NotebookDocument *unsaved = ws.createNotebook();
+        const QString origPlaceholder = unsaved->title();
+        const QString badPath = dir.filePath(QStringLiteral("no_such_dir/nested/fail.smax"));
+        QString err;
+        QVERIFY(!ws.saveNotebook(unsaved, badPath, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(unsaved->filePath().isEmpty());
+        QCOMPARE(unsaved->title(), origPlaceholder);
+
+        // Saved notebook with custom title and linked image failing Save As stays completely untouched
+        NotebookDocument *doc = ws.createNotebook();
+        doc->setTitle(QStringLiteral("Custom Research"));
+        const QString origPath = dir.filePath(QStringLiteral("orig.smax"));
+        QVERIFY2(ws.saveNotebook(doc, origPath, &err), qPrintable(err));
+
+        const QString imgId = doc->addImageCell();
+        const int imgRow = doc->cellModel()->indexOfId(imgId);
+        QVERIFY(doc->setImageFromFile(imgRow, pngPath, false));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("fig.png"));
+        QVERIFY(doc->isDirty());
+
+        err.clear();
+        QVERIFY(!ws.saveNotebook(doc, badPath, &err));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(doc->filePath(), origPath);
+        QCOMPARE(doc->title(), QStringLiteral("Custom Research"));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("fig.png"));
+        QVERIFY(doc->isDirty());
+
+        // Atomic overwrite via QSaveFile succeeds and leaves no stray temp files
+        QVERIFY2(ws.saveNotebook(doc, QString(), &err), qPrintable(err));
+        QVERIFY(!doc->isDirty());
+
+        // Save As to a valid subdirectory rebases linked image in both file and in-memory document
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("sub")));
+        const QString subPath = dir.filePath(QStringLiteral("sub/copy.smax"));
+        QVERIFY2(ws.saveNotebook(doc, subPath, &err), qPrintable(err));
+        QCOMPARE(doc->filePath(), subPath);
+        QCOMPARE(doc->title(), QStringLiteral("Custom Research"));
+        QCOMPARE(doc->cellModel()->cellAt(imgRow)->image.filePath, QStringLiteral("../fig.png"));
+
+        NotebookDocument *reloaded = ws.openNotebookFile(subPath, &err);
+        QVERIFY2(reloaded != nullptr, qPrintable(err));
+        QCOMPARE(reloaded->title(), QStringLiteral("Custom Research"));
+        const int rImg = reloaded->cellModel()->indexOfId(imgId);
+        QVERIFY(rImg >= 0);
+        QCOMPARE(reloaded->cellModel()->cellAt(rImg)->image.filePath, QStringLiteral("../fig.png"));
+    }
+
+    void testFromJsonValidationAndExportWriteErrors()
+    {
+        SerializedNotebook out;
+        QString err;
+
+        // Arbitrary JSON objects without "cells" array must be rejected
+        QVERIFY(!NotebookSerializer::fromJson("{\"name\":\"my-app\",\"version\":\"1.0.0\"}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"cells\":\"not-an-array\"}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"cells\":null}", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        err.clear();
+        QVERIFY(!NotebookSerializer::fromJson("[]", &out, &err));
+        QVERIFY(!err.isEmpty());
+
+        // Valid 0-cell notebook with "cells" array is accepted
+        err.clear();
+        QVERIFY2(NotebookSerializer::fromJson("{\"title\":\"Empty\",\"cells\":[]}", &out, &err), qPrintable(err));
+        QCOMPARE(out.title, QStringLiteral("Empty"));
+        QCOMPARE(out.cells.size(), 0);
+
+        // Export write error handling (non-existent directory)
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString badExport = dir.filePath(QStringLiteral("missing_dir/out.md"));
+        QVector<NotebookCell> emptyCells;
+        err.clear();
+        QVERIFY(!NotebookExporter::exportMarkdown(badExport, QStringLiteral("Test"), emptyCells, &err));
+        QVERIFY(!err.isEmpty());
+    }
+
+    void testWorkspaceDirtyCloseAndSaveHelpers()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+
+        NotebookDocument *doc1 = ws.createNotebook();
+        NotebookDocument *doc2 = ws.createNotebook();
+        QVERIFY(doc1 != nullptr);
+        QVERIFY(doc2 != nullptr);
+
+        QCOMPARE(ws.documentAt(-1), nullptr);
+        QCOMPARE(ws.documentAt(0), doc1);
+        QCOMPARE(ws.documentAt(1), doc2);
+        QCOMPARE(ws.documentAt(2), nullptr);
+        QVERIFY(!ws.containsDocument(nullptr));
+        QVERIFY(ws.containsDocument(doc1));
+        QVERIFY(ws.containsDocument(doc2));
+
+        // Freshly created notebooks are clean
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Make doc1 dirty while doc2 is active
+        QCOMPARE(ws.currentDocument(), doc2);
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^2 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        const QVariantList dirty1 = ws.dirtyDocuments();
+        QCOMPARE(dirty1.size(), 1);
+        QCOMPARE(dirty1.at(0).value<NotebookDocument *>(), doc1);
+
+        // saveDocument fails without a filePath, succeeds via saveDocumentAs even while inactive
+        QVERIFY(!ws.saveDocument(doc1));
+        const QString path1 = dir.filePath(QStringLiteral("first_notebook"));
+        QVERIFY(ws.saveDocumentAs(doc1, QUrl::fromLocalFile(path1)));
+        QVERIFY(doc1->filePath().endsWith(QStringLiteral(".smax")));
+        QVERIFY(QFileInfo::exists(doc1->filePath()));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+        QVERIFY(ws.dirtyDocuments().isEmpty());
+
+        // Modify doc1 again and save via saveDocument
+        doc1->cellModel()->updateInput(0, QStringLiteral("x^3 + 1"));
+        QVERIFY(doc1->isDirty());
+        QVERIFY(ws.hasDirtyDocuments());
+        QVERIFY(ws.saveDocument(doc1));
+        QVERIFY(!doc1->isDirty());
+        QVERIFY(!ws.hasDirtyDocuments());
+
+        // activateDocument switches currentIndex to doc1
+        ws.activateDocument(doc1);
+        QCOMPARE(ws.currentIndex(), 0);
+        QCOMPARE(ws.currentDocument(), doc1);
+
+        // Mark both dirty and verify dirtyDocuments() order and count
+        doc1->cellModel()->updateInput(0, QStringLiteral("a"));
+        doc2->cellModel()->updateInput(0, QStringLiteral("b"));
+        QCOMPARE(ws.dirtyDocuments().size(), 2);
+
+        // Closing doc1 leaves only doc2 dirty
+        ws.closeDocument(doc1);
+        QCOMPARE(ws.documents().size(), 1);
+        QCOMPARE(ws.indexOfDocument(doc1), -1);
+        QVERIFY(!ws.containsDocument(doc1));
+        QCOMPARE(ws.dirtyDocuments().size(), 1);
+        QCOMPARE(ws.dirtyDocuments().at(0).value<NotebookDocument *>(), doc2);
+
+        // Closing last document (doc2) auto-creates a fresh clean notebook
+        ws.closeDocument(doc2);
+        QCOMPARE(ws.documents().size(), 1);
+        QVERIFY(!ws.hasDirtyDocuments());
+    }
+
+    void testEvaluateImageCellRefreshesWithoutDirtying()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("eval_img.png"));
+        {
+            QImage img(32, 24, QImage::Format_ARGB32);
+            img.fill(Qt::red);
+            QVERIFY(img.save(pngPath, "PNG"));
+        }
+
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString imgId = doc.addImageCell();
+        const int imgRow = doc.cellModel()->indexOfId(imgId);
+        QVERIFY(imgRow >= 0);
+        QVERIFY(doc.setImageFromFile(imgRow, pngPath, false));
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalWidth, 32);
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalHeight, 24);
+
+        // Replace linked image on disk and clear dirty state before evaluating
+        {
+            QImage img2(48, 16, QImage::Format_ARGB32);
+            img2.fill(Qt::green);
+            QVERIFY(img2.save(pngPath, "PNG"));
+        }
+        doc.setDirty(false);
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QSignalSpy symSpy(&doc, &NotebookDocument::symbolsChanged);
+
+        doc.evaluateCell(imgRow);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(evalSpy.count(), 0);
+        QCOMPARE(symSpy.count(), 0);
+        QVERIFY(!doc.maximaBusy());
+        QVERIFY(!doc.isDirty());
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalWidth, 48);
+        QCOMPARE(doc.cellModel()->cellAt(imgRow)->imageNaturalHeight, 16);
+    }
+
+    void testEvaluateImageCellPreservesMaximaSymbols()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        AppSettings settings;
+        settings.setMaximaPath(maximaBin);
+        NotebookDocument doc(&settings);
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        QVERIFY(mathRow >= 0);
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("xVal: 42; fTest(t) := t + 1;"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(mathRow);
+        QTRY_COMPARE_WITH_TIMEOUT(evalSpy.count(), 1, 15000);
+        QVERIFY(!doc.variables().isEmpty());
+        QVERIFY(!doc.functions().isEmpty());
+
+        const QVariantList savedVars = doc.variables();
+        const QVariantList savedFuncs = doc.functions();
+
+        const QString imgId = doc.addImageCell();
+        const int imgRow = doc.cellModel()->indexOfId(imgId);
+        QVERIFY(imgRow >= 0);
+        doc.setDirty(false);
+        evalSpy.clear();
+        QSignalSpy symSpy(&doc, &NotebookDocument::symbolsChanged);
+
+        doc.evaluateCell(imgRow);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(evalSpy.count(), 0);
+        QCOMPARE(symSpy.count(), 0);
+        QVERIFY(!doc.isDirty());
+        QCOMPARE(doc.variables(), savedVars);
+        QCOMPARE(doc.functions(), savedFuncs);
     }
 };
 

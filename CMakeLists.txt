@@ -98,6 +98,10 @@ add_library(smaxplus_core STATIC
     src/mcp/McpBridge.cpp
 )
 
+target_compile_definitions(smaxplus_core PUBLIC
+    SMAXPLUS_VERSION="${PROJECT_VERSION}"
+)
+
 target_include_directories(smaxplus_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -177,6 +181,10 @@ install(FILES dk.insanitysmp.smaxplus.desktop
 
 install(FILES dk.insanitysmp.smaxplus.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+)
+
+install(FILES dk.insanitysmp.smaxplus.xml
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages
 )
 
 install(FILES icons/dk.insanitysmp.smaxplus.svg

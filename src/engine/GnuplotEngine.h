@@ -54,6 +54,9 @@ public:
     void setGnuplotExecutable(const QString &path);
     QString gnuplotExecutable() const;
 
+    void setRenderTimeoutMs(int timeoutMs);
+    int renderTimeoutMs() const;
+
     static bool resolveUseBreezeStyle(const QString &plotStyle, bool appDefaultBreeze);
     static QString resolvePlotStyle(const QString &plotStyle, const QString &appDefaultStyle);
     static GnuplotTheme breezeLightTheme(const QColor &accentColor = QColor(QStringLiteral("#3daee9")));
@@ -80,6 +83,7 @@ public:
                                            int height = 440,
                                            const PlotSpec *overrideSpec = nullptr);
 
+    void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
                            const QString &outputPath);
@@ -102,5 +106,6 @@ private:
                                        int height);
 
     QString m_executable;
+    int m_renderTimeoutMs = 15000;
     QHash<QString, QProcess *> m_activeProcesses;
 };

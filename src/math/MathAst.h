@@ -6,6 +6,8 @@
 
 namespace MathAst {
 
+inline constexpr int kMaxNestingDepth = 128;
+
 enum class NodeKind {
     Row,
     Text,      // identifier, number, function name, symbol
@@ -17,6 +19,12 @@ enum class NodeKind {
     Delimited, // stretching left/right delimiters around body
     Matrix,    // rows x cols grid with optional brackets
     Space,     // horizontal spacing
+};
+
+enum class MatrixAlignment {
+    Center,
+    Left,
+    AlternatingRightLeft,
 };
 
 struct Node;
@@ -38,6 +46,7 @@ struct Node {
     NodePtr tertiary;  // superscript / upper-limit
 
     QVector<QVector<NodePtr>> matrixRows;
+    MatrixAlignment matrixAlignment = MatrixAlignment::Center;
 
     static NodePtr makeRow(QVector<NodePtr> items = {})
     {

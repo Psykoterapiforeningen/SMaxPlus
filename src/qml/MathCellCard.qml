@@ -112,7 +112,18 @@ Kirigami.AbstractCard {
         return Kirigami.Theme.disabledTextColor
     }
 
+    Timer {
+        id: assistanceCoalesceTimer
+        interval: 0
+        repeat: false
+        onTriggered: card.refreshEditorAssistanceNow()
+    }
+
     function refreshEditorAssistance() {
+        assistanceCoalesceTimer.restart()
+    }
+
+    function refreshEditorAssistanceNow() {
         if (!mathEditor.activeFocus) {
             card.ghostData = ({ available: false })
             card.calltipData = ({ active: false })
@@ -205,12 +216,20 @@ Kirigami.AbstractCard {
 
     Connections {
         target: AppSettings
-        function onEditorAssistanceChanged() { card.refreshEditorAssistance() }
+        function onEditorAssistanceChanged() {
+            if (mathEditor.activeFocus) {
+                card.refreshEditorAssistance()
+            }
+        }
     }
 
     Connections {
         target: MaximaRef
-        function onIndexedSymbolsChanged() { card.refreshEditorAssistance() }
+        function onIndexedSymbolsChanged() {
+            if (mathEditor.activeFocus) {
+                card.refreshEditorAssistance()
+            }
+        }
     }
 
     Connections {
@@ -384,9 +403,17 @@ Kirigami.AbstractCard {
                         card.focusedEditorChanged(mathEditor)
                         card.refreshEditorAssistance()
                     } else {
+                        assistanceCoalesceTimer.stop()
                         completionPopup.close()
                         card.ghostData = ({ available: false })
                         card.calltipData = ({ active: false })
+                    }
+                }
+
+                Keys.onShortcutOverride: (event) => {
+                    if (event.key === Qt.Key_Escape
+                        && (completionPopup.visible || (card.ghostData && card.ghostData.available))) {
+                        event.accepted = true
                     }
                 }
 
@@ -565,9 +592,26 @@ Kirigami.AbstractCard {
             Controls.Popup {
                 id: completionPopup
                 parent: editorFrame
-                x: Math.min(mathEditor.cursorRectangle.x, Math.max(0, editorFrame.width - width))
-                y: mathEditor.cursorRectangle.y + mathEditor.cursorRectangle.height + 4
-                width: Math.min(Math.max(Kirigami.Units.gridUnit * 22, editorFrame.width * 0.65), Kirigami.Units.gridUnit * 32)
+                readonly property Item overlayItem: Controls.Overlay.overlay
+                readonly property real cursorTopInOverlay: {
+                    if (!visible || !overlayItem)
+                        return 0
+                    return editorFrame.mapToItem(overlayItem, 0, mathEditor.cursorRectangle.y).y
+                }
+                readonly property real gap: 4
+                readonly property real spaceAbove: Math.max(0, cursorTopInOverlay - gap)
+                readonly property real spaceBelow: overlayItem
+                                                   ? Math.max(0, overlayItem.height - cursorTopInOverlay
+                                                                  - mathEditor.cursorRectangle.height - gap)
+                                                   : Infinity
+
+                x: Math.max(0, Math.min(mathEditor.cursorRectangle.x, editorFrame.width - width))
+                y: spaceBelow < height && spaceAbove > spaceBelow
+                   ? mathEditor.cursorRectangle.y - height - gap
+                   : mathEditor.cursorRectangle.y + mathEditor.cursorRectangle.height + gap
+                width: Math.min(editorFrame.width, Kirigami.Units.gridUnit * 32,
+                                Math.max(Kirigami.Units.gridUnit * 22, editorFrame.width * 0.65))
+                margins: 0
                 padding: 4
                 focus: false
                 modal: false
@@ -586,7 +630,11 @@ Kirigami.AbstractCard {
                     ListView {
                         id: completionList
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 2, contentHeight))
+                        Layout.preferredHeight: Math.min(
+                            Kirigami.Units.gridUnit * 11,
+                            Math.max(Kirigami.Units.gridUnit * 2, contentHeight),
+                            Math.max(0, Math.max(completionPopup.spaceAbove, completionPopup.spaceBelow)
+                                        - completionPopup.topPadding - completionPopup.bottomPadding))
                         clip: true
                         model: card.completionItems
                         keyNavigationEnabled: false
@@ -601,6 +649,9 @@ Kirigami.AbstractCard {
                             required property int index
                             width: completionList.width
                             highlighted: ListView.isCurrentItem
+                            readonly property color kindColor: highlighted
+                                                               ? Kirigami.Theme.highlightedTextColor
+                                                               : card.kindBadgeColor(modelData.kind, modelData.source)
                             topPadding: 3
                             bottomPadding: 3
                             leftPadding: 6
@@ -615,9 +666,9 @@ Kirigami.AbstractCard {
                                     implicitHeight: kindLbl.implicitHeight + 2
                                     radius: 3
                                     color: Qt.rgba(
-                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).r,
-                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).g,
-                                        card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source).b,
+                                        compRow.kindColor.r,
+                                        compRow.kindColor.g,
+                                        compRow.kindColor.b,
                                         0.16
                                     )
                                     Controls.Label {
@@ -626,7 +677,7 @@ Kirigami.AbstractCard {
                                         text: card.kindBadgeText(compRow.modelData.kind)
                                         font.family: Kirigami.Theme.fixedWidthFont.family
                                         font.pointSize: Math.max(8, AppSettings.editorFontSize - 2)
-                                        color: card.kindBadgeColor(compRow.modelData.kind, compRow.modelData.source)
+                                        color: compRow.kindColor
                                     }
                                 }
 
@@ -875,6 +926,7 @@ Kirigami.AbstractCard {
                 }
 
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
             }
 
             // Automatic fallback note + Maxima 2D Unicode pretty-print when needed or selected
@@ -894,6 +946,7 @@ Kirigami.AbstractCard {
                 contentWidth: unicodeLabel.implicitWidth + Kirigami.Units.smallSpacing * 2
                 contentHeight: unicodeLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
                 Controls.TextArea {
                     id: unicodeLabel
@@ -908,6 +961,7 @@ Kirigami.AbstractCard {
                 }
 
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
             }
 
             // Linear, raw LaTeX, or plain Maxima code preview
@@ -982,10 +1036,14 @@ Kirigami.AbstractCard {
             }
 
             // Inline captured plot header & preview (hidden once extracted to a bound Plot cell)
-            RowLayout {
+            Flow {
+                id: capturedPlotActions
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: Kirigami.Units.smallSpacing
                 visible: card.linkedPlotCellId.length === 0
                 Controls.ToolButton {
+                    width: Math.min(implicitWidth, capturedPlotActions.width)
                     icon.name: card.plotCollapsed ? "go-next" : "go-down"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
@@ -999,12 +1057,14 @@ Kirigami.AbstractCard {
                     implicitHeight: Kirigami.Units.iconSizes.small
                 }
                 Controls.Label {
+                    width: Math.min(implicitWidth, capturedPlotActions.width)
+                    elide: Text.ElideRight
                     text: i18n("Captured Maxima Plot (Gnuplot)")
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                 }
-                Item { Layout.fillWidth: true }
                 Controls.ToolButton {
+                    width: Math.min(implicitWidth, capturedPlotActions.width)
                     icon.name: "window-duplicate"
                     text: i18n("Extract to Plot Cell")
                     display: Controls.AbstractButton.TextBesideIcon
@@ -1020,6 +1080,7 @@ Kirigami.AbstractCard {
                     }
                 }
                 Controls.ToolButton {
+                    width: Math.min(implicitWidth, capturedPlotActions.width)
                     icon.name: "view-right-new"
                     text: i18n("Open in Inspector")
                     display: Controls.AbstractButton.TextBesideIcon
@@ -1027,6 +1088,7 @@ Kirigami.AbstractCard {
                     onClicked: Workspace.openCellInInspector(card.cellId)
                 }
                 Controls.ToolButton {
+                    width: Math.min(implicitWidth, capturedPlotActions.width)
                     icon.name: "document-export"
                     text: i18n("SVG")
                     display: Controls.AbstractButton.TextBesideIcon
@@ -1061,12 +1123,23 @@ Kirigami.AbstractCard {
                 border.color: Kirigami.Theme.disabledTextColor
 
                 Image {
+                    id: capturedPlotImage
                     anchors.fill: parent
                     anchors.margins: Kirigami.Units.smallSpacing
                     fillMode: Image.PreserveAspectFit
-                    cache: false
+                    cache: true
+                    asynchronous: true
                     smooth: true
-                    sourceSize.width: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    readonly property int desiredSourceWidth: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
+                    property int debouncedSourceWidth: card.effectivePlotWidth
+                    onDesiredSourceWidthChanged: capturedPlotResizeTimer.restart()
+                    Timer {
+                        id: capturedPlotResizeTimer
+                        interval: 120
+                        repeat: false
+                        onTriggered: capturedPlotImage.debouncedSourceWidth = capturedPlotImage.desiredSourceWidth
+                    }
+                    sourceSize.width: debouncedSourceWidth
                     source: card.capturedPlotSvgPath.length > 0
                             ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)
                             : ""

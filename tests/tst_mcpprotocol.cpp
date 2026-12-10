@@ -79,6 +79,8 @@ private Q_SLOTS:
         QCOMPARE(initRes.value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2025-03-26"));
         QCOMPARE(initRes.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("name")).toString(),
                  QStringLiteral("smaxplus"));
+        QCOMPARE(initRes.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("version")).toString(),
+                 QStringLiteral(SMAXPLUS_VERSION));
 
         // notifications/initialized (no reply)
         sent.clear();
@@ -141,6 +143,18 @@ private Q_SLOTS:
         proto.handleMessage(QByteArrayLiteral(R"({"jsonrpc":"1.0","id":1,"method":"ping"})"));
         QCOMPARE(parseOne(sent).value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
                  McpProtocol::ErrorInvalidRequest);
+
+        for (const QByteArray &request : {QByteArrayLiteral("[]"), QByteArrayLiteral("true"),
+                                          QByteArrayLiteral(R"({"jsonrpc":"1.0","id":{},"method":"ping"})"),
+                                          QByteArrayLiteral(R"({"jsonrpc":"2.0","id":false})")}) {
+            sent.clear();
+            proto.handleMessage(request);
+            QCOMPARE(sent.size(), 1);
+            const auto response = parseOne(sent);
+            QVERIFY(response.value(QStringLiteral("id")).isNull());
+            QCOMPARE(response.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+                     McpProtocol::ErrorInvalidRequest);
+        }
 
         // Unknown method
         sent.clear();
