@@ -1375,6 +1375,43 @@ private Q_SLOTS:
         QVERIFY(!minimalDoc->isDirty());
     }
 
+    void testSuggestedSaveUrl()
+    {
+        NotebookDocument document(nullptr);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QUrl folder = QUrl::fromLocalFile(directory.path());
+
+        document.loadTitle(QStringLiteral("Linear Algebra"));
+        QUrl suggestion = document.suggestedSaveUrl(folder);
+        QVERIFY(suggestion.isLocalFile());
+        QCOMPARE(suggestion.toLocalFile(), directory.filePath(QStringLiteral("Linear Algebra.smax")));
+        QCOMPARE(document.title(), QStringLiteral("Linear Algebra"));
+
+        document.loadTitle(QStringLiteral("Thermodynamics.smax"));
+        suggestion = document.suggestedSaveUrl(folder);
+        QCOMPARE(suggestion.toLocalFile(), directory.filePath(QStringLiteral("Thermodynamics.smax")));
+
+        document.loadTitle(QStringLiteral("A/B: C? #100%"));
+        suggestion = document.suggestedSaveUrl(folder);
+        QCOMPARE(suggestion.toLocalFile(), directory.filePath(QStringLiteral("A_B_ C_ #100%.smax")));
+        QVERIFY(suggestion.fragment().isEmpty());
+        QVERIFY(suggestion.query().isEmpty());
+
+        document.loadTitle(QStringLiteral(" /\\:*? "));
+        suggestion = document.suggestedSaveUrl(folder);
+        QCOMPARE(suggestion.toLocalFile(), directory.filePath(QStringLiteral("_____.smax")));
+
+        document.loadTitle(QString());
+        suggestion = document.suggestedSaveUrl(folder);
+        QCOMPARE(suggestion.toLocalFile(), directory.filePath(QStringLiteral("Untitled Notebook.smax")));
+
+        const QString originalPath = directory.filePath(QStringLiteral("original-location/original-name.smax"));
+        document.setFilePath(originalPath);
+        suggestion = document.suggestedSaveUrl(folder);
+        QCOMPARE(suggestion.toLocalFile(), originalPath);
+    }
+
     void testRollbackSafeSaveAsAndAtomicSave()
     {
         QStandardPaths::setTestModeEnabled(true);

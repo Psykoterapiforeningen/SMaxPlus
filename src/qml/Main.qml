@@ -164,6 +164,9 @@ Kirigami.ApplicationWindow {
 
     function openSaveDialogFor(doc) {
         saveDialogTargetDoc = doc
+        if (doc) {
+            saveDialog.selectedFile = doc.suggestedSaveUrl(saveDialog.currentFolder)
+        }
         saveDialog.open()
     }
 
