@@ -565,22 +565,20 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
     const QStringList &sessionSymbols,
     int maxResults) const
 {
-    const QString lowerPrefix = prefix.toLower();
     QVector<CompletionCandidate> results;
     QSet<QString> seen;
 
     auto matchScore = [&](const QString &name) -> int {
-        if (lowerPrefix.isEmpty()) {
+        if (prefix.isEmpty()) {
             return 1;
         }
-        const QString lowerName = name.toLower();
-        if (lowerName == lowerPrefix) {
+        if (name.compare(prefix, Qt::CaseInsensitive) == 0) {
             return 0; // Exact match (no suffix to complete unless parens needed)
         }
-        if (lowerName.startsWith(lowerPrefix)) {
+        if (name.startsWith(prefix, Qt::CaseInsensitive)) {
             return 2; // Prefix match
         }
-        if (allowSubstring && lowerName.contains(lowerPrefix)) {
+        if (allowSubstring && name.contains(prefix, Qt::CaseInsensitive)) {
             return 1; // Substring match
         }
         return -1;

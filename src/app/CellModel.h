@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -239,6 +240,7 @@ public:
 
     Q_INVOKABLE QVariantMap getCellMap(int row) const;
     Q_INVOKABLE int rowOfId(const QString &id) const;
+    Q_INVOKABLE int findInspectableRow(int preferredRow) const;
     Q_INVOKABLE void updateInput(int row, const QString &text);
     Q_INVOKABLE void updateOutputViewMode(int row, const QString &mode);
     Q_INVOKABLE void setEditing(int row, bool editing);
@@ -251,7 +253,10 @@ Q_SIGNALS:
 
 private:
     static QString cellTypeToString(CellType type);
+    void rebuildIndices();
     QVector<NotebookCell> m_cells;
+    QHash<QString, int> m_idToRow;
+    QHash<QString, int> m_boundMathIdToPlotRow;
     InputEditHandler m_inputEditHandler;
     PlotFieldEditHandler m_plotFieldEditHandler;
 };

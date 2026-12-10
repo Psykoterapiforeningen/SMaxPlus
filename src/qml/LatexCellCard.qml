@@ -236,8 +236,8 @@ Kirigami.AbstractCard {
                     id: latexImg
                     anchors.verticalCenter: parent.verticalCenter
                     x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
-                    cache: false
-                    asynchronous: false
+                    cache: true
+                    asynchronous: true
                     smooth: true
                     mipmap: true
                     fillMode: Image.Pad

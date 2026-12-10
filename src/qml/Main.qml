@@ -780,7 +780,18 @@ Kirigami.ApplicationWindow {
             handle: Rectangle {
                 implicitWidth: 5
                 implicitHeight: 5
-                color: Controls.SplitHandle.pressed
+                readonly property bool handlePressed: Controls.SplitHandle.pressed
+                onHandlePressedChanged: {
+                    if (!handlePressed) {
+                        if (leftDockPanel.visible && leftDockPanel.width >= 180) {
+                            AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
+                        }
+                        if (rightDockPanel.visible && rightDockPanel.width >= 200) {
+                            AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
+                        }
+                    }
+                }
+                color: handlePressed
                        ? Kirigami.Theme.highlightColor
                        : (Controls.SplitHandle.hovered
                           ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
@@ -810,12 +821,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.leftPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 12
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 18, workspaceHost.width * 0.45)
-
-                onWidthChanged: {
-                    if (visible && width >= 180) {
-                        leftWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeLeftView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -865,12 +870,6 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.preferredWidth: AppSettings.rightPanelWidth
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 13
                 Controls.SplitView.maximumWidth: Math.max(Kirigami.Units.gridUnit * 20, workspaceHost.width * 0.48)
-
-                onWidthChanged: {
-                    if (visible && width >= 200) {
-                        rightWidthSaveTimer.restart()
-                    }
-                }
 
                 onViewActivated: (viewId) => AppSettings.activeRightView = viewId
                 onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewToPanel(viewId, targetSide, targetIndex)
@@ -974,18 +973,6 @@ Kirigami.ApplicationWindow {
             id: dragOverlay
             anchors.fill: parent
             z: 50
-        }
-
-        Timer {
-            id: leftWidthSaveTimer
-            interval: 150
-            onTriggered: if (leftDockPanel.visible && leftDockPanel.width >= 180) AppSettings.leftPanelWidth = Math.round(leftDockPanel.width)
-        }
-
-        Timer {
-            id: rightWidthSaveTimer
-            interval: 150
-            onTriggered: if (rightDockPanel.visible && rightDockPanel.width >= 200) AppSettings.rightPanelWidth = Math.round(rightDockPanel.width)
         }
     }
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -11,6 +12,62 @@ Kirigami.ScrollablePage {
     property int activeCellRow: -1
     property var activeEditorItem: null
     property string pendingFocusCellId: ""
+    property int pendingImageRow: -1
+    property bool pendingImageLinkMode: false
+    property string pendingImageSuffix: "png"
+
+    FileDialog {
+        id: sharedOpenImageDialog
+        title: page.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [
+            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
+            i18n("PNG (*.png)"),
+            i18n("JPEG (*.jpg *.jpeg)"),
+            i18n("SVG (*.svg)"),
+            i18n("WebP (*.webp)"),
+            i18n("GIF (*.gif)"),
+            i18n("BMP (*.bmp)"),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.document && page.pendingImageRow >= 0) {
+                page.document.setImageFromUrl(page.pendingImageRow, selectedFile, !page.pendingImageLinkMode)
+            }
+        }
+    }
+
+    FileDialog {
+        id: sharedLinkSaveDialog
+        title: i18n("Save and Link Image")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: page.pendingImageSuffix
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.document && page.pendingImageRow >= 0) {
+                page.document.convertImageToLinkedUrl(page.pendingImageRow, selectedFile)
+            }
+        }
+    }
+
+    FileDialog {
+        id: sharedExportImageDialog
+        title: i18n("Save Image As")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: page.pendingImageSuffix
+        nameFilters: [
+            i18n("Image (*.%1)", defaultSuffix),
+            i18n("All files (*)")
+        ]
+        onAccepted: {
+            if (page.pendingImageRow >= 0) {
+                Workspace.exportCellImageUrl(page.pendingImageRow, selectedFile)
+            }
+        }
+    }
 
     onDocumentChanged: {
         activeCellRow = -1
@@ -574,6 +631,21 @@ Kirigami.ScrollablePage {
                     onActivated: {
                         page.activeCellRow = cellWrapper.index
                         Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
+                    onRequestOpenImage: (row, linkOnly) => {
+                        page.pendingImageRow = row
+                        page.pendingImageLinkMode = linkOnly
+                        sharedOpenImageDialog.open()
+                    }
+                    onRequestLinkSave: (row, suffix) => {
+                        page.pendingImageRow = row
+                        page.pendingImageSuffix = suffix
+                        sharedLinkSaveDialog.open()
+                    }
+                    onRequestExportImage: (row, suffix) => {
+                        page.pendingImageRow = row
+                        page.pendingImageSuffix = suffix
+                        sharedExportImageDialog.open()
                     }
                 }
             }
