@@ -6,6 +6,7 @@
 #include "mcp/McpTools.h"
 
 #include <QFile>
+#include <QFutureWatcherBase>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -237,6 +238,7 @@ private Q_SLOTS:
             {QStringLiteral("overwrite"), true},
         });
         QVERIFY(!res.value(QStringLiteral("isError")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(workspace.findChildren<QFutureWatcherBase *>().isEmpty(), 5000);
         QVERIFY(!doc->isDirty());
 
         const QString existingMd = dir.filePath(QStringLiteral("out.md"));
@@ -257,6 +259,7 @@ private Q_SLOTS:
             {QStringLiteral("overwrite"), true},
         });
         QVERIFY(!res.value(QStringLiteral("isError")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(workspace.findChildren<QFutureWatcherBase *>().isEmpty(), 5000);
 
         // Executable paths are never writable via update_settings
         res = call(7, QStringLiteral("update_settings"), QJsonObject{

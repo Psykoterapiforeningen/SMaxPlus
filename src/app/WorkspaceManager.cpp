@@ -34,7 +34,13 @@ WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
     }
 }
 
-WorkspaceManager::~WorkspaceManager() = default;
+WorkspaceManager::~WorkspaceManager()
+{
+    for (auto *watcher : findChildren<QFutureWatcherBase *>()) {
+        watcher->disconnect(this);
+        watcher->waitForFinished();
+    }
+}
 
 QVariantList WorkspaceManager::documentsVariant() const
 {
