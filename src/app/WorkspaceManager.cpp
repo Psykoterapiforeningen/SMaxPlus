@@ -89,6 +89,16 @@ QString WorkspaceManager::referenceQuery() const { return m_referenceQuery; }
 bool WorkspaceManager::referenceExact() const { return m_referenceExact; }
 int WorkspaceManager::referenceRequestRevision() const { return m_referenceRequestRevision; }
 
+bool WorkspaceManager::consumeReferenceRequest()
+{
+    if (m_referenceRequestRevision == m_lastHandledReferenceRevision) {
+        return false;
+    }
+    m_lastHandledReferenceRevision = m_referenceRequestRevision;
+    return true;
+}
+
+
 void WorkspaceManager::attachDocument(NotebookDocument *doc)
 {
     if (!doc) return;
@@ -298,13 +308,23 @@ void WorkspaceManager::closeNotebook(int index)
         return;
     }
 
-    if (m_currentIndex >= m_documents.size()) {
-        m_currentIndex = m_documents.size() - 1;
+    const bool removedCurrent = index == m_currentIndex;
+    const bool indexChanged = index < m_currentIndex;
+    if (indexChanged) {
+        --m_currentIndex;
+    } else if (removedCurrent) {
+        m_currentIndex = qMin(index, m_documents.size() - 1);
     }
-    m_inspectorCellId.clear();
+    if (removedCurrent) {
+        m_inspectorCellId.clear();
+    }
     Q_EMIT documentsChanged();
-    Q_EMIT currentIndexChanged();
-    Q_EMIT inspectorCellChanged();
+    if (indexChanged || removedCurrent) {
+        Q_EMIT currentIndexChanged();
+    }
+    if (removedCurrent) {
+        Q_EMIT inspectorCellChanged();
+    }
 }
 
 void WorkspaceManager::closeDocument(NotebookDocument *doc)

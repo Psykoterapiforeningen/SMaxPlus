@@ -12,7 +12,7 @@ Item {
     property string selectedTopic: ""
     property var detailEntry: null
     property var searchResults: []
-    property int lastHandledRevision: -1
+    property bool completed: false
 
     signal insertSnippet(string snippet)
     signal tryExample(string maximaExpr)
@@ -53,11 +53,15 @@ Item {
         MaximaRef.fetchManualEntry(t)
     }
 
-    function applyWorkspaceRequest() {
-        if (Workspace.referenceRequestRevision === root.lastHandledRevision) {
-            return
+    function refreshDocument() {
+        root.refreshSearch()
+        if (root.selectedTopic.length > 0) {
+            root.detailEntry = MaximaRef.lookupEntry(root.selectedTopic, root.sessionVars(), root.sessionFuncs())
         }
-        root.lastHandledRevision = Workspace.referenceRequestRevision
+    }
+
+    function applyWorkspaceRequest() {
+        if (!root.completed || !Workspace.consumeReferenceRequest()) return
         const q = (Workspace.referenceQuery || "").trim()
         if (q.length === 0) {
             root.selectedTopic = ""
@@ -99,10 +103,13 @@ Item {
     }
 
     Component.onCompleted: {
-        refreshSearch()
-        if (Workspace.referenceRequestRevision > 0) {
-            applyWorkspaceRequest()
-        }
+        completed = true
+        refreshDocument()
+        applyWorkspaceRequest()
+    }
+
+    onDocumentChanged: {
+        if (completed) refreshDocument()
     }
 
     Connections {
@@ -118,12 +125,7 @@ Item {
     Connections {
         target: root.document
         ignoreUnknownSignals: true
-        function onSymbolsChanged() {
-            root.refreshSearch()
-            if (root.selectedTopic.length > 0) {
-                root.detailEntry = MaximaRef.lookupEntry(root.selectedTopic, root.sessionVars(), root.sessionFuncs())
-            }
-        }
+        function onSymbolsChanged() { root.refreshDocument() }
     }
 
     ColumnLayout {

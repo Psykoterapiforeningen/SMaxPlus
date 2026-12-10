@@ -84,11 +84,15 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function openGuide(tabIndex) {
+    function openHelpPage(component, properties) {
         if (root.pageStack.layers.depth > 1) {
-            root.pageStack.layers.pop()
+            root.pageStack.layers.pop(null)
         }
-        root.pageStack.layers.push(guidePageComponent, { initialTab: tabIndex })
+        root.pageStack.layers.push(component, properties)
+    }
+
+    function openGuide(tabIndex) {
+        openHelpPage(guidePageComponent, { initialTab: tabIndex })
     }
 
     function runExampleInNotebook(expr) {
@@ -549,7 +553,7 @@ Kirigami.ApplicationWindow {
                         Controls.Action {
                             text: i18n("&About SMaxPlus")
                             icon.name: "help-about"
-                            onTriggered: root.pageStack.layers.push(aboutPageComponent)
+                            onTriggered: root.openHelpPage(aboutPageComponent, {})
                         }
                     }
                 }
