@@ -296,6 +296,57 @@ private Q_SLOTS:
         QVERIFY(out.contains(QStringLiteral("0 0")));
     }
 
+    void testRejectsUnsupportedRenderInput()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output = directory.filePath(QStringLiteral("plot.svg"));
+        const GnuplotTheme theme = GnuplotEngine::breezeLightTheme();
+        PlotSpec spec;
+        spec.expressions = QStringLiteral("sin(x); cos(x)");
+        QVERIFY(GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400).isEmpty());
+        spec.expressions = QStringLiteral("sin(x)\ncos(x)");
+        QVERIFY(GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400).isEmpty());
+
+        spec.mode = QStringLiteral("script");
+        spec.rawScript = QStringLiteral("print 1\nplot sin(x)");
+        const QString script = GnuplotEngine::buildScript(spec, theme, output, QStringLiteral("svg"), 600, 400);
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(QStringLiteral("unused-gnuplot"));
+        QString error;
+        QVERIFY(!engine.renderScriptSync(script, output, &error));
+        QVERIFY(error.contains(QStringLiteral("unsupported"), Qt::CaseInsensitive));
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.renderScriptAsync(QStringLiteral("plot"), script, output);
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished.front().at(1).toString(), QString());
+        QCOMPARE(finished.front().at(3).toString(), error);
+    }
+
+    void testRenderDoesNotReusePreviousOutput()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString outputPath = directory.filePath(QStringLiteral("previous.svg"));
+        QFile output(outputPath);
+        QVERIFY(output.open(QIODevice::WriteOnly));
+        QVERIFY(output.write("<svg/>") > 0);
+        output.close();
+
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(gnuplot);
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.renderScriptAsync(QStringLiteral("no-plot"), QStringLiteral("print 1\n"), outputPath);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(finished.first().at(1).toString().isEmpty());
+        QVERIFY(!finished.first().at(3).toString().isEmpty());
+        QVERIFY(!QFileInfo::exists(outputPath));
+    }
+
     void testLiveGnuplotRenderStylesAndOverrides()
     {
         const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
@@ -371,6 +422,38 @@ private Q_SLOTS:
             maximaGp, breeze, svgMaxBreeze, QStringLiteral("svg"), 900, 450, &overrides);
         QVERIFY2(engine.renderScriptSync(maxBreezeScript, svgMaxBreeze, &err), qPrintable(err));
         QVERIFY(QFileInfo(svgMaxBreeze).size() > 100);
+    }
+
+    void testLiveRenderMaximaSurface()
+    {
+        const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gpBin.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(gpBin);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString output = directory.filePath(QStringLiteral("surface.svg"));
+        const QString captured = QStringLiteral(
+            "reset\n"
+            "unset output\n"
+            "unset multiplot\n"
+            "set clip two\n"
+            "set zero 0.0\n"
+            "set term GNUTERM noenhanced\n"
+            "set xyplane relative 0\n"
+            "if (GPVAL_VERSION >= 6.0) set pm3d hidden3d border lw 0.5 lt rgb \"#000000\"\n"
+            "set pm3d depthorder\n"
+            "set palette model HSV functions 0.333+0.500*gray, 0.700, 1.000\n"
+            "set datafile missing \"NaN\"\n"
+            "splot \"-\" title \"x^2-y^2\" with pm3d\n"
+            "0 0 0\n0 1 -1\n\n1 0 1\n1 1 0\ne\n");
+        const QString script = GnuplotEngine::restyleMaximaPlotScript(
+            captured, GnuplotEngine::breezeLightTheme(), output, QStringLiteral("svg"), 600, 400);
+        QString error;
+        QVERIFY2(engine.renderScriptSync(script, output, &error), qPrintable(error));
+        QVERIFY(QFileInfo(output).size() > 0);
     }
 
     void testRestyleContinuedPlotTitles()
@@ -466,7 +549,11 @@ private Q_SLOTS:
         engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
         QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
 
-        engine.renderScriptAsync(QStringLiteral("req-missing"), QStringLiteral("plot sin(x)\n"), QStringLiteral("/tmp/none.svg"));
+        PlotSpec spec;
+        spec.expressions = QStringLiteral("sin(x)");
+        const QString validScript = GnuplotEngine::buildScript(
+            spec, GnuplotTheme{}, QStringLiteral("/tmp/none.svg"), QStringLiteral("svg"));
+        engine.renderScriptAsync(QStringLiteral("req-missing"), validScript, QStringLiteral("/tmp/none.svg"));
         QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
 
         // Wait briefly to ensure no duplicate renderFinished emission occurs
@@ -499,9 +586,13 @@ private Q_SLOTS:
             engine.setRenderTimeoutMs(150);
             QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
 
+            PlotSpec spec;
+            spec.expressions = QStringLiteral("sin(x)");
+            const QString outPath = dir.filePath(QStringLiteral("out1.svg"));
+            const QString validScript = GnuplotEngine::buildScript(spec, GnuplotTheme{}, outPath, QStringLiteral("svg"));
             QElapsedTimer elapsed;
             elapsed.start();
-            engine.renderScriptAsync(QStringLiteral("hang-1"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("out1.svg")));
+            engine.renderScriptAsync(QStringLiteral("hang-1"), validScript, outPath);
             QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
             QVERIFY(elapsed.elapsed() < 3000);
             QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("hang-1"));
@@ -518,9 +609,17 @@ private Q_SLOTS:
             engine.setRenderTimeoutMs(5000);
             QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
 
-            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("dup1.svg")));
+            PlotSpec spec;
+            spec.expressions = QStringLiteral("sin(x)");
+            const QString dup1Path = dir.filePath(QStringLiteral("dup1.svg"));
+            const QString dup2Path = dir.filePath(QStringLiteral("dup2.svg"));
+            engine.renderScriptAsync(QStringLiteral("dup"),
+                                     GnuplotEngine::buildScript(spec, GnuplotTheme{}, dup1Path, QStringLiteral("svg")),
+                                     dup1Path);
             engine.setGnuplotExecutable(QStringLiteral("/nonexistent/smaxplus-gnuplot-missing"));
-            engine.renderScriptAsync(QStringLiteral("dup"), QStringLiteral("plot x\n"), dir.filePath(QStringLiteral("dup2.svg")));
+            engine.renderScriptAsync(QStringLiteral("dup"),
+                                     GnuplotEngine::buildScript(spec, GnuplotTheme{}, dup2Path, QStringLiteral("svg")),
+                                     dup2Path);
 
             QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 3000);
             QTest::qWait(100);
@@ -539,9 +638,14 @@ private Q_SLOTS:
                 QObject::connect(&engine, &GnuplotEngine::renderFinished, [&signalCount]() {
                     ++signalCount;
                 });
-                engine.renderScriptAsync(QStringLiteral("a"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("a.svg")));
-                engine.renderScriptAsync(QStringLiteral("b"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("b.svg")));
-                engine.renderScriptAsync(QStringLiteral("c"), QStringLiteral("pause -1\n"), dir.filePath(QStringLiteral("c.svg")));
+                PlotSpec spec;
+                spec.expressions = QStringLiteral("sin(x)");
+                const QString aPath = dir.filePath(QStringLiteral("a.svg"));
+                const QString bPath = dir.filePath(QStringLiteral("b.svg"));
+                const QString cPath = dir.filePath(QStringLiteral("c.svg"));
+                engine.renderScriptAsync(QStringLiteral("a"), GnuplotEngine::buildScript(spec, GnuplotTheme{}, aPath, QStringLiteral("svg")), aPath);
+                engine.renderScriptAsync(QStringLiteral("b"), GnuplotEngine::buildScript(spec, GnuplotTheme{}, bPath, QStringLiteral("svg")), bPath);
+                engine.renderScriptAsync(QStringLiteral("c"), GnuplotEngine::buildScript(spec, GnuplotTheme{}, cPath, QStringLiteral("svg")), cPath);
                 elapsed.start();
             }
             QVERIFY(elapsed.elapsed() < 3000);

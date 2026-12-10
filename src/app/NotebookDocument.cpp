@@ -140,6 +140,29 @@ void NotebookDocument::loadLatexPreamble(const QString &preamble)
     Q_EMIT latexPreambleChanged();
 }
 
+bool NotebookDocument::externalLatexAllowed() const
+{
+    return m_externalLatexAllowed;
+}
+
+void NotebookDocument::requireLatexTrust()
+{
+    if (m_externalLatexAllowed) {
+        m_externalLatexAllowed = false;
+        m_latex.cancelAll();
+        Q_EMIT externalLatexAllowedChanged();
+    }
+}
+
+void NotebookDocument::trustExternalLatex()
+{
+    if (!m_externalLatexAllowed) {
+        m_externalLatexAllowed = true;
+        Q_EMIT externalLatexAllowedChanged();
+        renderAllLatexCells();
+    }
+}
+
 NotebookExportOptions NotebookDocument::exportOptions() const { return m_exportOptions; }
 
 void NotebookDocument::loadExportOptions(const NotebookExportOptions &options)
@@ -1147,7 +1170,8 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     cancelLatexRender(cell->id);
 
     syncToolPaths();
-    const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
+    const bool useExternal = externalLatexAllowed()
+        && (m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable());
 
     if (!useExternal) {
         const QString prevSvgPath = cell->latexSvgPath;
@@ -1480,34 +1504,36 @@ bool NotebookDocument::pasteImageFromClipboard(int row)
         }
     }
 
-    if (mimeData->hasImage()) {
-        const QImage img = cb->image();
-        if (!img.isNull()) {
-            QByteArray pngBytes;
-            QBuffer buf(&pngBytes);
-            buf.open(QIODevice::WriteOnly);
-            if (!img.save(&buf, "PNG")) {
-                setLastError(i18n("Failed to encode pasted image."));
-                return false;
-            }
-            ImageSpec after = cell->image;
-            after.embedded = true;
-            after.mimeType = QStringLiteral("image/png");
-            after.data = pngBytes;
-            after.filePath.clear();
-            m_undoStack.push(new EditImageStateCommand(
-                this,
-                cell->id,
-                QString(),
-                cell->image,
-                std::move(after),
-                i18n("Paste Image")));
-            return true;
+    const QString svgMimeType = QStringLiteral("image/svg+xml");
+    ImageSpec after = cell->image;
+    after.data = mimeData->data(svgMimeType);
+    if (!after.data.isEmpty() && QSvgRenderer(after.data).isValid()) {
+        after.mimeType = svgMimeType;
+    } else {
+        const QImage image = mimeData->hasImage() ? cb->image() : QImage();
+        if (image.isNull()) {
+            setLastError(i18n("Clipboard does not contain an image."));
+            return false;
         }
+        after.data.clear();
+        QBuffer buffer(&after.data);
+        buffer.open(QIODevice::WriteOnly);
+        if (!image.save(&buffer, "PNG")) {
+            setLastError(i18n("Failed to encode pasted image."));
+            return false;
+        }
+        after.mimeType = QStringLiteral("image/png");
     }
-
-    setLastError(i18n("Clipboard does not contain an image."));
-    return false;
+    after.embedded = true;
+    after.filePath.clear();
+    m_undoStack.push(new EditImageStateCommand(
+        this,
+        cell->id,
+        QString(),
+        cell->image,
+        std::move(after),
+        i18n("Paste Image")));
+    return true;
 }
 
 void NotebookDocument::setImageCaption(int row, const QString &caption)

@@ -420,6 +420,14 @@ Kirigami.ApplicationWindow {
                             onTriggered: notebookConfigDialog.open()
                         }
                         Controls.Action {
+                            text: i18n("Trust Notebook LaTeX…")
+                            enabled: Workspace.currentDocument !== null && !Workspace.currentDocument.externalLatexAllowed
+                            onTriggered: {
+                                trustLatexDialog.document = Workspace.currentDocument
+                                trustLatexDialog.open()
+                            }
+                        }
+                        Controls.Action {
                             text: i18n("Re-render &LaTeX Cells")
                             icon.name: "view-refresh"
                             enabled: root.notebookShortcutsEnabled
@@ -715,6 +723,11 @@ Kirigami.ApplicationWindow {
                             rightPadding: Kirigami.Units.smallSpacing
                             topPadding: Kirigami.Units.smallSpacing
                             bottomPadding: Kirigami.Units.smallSpacing
+                            Accessible.name: modelData.dirty
+                                             ? i18n("%1 (unsaved changes)", modelData.title)
+                                             : modelData.title
+                            Controls.ToolTip.visible: hovered || activeFocus
+                            Controls.ToolTip.text: Accessible.name
                             onClicked: Workspace.currentIndex = index
 
                             contentItem: RowLayout {
@@ -748,8 +761,9 @@ Kirigami.ApplicationWindow {
                                     display: Controls.AbstractButton.IconOnly
                                     flat: true
                                     opacity: hovered ? 1.0 : 0.65
-                                    Controls.ToolTip.visible: hovered
-                                    Controls.ToolTip.text: i18n("Close Notebook")
+                                    Accessible.name: i18n("Close notebook %1", tabBtn.modelData.title)
+                                    Controls.ToolTip.visible: hovered || activeFocus
+                                    Controls.ToolTip.text: Accessible.name
                                     onClicked: root.requestCloseNotebook(tabBtn.index)
                                 }
                             }
@@ -761,7 +775,8 @@ Kirigami.ApplicationWindow {
                     id: newNotebookBtn
                     icon.name: "tab-new"
                     display: Controls.AbstractButton.IconOnly
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("New Notebook (Ctrl+N)")
                     onClicked: Workspace.newNotebook()
                 }
@@ -771,7 +786,8 @@ Kirigami.ApplicationWindow {
                     icon.name: "configure"
                     display: Controls.AbstractButton.IconOnly
                     enabled: Workspace.currentDocument !== null
-                    Controls.ToolTip.visible: hovered
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Notebook Settings (Ctrl+Shift+,)")
                     onClicked: notebookConfigDialog.open()
                 }
@@ -791,45 +807,44 @@ Kirigami.ApplicationWindow {
                     Layout.rightMargin: edgeSpacing
                     Layout.alignment: Qt.AlignVCenter
 
-                    Item {
+                    Controls.ToolButton {
                         id: mcpStatusIndicator
                         visible: AppSettings.mcpEnabled
-                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitWidth: newNotebookBtn.implicitWidth
                         implicitHeight: newNotebookBtn.implicitHeight
                         Layout.alignment: Qt.AlignVCenter
-                        Accessible.name: i18n("MCP: %1", McpServer.statusText)
+                        text: i18n("MCP: %1", McpServer.statusText)
+                        Accessible.name: text
+                        display: Controls.AbstractButton.IconOnly
+                        focusPolicy: Qt.StrongFocus
+                        flat: true
+                        onClicked: settingsDialog.open()
 
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Kirigami.Units.iconSizes.smallMedium
-                            height: Kirigami.Units.iconSizes.smallMedium
-                            radius: width / 2
-                            color: {
-                                if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
-                                if (McpServer.listening) return Kirigami.Theme.highlightColor
-                                return Kirigami.Theme.negativeTextColor
-                            }
-
-                            Kirigami.Icon {
+                        contentItem: Item {
+                            Rectangle {
                                 anchors.centerIn: parent
-                                width: Math.round(parent.width * 0.65)
+                                width: Kirigami.Units.iconSizes.smallMedium
                                 height: width
-                                source: "network-connect-symbolic"
-                                isMask: true
-                                color: Kirigami.Theme.backgroundColor
+                                radius: width / 2
+                                color: {
+                                    if (McpServer.clientConnected) return Kirigami.Theme.positiveTextColor
+                                    if (McpServer.listening) return Kirigami.Theme.highlightColor
+                                    return Kirigami.Theme.negativeTextColor
+                                }
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: Math.round(parent.width * 0.65)
+                                    height: width
+                                    source: "network-connect-symbolic"
+                                    isMask: true
+                                    color: Kirigami.Theme.backgroundColor
+                                }
                             }
                         }
 
-                        MouseArea {
-                            id: mcpStatusMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: settingsDialog.open()
-                        }
-
-                        Controls.ToolTip.visible: mcpStatusMouse.containsMouse
-                        Controls.ToolTip.text: i18n("MCP: %1 (click to configure)", McpServer.statusText)
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("%1 (open settings)", text)
                     }
 
                     Item {
@@ -1097,6 +1112,27 @@ Kirigami.ApplicationWindow {
     }
 
     // Settings Dialog (KDE HIG FormLayout)
+    Controls.Dialog {
+        id: trustLatexDialog
+        property NotebookDocument document
+        modal: true
+        anchors.centerIn: parent
+        title: i18n("Trust Notebook LaTeX?")
+        standardButtons: Controls.Dialog.Yes | Controls.Dialog.Cancel
+        onAccepted: {
+            if (document)
+                document.trustExternalLatex()
+            document = null
+        }
+        onRejected: document = null
+
+        Controls.Label {
+            width: Math.min(root.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 23)
+            wrapMode: Text.WordWrap
+            text: i18n("External LaTeX can read local files. Trust this notebook only if you know its source. This choice applies until you close the notebook.")
+        }
+    }
+
     SettingsDialog {
         id: settingsDialog
     }

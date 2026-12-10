@@ -1,6 +1,8 @@
 #include "GnuplotEngine.h"
 #include "math/MaximaSymbolFormatter.h"
 
+#include <KLocalizedString>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -64,6 +66,149 @@ const QStringList kBreezeSeriesColors = {
     QStringLiteral("#1abc9c"), // Breeze Teal
     QStringLiteral("#fdbc4b"), // Breeze Amber
 };
+
+// Gnuplot versions differ in how they style pm3d borders. Skip only the exact
+// conditionals emitted by Maxima and retain its portable pm3d settings.
+const QStringList kMaximaBorderCommands = {
+    QStringLiteral("if (GPVAL_VERSION < 5.0) set style line 100 lt rgb \"#000000\" lw 1; set pm3d hidden3d 100"),
+    QStringLiteral("if ((GPVAL_VERSION >= 5.0) && (GPVAL_VERSION < 6.0)) set pm3d hidden3d 100 border lw 0.5 lt rgb \"#000000\""),
+    QStringLiteral("if (GPVAL_VERSION >= 6.0) set pm3d hidden3d border lw 0.5 lt rgb \"#000000\""),
+};
+
+const QRegularExpression kPlotToken(QStringLiteral(
+    R"token((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[A-Za-z_][A-Za-z_0-9]*|"(?:[^"\\]|\\[^\r\n])*"|'[^'\\]*'|[ \t]+|(?:==|!=|<=|>=|[-+*/%?:,.()\[\]$<>!&|^~]))token"));
+
+bool isNumericPlotWord(const QString &word)
+{
+    static const QStringList words = QStringLiteral(
+        "x y z u v t pi NaN abs acos acosh airy arg asin asinh atan atan2 atanh besj0 besj1 "
+        "besy0 besy1 ceil cos cosh erf erfc exp floor gamma ibeta igamma imag int invnorm "
+        "lambertw lgamma log log10 norm rand real sgn sin sinh sqrt tan tanh EllipticK EllipticE "
+        "EllipticPi fresnelc fresnels").split(QLatin1Char(' '));
+    return words.contains(word);
+}
+
+// Only numeric expressions and plotting/style keywords are accepted. In particular,
+// unknown names, command separators, macros, and string-valued expressions never
+// reach the interpreter.
+bool validatePlotArguments(const QString &arguments, const QString &command,
+                           const QString &setting = {})
+{
+    static const QStringList words = QStringLiteral(
+        "with w lines l points p linespoints lp dots impulses steps fsteps histeps boxes "
+        "filledcurves vectors errorbars xerrorbars yerrorbars xyerrorbars pm3d image label labels "
+        "matrix nonuniform using u every index smooth frequency cumulative unique csplines "
+        "acsplines bezier sbezier title t notitle noenhanced enhanced axes x1y1 x1y2 x2y1 x2y2 "
+        "column valid rgb rgbcolor lc linecolor lt linetype lw linewidth ls linestyle "
+        "dt dashtype pt pointtype ps pointsize palette frac cb tc textcolor font "
+        "left right top bottom center outside inside box nobox opaque vertical horizontal "
+        "front back border default autoscale rotate norotate "
+        "offset add mirror nomirror in out scale format log logarithmic degrees radians "
+        "depthorder scansautomatic scansforward scansbackward map equal corners2color mean "
+        "base surface at b s st bst hidden3d nohidden3d solid empty transparent pattern "
+        "noborder defined rgbformulae positive negative gray color model RGB HSV maxcolors "
+        "ratio noratio square line fill data function off on screen graph first second "
+        "relative absolute two one functions missing utf8 x2 y2 xy xz yz ztics xtics ytics mxtics mytics mztics noxtics noytics "
+        "noztics polar nopolar"
+    ).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+
+    const bool plotting = command == QStringLiteral("plot");
+    const bool expression = command == QStringLiteral("expression");
+    QString previous;
+    qsizetype offset = 0;
+    while (offset < arguments.size()) {
+        if (!expression && arguments.at(offset) == QLatin1Char('#')) {
+            break;
+        }
+        const auto match = kPlotToken.match(arguments, offset, QRegularExpression::NormalMatch,
+                                           QRegularExpression::AnchorAtOffsetMatchOption);
+        if (!match.hasMatch()) {
+            return false;
+        }
+        const QString token = match.captured();
+        offset = match.capturedEnd();
+        const QChar first = token.front();
+        if (first.isSpace()) {
+            continue;
+        }
+        if (first == QLatin1Char('"') || first == QLatin1Char('\'')) {
+            const bool inlineData = plotting && token.mid(1, token.size() - 2) == QStringLiteral("-");
+            const bool text = previous == QStringLiteral("rgb") || previous == QStringLiteral("rgbcolor")
+                || previous == QStringLiteral("title") || previous == QStringLiteral("font")
+                || (previous.isEmpty() && (setting == QStringLiteral("title") || setting.endsWith(QStringLiteral("label"))))
+                || (setting == QStringLiteral("format") &&
+                    (previous.isEmpty() || previous == QStringLiteral("x") || previous == QStringLiteral("y")
+                     || previous == QStringLiteral("z") || previous == QStringLiteral("cb")));
+            const bool paletteColor = setting == QStringLiteral("palette")
+                && arguments.startsWith(QStringLiteral("defined ")) && !previous.isEmpty() && previous.front().isDigit();
+            if (!inlineData && !text && !paletteColor) {
+                return false;
+            }
+        } else if (first.isLetter() || first == QLatin1Char('_')) {
+            if (!isNumericPlotWord(token) && (expression || !words.contains(token))) {
+                return false;
+            }
+        } else if (token == QStringLiteral(".") || (token == QStringLiteral("$") && !plotting)) {
+            return false;
+        }
+        previous = token;
+    }
+    return true;
+}
+
+bool validateGnuplotScript(const QString &script, const QString &outputLine)
+{
+    static const QRegularExpression invalidCharacters(QStringLiteral("[`\\x00-\\x08\\x0b-\\x1f\\x7f]"));
+    static const QRegularExpression settingPattern(QStringLiteral(R"(^(set|unset)[ \t]+([a-z0-9]+)(?:[ \t]+(.*))?$)"));
+    static const QRegularExpression plotPattern(QStringLiteral(R"(^s?plot[ \t]+(.+)$)"));
+    static const QRegularExpression dataPattern(QStringLiteral(R"(^(?:(?:[-+0-9.eE]+|NaN|undefined)(?:[ \t]+(?:[-+0-9.eE]+|NaN|undefined))*|e|end)$)"));
+    static const QRegularExpression terminalPattern(QStringLiteral(
+        R"(^(?:svg|pngcairo) size [0-9]+,[0-9]+ (?:dynamic )?enhanced (?:font "(?:[^"\\]|\\.)*" )?background rgb "#[0-9a-f]{6}"$)"));
+    static const QStringList settings = QStringLiteral(
+        "angles autoscale border boxwidth cbrange clip cntrparam colorbox contour "
+        "format grid hidden3d isosamples key linetype logscale mapping mxtics mytics "
+        "mztics palette parametric pm3d polar samples size style surface tics title trange "
+        "urange view vrange x2label x2range x2tics xlabel xrange xtics y2label y2range "
+        "xyplane y2tics ylabel yrange ytics zero zeroaxis zlabel zrange ztics").split(QLatin1Char(' '));
+    if (script.contains(invalidCharacters)) {
+        return false;
+    }
+
+    bool terminalSet = false;
+    bool outputSet = false;
+    for (const QString &rawLine : script.split(QLatin1Char('\n'))) {
+        const QString line = rawLine.trimmed();
+        if (line.endsWith(QLatin1Char('\\'))) {
+            return false;
+        }
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line == QStringLiteral("reset")
+            || line == QStringLiteral("unset output") || line == QStringLiteral("unset multiplot")
+            || line == QStringLiteral("set encoding utf8") || line == QStringLiteral("set datafile missing \"NaN\"")
+            || dataPattern.match(line).hasMatch()) {
+            continue;
+        }
+        if (!outputSet && terminalSet && line == outputLine) {
+            outputSet = true;
+            continue;
+        }
+        const auto plot = plotPattern.match(line);
+        if (plot.hasMatch() && validatePlotArguments(plot.captured(1), QStringLiteral("plot"))) {
+            continue;
+        }
+        const auto settingMatch = settingPattern.match(line);
+        const QString setting = settingMatch.captured(2);
+        const QString arguments = settingMatch.captured(3);
+        if (!terminalSet && setting == QStringLiteral("terminal") && settingMatch.captured(1) == QStringLiteral("set")
+            && terminalPattern.match(arguments).hasMatch()) {
+            terminalSet = true;
+            continue;
+        }
+        if (!settings.contains(setting) || !validatePlotArguments(arguments, QStringLiteral("setting"), setting)) {
+            return false;
+        }
+    }
+    return outputSet;
+}
 
 QString unescapeGnuplotQuoted(const QString &raw)
 {
@@ -774,12 +919,15 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
 QString GnuplotEngine::cleanMaximaRawScript(const QString &rawMaximaGp)
 {
     QStringList kept;
+    QString source = rawMaximaGp;
+    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     bool pastPlotCmd = false;
-    const QStringList lines = rawMaximaGp.split(QLatin1Char('\n'));
+    const QStringList lines = source.split(QLatin1Char('\n'));
     for (const QString &line : lines) {
         const QString trimmed = line.trimmed();
         if (!pastPlotCmd) {
-            if (trimmed.startsWith(QStringLiteral("reset"))
+            if (kMaximaBorderCommands.contains(trimmed)
+                || trimmed.startsWith(QStringLiteral("reset"))
                 || trimmed.startsWith(QStringLiteral("set term "))
                 || trimmed.startsWith(QStringLiteral("set terminal "))
                 || trimmed.startsWith(QStringLiteral("set output "))
@@ -954,7 +1102,9 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
 
     if (spec.mode == QStringLiteral("script")) {
         s += QStringLiteral("\n# User Gnuplot Script\n");
-        s += fmtSyms ? MaximaSymbolFormatter::formatGnuplotScriptStrings(spec.rawScript) : spec.rawScript;
+        QString source = spec.rawScript;
+        source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        s += fmtSyms ? MaximaSymbolFormatter::formatGnuplotScriptStrings(source) : source;
         if (!s.endsWith(QLatin1Char('\n'))) {
             s += QLatin1Char('\n');
         }
@@ -995,6 +1145,10 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 5000));
     s += breeze ? QStringLiteral("set zeroaxis ls 101\n") : QStringLiteral("set zeroaxis\n");
 
+    if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))
+        || !validatePlotArguments(convertPowersToGnuplot(spec.expressions), QStringLiteral("expression"))) {
+        return {};
+    }
     const QStringList rawExprs = splitTopLevelExpressions(spec.expressions);
     if (rawExprs.isEmpty()) {
         s += breeze
@@ -1109,8 +1263,10 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                ? QStringLiteral("\n# Restyled Maxima Gnuplot output (Breeze)\n")
                : QStringLiteral("\n# Maxima Gnuplot output (Classic Gnuplot style)\n");
 
+    QString source = rawMaximaGp;
+    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     bool pastPlotCmd = false;
-    const QStringList lines = rawMaximaGp.split(QLatin1Char('\n'));
+    const QStringList lines = source.split(QLatin1Char('\n'));
     for (QString line : lines) {
         if (pastPlotCmd) {
             if (line.trimmed() == QStringLiteral("unset output")) {
@@ -1121,7 +1277,8 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
         }
 
         const QString trimmed = line.trimmed();
-        if (trimmed.startsWith(QStringLiteral("reset"))
+        if (kMaximaBorderCommands.contains(trimmed)
+            || trimmed.startsWith(QStringLiteral("reset"))
             || trimmed.startsWith(QStringLiteral("set term "))
             || trimmed.startsWith(QStringLiteral("set terminal "))
             || trimmed.startsWith(QStringLiteral("set output "))
@@ -1278,6 +1435,22 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
 
     cancelRender(requestId);
 
+    if (!QDir::isAbsolutePath(outputPath)) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("This plot uses unsupported Gnuplot commands or expressions."));
+        return;
+    }
+
+    if (QFileInfo::exists(outputPath) && !QFile::remove(outputPath)) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("Could not remove the previous Gnuplot output."));
+        return;
+    }
+
+    if (!validateGnuplotScript(
+            script, QStringLiteral("set output \"%1\"").arg(escapeGnuplotString(outputPath)))) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("This plot uses unsupported Gnuplot commands or expressions."));
+        return;
+    }
+
     auto *proc = new QProcess(this);
     auto *timer = new QTimer(proc);
     timer->setSingleShot(true);
@@ -1349,7 +1522,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
             });
 
     timer->start(m_renderTimeoutMs);
-    proc->start(m_executable, {});
+    proc->start(m_executable, {QStringLiteral("-d")});
     if (proc->state() != QProcess::NotRunning) {
         proc->write(script.toUtf8());
         proc->closeWriteChannel();
@@ -1366,8 +1539,15 @@ bool GnuplotEngine::renderScriptSync(const QString &script,
         }
         return false;
     }
+    if (!QDir::isAbsolutePath(outputPath) || !validateGnuplotScript(
+            script, QStringLiteral("set output \"%1\"").arg(escapeGnuplotString(outputPath)))) {
+        if (errorOut) {
+            *errorOut = i18n("This plot uses unsupported Gnuplot commands or expressions.");
+        }
+        return false;
+    }
     QProcess proc;
-    proc.start(m_executable, {});
+    proc.start(m_executable, {QStringLiteral("-d")});
     if (!proc.waitForStarted(3000)) {
         if (errorOut) {
             *errorOut = proc.errorString();

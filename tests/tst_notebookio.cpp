@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -90,6 +91,34 @@ private Q_SLOTS:
         QVERIFY(pdf.open(QIODevice::ReadOnly));
         QCOMPARE(pdf.peek(4), QByteArray("%PDF"));
         QVERIFY(pdf.size() > 4096);
+    }
+
+    void testLatexTrustIsPerOpenNotebook()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *source = workspace.createNotebook();
+        QVERIFY(source->externalLatexAllowed());
+        const int row = source->cellModel()->indexOfId(source->addLatexCell());
+        source->cellModel()->updateInput(row, QStringLiteral("x^2"));
+
+        const QString path = directory.filePath(QStringLiteral("notes.smax"));
+        QString error;
+        QVERIFY2(workspace.saveNotebook(source, path, &error), qPrintable(error));
+        auto *opened = workspace.openNotebookFile(path, &error);
+        QVERIFY2(opened, qPrintable(error));
+        QVERIFY(!opened->externalLatexAllowed());
+        QVERIFY(opened->cellModel()->cellAt(row)->latexFallback);
+
+        opened->trustExternalLatex();
+        QVERIFY(opened->externalLatexAllowed());
+        auto *reopened = workspace.openNotebookFile(path, &error);
+        QVERIFY2(reopened, qPrintable(error));
+        QVERIFY(!reopened->externalLatexAllowed());
+        QVERIFY(reopened->cellModel()->cellAt(row)->latexFallback);
     }
 
     void testJsonRoundTrip()
@@ -785,6 +814,45 @@ private Q_SLOTS:
         QCOMPARE(settings.colorScheme(), QStringLiteral("system"));
     }
 
+    void testReopenPanelWithOnlyHiddenViews()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings reset;
+        reset.resetPanelLayout();
+        const auto config = KSharedConfig::openConfig();
+        KConfigGroup layout = config->group(QStringLiteral("PanelLayout"));
+        layout.writeEntry(QStringLiteral("HiddenViews"), reset.leftPanelViews() + reset.rightPanelViews());
+        config->sync();
+
+        AppSettings settings;
+        const auto resetLayout = qScopeGuard([&settings] { settings.resetPanelLayout(); });
+        QSignalSpy changed(&settings, &AppSettings::panelViewsChanged);
+        QVERIFY(settings.leftPanelVisible());
+        QVERIFY(settings.rightPanelVisible());
+        QVERIFY(settings.visibleLeftPanelViews().isEmpty());
+        QVERIFY(settings.visibleRightPanelViews().isEmpty());
+        settings.setLeftPanelVisible(true);
+        settings.setRightPanelVisible(true);
+        QCOMPARE(changed.size(), 2);
+
+        AppSettings reloaded;
+        QCOMPARE(reloaded.visibleLeftPanelViews(), settings.leftPanelViews());
+        QCOMPARE(reloaded.visibleRightPanelViews(), settings.rightPanelViews());
+    }
+
+    void testDirectoryIsNotAnExecutable()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings;
+        const QString original = settings.maximaPath();
+        settings.setMaximaPath(directory.path());
+        const QString resolved = settings.resolvedMaximaPath();
+        settings.setMaximaPath(original);
+        QVERIFY(resolved.isEmpty());
+    }
+
     void testQuickControlsStyleFallback()
     {
         QTemporaryDir tempDir;
@@ -866,6 +934,14 @@ private Q_SLOTS:
         const QMimeData *mime = cb->mimeData();
         QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
         QVERIFY(cb->text().contains(QStringLiteral("<svg")));
+        const QByteArray svg = mime->data(QStringLiteral("image/svg+xml"));
+        const int imageRow = doc->cellModel()->indexOfId(doc->addImageCell());
+        QVERIFY(doc->pasteImageFromClipboard(imageRow));
+        const auto &image = doc->cellModel()->cellAt(imageRow)->image;
+        QCOMPARE(image.mimeType, QStringLiteral("image/svg+xml"));
+        QCOMPARE(image.data, svg);
+        QVERIFY(image.embedded);
+        QVERIFY(image.filePath.isEmpty());
 
         QVERIFY(ws.copyCellPlot(0, QStringLiteral("png")));
         QTRY_VERIFY(!cb->image().isNull());

@@ -18,7 +18,7 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 ### Runtime Tools
 - `maxima` — symbolic computer algebra engine
 - `gnuplot` — 2D/3D plotting engine
-- `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings)
+- `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings). For LaTeX regression tests, install both tools. Opened notebooks use the built-in renderer until the user chooses **Notebook → Trust Notebook LaTeX…**
 
 ## Build & Run
 
@@ -36,6 +36,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data.
+
 To run just the built-in 2D math renderer regressions, add `-R tst_latexparser` to the test command. These tests cover Maxima-style notation and expression nesting limits without launching Maxima.
 
 To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):
@@ -47,6 +49,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
   test $? -eq 124
 '
 ```
+
+For a keyboard navigation check, use **Ctrl+Tab** and **Shift+Tab** from an editable cell. In Notebook Settings, use **Tab** from the LaTeX preamble to reach the dialog buttons. With MCP enabled, tab to its status indicator and open Settings with **Space**.
 
 When checking compact layouts, narrow the notebook with both dock panels open. Check that the insertion and plot actions wrap and that a 100% image fits with a visible scrollbar. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
 
@@ -72,12 +76,14 @@ curl -fsSL https://raw.githubusercontent.com/Psykoterapiforeningen/SMaxPlus/main
 
 | Option | Description |
 | --- | --- |
+| `--prefix <dir>` | Set the installation prefix. Defaults to `~/.local` for regular users and `/usr/local` for root. |
 | `--system` | Install to `/usr/local` instead of `~/.local` |
 | `--prerelease` | Include prereleases when selecting the latest release |
 | `--version <tag>` | Install a specific release tag |
 | `--main` | Install the latest `main` branch CI build |
 | `--commit <sha>` | Install a CI build for a specific commit SHA |
 | `--token <token>` | GitHub token for downloading CI artifacts |
+| `--repo <owner/repo>` | Fetch releases or builds from a different GitHub repository. |
 | `--uninstall` | Remove an existing installation |
 
 ### Windows (`scripts/install.ps1`)
@@ -86,11 +92,16 @@ To pass parameters when running from the web, invoke the scriptblock directly (f
 
 | Parameter | Description |
 | --- | --- |
+| `-InstallDir <dir>` | Set the installation directory. Defaults to `%LOCALAPPDATA%\SMaxPlus`. |
 | `-Prerelease` | Include prereleases when selecting the latest release |
 | `-Version <tag>` | Install a specific release tag |
 | `-Main` | Install the latest `main` branch CI build |
 | `-Commit <sha>` | Install a CI build for a specific commit SHA |
 | `-Token <token>` | GitHub token for downloading CI artifacts |
+| `-Repo <owner/repo>` | Fetch releases or builds from a different GitHub repository. |
+| `-NoPath` | Skip adding the installation directory to the user PATH. |
+| `-NoShortcut` | Skip creating a Start Menu shortcut. |
+| `-DesktopShortcut` | Also create a Desktop shortcut. |
 | `-Uninstall` | Remove an existing installation |
 
 > **Note:** Installing from `main` or a specific commit downloads GitHub Actions build artifacts, which requires GitHub authentication (either sign in with `gh auth login`, set `GITHUB_TOKEN`, or pass `--token` / `-Token`).

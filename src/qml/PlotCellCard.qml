@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
+import "EditorFocus.js" as EditorFocus
 
 Kirigami.AbstractCard {
     id: card
@@ -176,7 +177,8 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: card.cellCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
                 onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
@@ -247,6 +249,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-up"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell up")
                 enabled: card.cellRow > 0
                 onClicked: card.document.moveCellUp(card.cellRow)
             }
@@ -254,6 +259,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-down"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell down")
                 enabled: card.document && card.cellRow + 1 < card.document.cells.count
                 onClicked: card.document.moveCellDown(card.cellRow)
             }
@@ -261,6 +269,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "edit-delete"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Delete cell")
                 onClicked: card.document.removeCell(card.cellRow)
             }
         }
@@ -512,6 +523,7 @@ Kirigami.AbstractCard {
 
             Controls.TextArea {
                 id: rawScriptEditor
+                Accessible.name: i18n("Gnuplot script editor")
                 anchors.fill: parent
                 text: card.plotRawScript
                 font.family: Kirigami.Theme.fixedWidthFont.family
@@ -529,6 +541,7 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (EditorFocus.move(rawScriptEditor, event, false)) return
                     if (card.handleUndoRedoKey(event)) return
                     if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && (event.modifiers & Qt.ShiftModifier)) {
@@ -555,7 +568,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: card.plotCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
                 onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
             }
@@ -564,7 +578,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-in"
                 enabled: card.plotMode !== "script"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Zoom in")
                 onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
             }
@@ -572,7 +587,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-out"
                 enabled: card.plotMode !== "script"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Zoom out")
                 onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
             }
@@ -580,7 +596,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "go-previous"
                 enabled: card.plotMode !== "script"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Pan left")
                 onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
             }
@@ -588,7 +605,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "go-next"
                 enabled: card.plotMode !== "script"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Pan right")
                 onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
             }
@@ -596,7 +614,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "object-rotate-left"
                 visible: card.plotMode === "plot3d"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Rotate 3D view left")
                 onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
             }
@@ -604,7 +623,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "object-rotate-right"
                 visible: card.plotMode === "plot3d"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Rotate 3D view right")
                 onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
             }
@@ -612,7 +632,8 @@ Kirigami.AbstractCard {
                 width: Math.min(implicitWidth, plotActions.width)
                 icon.name: "zoom-original"
                 enabled: card.plotMode !== "script"
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Reset plot view")
                 onClicked: card.document.resetPlotView(card.cellRow)
             }
