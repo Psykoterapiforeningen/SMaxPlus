@@ -1,5 +1,6 @@
 #include "NotebookSerializer.h"
 
+#include <KLocalizedString>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -252,13 +253,13 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     const QJsonDocument doc = QJsonDocument::fromJson(data, &parseErr);
     if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
         if (errorOut) {
-            *errorOut = QStringLiteral("Invalid notebook JSON: %1").arg(parseErr.errorString());
+            *errorOut = i18n("Could not read notebook file: %1", parseErr.errorString());
         }
         return false;
     }
 
     const QJsonObject root = doc.object();
-    out->title = root.value(QStringLiteral("title")).toString(QStringLiteral("Untitled Notebook"));
+    out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
     out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
     out->exportOptions = NotebookExportOptions{};
     if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {

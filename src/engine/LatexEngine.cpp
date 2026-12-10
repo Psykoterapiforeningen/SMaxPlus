@@ -13,8 +13,39 @@
 
 namespace {
 
-constexpr int kPdflatexTimeoutMs = 20000;
-constexpr int kDvisvgmTimeoutMs = 15000;
+void reapProcessAsync(QProcess *proc)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
+    });
+    proc->kill();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    }
+}
+
+void reapProcessSync(QProcess *proc, int timeoutMs = 1000)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    if (proc->state() != QProcess::NotRunning) {
+        proc->kill();
+        proc->waitForFinished(timeoutMs);
+    }
+}
 
 bool isMathInnerEnvironment(const QString &envName)
 {
@@ -154,7 +185,29 @@ LatexEngine::LatexEngine(QObject *parent)
 
 LatexEngine::~LatexEngine()
 {
-    cancelAll();
+    const auto jobs = std::move(m_activeJobs);
+    m_activeJobs.clear();
+    for (ActiveJob *job : jobs) {
+        job->cancelled = true;
+        if (job->timer) {
+            job->timer->stop();
+            job->timer->disconnect();
+        }
+        if (job->process) {
+            reapProcessSync(job->process);
+        }
+        delete job;
+    }
+    const auto children = findChildren<QProcess *>();
+    for (QProcess *proc : children) {
+        reapProcessSync(proc);
+    }
+}
+
+void LatexEngine::setTimeouts(int pdflatexMs, int dvisvgmMs)
+{
+    m_pdflatexTimeoutMs = qMax(50, pdflatexMs);
+    m_dvisvgmTimeoutMs = qMax(50, dvisvgmMs);
 }
 
 void LatexEngine::setPdflatexExecutable(const QString &path)
@@ -423,15 +476,11 @@ void LatexEngine::cancelJob(const QString &requestId)
     job->cancelled = true;
     if (job->timer) {
         job->timer->stop();
+        job->timer->disconnect();
         job->timer->deleteLater();
     }
     if (job->process) {
-        job->process->disconnect(this);
-        if (job->process->state() != QProcess::NotRunning) {
-            job->process->kill();
-            job->process->waitForFinished(1000);
-        }
-        job->process->deleteLater();
+        reapProcessAsync(job->process);
     }
     cleanupIntermediateFiles(job->workDir, job->jobName);
     delete job;
@@ -447,11 +496,11 @@ void LatexEngine::finishJob(const QString &requestId,
         m_activeJobs.erase(it);
         if (job->timer) {
             job->timer->stop();
+            job->timer->disconnect();
             job->timer->deleteLater();
         }
         if (job->process) {
-            job->process->disconnect(this);
-            job->process->deleteLater();
+            reapProcessAsync(job->process);
         }
         cleanupIntermediateFiles(job->workDir, job->jobName);
         delete job;
@@ -530,17 +579,13 @@ void LatexEngine::renderAsync(const QString &requestId,
         }
         ActiveJob *j = it.value();
         const QString stageName = (j->stage == 0) ? QStringLiteral("pdflatex") : QStringLiteral("dvisvgm");
-        if (j->process && j->process->state() != QProcess::NotRunning) {
-            j->process->kill();
-            j->process->waitForFinished(1000);
-        }
         finishJob(requestId, QString(), QStringLiteral("%1 timed out.").arg(stageName));
     });
 
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, requestId, proc](int exitCode, QProcess::ExitStatus exitStatus) {
                 auto it = m_activeJobs.find(requestId);
-                if (it == m_activeJobs.end() || it.value()->cancelled) {
+                if (it == m_activeJobs.end() || it.value()->cancelled || it.value()->process != proc) {
                     return;
                 }
                 ActiveJob *j = it.value();
@@ -558,9 +603,12 @@ void LatexEngine::renderAsync(const QString &requestId,
                 startDvisvgmStage(requestId);
             });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
         auto it = m_activeJobs.find(requestId);
-        if (it == m_activeJobs.end() || it.value()->cancelled) {
+        if (it == m_activeJobs.end() || it.value()->cancelled || it.value()->process != proc) {
             return;
         }
         finishJob(requestId, QString(), QStringLiteral("Failed to run pdflatex: %1").arg(proc->errorString()));
@@ -578,8 +626,8 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
     }
     ActiveJob *job = it.value();
     if (job->process) {
-        job->process->disconnect(this);
-        job->process->deleteLater();
+        reapProcessAsync(job->process);
+        job->process = nullptr;
     }
 
     job->stage = 1;
@@ -590,7 +638,7 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, requestId, proc](int exitCode, QProcess::ExitStatus exitStatus) {
                 auto jit = m_activeJobs.find(requestId);
-                if (jit == m_activeJobs.end() || jit.value()->cancelled) {
+                if (jit == m_activeJobs.end() || jit.value()->cancelled || jit.value()->process != proc) {
                     return;
                 }
                 ActiveJob *j = jit.value();
@@ -610,16 +658,19 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
                 finishJob(requestId, j->svgPath, QString());
             });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
         auto jit = m_activeJobs.find(requestId);
-        if (jit == m_activeJobs.end() || jit.value()->cancelled) {
+        if (jit == m_activeJobs.end() || jit.value()->cancelled || jit.value()->process != proc) {
             return;
         }
         finishJob(requestId, QString(), QStringLiteral("Failed to run dvisvgm: %1").arg(proc->errorString()));
     });
 
     if (job->timer) {
-        job->timer->start(kDvisvgmTimeoutMs);
+        job->timer->start(m_dvisvgmTimeoutMs);
     }
 
     proc->start(m_dvisvgmExecutable, {
@@ -713,7 +764,7 @@ bool LatexEngine::renderSync(const QString &texDocument,
         tempSvgFileName,
         dviFileName,
     });
-    if (!svgProc.waitForFinished(kDvisvgmTimeoutMs)) {
+    if (!svgProc.waitForFinished(m_dvisvgmTimeoutMs)) {
         svgProc.kill();
         svgProc.waitForFinished(1000);
         if (errorOut) {
