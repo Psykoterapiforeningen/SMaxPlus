@@ -1,4 +1,8 @@
 #include "math/LatexParser.h"
+#include "math/MathFormulaItem.h"
+#include "math/MathFormulaRenderer.h"
+
+#include <QPainter>
 
 #include <QtTest>
 
@@ -77,6 +81,61 @@ private Q_SLOTS:
         QCOMPARE(r3.unknownCommandCount, 0);
         QCOMPARE(r3.root->kind, MathAst::NodeKind::Matrix);
         QCOMPARE(r3.root->matrixRows.size(), 2);
+    }
+
+    void testPreparedLayoutCanBeRepainted()
+    {
+        const QString latex = QStringLiteral(
+            "\\left[\\begin{pmatrix}\\sqrt[3]{x_2}&\\frac{1}{2}\\cr "
+            "\\pi&\\sum_{a}^{b}\\cr\\end{pmatrix}\\right]");
+        auto parsed = LatexParser::parse(latex);
+        QVERIFY(parsed.ok);
+        auto layout = MathFormulaRenderer::prepareLayout(parsed, 18.0);
+        QCOMPARE(layout.size(), MathFormulaRenderer::layoutSize(parsed, 18.0));
+        QVERIFY(MathFormulaRenderer::prepareLayout(parsed, 32.0).size().width() > layout.size().width());
+
+        // The layout owns its paint data even after the parsed expression is discarded.
+        parsed.root.reset();
+        const auto paint = [&layout](const QColor &color) {
+            QImage canvas(layout.size().toSize(), QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::transparent);
+            QPainter painter(&canvas);
+            MathFormulaRenderer::paint(&painter, layout, color);
+            painter.end();
+            return canvas;
+        };
+
+        const QImage red = paint(Qt::red);
+        const QImage blue = paint(Qt::blue);
+        QCOMPARE(paint(Qt::red), red);
+        QVERIFY(red != blue);
+        bool hasInk = false;
+        for (int y = 0; y < red.height(); ++y) {
+            for (int x = 0; x < red.width(); ++x) {
+                const QColor warm = red.pixelColor(x, y);
+                const QColor cool = blue.pixelColor(x, y);
+                QCOMPARE(warm.alpha(), cool.alpha());
+                if (warm.alpha() != 0) {
+                    hasInk = true;
+                    QCOMPARE(warm.red(), 255);
+                    QCOMPARE(cool.blue(), 255);
+                }
+            }
+        }
+        QVERIFY(hasInk);
+    }
+
+    void testFormulaItemRelayoutKeepsParserStatus()
+    {
+        MathFormulaItem item;
+        item.setLatex(QStringLiteral("\\unknown{\\sqrt{x}}"));
+        QVERIFY(item.fallbackRecommended());
+        const auto oldWidth = item.implicitWidth();
+        QSignalSpy latexChanged(&item, &MathFormulaItem::latexChanged);
+        item.setFontSize(28.0);
+        QVERIFY(item.fallbackRecommended());
+        QVERIFY(item.implicitWidth() > oldWidth);
+        QCOMPARE(latexChanged.count(), 0);
     }
 
     void testUprightPiAndNonGreekSymbols()
