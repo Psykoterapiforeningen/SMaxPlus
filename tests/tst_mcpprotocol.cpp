@@ -5,6 +5,7 @@
 #include "mcp/McpProtocol.h"
 #include "mcp/McpTools.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFutureWatcherBase>
 #include <QJsonArray>
@@ -204,6 +205,14 @@ private Q_SLOTS:
                 {QStringLiteral("name"), toolName},
                 {QStringLiteral("arguments"), args},
             }));
+            QElapsedTimer timer;
+            timer.start();
+            while (sent.isEmpty() && timer.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            if (sent.isEmpty()) {
+                return {};
+            }
             return parseOne(sent).value(QStringLiteral("result")).toObject();
         };
 
