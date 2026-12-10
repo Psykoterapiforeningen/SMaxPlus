@@ -36,6 +36,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data.
+
 To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):
 
 ```bash

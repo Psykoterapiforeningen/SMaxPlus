@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QMimeData>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -667,6 +668,45 @@ private Q_SLOTS:
         QCOMPARE(settings.colorScheme(), QStringLiteral("system"));
     }
 
+    void testReopenPanelWithOnlyHiddenViews()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings reset;
+        reset.resetPanelLayout();
+        const auto config = KSharedConfig::openConfig();
+        KConfigGroup layout = config->group(QStringLiteral("PanelLayout"));
+        layout.writeEntry(QStringLiteral("HiddenViews"), reset.leftPanelViews() + reset.rightPanelViews());
+        config->sync();
+
+        AppSettings settings;
+        const auto resetLayout = qScopeGuard([&settings] { settings.resetPanelLayout(); });
+        QSignalSpy changed(&settings, &AppSettings::panelLayoutChanged);
+        QVERIFY(settings.leftPanelVisible());
+        QVERIFY(settings.rightPanelVisible());
+        QVERIFY(settings.visibleLeftPanelViews().isEmpty());
+        QVERIFY(settings.visibleRightPanelViews().isEmpty());
+        settings.setLeftPanelVisible(true);
+        settings.setRightPanelVisible(true);
+        QCOMPARE(changed.size(), 2);
+
+        AppSettings reloaded;
+        QCOMPARE(reloaded.visibleLeftPanelViews(), settings.leftPanelViews());
+        QCOMPARE(reloaded.visibleRightPanelViews(), settings.rightPanelViews());
+    }
+
+    void testDirectoryIsNotAnExecutable()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings;
+        const QString original = settings.maximaPath();
+        settings.setMaximaPath(directory.path());
+        const QString resolved = settings.resolvedMaximaPath();
+        settings.setMaximaPath(original);
+        QVERIFY(resolved.isEmpty());
+    }
+
     void testQuickControlsStyleFallback()
     {
         QTemporaryDir tempDir;
@@ -749,6 +789,14 @@ private Q_SLOTS:
         QVERIFY(mime->hasFormat(QStringLiteral("image/svg+xml")));
         QVERIFY(mime->data(QStringLiteral("image/svg+xml")).contains("<svg"));
         QVERIFY(cb->text().contains(QStringLiteral("<svg")));
+        const QByteArray svg = mime->data(QStringLiteral("image/svg+xml"));
+        const int imageRow = doc->cellModel()->indexOfId(doc->addImageCell());
+        QVERIFY(doc->pasteImageFromClipboard(imageRow));
+        const auto &image = doc->cellModel()->cellAt(imageRow)->image;
+        QCOMPARE(image.mimeType, QStringLiteral("image/svg+xml"));
+        QCOMPARE(image.data, svg);
+        QVERIFY(image.embedded);
+        QVERIFY(image.filePath.isEmpty());
 
         QVERIFY(ws.copyCellPlot(0, QStringLiteral("png")));
         QVERIFY(!cb->image().isNull());

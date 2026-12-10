@@ -83,6 +83,17 @@ private Q_SLOTS:
         QCOMPARE(beforeParen.value(QStringLiteral("ghostSuffix")).toString(), QStringLiteral("ate"));
     }
 
+    void testCompletionListCarriesLinePosition()
+    {
+        MaximaReference ref;
+        const auto midLine = ref.completions(QStringLiteral("i + 2"), 1, {}, {}, {}, QStringLiteral("parens"), 20);
+        const auto endOfLine = ref.completions(QStringLiteral("i\n2"), 1, {}, {}, {}, QStringLiteral("parens"), 20);
+        QVERIFY(!midLine.isEmpty());
+        QVERIFY(!endOfLine.isEmpty());
+        QCOMPARE(midLine.first().toMap().value(QStringLiteral("restOfLineEmpty")), QVariant(false));
+        QCOMPARE(endOfLine.first().toMap().value(QStringLiteral("restOfLineEmpty")), QVariant(true));
+    }
+
     void testUserSessionSymbolPriority()
     {
         MaximaReference ref;

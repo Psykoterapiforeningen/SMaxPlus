@@ -155,6 +155,8 @@ Item {
             }
         }
 
+        Controls.ButtonGroup { id: categoryButtons }
+
         // Category filter chips (visible in browse/search mode)
         Flickable {
             visible: root.selectedTopic.length === 0
@@ -175,6 +177,7 @@ Item {
                         required property string modelData
                         text: modelData
                         checkable: true
+                        Controls.ButtonGroup.group: categoryButtons
                         checked: root.selectedCategory === modelData
                         font: Kirigami.Theme.smallFont
                         topPadding: 2

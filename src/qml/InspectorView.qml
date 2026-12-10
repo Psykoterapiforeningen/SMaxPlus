@@ -589,6 +589,8 @@ Controls.ScrollView {
                     }
                 }
 
+                Controls.ButtonGroup { id: alignmentButtons }
+
                 // Alignment controls
                 RowLayout {
                     Layout.fillWidth: true
@@ -606,6 +608,7 @@ Controls.ScrollView {
                         Controls.ToolButton {
                             icon.name: "format-justify-left"
                             checkable: true
+                            Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment === "left"
                             display: Controls.AbstractButton.IconOnly
                             Controls.ToolTip.visible: hovered
@@ -615,6 +618,7 @@ Controls.ScrollView {
                         Controls.ToolButton {
                             icon.name: "format-justify-center"
                             checkable: true
+                            Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment !== "left" && root.targetCell.imageAlignment !== "right"
                             display: Controls.AbstractButton.IconOnly
                             Controls.ToolTip.visible: hovered
@@ -624,6 +628,7 @@ Controls.ScrollView {
                         Controls.ToolButton {
                             icon.name: "format-justify-right"
                             checkable: true
+                            Controls.ButtonGroup.group: alignmentButtons
                             checked: root.targetCell !== null && root.targetCell.imageAlignment === "right"
                             display: Controls.AbstractButton.IconOnly
                             Controls.ToolTip.visible: hovered

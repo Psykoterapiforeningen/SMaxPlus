@@ -64,6 +64,8 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
+        Controls.ButtonGroup { id: dockTabs }
+
         // Panel header with draggable tabs + Hide-panel control
         Controls.ToolBar {
             id: panelHeader
@@ -104,6 +106,7 @@ Rectangle {
                                     icon.name: panel.viewIcon(tabDelegate.modelData)
                                     checked: tabDelegate.isCurrent
                                     checkable: true
+                                    Controls.ButtonGroup.group: dockTabs
                                     display: Controls.AbstractButton.TextBesideIcon
                                     font: Kirigami.Theme.defaultFont
                                     implicitHeight: hidePanelBtn.implicitHeight

@@ -522,6 +522,7 @@ QVariantMap MaximaReference::buildInsertionPayload(const CompletionCandidate &ca
     out.insert(QStringLiteral("source"), cand.source);
     out.insert(QStringLiteral("replaceStart"), tok.startPos);
     out.insert(QStringLiteral("replaceEnd"), tok.endPos);
+    out.insert(QStringLiteral("restOfLineEmpty"), tok.restOfLineEmpty);
 
     const bool isFunction = (cand.kind == QStringLiteral("function"));
     const bool appendParens = isFunction && !tok.nextCharIsOpenParen && (insertMode != QStringLiteral("name"));
@@ -748,7 +749,6 @@ QVariantMap MaximaReference::ghostCompletion(const QString &text,
             continue;
         }
         payload.insert(QStringLiteral("available"), true);
-        payload.insert(QStringLiteral("restOfLineEmpty"), tok.restOfLineEmpty);
         return payload;
     }
 
