@@ -43,6 +43,9 @@ public:
     void setFormatSymbols(bool enabled);
     bool formatSymbols() const;
 
+    void setTimeoutMs(int timeoutMs);
+    int timeoutMs() const;
+
     bool isRunning() const;
     bool isBusy() const;
     QString statusText() const;
@@ -111,7 +114,12 @@ private:
     void handleReadyReadStderr();
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
     void handleProcessError(QProcess::ProcessError error);
+    void handleTimeout();
     void completeCurrentRequest(const QString &rawBlock);
+    QList<MaximaEvalResult> takePendingFailures(const QString &currentError, const QString &queuedError);
+    void abortAndRestart(const QString &currentError,
+                         const QString &queuedError,
+                         const QString &restartedStatus);
     void setStatusText(const QString &text);
 
     QString m_executable;

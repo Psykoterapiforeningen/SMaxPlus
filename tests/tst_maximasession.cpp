@@ -300,6 +300,185 @@ private Q_SLOTS:
 
         session.stop();
     }
+
+    void testStartFailureReleasesAllEvaluations()
+    {
+        MaximaSession session;
+        session.setMaximaExecutable(QStringLiteral("/nonexistent/smaxplus-maxima-binary"));
+
+        QList<MaximaEvalResult> results;
+        connect(&session, &MaximaSession::evaluationFinished, this, [&](const MaximaEvalResult &r) {
+            results.append(r);
+        });
+
+        session.evaluate(QStringLiteral("f1"), QStringLiteral("1 + 1"));
+        session.evaluate(QStringLiteral("f2"), QStringLiteral("2 + 2"));
+
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results[0].cellId, QStringLiteral("f1"));
+        QVERIFY(!results[0].success);
+        QVERIFY(!results[0].errorMessage.isEmpty());
+        QCOMPARE(results[1].cellId, QStringLiteral("f2"));
+        QVERIFY(!results[1].success);
+        QVERIFY(!results[1].errorMessage.isEmpty());
+        QVERIFY(!session.isBusy());
+    }
+
+    void testUnexpectedExitReleasesQueuedCells()
+    {
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        QVERIFY(session.start());
+
+        QList<MaximaEvalResult> results;
+        QEventLoop loop;
+        connect(&session, &MaximaSession::evaluationFinished, &loop, [&](const MaximaEvalResult &r) {
+            results.append(r);
+            if (results.size() >= 3) {
+                loop.quit();
+            }
+        });
+        QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+
+        session.evaluate(QStringLiteral("q1"), QStringLiteral("quit()"));
+        session.evaluate(QStringLiteral("q2"), QStringLiteral("1 + 1"));
+        session.evaluate(QStringLiteral("q3"), QStringLiteral("2 + 2"));
+        loop.exec();
+
+        QCOMPARE(results.size(), 3);
+        QCOMPARE(results[0].cellId, QStringLiteral("q1"));
+        QVERIFY(!results[0].success);
+        QVERIFY(!results[0].errorMessage.isEmpty());
+        QCOMPARE(results[1].cellId, QStringLiteral("q2"));
+        QVERIFY(!results[1].success);
+        QVERIFY(!results[1].errorMessage.isEmpty());
+        QCOMPARE(results[2].cellId, QStringLiteral("q3"));
+        QVERIFY(!results[2].success);
+        QVERIFY(!results[2].errorMessage.isEmpty());
+        QVERIFY(!session.isBusy());
+        QVERIFY(!session.isRunning());
+
+        // Session should automatically restart and evaluate cleanly afterward
+        MaximaEvalResult recovered;
+        QEventLoop recoverLoop;
+        connect(&session, &MaximaSession::evaluationFinished, &recoverLoop, [&](const MaximaEvalResult &r) {
+            if (r.cellId == QStringLiteral("q4")) {
+                recovered = r;
+                recoverLoop.quit();
+            }
+        });
+        QTimer::singleShot(10000, &recoverLoop, &QEventLoop::quit);
+        session.evaluate(QStringLiteral("q4"), QStringLiteral("3 + 4"));
+        recoverLoop.exec();
+
+        QVERIFY2(recovered.success, qPrintable(recovered.errorMessage));
+        QCOMPARE(recovered.linear, QStringLiteral("7"));
+        session.stop();
+    }
+
+    void testTimeoutReleasesQueuedCellsAndDistinguishesFromInterrupt()
+    {
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        session.setTimeoutMs(400);
+        QCOMPARE(session.timeoutMs(), 400);
+        QVERIFY(session.start());
+
+        QList<MaximaEvalResult> results;
+        QEventLoop loop;
+        connect(&session, &MaximaSession::evaluationFinished, &loop, [&](const MaximaEvalResult &r) {
+            results.append(r);
+            if (results.size() >= 2) {
+                loop.quit();
+            }
+        });
+        QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+
+        session.evaluate(QStringLiteral("t1"), QStringLiteral("for i:1 step 0 do 1"));
+        session.evaluate(QStringLiteral("t2"), QStringLiteral("1 + 1"));
+        loop.exec();
+
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results[0].cellId, QStringLiteral("t1"));
+        QVERIFY(!results[0].success);
+        QVERIFY(results[0].errorMessage.contains(QStringLiteral("timed out"), Qt::CaseInsensitive));
+        QVERIFY(!results[0].errorMessage.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive));
+
+        QCOMPARE(results[1].cellId, QStringLiteral("t2"));
+        QVERIFY(!results[1].success);
+        QVERIFY(results[1].errorMessage.contains(QStringLiteral("timed out"), Qt::CaseInsensitive));
+        QVERIFY(session.statusText().contains(QStringLiteral("Timed out"), Qt::CaseInsensitive));
+        QVERIFY(!session.isBusy());
+        QVERIFY(session.isRunning());
+
+        // Subsequent evaluation works cleanly after timeout restart
+        session.setTimeoutMs(10000);
+        MaximaEvalResult after;
+        QEventLoop afterLoop;
+        connect(&session, &MaximaSession::evaluationFinished, &afterLoop, [&](const MaximaEvalResult &r) {
+            if (r.cellId == QStringLiteral("t3")) {
+                after = r;
+                afterLoop.quit();
+            }
+        });
+        QTimer::singleShot(10000, &afterLoop, &QEventLoop::quit);
+        session.evaluate(QStringLiteral("t3"), QStringLiteral("6 * 7"));
+        afterLoop.exec();
+
+        QVERIFY2(after.success, qPrintable(after.errorMessage));
+        QCOMPARE(after.linear, QStringLiteral("42"));
+        session.stop();
+    }
+
+    void testManualInterruptReleasesQueuedCells()
+    {
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        QVERIFY(session.start());
+
+        QList<MaximaEvalResult> results;
+        QEventLoop loop;
+        connect(&session, &MaximaSession::evaluationFinished, &loop, [&](const MaximaEvalResult &r) {
+            results.append(r);
+            if (results.size() >= 2) {
+                loop.quit();
+            }
+        });
+        QTimer::singleShot(10000, &loop, &QEventLoop::quit);
+        QTimer::singleShot(150, &session, &MaximaSession::interrupt);
+
+        session.evaluate(QStringLiteral("i1"), QStringLiteral("for i:1 step 0 do 1"));
+        session.evaluate(QStringLiteral("i2"), QStringLiteral("1 + 1"));
+        loop.exec();
+
+        QCOMPARE(results.size(), 2);
+        QCOMPARE(results[0].cellId, QStringLiteral("i1"));
+        QVERIFY(!results[0].success);
+        QVERIFY(results[0].errorMessage.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive));
+
+        QCOMPARE(results[1].cellId, QStringLiteral("i2"));
+        QVERIFY(!results[1].success);
+        QVERIFY(results[1].errorMessage.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive));
+        QVERIFY(session.statusText().contains(QStringLiteral("Interrupted"), Qt::CaseInsensitive));
+        QVERIFY(!session.isBusy());
+        QVERIFY(session.isRunning());
+        session.stop();
+    }
 };
 
 QTEST_MAIN(TestMaximaSession)

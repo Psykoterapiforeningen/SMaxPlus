@@ -24,12 +24,7 @@ MaximaSession::MaximaSession(QObject *parent)
 
     m_timeoutTimer.setSingleShot(true);
     m_timeoutTimer.setInterval(30000);
-    connect(&m_timeoutTimer, &QTimer::timeout, this, [this]() {
-        if (!m_hasCurrent) {
-            return;
-        }
-        interrupt();
-    });
+    connect(&m_timeoutTimer, &QTimer::timeout, this, &MaximaSession::handleTimeout);
 }
 
 MaximaSession::~MaximaSession()
@@ -55,6 +50,16 @@ void MaximaSession::setFormatSymbols(bool enabled)
 bool MaximaSession::formatSymbols() const
 {
     return m_formatSymbols;
+}
+
+void MaximaSession::setTimeoutMs(int timeoutMs)
+{
+    m_timeoutTimer.setInterval(qMax(100, timeoutMs));
+}
+
+int MaximaSession::timeoutMs() const
+{
+    return m_timeoutTimer.interval();
 }
 
 bool MaximaSession::isRunning() const
@@ -137,8 +142,8 @@ bool MaximaSession::start()
 void MaximaSession::stop()
 {
     m_timeoutTimer.stop();
+    const bool wasBusy = isBusy();
     m_queue.clear();
-    const bool wasBusy = m_hasCurrent;
     m_hasCurrent = false;
 
     if (m_process) {
@@ -169,32 +174,84 @@ void MaximaSession::restart()
     start();
 }
 
-void MaximaSession::interrupt()
+QList<MaximaEvalResult> MaximaSession::takePendingFailures(const QString &currentError,
+                                                           const QString &queuedError)
 {
-    m_timeoutTimer.stop();
-    if (!isRunning()) {
-        return;
-    }
-#ifdef Q_OS_UNIX
-    const qint64 pid = m_process->processId();
-    if (pid > 0) {
-        ::kill(static_cast<pid_t>(pid), SIGINT);
-    }
-#endif
+    QList<MaximaEvalResult> failed;
     if (m_hasCurrent) {
         MaximaEvalResult res;
         res.cellId = m_current.cellId;
         res.executionCount = m_current.execCount;
         res.success = false;
-        res.errorMessage = QStringLiteral("Evaluation interrupted.");
+        res.errorMessage = currentError;
+        failed.append(std::move(res));
         m_hasCurrent = false;
-        m_queue.clear();
-        Q_EMIT evaluationFinished(res);
+    }
+    while (!m_queue.isEmpty()) {
+        const PendingRequest req = m_queue.dequeue();
+        MaximaEvalResult res;
+        res.cellId = req.cellId;
+        res.executionCount = 0;
+        res.success = false;
+        res.errorMessage = queuedError;
+        failed.append(std::move(res));
+    }
+    return failed;
+}
+
+void MaximaSession::abortAndRestart(const QString &currentError,
+                                    const QString &queuedError,
+                                    const QString &restartedStatus)
+{
+    m_timeoutTimer.stop();
+    const bool running = isRunning();
+    const bool wasBusy = isBusy();
+    if (!running && !wasBusy) {
+        return;
+    }
+
+#ifdef Q_OS_UNIX
+    if (running) {
+        const qint64 pid = m_process->processId();
+        if (pid > 0) {
+            ::kill(static_cast<pid_t>(pid), SIGINT);
+        }
+    }
+#endif
+
+    const QList<MaximaEvalResult> failed = takePendingFailures(currentError, queuedError);
+
+    if (running) {
+        // Restart cleanly after SIGINT so Maxima's prompt state cannot desynchronize
+        restart();
+        if (isRunning()) {
+            setStatusText(restartedStatus);
+        }
+    }
+
+    if (wasBusy) {
         Q_EMIT busyChanged();
     }
-    // Restart cleanly after SIGINT so Maxima's prompt state cannot desynchronize
-    restart();
-    setStatusText(QStringLiteral("Interrupted & restarted"));
+    for (const MaximaEvalResult &res : failed) {
+        Q_EMIT evaluationFinished(res);
+    }
+}
+
+void MaximaSession::handleTimeout()
+{
+    if (!m_hasCurrent) {
+        return;
+    }
+    abortAndRestart(QStringLiteral("Evaluation timed out."),
+                    QStringLiteral("Evaluation cancelled (previous evaluation timed out)."),
+                    QStringLiteral("Timed out & restarted"));
+}
+
+void MaximaSession::interrupt()
+{
+    abortAndRestart(QStringLiteral("Evaluation interrupted."),
+                    QStringLiteral("Evaluation cancelled (Maxima was interrupted)."),
+                    QStringLiteral("Interrupted & restarted"));
 }
 
 QString MaximaSession::normalizeExpression(const QString &expr)
@@ -688,8 +745,12 @@ void MaximaSession::processNext()
         return;
     }
     if (!isRunning() && !start()) {
-        m_queue.clear();
+        const QString err = QStringLiteral("Maxima is not running. Check the Maxima path in Settings.");
+        const QList<MaximaEvalResult> failed = takePendingFailures(err, err);
         Q_EMIT busyChanged();
+        for (const MaximaEvalResult &res : failed) {
+            Q_EMIT evaluationFinished(res);
+        }
         return;
     }
 
@@ -826,19 +887,19 @@ void MaximaSession::completeCurrentRequest(const QString &rawBlock)
 void MaximaSession::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     m_timeoutTimer.stop();
-    if (m_hasCurrent) {
-        MaximaEvalResult res;
-        res.cellId = m_current.cellId;
-        res.executionCount = m_current.execCount;
-        res.success = false;
-        res.errorMessage = QStringLiteral("Maxima process exited unexpectedly (code %1).").arg(exitCode);
-        m_hasCurrent = false;
-        Q_EMIT evaluationFinished(res);
-    }
-    m_queue.clear();
+    const bool wasBusy = isBusy();
+    const QString currentErr = QStringLiteral("Maxima process exited unexpectedly (code %1).").arg(exitCode);
+    const QString queuedErr = QStringLiteral("Evaluation cancelled (Maxima process exited unexpectedly, code %1).").arg(exitCode);
+    const QList<MaximaEvalResult> failed = takePendingFailures(currentErr, queuedErr);
+
     setStatusText(exitStatus == QProcess::CrashExit ? QStringLiteral("Maxima crashed") : QStringLiteral("Stopped"));
     Q_EMIT runningChanged();
-    Q_EMIT busyChanged();
+    if (wasBusy) {
+        Q_EMIT busyChanged();
+    }
+    for (const MaximaEvalResult &res : failed) {
+        Q_EMIT evaluationFinished(res);
+    }
 }
 
 void MaximaSession::handleProcessError(QProcess::ProcessError error)
