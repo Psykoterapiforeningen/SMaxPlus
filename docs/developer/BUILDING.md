@@ -46,6 +46,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 '
 ```
 
+To check menu mnemonics under the desktop style, launch the app and press **Alt** to show the access keys. Check that the **Cell**, **View**, and **Help** actions each have distinct keys and that **Variables & Symbols** and **Apply & Plot** retain their ampersands.
+
 ## Install from Source
 
 ```bash
