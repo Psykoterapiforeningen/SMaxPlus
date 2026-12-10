@@ -163,13 +163,16 @@ MaximaToken MaximaReference::extractTokenAtCursor(const QString &text, int curso
 
     // Scan from beginning up to pos to determine if cursor is inside a string or /* */ comment
     bool inString = false;
-    bool inComment = false;
+    int commentDepth = 0;
     for (int i = 0; i < pos; ++i) {
         const QChar ch = text.at(i);
         const QChar next = (i + 1 < pos) ? text.at(i + 1) : QChar();
-        if (inComment) {
-            if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
-                inComment = false;
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
                 ++i;
             }
             continue;
@@ -183,14 +186,14 @@ MaximaToken MaximaReference::extractTokenAtCursor(const QString &text, int curso
             continue;
         }
         if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
-            inComment = true;
+            commentDepth = 1;
             ++i;
         } else if (ch == QLatin1Char('"')) {
             inString = true;
         }
     }
 
-    tok.inStringOrComment = inString || inComment;
+    tok.inStringOrComment = inString || commentDepth > 0;
 
     int start = pos;
     while (start > 0 && isIdentChar(text.at(start - 1))) {
@@ -891,16 +894,19 @@ QVariantMap MaximaReference::calltipContext(const QString &text,
     QVector<CallFrame> stack;
 
     bool inString = false;
-    bool inComment = false;
+    int commentDepth = 0;
     int bracketDepth = 0;
 
     for (int i = 0; i < pos; ++i) {
         const QChar ch = text.at(i);
         const QChar next = (i + 1 < pos) ? text.at(i + 1) : QChar();
 
-        if (inComment) {
-            if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
-                inComment = false;
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++commentDepth;
+                ++i;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                --commentDepth;
                 ++i;
             }
             continue;
@@ -915,7 +921,7 @@ QVariantMap MaximaReference::calltipContext(const QString &text,
         }
 
         if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
-            inComment = true;
+            commentDepth = 1;
             ++i;
             continue;
         }
@@ -960,7 +966,7 @@ QVariantMap MaximaReference::calltipContext(const QString &text,
         }
     }
 
-    if (inString || inComment) {
+    if (inString || commentDepth > 0) {
         return empty;
     }
 
