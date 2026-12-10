@@ -46,6 +46,8 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 '
 ```
 
+For a keyboard navigation check, use **Ctrl+Tab** and **Shift+Tab** from an editable cell. In Notebook Settings, use **Tab** from the LaTeX preamble to reach the dialog buttons. With MCP enabled, tab to its status indicator and open Settings with **Space**.
+
 ## Install from Source
 
 ```bash

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
+import "EditorFocus.js" as EditorFocus
 
 Kirigami.AbstractCard {
     id: card
@@ -47,7 +48,8 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: card.cellCollapsed ? "go-next" : "go-down"
                 display: Controls.AbstractButton.IconOnly
-                Controls.ToolTip.visible: hovered
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
                 onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
@@ -88,6 +90,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-up"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell up")
                 enabled: card.cellRow > 0
                 onClicked: card.document.moveCellUp(card.cellRow)
             }
@@ -95,6 +100,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-down"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell down")
                 enabled: card.document && card.cellRow + 1 < card.document.cells.count
                 onClicked: card.document.moveCellDown(card.cellRow)
             }
@@ -102,6 +110,9 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "edit-delete"
                 display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Delete cell")
                 onClicked: card.document.removeCell(card.cellRow)
             }
         }
@@ -136,6 +147,7 @@ Kirigami.AbstractCard {
 
             Controls.TextArea {
                 id: mdEditor
+                Accessible.name: i18n("Markdown cell input")
                 anchors.fill: parent
                 text: card.cellInput
                 wrapMode: TextEdit.Wrap
@@ -154,6 +166,7 @@ Kirigami.AbstractCard {
                 }
 
                 Keys.onPressed: (event) => {
+                    if (EditorFocus.move(mdEditor, event, false)) return
                     if (event.matches(StandardKey.Undo)) {
                         event.accepted = true
                         if (card.document && card.document.canUndo) {

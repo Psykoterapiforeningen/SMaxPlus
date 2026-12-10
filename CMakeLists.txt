@@ -126,6 +126,7 @@ qt_add_executable(smaxplus
 )
 
 set(SMAX_QML_FILES
+    src/qml/EditorFocus.js
     src/qml/Main.qml
     src/qml/NotebookPage.qml
     src/qml/MathCellCard.qml

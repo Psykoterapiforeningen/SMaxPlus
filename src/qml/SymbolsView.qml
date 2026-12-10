@@ -83,7 +83,8 @@ Controls.ScrollView {
                             icon.height: 14
                             display: Controls.AbstractButton.IconOnly
                             flat: true
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Inspect in Reference panel")
                             onClicked: Workspace.openReference(varItem.modelData.name, true)
                         }
@@ -151,7 +152,8 @@ Controls.ScrollView {
                             icon.height: 14
                             display: Controls.AbstractButton.IconOnly
                             flat: true
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Inspect in Reference panel")
                             onClicked: {
                                 const raw = fnItem.modelData.name || ""

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
+import "EditorFocus.js" as EditorFocus
 
 Kirigami.Dialog {
     id: dialog
@@ -129,6 +130,8 @@ Kirigami.Dialog {
 
                     Controls.TextArea {
                         id: preambleEditor
+                        Accessible.name: i18n("Custom LaTeX Preamble")
+                        Keys.onPressed: (event) => EditorFocus.move(preambleEditor, event, true)
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
                         font.family: Kirigami.Theme.fixedWidthFont.family

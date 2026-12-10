@@ -306,7 +306,8 @@ Item {
                             icon.height: 14
                             display: Controls.AbstractButton.IconOnly
                             flat: true
-                            Controls.ToolTip.visible: hovered
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
                             Controls.ToolTip.text: i18n("Insert into active Math cell")
                             onClicked: {
                                 const entry = MaximaRef.lookupEntry(resItem.modelData.name, root.sessionVars(), root.sessionFuncs())
@@ -340,7 +341,8 @@ Item {
                     Controls.ToolButton {
                         icon.name: "go-previous"
                         display: Controls.AbstractButton.IconOnly
-                        Controls.ToolTip.visible: hovered
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.text: i18n("Back to reference list")
                         onClicked: {
                             root.selectedTopic = ""
