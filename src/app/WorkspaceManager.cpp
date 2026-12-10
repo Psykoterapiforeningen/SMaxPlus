@@ -536,10 +536,12 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         return ids;
     };
 
-    auto renderCompanionPlotAssets = [&](NotebookExportAssets &assets) {
+    auto renderCompanionPlotAssets = [&](NotebookExportAssets &assets, bool latexSafe) {
         const QSet<QString> extracted = extractedMathIds();
         const QFileInfo fi(path);
-        const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+        const QString assetDirName = latexSafe
+                                         ? NotebookExporter::latexAssetDirName(path)
+                                         : (fi.completeBaseName() + QStringLiteral("_assets"));
         const QString assetDirAbs = fi.dir().filePath(assetDirName);
         bool dirCreatedByUs = false;
         const bool dirExistedBefore = QDir(assetDirAbs).exists();
@@ -587,11 +589,11 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
 
     if (format == QStringLiteral("md")) {
         NotebookExportAssets mdAssets;
-        renderCompanionPlotAssets(mdAssets);
+        renderCompanionPlotAssets(mdAssets, false);
         ok = NotebookExporter::exportMarkdown(path, doc->title(), cells, &err, exportOpts, &mdAssets);
     } else if (format == QStringLiteral("tex")) {
         NotebookExportAssets texAssets;
-        renderCompanionPlotAssets(texAssets);
+        renderCompanionPlotAssets(texAssets, true);
         ok = NotebookExporter::exportLatex(path, doc->title(), cells, &err, doc->latexPreamble(), exportOpts, &texAssets);
     } else if (format == QStringLiteral("mac")) {
         ok = NotebookExporter::exportMaximaScript(path, doc->title(), cells, &err);

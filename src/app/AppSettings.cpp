@@ -269,30 +269,98 @@ void AppSettings::refreshToolStatus()
 
 void AppSettings::resetToDefaults()
 {
-    setMaximaPath(QString());
-    setGnuplotPath(QString());
-    setPdflatexPath(QString());
-    setDvisvgmPath(QString());
-    setUsePdflatex(true);
-    setNumericPrecision(16);
-    setPreferFloatOutput(false);
-    setEditorFontSize(11);
-    setUiStyle(QStringLiteral("breeze"));
-    setColorScheme(QStringLiteral("system"));
-    setPlotWidth(760);
-    setPlotHeight(440);
-    setDefaultPlotStyle(QStringLiteral("breeze"));
-    setDefaultExportPlotStyle(QStringLiteral("gnuplot"));
-    setPlotConfigAutoUpdate(true);
-    setDefaultOutputView(QStringLiteral("math2d"));
-    setFormatMaximaSymbols(true);
-    setInlineCompletionEnabled(true);
-    setParameterHintsEnabled(true);
-    setCompletionMinPrefixLength(2);
-    setCompletionInsertMode(QStringLiteral("parens"));
-    setMcpEnabled(false);
-    setMcpAllowSettingsChanges(false);
-    resetPanelLayout();
+    const bool maximaPathDiff = !m_maximaPath.isEmpty();
+    const bool gnuplotPathDiff = !m_gnuplotPath.isEmpty();
+    const bool pdflatexPathDiff = !m_pdflatexPath.isEmpty();
+    const bool dvisvgmPathDiff = !m_dvisvgmPath.isEmpty();
+    const bool usePdflatexDiff = (m_usePdflatex != true);
+    const bool precisionDiff = (m_numericPrecision != 16);
+    const bool floatDiff = (m_preferFloatOutput != false);
+    const bool fontSizeDiff = (m_editorFontSize != 11);
+    const bool uiStyleDiff = (m_uiStyle != QStringLiteral("breeze"));
+    const bool colorSchemeDiff = (m_colorScheme != QStringLiteral("system"));
+    const bool plotWidthDiff = (m_plotWidth != 760);
+    const bool plotHeightDiff = (m_plotHeight != 440);
+    const bool plotStyleDiff = (m_defaultPlotStyle != QStringLiteral("breeze"));
+    const bool syncPlotDiff = (m_syncPlotThemeWithBreeze != true);
+    const bool exportStyleDiff = (m_defaultExportPlotStyle != QStringLiteral("gnuplot"));
+    const bool autoUpdateDiff = (m_plotConfigAutoUpdate != true);
+    const bool outputViewDiff = (m_defaultOutputView != QStringLiteral("math2d"));
+    const bool formatSymbolsDiff = (m_formatMaximaSymbols != true);
+    const bool assistanceDiff = (!m_inlineCompletionEnabled
+                                 || !m_parameterHintsEnabled
+                                 || m_completionMinPrefixLength != 2
+                                 || m_completionInsertMode != QStringLiteral("parens"));
+    const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
+
+    m_maximaPath.clear();
+    m_gnuplotPath.clear();
+    m_pdflatexPath.clear();
+    m_dvisvgmPath.clear();
+    m_usePdflatex = true;
+    m_numericPrecision = 16;
+    m_preferFloatOutput = false;
+    m_editorFontSize = 11;
+    m_uiStyle = QStringLiteral("breeze");
+    m_colorScheme = QStringLiteral("system");
+    m_plotWidth = 760;
+    m_plotHeight = 440;
+    m_defaultPlotStyle = QStringLiteral("breeze");
+    m_syncPlotThemeWithBreeze = true;
+    m_defaultExportPlotStyle = QStringLiteral("gnuplot");
+    m_plotConfigAutoUpdate = true;
+    m_defaultOutputView = QStringLiteral("math2d");
+    m_formatMaximaSymbols = true;
+    m_inlineCompletionEnabled = true;
+    m_parameterHintsEnabled = true;
+    m_completionMinPrefixLength = 2;
+    m_completionInsertMode = QStringLiteral("parens");
+    m_mcpEnabled = false;
+    m_mcpAllowSettingsChanges = false;
+
+    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
+    m_hiddenViews = {QStringLiteral("reference")};
+    m_leftPanelVisible = true;
+    m_rightPanelVisible = true;
+    m_leftPanelWidth = 270;
+    m_rightPanelWidth = 360;
+    m_activeLeftView = QStringLiteral("palette");
+    m_activeRightView = QStringLiteral("inspector");
+    ensureValidLayout();
+
+    save();
+
+    if (maximaPathDiff) Q_EMIT maximaPathChanged();
+    if (gnuplotPathDiff) Q_EMIT gnuplotPathChanged();
+    if (pdflatexPathDiff) Q_EMIT pdflatexPathChanged();
+    if (dvisvgmPathDiff) Q_EMIT dvisvgmPathChanged();
+    if (usePdflatexDiff) {
+        Q_EMIT usePdflatexChanged();
+        Q_EMIT latexRendererChanged();
+    }
+    if (precisionDiff) Q_EMIT numericPrecisionChanged();
+    if (floatDiff) Q_EMIT preferFloatOutputChanged();
+    if (fontSizeDiff) Q_EMIT editorFontSizeChanged();
+    if (uiStyleDiff) Q_EMIT uiStyleChanged();
+    if (colorSchemeDiff) Q_EMIT colorSchemeChanged();
+    if (plotWidthDiff) Q_EMIT plotWidthChanged();
+    if (plotHeightDiff) Q_EMIT plotHeightChanged();
+    if (plotStyleDiff) Q_EMIT defaultPlotStyleChanged();
+    if (syncPlotDiff) Q_EMIT syncPlotThemeWithBreezeChanged();
+    if (exportStyleDiff) Q_EMIT defaultExportPlotStyleChanged();
+    if (autoUpdateDiff) Q_EMIT plotConfigAutoUpdateChanged();
+    if (outputViewDiff) Q_EMIT defaultOutputViewChanged();
+    if (formatSymbolsDiff) Q_EMIT formatMaximaSymbolsChanged();
+    if (assistanceDiff) Q_EMIT editorAssistanceChanged();
+    if (mcpDiff) Q_EMIT mcpSettingsChanged();
+
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT panelWidthChanged();
+    Q_EMIT activeViewChanged();
+
+    refreshToolStatus();
 }
 
 QString AppSettings::maximaPath() const { return m_maximaPath; }
@@ -600,7 +668,9 @@ void AppSettings::setLeftPanelVisible(bool visible)
     m_leftPanelVisible = visible;
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT activeViewChanged();
 }
 
 bool AppSettings::rightPanelVisible() const { return m_rightPanelVisible; }
@@ -617,7 +687,9 @@ void AppSettings::setRightPanelVisible(bool visible)
     m_rightPanelVisible = visible;
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT activeViewChanged();
 }
 
 int AppSettings::leftPanelWidth() const { return m_leftPanelWidth; }
@@ -629,7 +701,7 @@ void AppSettings::setLeftPanelWidth(int width)
     }
     m_leftPanelWidth = width;
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelWidthChanged();
 }
 
 int AppSettings::rightPanelWidth() const { return m_rightPanelWidth; }
@@ -641,7 +713,7 @@ void AppSettings::setRightPanelWidth(int width)
     }
     m_rightPanelWidth = width;
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelWidthChanged();
 }
 
 QString AppSettings::activeLeftView() const { return m_activeLeftView; }
@@ -652,7 +724,7 @@ void AppSettings::setActiveLeftView(const QString &viewId)
     }
     m_activeLeftView = viewId;
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT activeViewChanged();
 }
 
 QString AppSettings::activeRightView() const { return m_activeRightView; }
@@ -663,7 +735,7 @@ void AppSettings::setActiveRightView(const QString &viewId)
     }
     m_activeRightView = viewId;
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT activeViewChanged();
 }
 
 QString AppSettings::panelForView(const QString &viewId) const
@@ -716,7 +788,9 @@ void AppSettings::toggleView(const QString &viewId)
     }
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT activeViewChanged();
 }
 
 void AppSettings::showAndFocusView(const QString &viewId)
@@ -734,7 +808,9 @@ void AppSettings::showAndFocusView(const QString &viewId)
     }
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT activeViewChanged();
 }
 
 void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPanel, int targetIndex)
@@ -786,7 +862,9 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
 
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT activeViewChanged();
 }
 
 void AppSettings::resetPanelLayout()
@@ -802,7 +880,10 @@ void AppSettings::resetPanelLayout()
     m_activeRightView = QStringLiteral("inspector");
     ensureValidLayout();
     save();
-    Q_EMIT panelLayoutChanged();
+    Q_EMIT panelViewsChanged();
+    Q_EMIT panelVisibilityChanged();
+    Q_EMIT panelWidthChanged();
+    Q_EMIT activeViewChanged();
 }
 
 bool AppSettings::mcpEnabled() const { return m_mcpEnabled; }
