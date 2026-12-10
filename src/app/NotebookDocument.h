@@ -199,6 +199,7 @@ private:
     void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
     void abortPendingCells(const QString &reason);
+    void removeTempFileIfOwned(const QString &path) const;
 
     AppSettings *m_settings = nullptr;
     QString m_id;

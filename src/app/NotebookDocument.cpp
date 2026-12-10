@@ -1095,6 +1095,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     const bool useExternal = m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable();
 
     if (!useExternal) {
+        const QString prevSvgPath = cell->latexSvgPath;
         cell->latexFallback = true;
         cell->latexBusy = false;
         cell->latexError.clear();
@@ -1111,11 +1112,13 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
             CellModel::LatexRevisionRole,
             CellModel::EditingRole,
         });
+        removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
         return;
     }
 
     if (cell->input.trimmed().isEmpty()) {
+        const QString prevSvgPath = cell->latexSvgPath;
         cell->latexFallback = false;
         cell->latexBusy = false;
         cell->latexError.clear();
@@ -1132,6 +1135,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
             CellModel::LatexRevisionRole,
             CellModel::EditingRole,
         });
+        removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
         return;
     }
@@ -1179,7 +1183,9 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
     cell->latexBusy = false;
     cell->latexError = errorMessage;
     const bool ok = errorMessage.isEmpty();
+    QString prevSvgPath;
     if (ok) {
+        prevSvgPath = cell->latexSvgPath;
         cell->latexSvgPath = outputSvgPath;
         cell->latexRevision++;
         if (closeOnSuccess) {
@@ -1196,6 +1202,9 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
         CellModel::LatexRevisionRole,
         CellModel::EditingRole,
     });
+    if (ok && prevSvgPath != cell->latexSvgPath) {
+        removeTempFileIfOwned(prevSvgPath);
+    }
     Q_EMIT latexUpdated(requestId, ok);
 }
 
@@ -1682,12 +1691,25 @@ bool NotebookDocument::copyImageCellToClipboard(int row)
     return true;
 }
 
+void NotebookDocument::removeTempFileIfOwned(const QString &path) const
+{
+    if (path.isEmpty() || !m_plotTempDir.isValid()) {
+        return;
+    }
+    const QString tempRoot = QDir::cleanPath(QDir(m_plotTempDir.path()).absolutePath());
+    const QString fileDir = QDir::cleanPath(QFileInfo(path).absolutePath());
+    if (fileDir == tempRoot) {
+        QFile::remove(path);
+    }
+}
+
 void NotebookDocument::refreshImageCell(int row)
 {
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell || cell->type != CellType::Image) {
         return;
     }
+    const QString prevPreviewPath = cell->imagePreviewPath;
     cell->imageError.clear();
     cell->imagePreviewPath.clear();
     cell->imageNaturalWidth = 0;
@@ -1792,6 +1814,9 @@ void NotebookDocument::refreshImageCell(int row)
         CellModel::ImageHasContentRole,
         CellModel::SummaryRole,
     });
+    if (prevPreviewPath != cell->imagePreviewPath) {
+        removeTempFileIfOwned(prevPreviewPath);
+    }
 }
 
 void NotebookDocument::refreshAllImageCells()
