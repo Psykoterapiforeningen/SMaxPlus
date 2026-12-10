@@ -44,6 +44,7 @@ public:
                     const QString &outputSvgPath,
                     QString *errorOut = nullptr) const;
 
+    void cancelRender(const QString &requestId);
     void cancelAll();
 
 Q_SIGNALS:

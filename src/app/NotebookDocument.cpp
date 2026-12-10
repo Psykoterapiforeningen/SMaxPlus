@@ -58,6 +58,15 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 
     connect(&m_gnuplot, &GnuplotEngine::renderFinished, this, &NotebookDocument::handleGnuplotFinished);
     connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
+    connect(&m_cells, &CellModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &, int first, int last) {
+        for (int row = first; row <= last; ++row) {
+            const NotebookCell *cell = m_cells.cellAt(row);
+            if (cell && cell->type == CellType::Latex) {
+                m_latexCloseEditorOnSuccess.remove(cell->id);
+                m_latex.cancelRender(cell->id);
+            }
+        }
+    });
 
     if (m_settings) {
         connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {

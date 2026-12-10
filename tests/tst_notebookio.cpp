@@ -65,6 +65,33 @@ private Q_SLOTS:
         QCOMPARE(pdf.peek(4), QByteArray("%PDF"));
     }
 
+    void testBackgroundPdfWithRenderedPlot()
+    {
+        const auto gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            QSKIP("gnuplot not installed");
+        }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        settings.setGnuplotPath(gnuplot);
+        WorkspaceManager workspace(&settings);
+        auto *doc = workspace.createNotebook();
+        doc->setTitle(QStringLiteral("Plot Report"));
+        doc->addPlotCell();
+        doc->addLatexCell();
+
+        const QString path = directory.filePath(QStringLiteral("report.pdf"));
+        QVERIFY(workspace.exportCurrentNotebook(QUrl::fromLocalFile(path), QStringLiteral("pdf")));
+        QCOMPARE(workspace.notificationType(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(workspace.notificationType(), 1, 15000);
+        QFile pdf(path);
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QCOMPARE(pdf.peek(4), QByteArray("%PDF"));
+        QVERIFY(pdf.size() > 4096);
+    }
+
     void testJsonRoundTrip()
     {
         QVector<NotebookCell> cells;

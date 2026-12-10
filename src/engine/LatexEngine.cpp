@@ -243,6 +243,15 @@ QString LatexEngine::sanitizeJobName(const QString &requestId)
     return out;
 }
 
+void LatexEngine::cancelRender(const QString &requestId)
+{
+    m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
+        return pending.requestId == requestId;
+    });
+    cancelJob(requestId);
+    startPendingJobs();
+}
+
 void LatexEngine::cancelAll()
 {
     m_pendingJobs.clear();
