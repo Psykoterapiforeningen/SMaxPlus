@@ -461,6 +461,55 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(pdfPath).size() > 500);
     }
 
+    void testClosingOtherTabsKeepsActiveNotebookAndInspector()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        auto *left = workspace.createNotebook();
+        auto *active = workspace.createNotebook();
+        auto *right = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        const QString cellId = active->cellModel()->cellAt(0)->id;
+        workspace.setInspectorCellId(cellId);
+
+        workspace.closeDocument(left);
+        QCOMPARE(workspace.currentIndex(), 0);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+        QCOMPARE(workspace.inspectorCellRow(), 0);
+
+        workspace.closeDocument(right);
+        QCOMPARE(workspace.currentDocument(), active);
+        QCOMPARE(workspace.inspectorCellId(), cellId);
+
+        auto *next = workspace.createNotebook();
+        workspace.setCurrentIndex(workspace.indexOfDocument(active));
+        workspace.setInspectorCellId(cellId);
+        workspace.closeDocument(active);
+        QCOMPARE(workspace.currentDocument(), next);
+        QVERIFY(workspace.inspectorCellId().isEmpty());
+    }
+
+    void testReferenceRequestsAreConsumedOnce()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+
+        QVERIFY(!workspace.consumeReferenceRequest());
+        workspace.openReference(QStringLiteral(" integrate "), true);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("integrate"));
+        QVERIFY(workspace.referenceExact());
+        QVERIFY(!workspace.consumeReferenceRequest());
+
+        workspace.openReference(QStringLiteral("solve"), false);
+        QVERIFY(workspace.consumeReferenceRequest());
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QVERIFY(!workspace.referenceExact());
+    }
+
     void testExportUnevaluatedMathWarning()
     {
         QStandardPaths::setTestModeEnabled(true);
