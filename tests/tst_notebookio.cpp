@@ -1018,7 +1018,11 @@ private Q_SLOTS:
         //    and single-pass .arg() so %20/%23/%3F are not corrupted by width/height substitution.
         const QString trickySubDir = dir.filePath(QStringLiteral("my dir #1"));
         QVERIFY(QDir().mkpath(trickySubDir));
+#ifdef Q_OS_WIN
         const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot & 50% test.png"));
+#else
+        const QString trickyPng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
+#endif
         {
             QImage img(120, 80, QImage::Format_ARGB32);
             img.fill(Qt::red);
@@ -1035,23 +1039,21 @@ private Q_SLOTS:
         mathCell.outputViewMode = QStringLiteral("math2d");
         pdfCells.append(mathCell);
 
-        const QString queryLikePng = QDir(trickySubDir).filePath(QStringLiteral("plot?v=2&x=50% test.png"));
-        NotebookExportAssets queryAssets;
-        queryAssets.mathGraphics.insert(0, {queryLikePng, 120.0, 80.0});
+        NotebookExportAssets pdfAssets;
+        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
 
         const QString pdfHtml = NotebookExporter::buildPdfHtml(
-            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, queryAssets);
-        const QString expectedUrl = QUrl::fromLocalFile(queryLikePng).toString(QUrl::FullyEncoded).toHtmlEscaped();
+            QStringLiteral("Path Test"), pdfCells, NotebookExportOptions{}, pdfAssets);
+        const QString expectedUrl = QUrl::fromLocalFile(trickyPng).toString(QUrl::FullyEncoded).toHtmlEscaped();
         QVERIFY2(pdfHtml.contains(QStringLiteral("<img src=\"%1\" width=\"120\" height=\"80\"/>").arg(expectedUrl)),
                  qPrintable(pdfHtml));
         // Specifically verify %20 was not corrupted into "1200" or "800"
         QVERIFY(pdfHtml.contains(QStringLiteral("%20")));
         QVERIFY(pdfHtml.contains(QStringLiteral("%23")));
+#ifndef Q_OS_WIN
         QVERIFY(pdfHtml.contains(QStringLiteral("%3F")));
+#endif
         QVERIFY(pdfHtml.contains(QStringLiteral("%25")));
-
-        NotebookExportAssets pdfAssets;
-        pdfAssets.mathGraphics.insert(0, {trickyPng, 120.0, 80.0});
 
         QString err;
         const QString pdfPath = dir.filePath(QStringLiteral("Welcome to SMaxPlus #1.pdf"));
