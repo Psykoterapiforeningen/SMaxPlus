@@ -406,6 +406,7 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     }
 
     auto *doc = new NotebookDocument(m_settings, this);
+    doc->requireLatexTrust();
     doc->setFilePath(path);
     if (!NotebookDocument::isPlaceholderTitle(loaded.title)) {
         doc->loadTitle(loaded.title);
@@ -601,7 +602,7 @@ bool WorkspaceManager::exportNotebook(NotebookDocument *doc, const QString &rawP
         NotebookExportAssets pdfAssets;
         const QSet<QString> extracted = extractedMathIds();
         QTemporaryDir pdfAssetDir;
-        const bool usePdflatex = m_settings && m_settings->latexPdflatexActive();
+        const bool usePdflatex = doc->externalLatexAllowed() && m_settings && m_settings->latexPdflatexActive();
         LatexEngine pdfLatex;
         if (usePdflatex) {
             pdfLatex.setPdflatexExecutable(m_settings->resolvedPdflatexPath());

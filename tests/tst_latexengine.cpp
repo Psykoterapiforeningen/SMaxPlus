@@ -145,6 +145,38 @@ private Q_SLOTS:
         QCOMPARE(LatexEngine::stripMathDelimitersForFallback(QStringLiteral("\\(x^2 + 1\\)")), QStringLiteral("x^2 + 1"));
     }
 
+    void testConcurrentJobsUseSeparateDirectories()
+    {
+        const QString pdflatex = QStandardPaths::findExecutable(QStringLiteral("pdflatex"));
+        const QString dvisvgm = QStandardPaths::findExecutable(QStringLiteral("dvisvgm"));
+        if (pdflatex.isEmpty() || dvisvgm.isEmpty()) {
+            QSKIP("pdflatex or dvisvgm not found in PATH");
+        }
+
+        LatexEngine engine;
+        engine.setPdflatexExecutable(pdflatex);
+        engine.setDvisvgmExecutable(dvisvgm);
+        QTemporaryDir work;
+        QVERIFY(work.isValid());
+        const QDir root(work.path());
+        const QString first = root.filePath(QStringLiteral("first.svg"));
+        const QString second = root.filePath(QStringLiteral("second.svg"));
+        const auto tex = LatexEngine::buildDocument(QStringLiteral("x^2"), {}, Qt::black);
+
+        QSignalSpy finished(&engine, &LatexEngine::renderFinished);
+        engine.renderAsync(QStringLiteral("first"), tex, work.path(), first);
+        engine.renderAsync(QStringLiteral("second"), tex, work.path(), second);
+        QCOMPARE(root.entryList({QStringLiteral("latex_*.tex")}, QDir::Files).size(), 2);
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 30000);
+        for (const auto &result : finished) {
+            QVERIFY2(result.at(2).toString().isEmpty(), qPrintable(result.at(2).toString()));
+        }
+        QVERIFY(QFileInfo(first).size() > 0);
+        QVERIFY(QFileInfo(second).size() > 0);
+        QVERIFY(root.entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+    }
+
     void testLiveRenderSyncSpecialPathAndCleanup()
     {
         const QString pdflatex = QStandardPaths::findExecutable(QStringLiteral("pdflatex"));

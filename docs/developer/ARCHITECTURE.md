@@ -183,6 +183,8 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
 - **Inline Maxima Plot Capture**: Before each evaluation, configures `set_plot_option([plot_format, gnuplot])`, `[run_viewer, false]`, and `[gnuplot_out_file, "<temp>/maxima_plot.gp"]`. If Maxima's `plot2d`/`plot3d`/`contour_plot` writes to that file, `MaximaSession` reads the generated `.gp` script into `MaximaEvalResult::capturedPlotScript`, and `NotebookDocument` immediately restyles and renders it inline via `GnuplotEngine`.
 - **Interrupt & Recovery**: Sends `SIGINT` on Unix (`#ifdef Q_OS_UNIX`) and cleanly restarts the session, plus enforces a 30-second per-evaluation watchdog timer.
 
+LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temporary directory. The TeX process requests restrictive file access and disables shell escape. Because TeX Live 2026 no longer enforces the read restriction, previews and PDF export use the built-in renderer for notebooks opened from disk until the user grants per-tab permission. SVG conversion disables specials that can embed external resources or raw SVG. [TeX Live change record](https://tug.tug.org/pipermail/tex-live-commits/2026-January/035883.html)
+
 ### 4.5 Gnuplot Rendering Engine (`GnuplotEngine`)
 - **Styling (`resolvePlotStyle`, `resolveThemeForStyle`, `breezeLightTheme`, `breezeDarkTheme`)**: Supports four explicit plot styles—**Breeze (System)** (`breeze`), **Breeze Light** (`breeze_light`), **Breeze Dark** (`breeze_dark`), and **Classic Gnuplot** (`gnuplot`, preserving Gnuplot's native colors/linetypes/palette on a white canvas)—plus per-plot `auto` following the app-wide Editor or Export default.
 - **`buildScript()`** generates complete Gnuplot scripts for five modes:
@@ -191,6 +193,7 @@ Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecu
   3. `parametric`: `set parametric`, `set trange`, equal aspect ratio, paired `(x(t), y(t))` curves.
   4. `polar`: `set polar`, polar grid, `r = f(t)` curves.
   5. `script`: raw user Gnuplot script wrapped with the resolved terminal/output preamble.
+- **Process input validation** checks the final script before both preview and export, including scripts captured by Maxima or loaded from a notebook. The renderer accepts numeric expressions, inline numeric data, and supported plot and styling commands. It skips Gnuplot startup scripts and controls the terminal and output path.
 - **`convertPowersToGnuplot()`** translates `^` → `**` and the Maxima constants `%pi` → `pi` and `%e` → `exp(1)` in structured expressions, preserving quoted strings and modulo operators.
 - **`MaximaSymbolFormatter`** applies Unicode symbol formatting to literal Gnuplot labels and titles while preserving escape sequences and line continuations.
 - **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.

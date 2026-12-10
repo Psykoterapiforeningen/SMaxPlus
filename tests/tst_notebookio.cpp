@@ -24,6 +24,34 @@ class TestNotebookIO : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void testLatexTrustIsPerOpenNotebook()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *source = workspace.createNotebook();
+        QVERIFY(source->externalLatexAllowed());
+        const int row = source->cellModel()->indexOfId(source->addLatexCell());
+        source->cellModel()->updateInput(row, QStringLiteral("x^2"));
+
+        const QString path = directory.filePath(QStringLiteral("notes.smax"));
+        QString error;
+        QVERIFY2(workspace.saveNotebook(source, path, &error), qPrintable(error));
+        auto *opened = workspace.openNotebookFile(path, &error);
+        QVERIFY2(opened, qPrintable(error));
+        QVERIFY(!opened->externalLatexAllowed());
+        QVERIFY(opened->cellModel()->cellAt(row)->latexFallback);
+
+        opened->trustExternalLatex();
+        QVERIFY(opened->externalLatexAllowed());
+        auto *reopened = workspace.openNotebookFile(path, &error);
+        QVERIFY2(reopened, qPrintable(error));
+        QVERIFY(!reopened->externalLatexAllowed());
+        QVERIFY(reopened->cellModel()->cellAt(row)->latexFallback);
+    }
+
     void testJsonRoundTrip()
     {
         QVector<NotebookCell> cells;

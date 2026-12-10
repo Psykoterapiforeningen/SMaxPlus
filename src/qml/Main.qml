@@ -420,6 +420,14 @@ Kirigami.ApplicationWindow {
                             onTriggered: notebookConfigDialog.open()
                         }
                         Controls.Action {
+                            text: i18n("Trust Notebook LaTeX…")
+                            enabled: Workspace.currentDocument !== null && !Workspace.currentDocument.externalLatexAllowed
+                            onTriggered: {
+                                trustLatexDialog.document = Workspace.currentDocument
+                                trustLatexDialog.open()
+                            }
+                        }
+                        Controls.Action {
                             text: i18n("Re-render &LaTeX Cells")
                             icon.name: "view-refresh"
                             enabled: root.notebookShortcutsEnabled
@@ -1104,6 +1112,27 @@ Kirigami.ApplicationWindow {
     }
 
     // Settings Dialog (KDE HIG FormLayout)
+    Controls.Dialog {
+        id: trustLatexDialog
+        property NotebookDocument document
+        modal: true
+        anchors.centerIn: parent
+        title: i18n("Trust Notebook LaTeX?")
+        standardButtons: Controls.Dialog.Yes | Controls.Dialog.Cancel
+        onAccepted: {
+            if (document)
+                document.trustExternalLatex()
+            document = null
+        }
+        onRejected: document = null
+
+        Controls.Label {
+            width: Math.min(root.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 23)
+            wrapMode: Text.WordWrap
+            text: i18n("External LaTeX can read local files. Trust this notebook only if you know its source. This choice applies until you close the notebook.")
+        }
+    }
+
     SettingsDialog {
         id: settingsDialog
     }

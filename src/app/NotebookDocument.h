@@ -22,6 +22,7 @@ class NotebookDocument : public QObject
 
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
+    Q_PROPERTY(bool externalLatexAllowed READ externalLatexAllowed NOTIFY externalLatexAllowedChanged)
     Q_PROPERTY(QString latexPreamble READ latexPreamble WRITE setLatexPreamble NOTIFY latexPreambleChanged)
     Q_PROPERTY(bool exportMath2dAsLatex READ exportMath2dAsLatex WRITE setExportMath2dAsLatex NOTIFY exportOptionsChanged)
     Q_PROPERTY(bool exportPdfCellFrames READ exportPdfCellFrames WRITE setExportPdfCellFrames NOTIFY exportOptionsChanged)
@@ -54,6 +55,9 @@ public:
     QString latexPreamble() const;
     void setLatexPreamble(const QString &preamble);
     void loadLatexPreamble(const QString &preamble);
+    bool externalLatexAllowed() const;
+    void requireLatexTrust();
+    Q_INVOKABLE void trustExternalLatex();
 
     NotebookExportOptions exportOptions() const;
     void loadExportOptions(const NotebookExportOptions &options);
@@ -165,6 +169,7 @@ public:
 Q_SIGNALS:
     void titleChanged();
     void latexPreambleChanged();
+    void externalLatexAllowedChanged();
     void exportOptionsChanged();
     void filePathChanged();
     void dirtyChanged();
@@ -211,6 +216,7 @@ private:
     QString m_id;
     QString m_title = QStringLiteral("Untitled Notebook");
     QString m_latexPreamble;
+    bool m_externalLatexAllowed = true;
     NotebookExportOptions m_exportOptions;
     QString m_filePath;
     bool m_dirty = false;

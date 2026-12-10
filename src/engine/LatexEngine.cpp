@@ -429,6 +429,7 @@ QStringList LatexEngine::pdflatexArguments(const QString &jobName)
 {
     return {
         QStringLiteral("-no-shell-escape"),
+        QStringLiteral("-no-parse-first-line"),
         QStringLiteral("-interaction=nonstopmode"),
         QStringLiteral("-halt-on-error"),
         QStringLiteral("-output-format=dvi"),
@@ -614,6 +615,12 @@ void LatexEngine::renderAsync(const QString &requestId,
         finishJob(requestId, QString(), QStringLiteral("Failed to run pdflatex: %1").arg(proc->errorString()));
     });
 
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("openin_any"), QStringLiteral("p"));
+    env.insert(QStringLiteral("openout_any"), QStringLiteral("p"));
+    env.remove(QStringLiteral("TEXMFOUTPUT"));
+    proc->setProcessEnvironment(env);
+
     timer->start(m_pdflatexTimeoutMs);
     proc->start(m_pdflatexExecutable, pdflatexArguments(jobName));
 }
@@ -675,6 +682,7 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
 
     proc->start(m_dvisvgmExecutable, {
         QStringLiteral("--no-fonts"),
+        QStringLiteral("--no-specials=ps,dvisvgm,pdf,em,html,tpic"),
         QStringLiteral("--exact-bbox"),
         QStringLiteral("--bbox=2pt"),
         QStringLiteral("--scale=1.65"),
@@ -734,6 +742,11 @@ bool LatexEngine::renderSync(const QString &texDocument,
     }
 
     QProcess pdfProc;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("openin_any"), QStringLiteral("p"));
+    env.insert(QStringLiteral("openout_any"), QStringLiteral("p"));
+    env.remove(QStringLiteral("TEXMFOUTPUT"));
+    pdfProc.setProcessEnvironment(env);
     pdfProc.setWorkingDirectory(workDir);
     pdfProc.start(m_pdflatexExecutable, pdflatexArguments(jobName));
     if (!pdfProc.waitForFinished(m_pdflatexTimeoutMs)) {
@@ -757,6 +770,7 @@ bool LatexEngine::renderSync(const QString &texDocument,
     svgProc.setWorkingDirectory(workDir);
     svgProc.start(m_dvisvgmExecutable, {
         QStringLiteral("--no-fonts"),
+        QStringLiteral("--no-specials=ps,dvisvgm,pdf,em,html,tpic"),
         QStringLiteral("--exact-bbox"),
         QStringLiteral("--bbox=2pt"),
         QStringLiteral("--scale=1.65"),
