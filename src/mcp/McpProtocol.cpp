@@ -147,7 +147,7 @@ void McpProtocol::handleRequest(const QJsonValue &id, const QString &method, con
             {QStringLiteral("serverInfo"), QJsonObject{
                 {QStringLiteral("name"), QStringLiteral("smaxplus")},
                 {QStringLiteral("title"), QStringLiteral("SMaxPlus")},
-                {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                {QStringLiteral("version"), QStringLiteral(SMAXPLUS_VERSION)},
             }},
             {QStringLiteral("instructions"),
              i18n("SMaxPlus mathematical notebook server. Use list_notebooks or get_notebook to inspect open tabs. "

@@ -4,7 +4,56 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTimer>
 #include <algorithm>
+
+namespace {
+
+void reapProcessAsync(QProcess *proc)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
+    });
+    proc->kill();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    }
+}
+
+void reapProcessSync(QProcess *proc, int timeoutMs = 500)
+{
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    const auto timers = proc->findChildren<QTimer *>();
+    for (QTimer *t : timers) {
+        t->stop();
+        t->disconnect();
+    }
+    if (proc->state() != QProcess::NotRunning) {
+        proc->kill();
+        proc->waitForFinished(timeoutMs);
+    }
+}
+
+} // namespace
 
 MaximaReference::MaximaReference(QObject *parent)
     : QObject(parent)
@@ -15,23 +64,17 @@ MaximaReference::MaximaReference(QObject *parent)
 
 MaximaReference::~MaximaReference()
 {
-    if (m_manualProcess) {
-        m_manualProcess->disconnect(this);
-        if (m_manualProcess->state() != QProcess::NotRunning) {
-            m_manualProcess->kill();
-            m_manualProcess->waitForFinished(500);
-        }
-        m_manualProcess->deleteLater();
-        m_manualProcess = nullptr;
-    }
-    if (m_indexProcess) {
-        m_indexProcess->disconnect(this);
-        if (m_indexProcess->state() != QProcess::NotRunning) {
-            m_indexProcess->kill();
-            m_indexProcess->waitForFinished(500);
-        }
-        m_indexProcess->deleteLater();
-        m_indexProcess = nullptr;
+    QProcess *manualProc = m_manualProcess;
+    m_manualProcess = nullptr;
+    reapProcessSync(manualProc);
+
+    QProcess *indexProc = m_indexProcess;
+    m_indexProcess = nullptr;
+    reapProcessSync(indexProc);
+
+    const auto children = findChildren<QProcess *>();
+    for (QProcess *proc : children) {
+        reapProcessSync(proc);
     }
 }
 
@@ -42,7 +85,20 @@ void MaximaReference::setMaximaExecutable(const QString &path)
     }
     m_executable = path;
     m_manualCache.clear();
-    if (!m_executable.trimmed().isEmpty() && m_indexedSymbols.isEmpty()) {
+
+    if (m_indexProcess) {
+        QProcess *prev = m_indexProcess;
+        m_indexProcess = nullptr;
+        reapProcessAsync(prev);
+    }
+
+    const bool hadSymbols = !m_indexedSymbols.isEmpty();
+    m_indexedSymbols.clear();
+    if (hadSymbols) {
+        Q_EMIT indexedSymbolsChanged();
+    }
+
+    if (!m_executable.trimmed().isEmpty()) {
         refreshSymbolIndex();
     }
 }
@@ -50,6 +106,16 @@ void MaximaReference::setMaximaExecutable(const QString &path)
 QString MaximaReference::maximaExecutable() const
 {
     return m_executable;
+}
+
+void MaximaReference::setProcessTimeoutMs(int timeoutMs)
+{
+    m_processTimeoutMs = qMax(50, timeoutMs);
+}
+
+int MaximaReference::processTimeoutMs() const
+{
+    return m_processTimeoutMs;
 }
 
 QStringList MaximaReference::categories() const
@@ -225,27 +291,49 @@ QString MaximaReference::cleanDescribeOutput(const QString &rawStdout, const QSt
     text.replace(QLatin1Char('\r'), QString());
     QStringList lines = text.split(QLatin1Char('\n'));
 
-    // If Maxima printed an interactive disambiguation menu ("0: diff ... Enter space-separated numbers..."),
-    // drop everything up to and including the prompt line.
+    auto stripLeadingNoise = [&lines]() {
+        while (!lines.isEmpty()) {
+            const QString t = lines.first().trimmed();
+            if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe(")) || t.startsWith(QStringLiteral(":lisp"))) {
+                lines.removeFirst();
+            } else {
+                break;
+            }
+        }
+    };
+
+    // Strip Lisp loader diagnostics, echoed batch command line, or leading blank lines (preserving indentation of content lines)
+    stripLeadingNoise();
+
+    // If Maxima printed a leading interactive disambiguation menu ("0: diff ... Enter space-separated numbers..."),
+    // drop everything up to and including the prompt line. Restrict this strictly to a leading numbered menu so
+    // manual entries that quote "Enter space-separated numbers" inside examples (e.g. `describe`) are not truncated.
+    static const QRegularExpression menuItemRe(QStringLiteral("^\\s*\\d+:\\s+"));
     int promptIdx = -1;
+    bool sawMenuItem = false;
     for (int i = 0; i < lines.size(); ++i) {
-        if (lines.at(i).contains(QStringLiteral("Enter space-separated numbers"), Qt::CaseInsensitive)) {
+        const QString &line = lines.at(i);
+        const QString t = line.trimmed();
+        if (t.isEmpty()) {
+            continue;
+        }
+        if (menuItemRe.match(line).hasMatch()) {
+            sawMenuItem = true;
+            continue;
+        }
+        if (sawMenuItem && t.startsWith(QStringLiteral("Enter space-separated numbers"), Qt::CaseInsensitive)) {
             promptIdx = i;
             break;
         }
+        if (sawMenuItem && line.startsWith(QStringLiteral("  ")) && !t.startsWith(QStringLiteral("-- "))) {
+            // Wrapped continuation line of a long numbered menu entry
+            continue;
+        }
+        break;
     }
     if (promptIdx >= 0) {
         lines = lines.mid(promptIdx + 1);
-    }
-
-    // Strip Lisp loader diagnostics, echoed batch command line, or leading blank lines (preserving indentation of content lines)
-    while (!lines.isEmpty()) {
-        const QString t = lines.first().trimmed();
-        if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe(")) || t.startsWith(QStringLiteral(":lisp"))) {
-            lines.removeFirst();
-        } else {
-            break;
-        }
+        stripLeadingNoise();
     }
 
     // Strip Maxima's trailing return value `true` / `false` / `done` / `T` / `NIL` and blank lines
@@ -339,6 +427,7 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
     bool inExamples = false;
 
     while (i < lines.size()) {
+        const int startIndex = i;
         const QString &line = lines.at(i);
         const QString trimmed = line.trimmed();
         if (trimmed.isEmpty()) {
@@ -386,6 +475,8 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
 
         // 2. Preformatted code / 2D ASCII math example block
         if (isCodeStart) {
+            const int minCodeIndent = inExamples ? 6 : 7;
+            const int lookaheadCodeIndent = inExamples ? 6 : 8;
             QStringList codeLines;
             while (i < lines.size()) {
                 const QString &cl = lines.at(i);
@@ -400,7 +491,7 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
                         ++look;
                     }
                     if (look < lines.size() && !isHeadingLine(lines.at(look))
-                        && (leadingSpaces(lines.at(look)) >= 8
+                        && (leadingSpaces(lines.at(look)) >= lookaheadCodeIndent
                             || lines.at(look).trimmed().startsWith(QStringLiteral("(%i"))
                             || lines.at(look).trimmed().startsWith(QStringLiteral("(%o")))) {
                         codeLines.append(QString());
@@ -409,7 +500,7 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
                     }
                     break;
                 }
-                if (leadingSpaces(cl) < 7
+                if (leadingSpaces(cl) < minCodeIndent
                     && !ct.startsWith(QStringLiteral("(%i"))
                     && !ct.startsWith(QStringLiteral("(%o"))) {
                     break;
@@ -425,6 +516,9 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
                 codeBlk.insert(QStringLiteral("type"), QStringLiteral("code"));
                 codeBlk.insert(QStringLiteral("text"), stripCommonIndent(codeLines));
                 blocks.append(codeBlk);
+            }
+            if (i == startIndex) {
+                ++i;
             }
             continue;
         }
@@ -453,6 +547,9 @@ QVariantList MaximaReference::parseManualBlocks(const QString &cleanedText)
             pBlk.insert(QStringLiteral("type"), QStringLiteral("paragraph"));
             pBlk.insert(QStringLiteral("text"), formatInlineRichText(joinedPara));
             blocks.append(pBlk);
+        }
+        if (i == startIndex) {
+            ++i;
         }
     }
 
@@ -496,14 +593,14 @@ QStringList MaximaReference::parseAproposOutput(const QString &rawStdout)
         if (!valid) {
             continue;
         }
-        const QString key = item.toLower();
-        if (!seen.contains(key)) {
-            seen.insert(key);
+        if (!seen.contains(item)) {
+            seen.insert(item);
             result.append(item);
         }
     }
     std::sort(result.begin(), result.end(), [](const QString &a, const QString &b) {
-        return a.compare(b, Qt::CaseInsensitive) < 0;
+        const int cmp = a.compare(b, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a < b;
     });
     return result;
 }
@@ -599,11 +696,10 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         if (m < 0) {
             continue;
         }
-        const QString key = baseName.toLower();
-        if (seen.contains(key)) {
+        if (seen.contains(baseName)) {
             continue;
         }
-        seen.insert(key);
+        seen.insert(baseName);
 
         CompletionCandidate c;
         c.name = baseName;
@@ -628,11 +724,10 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         if (m < 0) {
             continue;
         }
-        const QString key = name.toLower();
-        if (seen.contains(key)) {
+        if (seen.contains(name)) {
             continue;
         }
-        seen.insert(key);
+        seen.insert(name);
 
         CompletionCandidate c;
         c.name = name;
@@ -651,11 +746,10 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         if (m < 0) {
             continue;
         }
-        const QString key = entry.name.toLower();
-        if (seen.contains(key)) {
+        if (seen.contains(entry.name)) {
             continue;
         }
-        seen.insert(key);
+        seen.insert(entry.name);
 
         CompletionCandidate c;
         c.name = entry.name;
@@ -676,11 +770,10 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
             if (m < 0) {
                 continue;
             }
-            const QString key = sym.toLower();
-            if (seen.contains(key)) {
+            if (seen.contains(sym)) {
                 continue;
             }
-            seen.insert(key);
+            seen.insert(sym);
 
             CompletionCandidate c;
             c.name = sym;
@@ -704,7 +797,8 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         if (a.name.size() != b.name.size()) {
             return a.name.size() < b.name.size();
         }
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.name < b.name;
     });
 
     if (maxResults > 0 && results.size() > maxResults) {
@@ -996,7 +1090,7 @@ QVariantList MaximaReference::searchReference(const QString &query,
             const QString def = map.value(QStringLiteral("definition")).toString();
             const int sc = scoreMatch(baseName, def, QStringLiteral("Session"));
             if (sc < 0) continue;
-            seen.insert(baseName.toLower());
+            seen.insert(baseName);
 
             QVariantMap item;
             item.insert(QStringLiteral("name"), baseName);
@@ -1014,7 +1108,7 @@ QVariantList MaximaReference::searchReference(const QString &query,
             const QString val = map.value(QStringLiteral("value")).toString();
             const int sc = scoreMatch(name, val, QStringLiteral("Session"));
             if (sc < 0) continue;
-            seen.insert(name.toLower());
+            seen.insert(name);
 
             QVariantMap item;
             item.insert(QStringLiteral("name"), name);
@@ -1036,11 +1130,10 @@ QVariantList MaximaReference::searchReference(const QString &query,
         if (sc < 0) {
             continue;
         }
-        const QString key = entry.name.toLower();
-        if (seen.contains(key)) {
+        if (seen.contains(entry.name)) {
             continue;
         }
-        seen.insert(key);
+        seen.insert(entry.name);
 
         QVariantMap item;
         item.insert(QStringLiteral("name"), entry.name);
@@ -1056,14 +1149,14 @@ QVariantList MaximaReference::searchReference(const QString &query,
     if (!q.isEmpty() && (!filterCat || category == QStringLiteral("Session"))) {
         auto addIndexed = [&](const QStringList &list, const QString &srcTag, int bonus) {
             for (const QString &sym : list) {
-                const QString key = sym.toLower();
-                if (seen.contains(key)) continue;
+                if (seen.contains(sym)) continue;
+                const QString lowerSym = sym.toLower();
                 int sc = -1;
-                if (key == q) sc = 950;
-                else if (key.startsWith(q)) sc = 650;
-                else if (key.contains(q)) sc = 350;
+                if (lowerSym == q) sc = 950;
+                else if (lowerSym.startsWith(q)) sc = 650;
+                else if (lowerSym.contains(q)) sc = 350;
                 if (sc < 0) continue;
-                seen.insert(key);
+                seen.insert(sym);
 
                 QVariantMap item;
                 item.insert(QStringLiteral("name"), sym);
@@ -1085,7 +1178,8 @@ QVariantList MaximaReference::searchReference(const QString &query,
         if (a.score != b.score) {
             return a.score > b.score;
         }
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.name < b.name;
     });
 
     QVariantList out;
@@ -1201,7 +1295,7 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         return;
     }
 
-    const QString cacheKey = trimmed.toLower();
+    const QString cacheKey = trimmed;
     if (m_manualCache.contains(cacheKey)) {
         m_manualLoading = false;
         m_currentManualText = m_manualCache.value(cacheKey);
@@ -1224,12 +1318,9 @@ void MaximaReference::fetchManualEntry(const QString &topic)
 
     // Cancel any previous in-flight lookup
     if (m_manualProcess) {
-        m_manualProcess->disconnect(this);
-        if (m_manualProcess->state() != QProcess::NotRunning) {
-            m_manualProcess->kill();
-        }
-        m_manualProcess->deleteLater();
+        QProcess *prev = m_manualProcess;
         m_manualProcess = nullptr;
+        reapProcessAsync(prev);
     }
 
     m_manualLoading = true;
@@ -1238,39 +1329,69 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     Q_EMIT manualStateChanged();
 
     auto *proc = new QProcess(this);
+    auto *timer = new QTimer(proc);
+    timer->setSingleShot(true);
     m_manualProcess = proc;
     proc->setProcessChannelMode(QProcess::SeparateChannels);
 
-    connect(proc, &QProcess::finished, this, [this, proc, trimmed, cacheKey](int, QProcess::ExitStatus) {
+    connect(timer, &QTimer::timeout, this, [this, proc, trimmed]() {
+        if (m_manualProcess != proc) {
+            return;
+        }
+        m_manualProcess = nullptr;
+        reapProcessAsync(proc);
+        if (m_currentManualTopic.compare(trimmed, Qt::CaseInsensitive) == 0) {
+            m_manualLoading = false;
+            m_currentManualText.clear();
+            m_currentManualBlocks.clear();
+            m_currentManualError = QStringLiteral("Maxima manual lookup timed out.");
+            Q_EMIT manualStateChanged();
+        }
+    });
+
+    connect(proc, &QProcess::finished, this, [this, proc, timer, trimmed, cacheKey](int exitCode, QProcess::ExitStatus exitStatus) {
+        timer->stop();
         if (m_manualProcess != proc) {
             proc->deleteLater();
             return;
         }
         const QString stdoutText = QString::fromUtf8(proc->readAllStandardOutput());
-        const QString cleaned = cleanDescribeOutput(stdoutText, trimmed);
-        m_manualCache.insert(cacheKey, cleaned);
+        const bool ok = (exitStatus == QProcess::NormalExit && exitCode == 0);
+        const QString cleaned = ok ? cleanDescribeOutput(stdoutText, trimmed) : QString();
+        if (ok) {
+            m_manualCache.insert(cacheKey, cleaned);
+        }
 
         m_manualProcess = nullptr;
         proc->deleteLater();
 
-        if (m_currentManualTopic.compare(trimmed, Qt::CaseInsensitive) == 0) {
+        if (m_currentManualTopic == trimmed) {
             m_manualLoading = false;
             m_currentManualText = cleaned;
             m_currentManualBlocks = parseManualBlocks(cleaned);
-            m_currentManualError = cleaned.isEmpty()
-                                       ? QStringLiteral("No exact Maxima manual entry found for \"%1\".").arg(trimmed)
-                                       : QString();
+            if (!ok) {
+                m_currentManualError = QStringLiteral("Failed to run Maxima manual lookup.");
+            } else if (cleaned.isEmpty()) {
+                m_currentManualError = QStringLiteral("No exact Maxima manual entry found for \"%1\".").arg(trimmed);
+            } else {
+                m_currentManualError.clear();
+            }
             Q_EMIT manualStateChanged();
         }
     });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, trimmed](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, timer, trimmed](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
+        timer->stop();
         if (m_manualProcess != proc) {
+            proc->deleteLater();
             return;
         }
         m_manualProcess = nullptr;
         proc->deleteLater();
-        if (m_currentManualTopic.compare(trimmed, Qt::CaseInsensitive) == 0) {
+        if (m_currentManualTopic == trimmed) {
             m_manualLoading = false;
             m_currentManualText.clear();
             m_currentManualBlocks.clear();
@@ -1288,6 +1409,7 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
         "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))")
                                   .arg(escaped);
+    timer->start(m_processTimeoutMs);
     proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=%1").arg(batchExpr)});
 }
 
@@ -1300,15 +1422,27 @@ void MaximaReference::refreshSymbolIndex()
         return;
     }
     if (m_indexProcess) {
-        m_indexProcess->deleteLater();
+        QProcess *prev = m_indexProcess;
         m_indexProcess = nullptr;
+        reapProcessAsync(prev);
     }
 
     auto *proc = new QProcess(this);
+    auto *timer = new QTimer(proc);
+    timer->setSingleShot(true);
     m_indexProcess = proc;
     proc->setProcessChannelMode(QProcess::SeparateChannels);
 
-    connect(proc, &QProcess::finished, this, [this, proc](int, QProcess::ExitStatus) {
+    connect(timer, &QTimer::timeout, this, [this, proc]() {
+        if (m_indexProcess != proc) {
+            return;
+        }
+        m_indexProcess = nullptr;
+        reapProcessAsync(proc);
+    });
+
+    connect(proc, &QProcess::finished, this, [this, proc, timer](int, QProcess::ExitStatus) {
+        timer->stop();
         if (m_indexProcess != proc) {
             proc->deleteLater();
             return;
@@ -1324,14 +1458,20 @@ void MaximaReference::refreshSymbolIndex()
         }
     });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc, timer](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
+        timer->stop();
         if (m_indexProcess != proc) {
+            proc->deleteLater();
             return;
         }
         m_indexProcess = nullptr;
         proc->deleteLater();
     });
 
+    timer->start(m_processTimeoutMs);
     proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=linel:10000$ display2d:false$ apropos(\"\");")});
 }
 
