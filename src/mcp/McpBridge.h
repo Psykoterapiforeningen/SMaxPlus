@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <iosfwd>
 
 class QLocalSocket;
 
@@ -8,7 +9,7 @@ class QLocalSocket;
 //
 // Runs on a QCoreApplication without initializing Qt GUI or KDE Breeze. If no running
 // SMaxPlus GUI is listening on the per-user local socket, it launches the GUI detached
-// and retries for up to launchTimeoutMs. The opt-in toggle in Settings is never bypassed.
+// and retries for up to launchTimeoutMs when the MCP server is enabled in Settings.
 class McpBridge
 {
 public:
@@ -27,4 +28,10 @@ public:
     static int run(const QString &socketName = QString(),
                    const QString &guiExecutable = QString(),
                    int launchTimeoutMs = DefaultLaunchTimeoutMs);
+
+    // Same as run(), reading NDJSON lines from an arbitrary input stream (for testing).
+    static int runWithInput(std::istream &input,
+                            const QString &socketName = QString(),
+                            const QString &guiExecutable = QString(),
+                            int launchTimeoutMs = DefaultLaunchTimeoutMs);
 };

@@ -17,6 +17,13 @@ bool isSingleStepTextChange(const QString &before, const QString &after)
     }
     return true;
 }
+
+void resetRuntimeBusyFlags(NotebookCell &cell)
+{
+    cell.busy = false;
+    cell.plotBusy = false;
+    cell.latexBusy = false;
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -35,6 +42,7 @@ InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
     , m_row(row)
     , m_renderPlotAfterInsert(renderPlotAfterInsert)
 {
+    resetRuntimeBusyFlags(m_cell);
 }
 
 void InsertCellCommand::undo()
@@ -46,6 +54,7 @@ void InsertCellCommand::undo()
 
     if (const NotebookCell *current = model->cellAt(row)) {
         m_cell = *current;
+        resetRuntimeBusyFlags(m_cell);
     }
     m_row = row;
     m_doc->removeCellDirect(row);
@@ -56,6 +65,7 @@ void InsertCellCommand::redo()
     if (!m_doc) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    resetRuntimeBusyFlags(m_cell);
     model->insertCell(m_cell, insertAt);
     m_row = insertAt;
 
@@ -82,6 +92,7 @@ RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
     const CellModel *model = m_doc->cellModel();
     if (const NotebookCell *cell = model->cellAt(row)) {
         m_removedCell = *cell;
+        resetRuntimeBusyFlags(m_removedCell);
         if (m_removedCell.type == CellType::Math) {
             const auto &allCells = model->cells();
             for (const NotebookCell &other : allCells) {
@@ -104,6 +115,7 @@ void RemoveCellCommand::undo()
     if (!m_doc || m_removedCell.id.isEmpty()) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    resetRuntimeBusyFlags(m_removedCell);
     model->insertCell(m_removedCell, insertAt);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
@@ -136,6 +148,24 @@ void RemoveCellCommand::redo()
     CellModel *model = m_doc->cellModel();
     const int row = model->indexOfId(m_removedCell.id);
     if (row < 0) return;
+    if (const NotebookCell *current = model->cellAt(row)) {
+        m_removedCell = *current;
+        m_detachedPlots.clear();
+        if (m_removedCell.type == CellType::Math) {
+            const auto &allCells = model->cells();
+            for (const NotebookCell &other : allCells) {
+                if (other.type == CellType::Plot && other.boundMathCellId == m_removedCell.id) {
+                    DetachedPlotState state;
+                    state.plotCellId = other.id;
+                    state.boundMathCellId = other.boundMathCellId;
+                    state.boundPlotScript = other.boundPlotScript;
+                    state.plotMode = other.plot.mode;
+                    state.plotRawScript = other.plot.rawScript;
+                    m_detachedPlots.append(std::move(state));
+                }
+            }
+        }
+    }
     m_row = row;
     m_doc->removeCellDirect(row);
 }
@@ -488,6 +518,8 @@ EditImageStateCommand::EditImageStateCommand(NotebookDocument *doc,
     , m_mergeKey(std::move(mergeKey))
     , m_beforeImage(std::move(beforeImage))
     , m_afterImage(std::move(afterImage))
+    , m_beforeAbsPath(doc ? NotebookDocument::resolveImagePath(m_beforeImage.filePath, doc->filePath()) : QString())
+    , m_afterAbsPath(doc ? NotebookDocument::resolveImagePath(m_afterImage.filePath, doc->filePath()) : QString())
     , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
 {
 }
@@ -505,29 +537,102 @@ bool EditImageStateCommand::mergeWith(const QUndoCommand *other)
         return false;
     }
     m_afterImage = next->m_afterImage;
+    m_afterAbsPath = next->m_afterAbsPath;
     m_timestampMs = next->m_timestampMs;
-    if (m_afterImage == m_beforeImage) {
+    if (m_afterImage == m_beforeImage && m_afterAbsPath == m_beforeAbsPath) {
         setObsolete(true);
     }
     return true;
 }
 
-void EditImageStateCommand::applyState(const ImageSpec &spec)
+void EditImageStateCommand::applyState(const ImageSpec &spec, const QString &absPath)
 {
     if (!m_doc) return;
     CellModel *model = m_doc->cellModel();
     const int row = model->indexOfId(m_cellId);
     if (row < 0) return;
-    model->restoreImageState(row, spec);
-    m_doc->refreshImageCell(row);
+    ImageSpec applied = spec;
+    if (!absPath.isEmpty()) {
+        applied.filePath = NotebookDocument::makeStoredImagePath(absPath, m_doc->filePath());
+    }
+    const NotebookCell *cell = model->cellAt(row);
+    const bool sourceChanged = !cell
+        || cell->image.embedded != applied.embedded
+        || cell->image.data != applied.data
+        || cell->image.mimeType != applied.mimeType
+        || cell->image.filePath != applied.filePath;
+    model->restoreImageState(row, applied);
+    if (sourceChanged) {
+        m_doc->refreshImageCell(row);
+    }
 }
 
 void EditImageStateCommand::undo()
 {
-    applyState(m_beforeImage);
+    applyState(m_beforeImage, m_beforeAbsPath);
 }
 
 void EditImageStateCommand::redo()
 {
-    applyState(m_afterImage);
+    applyState(m_afterImage, m_afterAbsPath);
+}
+
+// ---------------------------------------------------------------------------
+// EditImageMetadataCommand
+// ---------------------------------------------------------------------------
+
+EditImageMetadataCommand::EditImageMetadataCommand(NotebookDocument *doc,
+                                                   QString cellId,
+                                                   QString mergeKey,
+                                                   ImageMetadata beforeMetadata,
+                                                   ImageMetadata afterMetadata,
+                                                   const QString &text,
+                                                   QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_mergeKey(std::move(mergeKey))
+    , m_before(std::move(beforeMetadata))
+    , m_after(std::move(afterMetadata))
+    , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
+{
+}
+
+bool EditImageMetadataCommand::mergeWith(const QUndoCommand *other)
+{
+    if (other->id() != id() || m_mergeKey.isEmpty()) {
+        return false;
+    }
+    const auto *next = static_cast<const EditImageMetadataCommand *>(other);
+    if (next->m_cellId != m_cellId || next->m_mergeKey != m_mergeKey) {
+        return false;
+    }
+    if ((next->m_timestampMs - m_timestampMs) > kMergeWindowMs) {
+        return false;
+    }
+    m_after = next->m_after;
+    m_timestampMs = next->m_timestampMs;
+    if (m_after == m_before) {
+        setObsolete(true);
+    }
+    return true;
+}
+
+void EditImageMetadataCommand::applyMetadata(const ImageMetadata &meta)
+{
+    if (!m_doc) return;
+    CellModel *model = m_doc->cellModel();
+    const int row = model->indexOfId(m_cellId);
+    if (row < 0) return;
+    model->restoreImageMetadata(row, meta.caption, meta.widthPercent, meta.alignment);
+}
+
+void EditImageMetadataCommand::undo()
+{
+    applyMetadata(m_before);
+}
+
+void EditImageMetadataCommand::redo()
+{
+    applyMetadata(m_after);
 }

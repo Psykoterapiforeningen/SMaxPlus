@@ -1,9 +1,12 @@
 #pragma once
 
+#include <QByteArray>
+#include <QByteArrayView>
 #include <QObject>
 #include <QProcess>
 #include <QQueue>
 #include <QString>
+#include <QStringView>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QVariantList>
@@ -20,6 +23,7 @@ struct MaximaEvalResult {
     QVariantList variables;
     QVariantList functions;
     bool symbolsRefreshed = false;
+    QString requestId;
     QStringList discoveredSymbols;
 };
 
@@ -40,6 +44,9 @@ public:
     void setFormatSymbols(bool enabled);
     bool formatSymbols() const;
 
+    void setTimeoutMs(int timeoutMs);
+    int timeoutMs() const;
+
     bool isRunning() const;
     bool isBusy() const;
     QString statusText() const;
@@ -52,10 +59,40 @@ public:
     void evaluate(const QString &cellId,
                   const QString &expression,
                   bool preferFloat = false,
-                  int precision = 16);
+                  int precision = 16,
+                  const QString &requestId = {});
+    void cancelQueuedCellEvaluations(const QString &cellId);
+
+    static constexpr qsizetype kMaxStdoutBytes = 16 * 1024 * 1024;
+    static constexpr qsizetype kMaxStderrBytes = 1 * 1024 * 1024;
 
     static QString normalizeExpression(const QString &expr);
     static QString escapeForMaximaString(const QString &str);
+    static QString formatInteractivePromptError(const QString &question);
+    static QString generateRequestToken();
+    static QString buildEvalCommand(const QString &expression,
+                                    const QString &token,
+                                    const QString &plotFilePath,
+                                    bool preferFloat,
+                                    int precision,
+                                    bool querySymbols);
+    static qsizetype findLineAnchoredMarker(QByteArrayView data,
+                                            QByteArrayView marker,
+                                            qsizetype from = 0,
+                                            qsizetype *lineEndOut = nullptr);
+    static qsizetype findLineAnchoredMarker(QStringView text,
+                                            QStringView marker,
+                                            qsizetype from = 0,
+                                            qsizetype *contentStartOut = nullptr);
+    static QString selectErrorMessage(const QString &preErr,
+                                      const QString &postErr,
+                                      const QString &stderrText = {});
+    static MaximaEvalResult parseEvalBlock(const QString &rawBlock,
+                                           const QString &stderrText,
+                                           const QString &token,
+                                           const QString &cellId,
+                                           int execCount,
+                                           bool formatSymbols);
 
 Q_SIGNALS:
     void runningChanged();
@@ -69,9 +106,10 @@ private:
     struct PendingRequest {
         QString cellId;
         QString expression;
+        QString requestId;
         bool preferFloat = false;
         int precision = 16;
-        int tokenId = 0;
+        QString token;
         int execCount = 0;
         bool querySymbols = false;
     };
@@ -81,11 +119,19 @@ private:
     void retireProcess();
     void failStart(const QString &message);
     void failPendingRequests(const QString &message);
+    void stopProcess();
+    QQueue<PendingRequest> takePendingRequests();
+    void failRequests(const QQueue<PendingRequest> &requests, const QString &reason);
     void handleReadyReadStdout();
     void handleReadyReadStderr();
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
     void handleProcessError(QProcess::ProcessError error);
+    void handleTimeout();
     void completeCurrentRequest(const QString &rawBlock);
+    QList<MaximaEvalResult> takePendingFailures(const QString &currentError, const QString &queuedError);
+    void abortAndRestart(const QString &currentError,
+                         const QString &queuedError,
+                         const QString &restartedStatus);
     void setStatusText(const QString &text);
 
     QString m_executable;
@@ -95,10 +141,10 @@ private:
     QQueue<PendingRequest> m_queue;
     PendingRequest m_current;
     bool m_hasCurrent = false;
-    int m_nextTokenId = 1;
     int m_executionCounter = 0;
-    QString m_stdoutBuffer;
-    QString m_stderrBuffer;
+    QByteArray m_stdoutRawBuffer;
+    QByteArray m_stderrRawBuffer;
+    qsizetype m_stdoutScanOffset = 0;
     QString m_statusText = QStringLiteral("Idle");
     QString m_plotFilePath;
     QTimer m_timeoutTimer;

@@ -1,6 +1,9 @@
 #include "McpBridge.h"
 #include "McpServer.h"
 
+#include <KConfig>
+#include <KConfigGroup>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QLocalSocket>
@@ -10,6 +13,8 @@
 
 #include <cstdio>
 #include <iostream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -36,8 +41,11 @@ bool McpBridge::connectToServer(QLocalSocket *socket,
     }
     socket->abort();
 
-    if (!guiExecutable.isEmpty() && launchTimeoutMs > 0) {
-        QProcess::startDetached(guiExecutable, QStringList());
+    // The bridge runs before the GUI sets its KDE application name.
+    const KConfig config(QStringLiteral("smaxplusrc"));
+    const bool enabled = config.group(QStringLiteral("MCP")).readEntry(QStringLiteral("Enabled"), false);
+    if (enabled && !guiExecutable.isEmpty() && launchTimeoutMs > 0
+        && QProcess::startDetached(guiExecutable, QStringList())) {
 
         QElapsedTimer elapsed;
         elapsed.start();
@@ -67,7 +75,14 @@ int McpBridge::run(const QString &socketName,
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
+    return runWithInput(std::cin, socketName, guiExecutable, launchTimeoutMs);
+}
 
+int McpBridge::runWithInput(std::istream &input,
+                            const QString &socketName,
+                            const QString &guiExecutable,
+                            int launchTimeoutMs)
+{
     QCoreApplication *app = QCoreApplication::instance();
     if (!app) {
         std::fprintf(stderr, "McpBridge requires a QCoreApplication instance.\n");
@@ -86,6 +101,16 @@ int McpBridge::run(const QString &socketName,
         return 1;
     }
 
+    struct BridgeState {
+        std::mutex mutex;
+        bool alive = true;
+        QCoreApplication *app = nullptr;
+        QLocalSocket *socket = nullptr;
+    };
+    auto state = std::make_shared<BridgeState>();
+    state->app = app;
+    state->socket = &socket;
+
     QObject::connect(&socket, &QLocalSocket::readyRead, app, [&socket]() {
         const QByteArray data = socket.readAll();
         if (!data.isEmpty()) {
@@ -101,40 +126,66 @@ int McpBridge::run(const QString &socketName,
         app->quit();
     });
 
-    // Read NDJSON lines from stdin on a worker thread (portable across Linux/macOS/Windows pipes).
-    std::thread reader([app, &socket]() {
+    // Read NDJSON lines from input on a worker thread (portable across Linux/macOS/Windows pipes).
+    std::thread reader([state, &input]() {
         std::string line;
-        while (std::getline(std::cin, line)) {
+        while (std::getline(input, line)) {
             if (!line.empty() && line.back() == '\r') {
                 line.pop_back();
             }
             QByteArray payload(line.data(), static_cast<qsizetype>(line.size()));
             payload.append('\n');
+
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (!state->alive || !state->socket) {
+                return;
+            }
             QMetaObject::invokeMethod(
-                &socket,
-                [&socket, payload]() {
-                    if (socket.state() == QLocalSocket::ConnectedState) {
-                        socket.write(payload);
-                        socket.flush();
+                state->socket,
+                [state, payload]() {
+                    std::lock_guard<std::mutex> innerLock(state->mutex);
+                    if (!state->alive || !state->socket) {
+                        return;
+                    }
+                    if (state->socket->state() == QLocalSocket::ConnectedState) {
+                        state->socket->write(payload);
+                        state->socket->flush();
                     }
                 },
                 Qt::QueuedConnection);
         }
+
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (!state->alive || !state->app) {
+            return;
+        }
         QMetaObject::invokeMethod(
-            app,
-            [app, &socket]() {
-                if (socket.state() == QLocalSocket::ConnectedState) {
-                    socket.disconnectFromServer();
+            state->app,
+            [state]() {
+                std::lock_guard<std::mutex> innerLock(state->mutex);
+                if (!state->alive || !state->app) {
+                    return;
                 }
-                app->quit();
+                if (state->socket && state->socket->state() == QLocalSocket::ConnectedState) {
+                    state->socket->disconnectFromServer();
+                }
+                state->app->quit();
             },
             Qt::QueuedConnection);
     });
 
     app->exec();
 
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->alive = false;
+        state->socket = nullptr;
+        state->app = nullptr;
+    }
+
     if (serverClosed) {
-        // stdin may still be blocked in std::getline; detach so process exits promptly.
+        // Input may still be blocked in std::getline; detach so process exits promptly.
+        // BridgeState ensures the detached thread never touches destroyed stack objects.
         reader.detach();
     } else if (reader.joinable()) {
         reader.join();
