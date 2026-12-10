@@ -83,6 +83,7 @@ public:
                                            int height = 440,
                                            const PlotSpec *overrideSpec = nullptr);
 
+    void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
                            const QString &outputPath);

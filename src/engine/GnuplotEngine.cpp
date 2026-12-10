@@ -1256,6 +1256,13 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
     return theme.formatSymbols ? MaximaSymbolFormatter::formatGnuplotScriptStrings(out) : out;
 }
 
+void GnuplotEngine::cancelRender(const QString &requestId)
+{
+    if (QProcess *process = m_activeProcesses.take(requestId)) {
+        reapProcessAsync(process);
+    }
+}
+
 void GnuplotEngine::renderScriptAsync(const QString &requestId,
                                       const QString &script,
                                       const QString &outputPath)
@@ -1269,9 +1276,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
         return;
     }
 
-    if (QProcess *prev = m_activeProcesses.take(requestId)) {
-        reapProcessAsync(prev);
-    }
+    cancelRender(requestId);
 
     auto *proc = new QProcess(this);
     auto *timer = new QTimer(proc);

@@ -260,10 +260,10 @@ flowchart LR
     Tools --> Ref["MaximaReference"]
 ```
 
-- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if not running, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
+- **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if MCP is enabled and no server is listening, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
 - **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), caps incoming buffers, detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
 - **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
-- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (blocking asynchronously with `timeout_ms` plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
 
 ---
 
