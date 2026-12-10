@@ -44,6 +44,7 @@ public:
                     QString *errorOut = nullptr) const;
 
     void cancelAll();
+    void cancelJob(const QString &requestId);
 
 Q_SIGNALS:
     void renderFinished(const QString &requestId,
@@ -60,7 +61,6 @@ private:
         bool cancelled = false;
     };
 
-    void cancelJob(const QString &requestId);
     void finishJob(const QString &requestId, const QString &outputSvgPath, const QString &errorMessage);
     void startDvisvgmStage(const QString &requestId);
     static QString sanitizeJobName(const QString &requestId);

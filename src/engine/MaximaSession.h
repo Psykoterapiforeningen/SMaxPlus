@@ -20,6 +20,7 @@ struct MaximaEvalResult {
     QVariantList variables;
     QVariantList functions;
     bool symbolsRefreshed = false;
+    QString requestId;
     QStringList discoveredSymbols;
 };
 
@@ -52,7 +53,9 @@ public:
     void evaluate(const QString &cellId,
                   const QString &expression,
                   bool preferFloat = false,
-                  int precision = 16);
+                  int precision = 16,
+                  const QString &requestId = {});
+    void cancelQueuedCellEvaluations(const QString &cellId);
 
     static QString normalizeExpression(const QString &expr);
     static QString escapeForMaximaString(const QString &str);
@@ -69,6 +72,7 @@ private:
     struct PendingRequest {
         QString cellId;
         QString expression;
+        QString requestId;
         bool preferFloat = false;
         int precision = 16;
         int tokenId = 0;
@@ -77,6 +81,9 @@ private:
     };
 
     void processNext();
+    void stopProcess();
+    QQueue<PendingRequest> takePendingRequests();
+    void failRequests(const QQueue<PendingRequest> &requests, const QString &reason);
     void handleReadyReadStdout();
     void handleReadyReadStderr();
     void handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);

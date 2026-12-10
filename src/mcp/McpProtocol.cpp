@@ -68,16 +68,32 @@ void McpProtocol::handleMessage(const QByteArray &rawMessage)
 
     QJsonParseError parseErr;
     const QJsonDocument doc = QJsonDocument::fromJson(trimmed, &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
-        sendError(QJsonValue::Null, ErrorParse,
-                  QStringLiteral("Parse error: %1").arg(parseErr.errorString()));
+    if (parseErr.error != QJsonParseError::NoError) {
+        // QJsonDocument accepts only objects and arrays on supported Qt versions.
+        // A valid primitive is JSON too, but cannot be a JSON-RPC request.
+        const QJsonDocument wrapped = QJsonDocument::fromJson('[' + trimmed + ']');
+        if (wrapped.isArray() && wrapped.array().size() == 1) {
+            sendError(QJsonValue::Null, ErrorInvalidRequest, QStringLiteral("Invalid Request: expected an object."));
+        } else {
+            sendError(QJsonValue::Null, ErrorParse,
+                      QStringLiteral("Parse error: %1").arg(parseErr.errorString()));
+        }
+        return;
+    }
+    if (!doc.isObject()) {
+        sendError(QJsonValue::Null, ErrorInvalidRequest, QStringLiteral("Invalid Request: expected an object."));
         return;
     }
 
     const QJsonObject obj = doc.object();
+    const QJsonValue id = obj.value(QStringLiteral("id"));
+    if (!id.isUndefined() && !id.isString() && !id.isDouble() && !id.isNull()) {
+        sendError(QJsonValue::Null, ErrorInvalidRequest,
+                  QStringLiteral("Invalid Request: id must be a string, number, or null."));
+        return;
+    }
     if (obj.value(QStringLiteral("jsonrpc")).toString() != QStringLiteral("2.0")) {
-        sendError(obj.contains(QStringLiteral("id")) ? obj.value(QStringLiteral("id")) : QJsonValue(QJsonValue::Null),
-                  ErrorInvalidRequest,
+        sendError(id, ErrorInvalidRequest,
                   QStringLiteral("Invalid Request: missing or unsupported jsonrpc version."));
         return;
     }
@@ -88,8 +104,7 @@ void McpProtocol::handleMessage(const QByteArray &rawMessage)
         if (obj.contains(QStringLiteral("result")) || obj.contains(QStringLiteral("error"))) {
             return;
         }
-        sendError(obj.contains(QStringLiteral("id")) ? obj.value(QStringLiteral("id")) : QJsonValue(QJsonValue::Null),
-                  ErrorInvalidRequest,
+        sendError(id, ErrorInvalidRequest,
                   QStringLiteral("Invalid Request: missing method."));
         return;
     }
@@ -97,15 +112,8 @@ void McpProtocol::handleMessage(const QByteArray &rawMessage)
     const QString method = methodVal.toString();
     const QJsonValue params = obj.value(QStringLiteral("params"));
 
-    if (!obj.contains(QStringLiteral("id"))) {
+    if (id.isUndefined()) {
         handleNotification(method, params);
-        return;
-    }
-
-    const QJsonValue id = obj.value(QStringLiteral("id"));
-    if (!id.isString() && !id.isDouble() && !id.isNull()) {
-        sendError(QJsonValue::Null, ErrorInvalidRequest,
-                  QStringLiteral("Invalid Request: id must be a string, number, or null."));
         return;
     }
 

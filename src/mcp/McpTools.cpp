@@ -711,6 +711,7 @@ void McpTools::waitForPlot(NotebookDocument *doc,
         bool finished = false;
         QMetaObject::Connection plotConn;
         QMetaObject::Connection destroyConn;
+        QMetaObject::Connection removedConn;
         QTimer *timer = nullptr;
     };
     auto state = std::make_shared<WaitState>();
@@ -721,6 +722,7 @@ void McpTools::waitForPlot(NotebookDocument *doc,
         state->finished = true;
         QObject::disconnect(state->plotConn);
         QObject::disconnect(state->destroyConn);
+        QObject::disconnect(state->removedConn);
         if (state->timer) {
             state->timer->stop();
             state->timer->deleteLater();
@@ -735,6 +737,12 @@ void McpTools::waitForPlot(NotebookDocument *doc,
                                       finish(false);
                                   }
                               });
+    state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
+                                 [cellId, finish](const QString &removedId) {
+                                     if (removedId == cellId) {
+                                         finish(false);
+                                     }
+                                 });
     state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
         finish(false);
     });
@@ -1472,6 +1480,7 @@ void McpTools::registerEvaluationTools()
                     bool finished = false;
                     QMetaObject::Connection latexConn;
                     QMetaObject::Connection destroyConn;
+                    QMetaObject::Connection removedConn;
                     QTimer *timer = nullptr;
                 };
                 auto state = std::make_shared<LatexWait>();
@@ -1482,6 +1491,7 @@ void McpTools::registerEvaluationTools()
                     state->finished = true;
                     QObject::disconnect(state->latexConn);
                     QObject::disconnect(state->destroyConn);
+                    QObject::disconnect(state->removedConn);
                     if (state->timer) {
                         state->timer->stop();
                         state->timer->deleteLater();
@@ -1508,6 +1518,12 @@ void McpTools::registerEvaluationTools()
                                                    finish(false);
                                                }
                                            });
+                state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
+                                             [cellId, finish](const QString &removedId) {
+                                                 if (removedId == cellId) {
+                                                     finish(false);
+                                                 }
+                                             });
                 state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
                     finish(false);
                 });
@@ -1522,10 +1538,12 @@ void McpTools::registerEvaluationTools()
                 return;
             }
 
+            const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
             struct EvalWait {
                 bool finished = false;
                 QMetaObject::Connection evalConn;
                 QMetaObject::Connection destroyConn;
+                QMetaObject::Connection removedConn;
                 QTimer *timer = nullptr;
             };
             auto state = std::make_shared<EvalWait>();
@@ -1536,6 +1554,7 @@ void McpTools::registerEvaluationTools()
                 state->finished = true;
                 QObject::disconnect(state->evalConn);
                 QObject::disconnect(state->destroyConn);
+                QObject::disconnect(state->removedConn);
                 if (state->timer) {
                     state->timer->stop();
                     state->timer->deleteLater();
@@ -1560,11 +1579,17 @@ void McpTools::registerEvaluationTools()
             };
 
             state->evalConn = connect(doc, &NotebookDocument::cellEvaluationFinished, this,
-                                      [cellId, finish](const QString &finishedId, bool) {
-                                          if (finishedId == cellId) {
+                                      [cellId, requestId, finish](const QString &finishedId, const QString &completedRequestId, bool) {
+                                          if (finishedId == cellId && completedRequestId == requestId) {
                                               finish(false);
                                           }
                                       });
+            state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
+                                         [cellId, finish](const QString &removedId) {
+                                             if (removedId == cellId) {
+                                                 finish(false);
+                                             }
+                                         });
             state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
                 finish(false);
             });
@@ -1575,7 +1600,7 @@ void McpTools::registerEvaluationTools()
             });
             state->timer->start(timeoutMs);
 
-            doc->evaluateCell(row);
+            doc->evaluateCellForRequest(row, requestId);
         },
     });
 
@@ -1608,6 +1633,7 @@ void McpTools::registerEvaluationTools()
                 QMetaObject::Connection plotConn;
                 QMetaObject::Connection latexConn;
                 QMetaObject::Connection destroyConn;
+                QMetaObject::Connection removedConn;
                 QTimer *timer = nullptr;
             };
             auto state = std::make_shared<AllWait>();
@@ -1646,6 +1672,7 @@ void McpTools::registerEvaluationTools()
                 QObject::disconnect(state->plotConn);
                 QObject::disconnect(state->latexConn);
                 QObject::disconnect(state->destroyConn);
+                QObject::disconnect(state->removedConn);
                 if (state->timer) {
                     state->timer->stop();
                     state->timer->deleteLater();
@@ -1670,27 +1697,36 @@ void McpTools::registerEvaluationTools()
                 done(jsonResult(out));
             };
 
+            const auto finishWhenReady = [state, finish]() {
+                if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
+                    finish(false);
+                }
+            };
+            const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
             state->evalConn = connect(doc, &NotebookDocument::cellEvaluationFinished, this,
-                                      [state, finish](const QString &cellId, bool) {
-                                          state->pendingMath.remove(cellId);
-                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                                              finish(false);
+                                      [state, requestId, finishWhenReady](const QString &cellId, const QString &completedRequestId, bool) {
+                                          if (completedRequestId == requestId) {
+                                              state->pendingMath.remove(cellId);
+                                              finishWhenReady();
                                           }
                                       });
             state->plotConn = connect(doc, &NotebookDocument::plotUpdated, this,
-                                      [state, finish](const QString &cellId) {
+                                      [state, finishWhenReady](const QString &cellId) {
                                           state->pendingPlot.remove(cellId);
-                                          if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                                              finish(false);
-                                          }
+                                          finishWhenReady();
                                       });
             state->latexConn = connect(doc, &NotebookDocument::latexUpdated, this,
-                                       [state, finish](const QString &cellId, bool) {
+                                       [state, finishWhenReady](const QString &cellId, bool) {
                                            state->pendingLatex.remove(cellId);
-                                           if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                                               finish(false);
-                                           }
+                                           finishWhenReady();
                                        });
+            state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
+                                         [state, finishWhenReady](const QString &cellId) {
+                                             state->pendingMath.remove(cellId);
+                                             state->pendingPlot.remove(cellId);
+                                             state->pendingLatex.remove(cellId);
+                                             finishWhenReady();
+                                         });
             state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
                 finish(false);
             });
@@ -1701,7 +1737,7 @@ void McpTools::registerEvaluationTools()
             });
             state->timer->start(timeoutMs);
 
-            doc->evaluateAll();
+            doc->evaluateAllForRequest(requestId);
         },
     });
 

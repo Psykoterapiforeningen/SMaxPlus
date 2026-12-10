@@ -1204,6 +1204,15 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
     return out;
 }
 
+void GnuplotEngine::cancelRender(const QString &requestId)
+{
+    if (QProcess *process = m_activeProcesses.take(requestId)) {
+        disconnect(process, nullptr, this, nullptr);
+        process->kill();
+        process->deleteLater();
+    }
+}
+
 void GnuplotEngine::renderScriptAsync(const QString &requestId,
                                       const QString &script,
                                       const QString &outputPath)
@@ -1217,13 +1226,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
         return;
     }
 
-    if (m_activeProcesses.contains(requestId)) {
-        if (QProcess *prev = m_activeProcesses.take(requestId)) {
-            disconnect(prev, nullptr, this, nullptr);
-            prev->kill();
-            prev->deleteLater();
-        }
-    }
+    cancelRender(requestId);
 
     auto *proc = new QProcess(this);
     m_activeProcesses.insert(requestId, proc);

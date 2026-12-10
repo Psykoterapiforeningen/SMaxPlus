@@ -56,6 +56,9 @@ void InsertCellCommand::redo()
     if (!m_doc) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    m_cell.busy = false;
+    m_cell.plotBusy = false;
+    m_cell.latexBusy = false;
     model->insertCell(m_cell, insertAt);
     m_row = insertAt;
 
@@ -104,6 +107,9 @@ void RemoveCellCommand::undo()
     if (!m_doc || m_removedCell.id.isEmpty()) return;
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
+    m_removedCell.busy = false;
+    m_removedCell.plotBusy = false;
+    m_removedCell.latexBusy = false;
     model->insertCell(m_removedCell, insertAt);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {

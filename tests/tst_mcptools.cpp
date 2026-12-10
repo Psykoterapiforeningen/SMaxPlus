@@ -225,6 +225,98 @@ private Q_SLOTS:
         QVERIFY(!payloadOf(symRes).value(QStringLiteral("variables")).toArray().isEmpty());
     }
 
+    void testConcurrentEvaluationsAndDeletion()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+        NotebookDocument *doc = workspace.currentDocument();
+        const QString cellId = doc->cellModel()->cellAt(0)->id;
+        const QJsonObject args{{QStringLiteral("cell_id"), cellId}};
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        tools.callTool(QStringLiteral("evaluate_cell"), args, appendResult);
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 3"));
+        tools.callTool(QStringLiteral("evaluate_cell"), args, appendResult);
+        QTRY_COMPARE(results.size(), 2);
+        QCOMPARE(payloadOf(results.at(0)).value(QStringLiteral("output_linear")).toString().trimmed(), QStringLiteral("2"));
+        QCOMPARE(payloadOf(results.at(1)).value(QStringLiteral("output_linear")).toString().trimmed(), QStringLiteral("5"));
+
+        results.clear();
+        tools.callTool(QStringLiteral("evaluate_cell"), args, appendResult);
+        tools.callTool(QStringLiteral("evaluate_all"), {}, appendResult);
+        doc->removeCell(0);
+        QCOMPARE(results.size(), 2);
+        QVERIFY(results.first().value(QStringLiteral("isError")).toBool());
+        QVERIFY(!payloadOf(results.last()).value(QStringLiteral("timed_out")).toBool());
+        QCOMPARE(payloadOf(results.last()).value(QStringLiteral("cells")).toArray().size(), 0);
+
+        doc->undo();
+        QVERIFY(!doc->cellModel()->cellAt(0)->busy);
+    }
+
+    void testRestartAndInterruptCompleteQueuedExpressions()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+        NotebookDocument *doc = workspace.currentDocument();
+        const QJsonObject args{{QStringLiteral("code"), QStringLiteral("1 + 1")}};
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        for (const bool restart : {true, false}) {
+            results.clear();
+            tools.callTool(QStringLiteral("evaluate_expression"), args, appendResult);
+            tools.callTool(QStringLiteral("evaluate_expression"), args, appendResult);
+            if (restart) {
+                doc->restartMaxima();
+            } else {
+                doc->interruptMaxima();
+            }
+            QCOMPARE(results.size(), 2);
+            for (const auto &result : std::as_const(results)) {
+                const auto payload = payloadOf(result);
+                QVERIFY(!payload.value(QStringLiteral("timed_out")).toBool());
+                QVERIFY(!payload.value(QStringLiteral("success")).toBool());
+                QVERIFY(!payload.value(QStringLiteral("error")).toString().isEmpty());
+            }
+        }
+    }
+
+    void testPlotDeletionFinishesRenderCall()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setGnuplotPath(gnuplot);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+        NotebookDocument *doc = workspace.currentDocument();
+        const QString plotId = doc->addPlotCell();
+        QJsonObject outcome;
+        tools.callTool(QStringLiteral("render_plot"), {{QStringLiteral("cell_id"), plotId}},
+                       [&outcome](const QJsonObject &result) { outcome = result; });
+        doc->removeCell(doc->cellModel()->indexOfId(plotId));
+        QVERIFY(outcome.value(QStringLiteral("isError")).toBool());
+    }
+
     void testGnuplotRender()
     {
         const QString gnuplotBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
