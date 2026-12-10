@@ -2,11 +2,34 @@
 
 #include <QHash>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
+#include <QStringList>
+#include <QTextBoundaryFinder>
 
 namespace {
 
 using namespace MathAst;
+
+const QHash<QString, QString> &delimiterMap()
+{
+    static const QHash<QString, QString> map = {
+        {QStringLiteral("{"), QStringLiteral("{")},
+        {QStringLiteral("}"), QStringLiteral("}")},
+        {QStringLiteral("lbrace"), QStringLiteral("{")},
+        {QStringLiteral("rbrace"), QStringLiteral("}")},
+        {QStringLiteral("|"), QStringLiteral("‖")},
+        {QStringLiteral("Vert"), QStringLiteral("‖")},
+        {QStringLiteral("vert"), QStringLiteral("|")},
+        {QStringLiteral("langle"), QStringLiteral("⟨")},
+        {QStringLiteral("rangle"), QStringLiteral("⟩")},
+        {QStringLiteral("lfloor"), QStringLiteral("⌊")},
+        {QStringLiteral("rfloor"), QStringLiteral("⌋")},
+        {QStringLiteral("lceil"), QStringLiteral("⌈")},
+        {QStringLiteral("rceil"), QStringLiteral("⌉")},
+    };
+    return map;
+}
 
 const QHash<QString, QString> &symbolMap()
 {
@@ -121,6 +144,8 @@ const QHash<QString, QString> &operatorMap()
         {QStringLiteral("rightarrow"), QStringLiteral("→")},
         {QStringLiteral("to"), QStringLiteral("→")},
         {QStringLiteral("leftarrow"), QStringLiteral("←")},
+        {QStringLiteral("downarrow"), QStringLiteral("↓")},
+        {QStringLiteral("uparrow"), QStringLiteral("↑")},
         {QStringLiteral("leftrightarrow"), QStringLiteral("↔")},
         {QStringLiteral("Rightarrow"), QStringLiteral("⇒")},
         {QStringLiteral("implies"), QStringLiteral("⇒")},
@@ -197,12 +222,33 @@ void applyCombiningAccent(const NodePtr &node, QChar combiningMark)
         return;
     }
     if (node->kind == NodeKind::Text && !node->text.isEmpty()) {
-        node->text.insert(1, combiningMark);
+        QTextBoundaryFinder boundary(QTextBoundaryFinder::Grapheme, node->text);
+        const qsizetype firstGraphemeEnd = boundary.toNextBoundary();
+        node->text.insert(firstGraphemeEnd, combiningMark);
         return;
     }
     if (node->kind == NodeKind::Row && !node->children.isEmpty()) {
         applyCombiningAccent(node->children.first(), combiningMark);
+    } else if (node->kind == NodeKind::Script) {
+        applyCombiningAccent(node->primary, combiningMark);
     }
+}
+
+struct MathStyle {
+    bool roman = false;
+    bool italic = false;
+    bool bold = false;
+};
+
+NodePtr makeBinomial(NodePtr upper, NodePtr lower)
+{
+    auto matrix = std::make_shared<Node>();
+    matrix->kind = NodeKind::Matrix;
+    matrix->leftDelim = QStringLiteral("(");
+    matrix->rightDelim = QStringLiteral(")");
+    matrix->matrixRows.append({std::move(upper)});
+    matrix->matrixRows.append({std::move(lower)});
+    return matrix;
 }
 
 class ParserState
@@ -215,9 +261,12 @@ public:
 
     int unknownCommands() const { return m_unknownCommands; }
 
+    bool malformed() const { return m_malformed; }
+
     NodePtr parseRoot()
     {
-        return parseSequence({});
+        NodePtr root = parseSequence({});
+        return m_tooDeep ? nullptr : root;
     }
 
 private:
@@ -258,17 +307,7 @@ private:
         }
         if (peek() == QLatin1Char('\\')) {
             const QString cmd = readCommandName();
-            if (cmd == QStringLiteral("{") || cmd == QStringLiteral("lbrace")) return QStringLiteral("{");
-            if (cmd == QStringLiteral("}") || cmd == QStringLiteral("rbrace")) return QStringLiteral("}");
-            if (cmd == QStringLiteral("|") || cmd == QStringLiteral("Vert")) return QStringLiteral("‖");
-            if (cmd == QStringLiteral("vert")) return QStringLiteral("|");
-            if (cmd == QStringLiteral("langle")) return QStringLiteral("⟨");
-            if (cmd == QStringLiteral("rangle")) return QStringLiteral("⟩");
-            if (cmd == QStringLiteral("lfloor")) return QStringLiteral("⌊");
-            if (cmd == QStringLiteral("rfloor")) return QStringLiteral("⌋");
-            if (cmd == QStringLiteral("lceil")) return QStringLiteral("⌈");
-            if (cmd == QStringLiteral("rceil")) return QStringLiteral("⌉");
-            return cmd;
+            return delimiterMap().value(cmd, cmd);
         }
         const QChar c = m_src.at(m_pos++);
         if (c == QLatin1Char('.')) {
@@ -277,7 +316,7 @@ private:
         return QString(c);
     }
 
-    QString readBraceLiteral()
+    QString readBraceLiteral(bool unescapeText = false)
     {
         skipSpaces();
         if (peek() != QLatin1Char('{')) {
@@ -288,7 +327,13 @@ private:
         int depth = 1;
         while (!atEnd() && depth > 0) {
             const QChar c = m_src.at(m_pos++);
-            if (c == QLatin1Char('{')) {
+            if (c == QLatin1Char('\\') && !atEnd() && !peek().isLetter()) {
+                const QChar escaped = m_src.at(m_pos++);
+                if (!unescapeText || !QStringLiteral("{}_%&#$\\ ").contains(escaped)) {
+                    out.append(c);
+                }
+                out.append(escaped);
+            } else if (c == QLatin1Char('{')) {
                 ++depth;
                 out.append(c);
             } else if (c == QLatin1Char('}')) {
@@ -298,6 +343,7 @@ private:
                 out.append(c);
             }
         }
+        m_malformed |= depth != 0;
         return out;
     }
 
@@ -318,31 +364,24 @@ private:
         return m_src.mid(start, p - start) == target;
     }
 
-    NodePtr parseGroupOrAtom(bool forceRoman = false)
+    NodePtr parseGroupOrAtom(MathStyle style)
     {
         skipSpaces();
-        if (atEnd()) {
+        if (peek() == QLatin1Char('}')) {
+            m_malformed = true;
             return Node::makeRow();
         }
-        if (peek() == QLatin1Char('{')) {
-            ++m_pos;
-            NodePtr inner = parseSequence({QStringLiteral("}")}, forceRoman);
-            if (!atEnd() && peek() == QLatin1Char('}')) {
-                ++m_pos;
-            }
-            return inner;
+        if (NodePtr atom = parseAtom(style)) {
+            return atom;
         }
-        return parseAtom(forceRoman);
+        return Node::makeRow();
     }
 
-    NodePtr parseSequence(const QSet<QString> &stopTokens, bool forceRoman = false)
+    NodePtr parseSequence(const QSet<QString> &stopTokens, MathStyle style = {})
     {
         QVector<NodePtr> items;
-        bool hasOver = false;
-        QVector<NodePtr> overNum;
-        bool localRoman = forceRoman;
-        bool localItalic = false;
-        bool localBold = false;
+        QString infix;
+        QVector<NodePtr> leftItems;
 
         while (!atEnd()) {
             skipSpaces();
@@ -353,8 +392,8 @@ private:
             if (stopTokens.contains(QString(c))) {
                 break;
             }
-            if (c == QLatin1Char('}') && !stopTokens.contains(QStringLiteral("}"))) {
-                break;
+            if (c == QLatin1Char('}')) {
+                m_malformed = true;
             }
             if (c == QLatin1Char('\\')) {
                 if (stopTokens.contains(QStringLiteral("\\right")) && peekCommand(QStringLiteral("right"))) {
@@ -366,28 +405,27 @@ private:
                 if (stopTokens.contains(QStringLiteral("\\cr")) && (peekCommand(QStringLiteral("cr")) || peek(1) == QLatin1Char('\\'))) {
                     break;
                 }
-                if (peekCommand(QStringLiteral("over"))) {
-                    readCommandName();
-                    hasOver = true;
-                    overNum = std::move(items);
+                if (peekCommand(QStringLiteral("over")) || peekCommand(QStringLiteral("choose"))) {
+                    infix = readCommandName();
+                    leftItems = std::move(items);
                     items.clear();
                     continue;
                 }
                 if (peekCommand(QStringLiteral("it"))) {
                     readCommandName();
-                    localItalic = true;
-                    localRoman = false;
+                    style.italic = true;
+                    style.roman = false;
                     continue;
                 }
                 if (peekCommand(QStringLiteral("rm"))) {
                     readCommandName();
-                    localRoman = true;
-                    localItalic = false;
+                    style.roman = true;
+                    style.italic = false;
                     continue;
                 }
                 if (peekCommand(QStringLiteral("bf"))) {
                     readCommandName();
-                    localBold = true;
+                    style.bold = true;
                     continue;
                 }
                 if (peekCommand(QStringLiteral("displaystyle"))
@@ -400,7 +438,7 @@ private:
                 }
             }
 
-            NodePtr atom = parseAtomWithScripts(localRoman, localItalic, localBold);
+            NodePtr atom = parseAtomWithScripts(style);
             if (atom) {
                 items.append(atom);
             }
@@ -413,46 +451,55 @@ private:
             return Node::makeRow(std::move(list));
         };
 
-        if (hasOver) {
+        if (infix == QStringLiteral("choose")) {
+            return makeBinomial(wrapItems(std::move(leftItems)), wrapItems(std::move(items)));
+        }
+        if (infix == QStringLiteral("over")) {
             auto frac = std::make_shared<Node>();
             frac->kind = NodeKind::Fraction;
-            frac->primary = wrapItems(std::move(overNum));
+            frac->primary = wrapItems(std::move(leftItems));
             frac->secondary = wrapItems(std::move(items));
             return frac;
         }
         return wrapItems(std::move(items));
     }
 
-    NodePtr parseAtomWithScripts(bool forceRoman, bool forceItalic, bool forceBold)
+    NodePtr parseAtomWithScripts(MathStyle style)
     {
-        NodePtr base = parseAtom(forceRoman, forceItalic, forceBold);
+        NodePtr base = parseAtom(style);
         if (!base) {
             return nullptr;
         }
 
         NodePtr sub;
-        NodePtr sup;
+        NodePtr exponent;
+        QVector<NodePtr> superscript;
         while (true) {
             skipSpaces();
             if (atEnd()) break;
             if (peek() == QLatin1Char('_') && !sub) {
                 ++m_pos;
-                sub = parseGroupOrAtom(false);
-            } else if (peek() == QLatin1Char('^') && !sup) {
+                sub = parseGroupOrAtom(style);
+            } else if (peek() == QLatin1Char('^') && !exponent) {
                 ++m_pos;
-                sup = parseGroupOrAtom(false);
+                exponent = parseGroupOrAtom(style);
+                superscript.append(exponent);
             } else if (peek() == QLatin1Char('\'')) {
-                int primes = 0;
-                while (!atEnd() && peek() == QLatin1Char('\'')) {
-                    ++primes;
+                const int start = m_pos;
+                while (peek() == QLatin1Char('\'')) {
                     ++m_pos;
                 }
-                if (!sup) {
-                    sup = Node::makeText(QString(primes, QChar(0x2032)), false);
-                }
+                superscript.append(Node::makeText(QString(m_pos - start, QChar(0x2032)), false, style.bold));
             } else {
                 break;
             }
+        }
+
+        NodePtr sup;
+        if (superscript.size() == 1) {
+            sup = superscript.first();
+        } else if (!superscript.isEmpty()) {
+            sup = Node::makeRow(std::move(superscript));
         }
 
         if (sub || sup) {
@@ -471,7 +518,7 @@ private:
         return base;
     }
 
-    NodePtr parseMatrixBody(const QString &envName, const QString &leftD, const QString &rightD)
+    NodePtr parseMatrixBody(const QString &envName, const QString &leftD, const QString &rightD, MathStyle style)
     {
         auto mat = std::make_shared<Node>();
         mat->kind = NodeKind::Matrix;
@@ -492,7 +539,7 @@ private:
                 (void)readBraceLiteral();
                 break;
             }
-            NodePtr cell = parseSequence(cellStops);
+            NodePtr cell = parseSequence(cellStops, style);
             currentRow.append(cell);
             skipSpaces();
             if (atEnd()) {
@@ -537,19 +584,27 @@ private:
         return mat;
     }
 
-    NodePtr parseAtom(bool forceRoman = false, bool forceItalic = false, bool forceBold = false)
+    NodePtr parseAtom(MathStyle style)
     {
         skipSpaces();
         if (atEnd()) {
             return nullptr;
         }
+        if (m_depth >= kMaxNestingDepth) {
+            m_tooDeep = true;
+            m_pos = m_src.size();
+            return nullptr;
+        }
+        const QScopedValueRollback depthGuard(m_depth, m_depth + 1);
         const QChar c = peek();
 
         if (c == QLatin1Char('{')) {
             ++m_pos;
-            NodePtr inner = parseSequence({QStringLiteral("}")}, forceRoman);
-            if (!atEnd() && peek() == QLatin1Char('}')) {
+            NodePtr inner = parseSequence({QStringLiteral("}")}, style);
+            if (peek() == QLatin1Char('}')) {
                 ++m_pos;
+            } else {
+                m_malformed = true;
             }
             return inner;
         }
@@ -559,18 +614,14 @@ private:
             if (cmd == QStringLiteral("frac") || cmd == QStringLiteral("dfrac") || cmd == QStringLiteral("tfrac")) {
                 auto frac = std::make_shared<Node>();
                 frac->kind = NodeKind::Fraction;
-                frac->primary = parseGroupOrAtom();
-                frac->secondary = parseGroupOrAtom();
+                frac->primary = parseGroupOrAtom(style);
+                frac->secondary = parseGroupOrAtom(style);
                 return frac;
             }
             if (cmd == QStringLiteral("binom") || cmd == QStringLiteral("dbinom") || cmd == QStringLiteral("tbinom")) {
-                auto mat = std::make_shared<Node>();
-                mat->kind = NodeKind::Matrix;
-                mat->leftDelim = QStringLiteral("(");
-                mat->rightDelim = QStringLiteral(")");
-                mat->matrixRows.append({parseGroupOrAtom()});
-                mat->matrixRows.append({parseGroupOrAtom()});
-                return mat;
+                NodePtr upper = parseGroupOrAtom(style);
+                NodePtr lower = parseGroupOrAtom(style);
+                return makeBinomial(std::move(upper), std::move(lower));
             }
             if (cmd == QStringLiteral("sqrt")) {
                 auto sq = std::make_shared<Node>();
@@ -578,17 +629,17 @@ private:
                 skipSpaces();
                 if (peek() == QLatin1Char('[')) {
                     ++m_pos;
-                    sq->secondary = parseSequence({QStringLiteral("]")});
+                    sq->secondary = parseSequence({QStringLiteral("]")}, style);
                     if (peek() == QLatin1Char(']')) ++m_pos;
                 }
-                sq->primary = parseGroupOrAtom();
+                sq->primary = parseGroupOrAtom(style);
                 return sq;
             }
             if (cmd == QStringLiteral("left")) {
                 auto del = std::make_shared<Node>();
                 del->kind = NodeKind::Delimited;
                 del->leftDelim = readDelimiterToken();
-                del->primary = parseSequence({QStringLiteral("\\right")});
+                del->primary = parseSequence({QStringLiteral("\\right")}, style);
                 if (peekCommand(QStringLiteral("right"))) {
                     readCommandName();
                     del->rightDelim = readDelimiterToken();
@@ -598,19 +649,19 @@ private:
             if (cmd == QStringLiteral("begin")) {
                 const QString env = readBraceLiteral().trimmed();
                 if (env == QStringLiteral("pmatrix")) {
-                    return parseMatrixBody(env, QStringLiteral("("), QStringLiteral(")"));
+                    return parseMatrixBody(env, QStringLiteral("("), QStringLiteral(")"), style);
                 }
                 if (env == QStringLiteral("bmatrix")) {
-                    return parseMatrixBody(env, QStringLiteral("["), QStringLiteral("]"));
+                    return parseMatrixBody(env, QStringLiteral("["), QStringLiteral("]"), style);
                 }
                 if (env == QStringLiteral("vmatrix")) {
-                    return parseMatrixBody(env, QStringLiteral("|"), QStringLiteral("|"));
+                    return parseMatrixBody(env, QStringLiteral("|"), QStringLiteral("|"), style);
                 }
                 if (env == QStringLiteral("Bmatrix")) {
-                    return parseMatrixBody(env, QStringLiteral("{"), QStringLiteral("}"));
+                    return parseMatrixBody(env, QStringLiteral("{"), QStringLiteral("}"), style);
                 }
                 if (env == QStringLiteral("Vmatrix")) {
-                    return parseMatrixBody(env, QStringLiteral("‖"), QStringLiteral("‖"));
+                    return parseMatrixBody(env, QStringLiteral("‖"), QStringLiteral("‖"), style);
                 }
                 if (env == QStringLiteral("matrix") || env == QStringLiteral("array") || env == QStringLiteral("cases")
                     || env == QStringLiteral("align") || env == QStringLiteral("align*")
@@ -621,10 +672,10 @@ private:
                         (void)readBraceLiteral(); // column spec like {cc}
                     }
                     const QString l = (env == QStringLiteral("cases")) ? QStringLiteral("{") : QString();
-                    return parseMatrixBody(env, l, QString());
+                    return parseMatrixBody(env, l, QString(), style);
                 }
                 if (env == QStringLiteral("equation") || env == QStringLiteral("equation*")) {
-                    NodePtr inner = parseSequence({QStringLiteral("\\end")});
+                    NodePtr inner = parseSequence({QStringLiteral("\\end")}, style);
                     if (peekCommand(QStringLiteral("end"))) {
                         readCommandName();
                         (void)readBraceLiteral();
@@ -647,31 +698,32 @@ private:
                 else if (cmd == QStringLiteral("sum")) op->text = QStringLiteral("∑");
                 else if (cmd == QStringLiteral("prod")) op->text = QStringLiteral("∏");
                 else op->text = QStringLiteral("lim");
+                op->bold = style.bold;
                 return op;
             }
             if (cmd == QStringLiteral("text") || cmd == QStringLiteral("mbox")) {
                 skipSpaces();
                 if (peek() == QLatin1Char('{')) {
-                    const QString literal = readBraceLiteral();
-                    return Node::makeText(literal, false, forceBold);
+                    const QString literal = readBraceLiteral(true);
+                    return Node::makeText(literal, false, style.bold);
                 }
-                return parseGroupOrAtom(true);
+                return parseGroupOrAtom({.roman = true, .bold = style.bold});
             }
             if (cmd == QStringLiteral("mathrm") || cmd == QStringLiteral("operatorname")) {
-                return parseGroupOrAtom(true);
+                return parseGroupOrAtom({.roman = true, .bold = style.bold});
             }
             if (cmd == QStringLiteral("mathbb")) {
                 skipSpaces();
                 const QString literal = (peek() == QLatin1Char('{'))
                     ? readBraceLiteral()
                     : (!atEnd() ? QString(m_src.at(m_pos++)) : QString());
-                return Node::makeText(toBlackboardBold(literal), false, false);
+                return Node::makeText(toBlackboardBold(literal), false, style.bold);
             }
             if (cmd == QStringLiteral("vec") || cmd == QStringLiteral("hat") || cmd == QStringLiteral("widehat")
                 || cmd == QStringLiteral("bar") || cmd == QStringLiteral("overline")
                 || cmd == QStringLiteral("tilde") || cmd == QStringLiteral("widetilde")
                 || cmd == QStringLiteral("dot") || cmd == QStringLiteral("ddot")) {
-                NodePtr inner = parseGroupOrAtom(false);
+                NodePtr inner = parseGroupOrAtom(style);
                 QChar mark(0x0302);
                 if (cmd == QStringLiteral("vec")) mark = QChar(0x20D7);
                 else if (cmd == QStringLiteral("bar") || cmd == QStringLiteral("overline")) mark = QChar(0x0304);
@@ -682,12 +734,15 @@ private:
                 return inner;
             }
             if (cmd == QStringLiteral("mathbf") || cmd == QStringLiteral("boldsymbol")) {
-                NodePtr n = parseGroupOrAtom(true);
-                if (n) n->bold = true;
-                return n;
+                style.bold = true;
+                if (cmd == QStringLiteral("mathbf")) {
+                    style.roman = true;
+                    style.italic = false;
+                }
+                return parseGroupOrAtom(style);
             }
             if (cmd == QStringLiteral("mathit")) {
-                return parseGroupOrAtom(false);
+                return parseGroupOrAtom({.italic = true, .bold = style.bold});
             }
             if (cmd == QStringLiteral(",")) return Node::makeSpace(0.18);
             if (cmd == QStringLiteral(";")) return Node::makeSpace(0.28);
@@ -696,25 +751,27 @@ private:
             if (cmd == QStringLiteral(" ")) return Node::makeSpace(0.25);
             if (cmd == QStringLiteral("quad")) return Node::makeSpace(0.8);
             if (cmd == QStringLiteral("qquad")) return Node::makeSpace(1.4);
-            if (cmd == QStringLiteral("{") || cmd == QStringLiteral("}")
-                || cmd == QStringLiteral("_") || cmd == QStringLiteral("%")
+            if (delimiterMap().contains(cmd)) {
+                return Node::makeText(delimiterMap().value(cmd), false, style.bold);
+            }
+            if (cmd == QStringLiteral("_") || cmd == QStringLiteral("%")
                 || cmd == QStringLiteral("&") || cmd == QStringLiteral("$")) {
-                return Node::makeText(cmd, false, forceBold);
+                return Node::makeText(cmd, false, style.bold);
             }
 
             if (knownFunctions().contains(cmd)) {
                 auto row = Node::makeRow({
-                    Node::makeText(cmd, false, forceBold),
+                    Node::makeText(cmd, false, style.bold),
                     Node::makeSpace(0.16),
                 });
                 return row;
             }
             if (symbolMap().contains(cmd)) {
-                const bool italic = italicGreekSymbols().contains(cmd) && !forceRoman;
-                return Node::makeText(symbolMap().value(cmd), italic, forceBold);
+                const bool italic = italicGreekSymbols().contains(cmd) && !style.roman;
+                return Node::makeText(symbolMap().value(cmd), italic, style.bold);
             }
             if (operatorMap().contains(cmd)) {
-                return Node::makeOperator(operatorMap().value(cmd));
+                return makeOperator(operatorMap().value(cmd), style);
             }
 
             ++m_unknownCommands;
@@ -727,34 +784,34 @@ private:
             while (!atEnd() && (peek().isDigit() || (peek() == QLatin1Char('.') && peek(1).isDigit()))) {
                 ++m_pos;
             }
-            return Node::makeText(m_src.mid(start, m_pos - start), false, forceBold);
+            return Node::makeText(m_src.mid(start, m_pos - start), false, style.bold);
         }
 
         // Multi-letter or single-letter identifiers
         if (c.isLetter()) {
-            if (forceItalic || forceRoman) {
+            if (style.italic || style.roman) {
                 // Inside {\it foo\_bar} or {\rm text} read full contiguous word
                 const int start = m_pos;
                 while (!atEnd() && (peek().isLetterOrNumber())) {
                     ++m_pos;
                 }
-                return Node::makeText(m_src.mid(start, m_pos - start), !forceRoman, forceBold);
+                return Node::makeText(m_src.mid(start, m_pos - start), !style.roman, style.bold);
             }
             ++m_pos;
-            return Node::makeText(QString(c), true, forceBold);
+            return Node::makeText(QString(c), true, style.bold);
         }
 
         // Compound operators like :=
         if (c == QLatin1Char(':') && peek(1) == QLatin1Char('=')) {
             m_pos += 2;
-            return Node::makeOperator(QStringLiteral(":="));
+            return makeOperator(QStringLiteral(":="), style);
         }
 
         if (c == QLatin1Char('+') || c == QLatin1Char('-') || c == QLatin1Char('=')
             || c == QLatin1Char('<') || c == QLatin1Char('>')) {
             ++m_pos;
             const QString opStr = (c == QLatin1Char('-')) ? QStringLiteral("−") : QString(c);
-            return Node::makeOperator(opStr);
+            return makeOperator(opStr, style);
         }
 
         if (c == QLatin1Char(',')) {
@@ -767,23 +824,83 @@ private:
 
         // Other punctuation: (, ), [, ], !, :, /, |, etc.
         ++m_pos;
-        return Node::makeText(QString(c), false, forceBold);
+        return Node::makeText(QString(c), false, style.bold);
+    }
+
+    static NodePtr makeOperator(const QString &text, MathStyle style)
+    {
+        NodePtr op = Node::makeOperator(text);
+        op->bold = style.bold;
+        return op;
     }
 
     QString m_src;
     int m_pos = 0;
+    int m_depth = 0;
+    bool m_tooDeep = false;
+    bool m_malformed = false;
     int m_unknownCommands = 0;
 };
+
+QString stripComments(const QString &latex)
+{
+    QString cleaned;
+    cleaned.reserve(latex.size());
+    for (qsizetype i = 0; i < latex.size(); ++i) {
+        const QChar c = latex.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < latex.size()) {
+            cleaned.append(c);
+            cleaned.append(latex.at(++i));
+        } else if (c == QLatin1Char('%')) {
+            while (i + 1 < latex.size() && latex.at(i + 1) != QLatin1Char('\n')
+                   && latex.at(i + 1) != QLatin1Char('\r')) {
+                ++i;
+            }
+        } else {
+            cleaned.append(c);
+        }
+    }
+    return cleaned.trimmed();
+}
+
+QString unwrapDisplayBlocks(const QString &latex)
+{
+    QStringList blocks;
+    qsizetype i = 0;
+    const QString delimiter = QStringLiteral("$$");
+    while (i < latex.size()) {
+        if (!QStringView(latex).sliced(i).startsWith(delimiter)) {
+            return latex;
+        }
+        i += 2;
+        const qsizetype start = i;
+        while (i < latex.size() && !QStringView(latex).sliced(i).startsWith(delimiter)) {
+            if (latex.at(i) == QLatin1Char('\\') && i + 1 < latex.size()) {
+                ++i;
+            }
+            ++i;
+        }
+        if (i == latex.size()) {
+            return latex;
+        }
+        blocks.append(latex.mid(start, i - start).trimmed());
+        i += 2;
+        while (i < latex.size() && latex.at(i).isSpace()) {
+            ++i;
+        }
+    }
+    return blocks.join(QStringLiteral(" \\quad "));
+}
 
 } // namespace
 
 QString LatexParser::preprocessMaximaLatex(const QString &latex)
 {
-    QString s = latex.trimmed();
+    QString s = stripComments(latex);
 
     // Strip outer $$ ... $$, \[ ... \], \( ... \), or $ ... $ if present
-    if (s.startsWith(QStringLiteral("$$")) && s.endsWith(QStringLiteral("$$")) && s.size() >= 4) {
-        s = s.mid(2, s.size() - 4).trimmed();
+    if (s.startsWith(QStringLiteral("$$"))) {
+        s = unwrapDisplayBlocks(s);
     } else if (s.startsWith(QStringLiteral("\\[")) && s.endsWith(QStringLiteral("\\]")) && s.size() >= 4) {
         s = s.mid(2, s.size() - 4).trimmed();
     } else if (s.startsWith(QStringLiteral("\\(")) && s.endsWith(QStringLiteral("\\)")) && s.size() >= 4) {
@@ -821,6 +938,6 @@ MathAst::ParseResult LatexParser::parse(const QString &latex)
     ParserState state(cleaned);
     result.root = state.parseRoot();
     result.unknownCommandCount = state.unknownCommands();
-    result.ok = (result.root != nullptr);
+    result.ok = result.root != nullptr && !state.malformed();
     return result;
 }

@@ -107,17 +107,20 @@ struct MathFormulaRenderer::LayoutData {
     QVector<std::variant<TextCommand, CenteredTextCommand, PathCommand>> commands;
 };
 
+// One parsed level can contribute both a row and a script node.
+constexpr int kMaxRenderDepth = MathAst::kMaxNestingDepth * 2;
+
 class MathFormulaRenderer::LayoutBuilder
 {
 public:
-    BoxMetrics measure(const MathAst::NodePtr &node, qreal pxSize);
-    void recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize);
+    BoxMetrics measure(const MathAst::NodePtr &node, qreal pxSize, int depth = 0);
+    void recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize, int depth = 0);
     LayoutData data;
 
 private:
     using BoxKey = std::pair<const MathAst::Node *, qreal>;
 
-    BoxMetrics measureNode(const MathAst::NodePtr &node, qreal pxSize);
+    BoxMetrics measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth);
     BoxMetrics measured(const MathAst::NodePtr &node, qreal pxSize) const;
     const FontMetrics &fontMetrics(qreal pxSize, bool italic = false, bool bold = false, bool pi = false);
     void recordDelimiter(const QString &delim, qreal x, qreal topY, qreal height, qreal pxSize);
@@ -138,15 +141,15 @@ const FontMetrics &MathFormulaRenderer::LayoutBuilder::fontMetrics(qreal pxSize,
     return cached.value();
 }
 
-MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measure(const MathAst::NodePtr &node, qreal pxSize)
+MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measure(const MathAst::NodePtr &node, qreal pxSize, int depth)
 {
-    if (!node) {
+    if (!node || depth >= kMaxRenderDepth) {
         return {};
     }
     const BoxKey key(node.get(), pxSize);
     auto cached = m_boxes.constFind(key);
     if (cached == m_boxes.cend()) {
-        const BoxMetrics box = measureNode(node, pxSize);
+        const BoxMetrics box = measureNode(node, pxSize, depth);
         cached = m_boxes.insert(key, box);
     }
     return cached.value();
@@ -187,20 +190,20 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     return LayoutBuilder().measure(node, pxSize);
 }
 
-MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(const MathAst::NodePtr &node, qreal pxSize)
+MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth)
 {
     using namespace MathAst;
     switch (node->kind) {
     case NodeKind::Row: {
         BoxMetrics total;
         for (const auto &ch : node->children) {
-            const BoxMetrics cm = measure(ch, pxSize);
+            const BoxMetrics cm = measure(ch, pxSize, depth + 1);
             total.width += cm.width;
             total.ascent = qMax(total.ascent, cm.ascent);
             total.descent = qMax(total.descent, cm.descent);
         }
         if (total.ascent == 0.0 && total.descent == 0.0) {
-            const QFontMetricsF &fm = fontMetrics(pxSize).metrics;
+            const QFontMetricsF &fm = fontMetrics(pxSize, false, node->bold).metrics;
             total.ascent = fm.ascent();
             total.descent = fm.descent();
         }
@@ -215,7 +218,7 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
     }
 
     case NodeKind::Operator: {
-        const auto &fm = fontMetrics(pxSize).metrics;
+        const auto &fm = fontMetrics(pxSize, false, node->bold).metrics;
         const qreal pad = pxSize * 0.24;
         return {fm.horizontalAdvance(node->text) + pad * 2.0, fm.ascent(), fm.descent()};
     }
@@ -226,8 +229,8 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
 
     case NodeKind::Fraction: {
         const qreal childPx = qMax(kMinScriptPx, pxSize * kFracScale);
-        const BoxMetrics num = measure(node->primary, childPx);
-        const BoxMetrics den = measure(node->secondary, childPx);
+        const BoxMetrics num = measure(node->primary, childPx, depth + 1);
+        const BoxMetrics den = measure(node->secondary, childPx, depth + 1);
         const qreal axisY = pxSize * 0.30;
         const qreal gap = pxSize * 0.16;
         const qreal ruleHalf = qMax(1.0, pxSize * 0.04);
@@ -240,14 +243,14 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
     }
 
     case NodeKind::Sqrt: {
-        const BoxMetrics inner = measure(node->primary, pxSize);
+        const BoxMetrics inner = measure(node->primary, pxSize, depth + 1);
         const qreal hookW = pxSize * 0.58;
         const qreal topGap = pxSize * 0.18;
         const qreal rPad = pxSize * 0.12;
         qreal indexExtraW = 0.0;
         qreal indexExtraAsc = 0.0;
         if (node->secondary) {
-            const BoxMetrics idx = measure(node->secondary, qMax(kMinScriptPx, pxSize * 0.58));
+            const BoxMetrics idx = measure(node->secondary, qMax(kMinScriptPx, pxSize * 0.58), depth + 1);
             indexExtraW = qMax(0.0, idx.width - hookW * 0.45);
             indexExtraAsc = qMax(0.0, idx.height() * 0.4);
         }
@@ -259,12 +262,12 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
     }
 
     case NodeKind::Script: {
-        const BoxMetrics base = measure(node->primary, pxSize);
+        const BoxMetrics base = measure(node->primary, pxSize, depth + 1);
         const qreal scriptPx = qMax(kMinScriptPx, pxSize * kScriptScale);
         BoxMetrics subM;
         BoxMetrics supM;
-        if (node->secondary) subM = measure(node->secondary, scriptPx);
-        if (node->tertiary) supM = measure(node->tertiary, scriptPx);
+        if (node->secondary) subM = measure(node->secondary, scriptPx, depth + 1);
+        if (node->tertiary) supM = measure(node->tertiary, scriptPx, depth + 1);
 
         const qreal supShift = qMax(base.ascent * 0.48, pxSize * 0.38);
         const qreal subShift = qMax(base.descent * 0.65, pxSize * 0.25);
@@ -284,14 +287,14 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
     case NodeKind::BigOp: {
         const bool isLim = (node->text == QStringLiteral("lim"));
         const qreal opPx = isLim ? pxSize : pxSize * 1.55;
-        const auto &fm = fontMetrics(opPx).metrics;
+        const auto &fm = fontMetrics(opPx, false, node->bold).metrics;
         const qreal opW = fm.horizontalAdvance(node->text);
         const qreal opAsc = isLim ? fm.ascent() : opPx * 0.65;
         const qreal opDesc = isLim ? fm.descent() : opPx * 0.35;
 
         const qreal limPx = qMax(kMinScriptPx, pxSize * 0.65);
-        BoxMetrics lowerM = node->secondary ? measure(node->secondary, limPx) : BoxMetrics{};
-        BoxMetrics upperM = node->tertiary ? measure(node->tertiary, limPx) : BoxMetrics{};
+        BoxMetrics lowerM = node->secondary ? measure(node->secondary, limPx, depth + 1) : BoxMetrics{};
+        BoxMetrics upperM = node->tertiary ? measure(node->tertiary, limPx, depth + 1) : BoxMetrics{};
 
         if (node->text == QStringLiteral("∫") || node->text == QStringLiteral("∬")) {
             const qreal w = opW + pxSize * 0.14 + qMax(lowerM.width, upperM.width) + pxSize * 0.18;
@@ -308,7 +311,7 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
     }
 
     case NodeKind::Delimited: {
-        const BoxMetrics body = measure(node->primary, pxSize);
+        const BoxMetrics body = measure(node->primary, pxSize, depth + 1);
         const qreal dW = pxSize * 0.36;
         const qreal leftW = node->leftDelim.isEmpty() ? 0.0 : dW;
         const qreal rightW = node->rightDelim.isEmpty() ? 0.0 : dW;
@@ -329,7 +332,7 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(
         QVector<qreal> rowDesc(rows, 0.0);
         for (int r = 0; r < rows; ++r) {
             for (int c = 0; c < node->matrixRows.at(r).size(); ++c) {
-                const BoxMetrics cm = measure(node->matrixRows.at(r).at(c), pxSize * 0.94);
+                const BoxMetrics cm = measure(node->matrixRows.at(r).at(c), pxSize * 0.94, depth + 1);
                 colW[c] = qMax(colW[c], cm.width);
                 rowAsc[r] = qMax(rowAsc[r], cm.ascent);
                 rowDesc[r] = qMax(rowDesc[r], cm.descent);
@@ -440,11 +443,10 @@ void MathFormulaRenderer::LayoutBuilder::recordDelimiter(const QString &delim, q
     data.commands.append(PathCommand{std::move(path), strokeW});
 }
 
-void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node, qreal x,
-                                                     qreal baselineY, qreal pxSize)
+void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize, int depth)
 {
     using namespace MathAst;
-    if (!node) {
+    if (!node || depth >= kMaxRenderDepth) {
         return;
     }
 
@@ -452,7 +454,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
     case NodeKind::Row: {
         qreal curX = x;
         for (const auto &ch : node->children) {
-            recordNode(ch, curX, baselineY, pxSize);
+            recordNode(ch, curX, baselineY, pxSize, depth + 1);
             curX += measured(ch, pxSize).width;
         }
         break;
@@ -466,7 +468,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
     }
 
     case NodeKind::Operator: {
-        data.commands.append(TextCommand{node->text, fontMetrics(pxSize).font,
+        data.commands.append(TextCommand{node->text, fontMetrics(pxSize, false, node->bold).font,
                                          QPointF(x + pxSize * 0.24, baselineY)});
         break;
     }
@@ -487,7 +489,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
 
         const qreal numX = x + (totalW - num.width) * 0.5;
         const qreal numBaseline = axisY - ruleHalf - gap - num.descent;
-        recordNode(node->primary, numX, numBaseline, childPx);
+        recordNode(node->primary, numX, numBaseline, childPx, depth + 1);
 
         QPainterPath rule(QPointF(x + hPad * 0.4, axisY));
         rule.lineTo(QPointF(x + totalW - hPad * 0.4, axisY));
@@ -495,7 +497,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
 
         const qreal denX = x + (totalW - den.width) * 0.5;
         const qreal denBaseline = axisY + ruleHalf + gap + den.ascent;
-        recordNode(node->secondary, denX, denBaseline, childPx);
+        recordNode(node->secondary, denX, denBaseline, childPx, depth + 1);
         break;
     }
 
@@ -509,7 +511,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
             const qreal idxPx = qMax(kMinScriptPx, pxSize * 0.58);
             const BoxMetrics idx = measured(node->secondary, idxPx);
             indexExtraW = qMax(0.0, idx.width - hookW * 0.45);
-            recordNode(node->secondary, x, baselineY - inner.ascent * 0.52, idxPx);
+            recordNode(node->secondary, x, baselineY - inner.ascent * 0.52, idxPx, depth + 1);
         }
 
         const qreal radX = x + indexExtraW;
@@ -525,23 +527,23 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
         radical.lineTo(radX + hookW + inner.width + rPad * 0.6, topY);
         data.commands.append(PathCommand{std::move(radical), qMax(1.2, pxSize * 0.07)});
 
-        recordNode(node->primary, radX + hookW, baselineY, pxSize);
+        recordNode(node->primary, radX + hookW, baselineY, pxSize, depth + 1);
         break;
     }
 
     case NodeKind::Script: {
         const BoxMetrics base = measured(node->primary, pxSize);
         const qreal scriptPx = qMax(kMinScriptPx, pxSize * kScriptScale);
-        recordNode(node->primary, x, baselineY, pxSize);
+        recordNode(node->primary, x, baselineY, pxSize, depth + 1);
 
         const qreal scriptX = x + base.width + pxSize * 0.06;
         if (node->tertiary) {
             const qreal supShift = qMax(base.ascent * 0.48, pxSize * 0.38);
-            recordNode(node->tertiary, scriptX, baselineY - supShift, scriptPx);
+            recordNode(node->tertiary, scriptX, baselineY - supShift, scriptPx, depth + 1);
         }
         if (node->secondary) {
             const qreal subShift = qMax(base.descent * 0.65, pxSize * 0.25);
-            recordNode(node->secondary, scriptX, baselineY + subShift, scriptPx);
+            recordNode(node->secondary, scriptX, baselineY + subShift, scriptPx, depth + 1);
         }
         break;
     }
@@ -550,7 +552,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
         const bool isLim = (node->text == QStringLiteral("lim"));
         const bool isInt = (node->text == QStringLiteral("∫") || node->text == QStringLiteral("∬"));
         const qreal opPx = isLim ? pxSize : pxSize * 1.55;
-        const auto &op = fontMetrics(opPx);
+        const auto &op = fontMetrics(opPx, false, node->bold);
         const auto &fm = op.metrics;
         const qreal opW = fm.horizontalAdvance(node->text);
         const qreal limPx = qMax(kMinScriptPx, pxSize * 0.65);
@@ -562,10 +564,10 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
             data.commands.append(TextCommand{node->text, op.font, QPointF(x, baselineY + opPx * 0.14)});
             const qreal limX = x + opW + pxSize * 0.10;
             if (node->tertiary) {
-                recordNode(node->tertiary, limX, baselineY - opPx * 0.45, limPx);
+                recordNode(node->tertiary, limX, baselineY - opPx * 0.45, limPx, depth + 1);
             }
             if (node->secondary) {
-                recordNode(node->secondary, limX, baselineY + opPx * 0.32, limPx);
+                recordNode(node->secondary, limX, baselineY + opPx * 0.32, limPx, depth + 1);
             }
         } else {
             const qreal totalW = std::max({opW, lowerM.width, upperM.width}) + pxSize * 0.22;
@@ -579,12 +581,12 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
             if (node->tertiary) {
                 const qreal upX = x + (totalW - upperM.width) * 0.5;
                 const qreal upBase = baselineY - opAsc - gap - upperM.descent;
-                recordNode(node->tertiary, upX, upBase, limPx);
+                recordNode(node->tertiary, upX, upBase, limPx, depth + 1);
             }
             if (node->secondary) {
                 const qreal loX = x + (totalW - lowerM.width) * 0.5;
                 const qreal loBase = baselineY + opDesc + gap + lowerM.ascent;
-                recordNode(node->secondary, loX, loBase, limPx);
+                recordNode(node->secondary, loX, loBase, limPx, depth + 1);
             }
         }
         break;
@@ -600,7 +602,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
         if (!node->leftDelim.isEmpty()) {
             recordDelimiter(node->leftDelim, x, topY, totalH, pxSize);
         }
-        recordNode(node->primary, x + leftW + pxSize * 0.05, baselineY, pxSize);
+        recordNode(node->primary, x + leftW + pxSize * 0.05, baselineY, pxSize, depth + 1);
         if (!node->rightDelim.isEmpty()) {
             recordDelimiter(node->rightDelim, x + leftW + body.width + pxSize * 0.10, topY, totalH, pxSize);
         }
@@ -657,7 +659,7 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
             for (int c = 0; c < node->matrixRows.at(r).size(); ++c) {
                 const auto &cellNode = node->matrixRows.at(r).at(c);
                 const BoxMetrics cm = measured(cellNode, cellPx);
-                recordNode(cellNode, curX + (colW[c] - cm.width) * 0.5, rowBaseY, cellPx);
+                recordNode(cellNode, curX + (colW[c] - cm.width) * 0.5, rowBaseY, cellPx, depth + 1);
                 curX += colW[c] + colGap;
             }
             curY += rowAsc[r] + rowDesc[r] + rowGap;

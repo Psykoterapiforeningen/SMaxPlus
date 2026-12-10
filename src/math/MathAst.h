@@ -6,6 +6,8 @@
 
 namespace MathAst {
 
+inline constexpr int kMaxNestingDepth = 128;
+
 enum class NodeKind {
     Row,
     Text,      // identifier, number, function name, symbol
