@@ -5,7 +5,7 @@ A desktop mathematical notebook application for symbolic math, formatted notes, 
 ## Features
 
 - **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
-- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, limits, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
+- **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, one-sided limits, binomial coefficients, matrices, and Greek letters in clean 2D math notation. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
 - **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise.
 - **Image Cells**: Insert **Image cells** (`Ctrl+Shift+I`) from files, drag-and-drop, or the clipboard (PNG, JPEG, SVG, WebP, GIF, and BMP). Images are embedded inside your notebook by default for easy sharing—or can be linked to external files—with captions, width scaling, alignment, and storage controls in the **Inspector**, and full export to PDF, LaTeX, and Markdown.
 - **Interactive 2D & 3D Plotting**:

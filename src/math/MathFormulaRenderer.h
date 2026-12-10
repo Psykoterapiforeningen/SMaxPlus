@@ -49,12 +49,14 @@ public:
                                 QSizeF *logicalSizeOut = nullptr);
 
 private:
+    static BoxMetrics measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth);
     static void drawNode(QPainter *p,
                          const MathAst::NodePtr &node,
                          qreal x,
                          qreal baselineY,
                          qreal pxSize,
-                         const QColor &textColor);
+                         const QColor &textColor,
+                         int depth);
     static void drawDelimiter(QPainter *p,
                               const QString &delim,
                               qreal x,
