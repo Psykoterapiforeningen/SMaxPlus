@@ -153,7 +153,7 @@ void McpProtocol::handleRequest(const QJsonValue &id, const QString &method, con
             {QStringLiteral("serverInfo"), QJsonObject{
                 {QStringLiteral("name"), QStringLiteral("smaxplus")},
                 {QStringLiteral("title"), QStringLiteral("SMaxPlus")},
-                {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                {QStringLiteral("version"), QStringLiteral(SMAXPLUS_VERSION)},
             }},
             {QStringLiteral("instructions"),
              QStringLiteral("SMaxPlus mathematical notebook server. Use list_notebooks / get_notebook to inspect open tabs, add_cell / update_cell to edit Math, Plot, and Markdown cells live, evaluate_cell / evaluate_expression to run Maxima, and render_plot to view Gnuplot plots.")},

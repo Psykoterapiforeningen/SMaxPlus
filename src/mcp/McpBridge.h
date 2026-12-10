@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <iosfwd>
 
 class QLocalSocket;
 
@@ -27,4 +28,10 @@ public:
     static int run(const QString &socketName = QString(),
                    const QString &guiExecutable = QString(),
                    int launchTimeoutMs = DefaultLaunchTimeoutMs);
+
+    // Same as run(), reading NDJSON lines from an arbitrary input stream (for testing).
+    static int runWithInput(std::istream &input,
+                            const QString &socketName = QString(),
+                            const QString &guiExecutable = QString(),
+                            int launchTimeoutMs = DefaultLaunchTimeoutMs);
 };

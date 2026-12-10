@@ -7,8 +7,16 @@
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUuid>
 #include <QtTest>
+
+#include <atomic>
+#include <condition_variable>
+#include <istream>
+#include <mutex>
+#include <streambuf>
+#include <string>
 
 class TestMcpBridge : public QObject
 {
@@ -120,6 +128,15 @@ private Q_SLOTS:
         QCOMPARE(addResult.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("input")).toString(),
                  bigText);
 
+        // A second window can probe the socket and disconnect without sending a request.
+        QLocalSocket probe;
+        probe.connectToServer(sockName);
+        QVERIFY(probe.waitForConnected(1000));
+        QCoreApplication::processEvents();
+        probe.disconnectFromServer();
+        QTRY_COMPARE(probe.state(), QLocalSocket::UnconnectedState);
+        QVERIFY(server.isClientConnected());
+
         // Second client rejected with JSON-RPC error
         QLocalSocket extra;
         extra.connectToServer(sockName);
@@ -136,6 +153,117 @@ private Q_SLOTS:
         // Disconnecting primary client frees the slot
         client.disconnectFromServer();
         QTRY_VERIFY(!server.isClientConnected());
+    }
+
+    void testServerDisconnectWhileStdinBlockedNoUseAfterFree()
+    {
+        // Custom blocking streambuf that lets us unblock std::getline AFTER McpBridge::runWithInput returns
+        // and destroys its stack QLocalSocket, reproducing the detached-thread teardown race deterministically.
+        struct BlockingBuf : public std::streambuf {
+            std::mutex mutex;
+            std::condition_variable cv;
+            std::string pending;
+            bool eof = false;
+            bool readerWaiting = false;
+            bool readerFinished = false;
+            char ch = 0;
+
+            void pushDataAndEof(const std::string &data)
+            {
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    pending += data;
+                    eof = true;
+                }
+                cv.notify_all();
+            }
+
+            bool waitForConsumed(int timeoutMs)
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                return cv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() {
+                    return pending.empty() && readerConsumed;
+                });
+            }
+
+            bool readerConsumed = false;
+
+        protected:
+            int_type underflow() override
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                readerWaiting = true;
+                cv.notify_all();
+                cv.wait(lock, [this]() { return !pending.empty() || eof; });
+                if (pending.empty()) {
+                    readerConsumed = true;
+                    readerFinished = true;
+                    cv.notify_all();
+                    return traits_type::eof();
+                }
+                ch = pending.front();
+                pending.erase(pending.begin());
+                if (pending.empty()) {
+                    readerConsumed = true;
+                    cv.notify_all();
+                }
+                setg(&ch, &ch, &ch + 1);
+                return traits_type::to_int_type(ch);
+            }
+        };
+
+        // 1. Detached reader receives a line after server disconnect and stack teardown
+        {
+            const QString sockName = uniqueSocketName();
+            AppSettings settings;
+            settings.setMcpEnabled(true);
+            WorkspaceManager workspace(&settings);
+            workspace.newNotebook();
+            McpServer server(&workspace, &settings, nullptr, sockName);
+            QVERIFY(server.isListening());
+
+            BlockingBuf buf;
+            std::istream input(&buf);
+
+            QTimer::singleShot(100, this, [&settings]() {
+                settings.setMcpEnabled(false);
+            });
+
+            const int rc = McpBridge::runWithInput(input, sockName, QString(), 0);
+            QCOMPARE(rc, 0);
+
+            // Stack QLocalSocket inside McpBridge::runWithInput is now destroyed.
+            buf.pushDataAndEof("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
+            QVERIFY(buf.waitForConsumed(3000));
+            QTest::qWait(50);
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
+
+        // 2. Detached reader receives EOF after server disconnect and stack teardown
+        {
+            const QString sockName = uniqueSocketName();
+            AppSettings settings;
+            settings.setMcpEnabled(true);
+            WorkspaceManager workspace(&settings);
+            workspace.newNotebook();
+            McpServer server(&workspace, &settings, nullptr, sockName);
+            QVERIFY(server.isListening());
+
+            BlockingBuf buf;
+            std::istream input(&buf);
+
+            QTimer::singleShot(100, this, [&settings]() {
+                settings.setMcpEnabled(false);
+            });
+
+            const int rc = McpBridge::runWithInput(input, sockName, QString(), 0);
+            QCOMPARE(rc, 0);
+
+            buf.pushDataAndEof(std::string());
+            QVERIFY(buf.waitForConsumed(3000));
+            QTest::qWait(50);
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        }
     }
 };
 

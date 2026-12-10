@@ -79,6 +79,8 @@ private Q_SLOTS:
         QCOMPARE(initRes.value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2025-03-26"));
         QCOMPARE(initRes.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("name")).toString(),
                  QStringLiteral("smaxplus"));
+        QCOMPARE(initRes.value(QStringLiteral("serverInfo")).toObject().value(QStringLiteral("version")).toString(),
+                 QStringLiteral(SMAXPLUS_VERSION));
 
         // notifications/initialized (no reply)
         sent.clear();

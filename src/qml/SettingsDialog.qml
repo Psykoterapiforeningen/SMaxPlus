@@ -8,7 +8,7 @@ Kirigami.Dialog {
 
     title: i18n("SMaxPlus Settings")
     standardButtons: Kirigami.Dialog.Close
-    preferredWidth: Kirigami.Units.gridUnit * 32
+    preferredWidth: Kirigami.Units.gridUnit * 38
     padding: Kirigami.Units.largeSpacing
 
     customFooterActions: [
@@ -68,6 +68,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("LaTeX cells:")
+            Layout.fillWidth: true
             text: i18n("Use pdflatex when installed")
             checked: AppSettings.usePdflatex
             onToggled: AppSettings.usePdflatex = checked
@@ -115,12 +116,14 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Floating-point precision:")
             from: 4
             to: 64
+            editable: true
             value: AppSettings.numericPrecision
             onValueModified: AppSettings.numericPrecision = value
         }
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Numeric evaluation:")
+            Layout.fillWidth: true
             text: i18n("Prefer floating-point approximations (numer: true)")
             checked: AppSettings.preferFloatOutput
             onToggled: AppSettings.preferFloatOutput = checked
@@ -167,7 +170,8 @@ Kirigami.Dialog {
         Controls.SpinBox {
             Kirigami.FormData.label: i18n("Editor font size (pt):")
             from: 8
-            to: 24
+            to: 28
+            editable: true
             value: AppSettings.editorFontSize
             onValueModified: AppSettings.editorFontSize = value
         }
@@ -182,6 +186,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Symbol formatting:")
+            Layout.fillWidth: true
             text: i18n("Format Maxima symbols (e.g. %pi → π) in 2D text and plots")
             checked: AppSettings.formatMaximaSymbols
             onToggled: AppSettings.formatMaximaSymbols = checked
@@ -215,6 +220,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Inspector:")
+            Layout.fillWidth: true
             text: i18n("Automatically re-render plots when configuration changes")
             checked: AppSettings.plotConfigAutoUpdate
             onToggled: AppSettings.plotConfigAutoUpdate = checked
@@ -225,16 +231,18 @@ Kirigami.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Controls.SpinBox {
                 from: 320
-                to: 2000
+                to: 2400
                 stepSize: 40
+                editable: true
                 value: AppSettings.plotWidth
                 onValueModified: AppSettings.plotWidth = value
             }
             Controls.Label { text: "×" }
             Controls.SpinBox {
                 from: 200
-                to: 1400
+                to: 1600
                 stepSize: 40
+                editable: true
                 value: AppSettings.plotHeight
                 onValueModified: AppSettings.plotHeight = value
             }
@@ -247,6 +255,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Autocompletion:")
+            Layout.fillWidth: true
             text: i18n("Show inline ghost-text suggestions in Math cells (Tab to accept)")
             checked: AppSettings.inlineCompletionEnabled
             onToggled: AppSettings.inlineCompletionEnabled = checked
@@ -254,6 +263,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Parameter hints:")
+            Layout.fillWidth: true
             text: i18n("Show function parameter hints inside parentheses")
             checked: AppSettings.parameterHintsEnabled
             onToggled: AppSettings.parameterHintsEnabled = checked
@@ -275,6 +285,7 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Minimum prefix length:")
             from: 1
             to: 4
+            editable: true
             value: AppSettings.completionMinPrefixLength
             onValueModified: AppSettings.completionMinPrefixLength = value
         }
@@ -286,6 +297,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("MCP server:")
+            Layout.fillWidth: true
             text: i18n("Enable local MCP server (allows AI clients to manage open notebooks)")
             checked: AppSettings.mcpEnabled
             onToggled: AppSettings.mcpEnabled = checked
@@ -293,6 +305,7 @@ Kirigami.Dialog {
 
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Settings access:")
+            Layout.fillWidth: true
             text: i18n("Allow MCP clients to change preferences (tool paths remain read-only)")
             enabled: AppSettings.mcpEnabled
             checked: AppSettings.mcpAllowSettingsChanges
@@ -329,7 +342,7 @@ Kirigami.Dialog {
                 Layout.fillWidth: true
                 readOnly: true
                 selectByMouse: true
-                font.family: "monospace"
+                font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: Math.max(8, AppSettings.editorFontSize - 2)
                 text: McpServer.clientConfigSnippet
                 wrapMode: TextEdit.WrapAnywhere

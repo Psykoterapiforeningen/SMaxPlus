@@ -48,6 +48,8 @@ public:
     QString id() const;
     QString title() const;
     void setTitle(const QString &title);
+    void loadTitle(const QString &title);
+    static bool isPlaceholderTitle(const QString &title);
 
     QString latexPreamble() const;
     void setLatexPreamble(const QString &preamble);
@@ -88,6 +90,9 @@ public:
     QString redoText() const;
 
     void removeCellDirect(int row);
+    void moveCell(int fromRow, int toRow);
+    QString addImageCell(int insertRow, ImageSpec image);
+    bool loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const;
 
     void evaluateCellForRequest(int row, const QString &requestId);
     void evaluateAllForRequest(const QString &requestId);
@@ -187,6 +192,7 @@ private:
     void handleLatexFinished(const QString &requestId,
                              const QString &outputSvgPath,
                              const QString &errorMessage);
+    void cancelLatexRender(const QString &cellId);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
     GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
     QSize resolvedSizeForPlot(const PlotSpec &spec) const;
@@ -197,6 +203,8 @@ private:
     void setLastError(const QString &err);
     void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
+    void abortPendingCells(const QString &reason);
+    void removeTempFileIfOwned(const QString &path) const;
 
     QHash<QString, QSet<QString>> m_pendingCellEvaluations;
     AppSettings *m_settings = nullptr;
@@ -211,7 +219,12 @@ private:
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;
     LatexEngine m_latex;
-    QHash<QString, bool> m_latexCloseEditorOnSuccess;
+    struct PendingLatexRender {
+        QString requestId;
+        bool closeEditorOnSuccess = false;
+    };
+    QHash<QString, PendingLatexRender> m_pendingLatexRenders;
+    quint64 m_nextLatexRenderToken = 0;
     GnuplotTheme m_theme;
     QTemporaryDir m_plotTempDir;
     QVariantList m_variables;

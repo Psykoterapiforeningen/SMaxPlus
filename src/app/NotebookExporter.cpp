@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
@@ -34,14 +35,27 @@ constexpr qreal kTexMaxFormulaWidthPt = 430.0;
 
 bool writeUtf8File(const QString &path, const QString &text, QString *errorOut)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
         if (errorOut) {
             *errorOut = QStringLiteral("Could not write to %1: %2").arg(path, f.errorString());
         }
         return false;
     }
-    f.write(text.toUtf8());
+    const QByteArray bytes = text.toUtf8();
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed writing to %1: %2").arg(path, f.errorString());
+        }
+        return false;
+    }
+    if (!f.commit()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed saving %1: %2").arg(path, f.errorString());
+        }
+        return false;
+    }
     return true;
 }
 
@@ -361,13 +375,13 @@ QSizeF intrinsicImageSize(const QString &localPath)
 QString buildImageTag(const ExportAssetRef &asset, qreal maxWidthPx, qreal defaultWidthPx = 0.0)
 {
     QString src = asset.path;
-    if (!src.startsWith(QStringLiteral("file://"))) {
-        src = (src.startsWith(QLatin1Char('/')) ? QStringLiteral("file://") : QStringLiteral("file:///")) + src;
+    if (!src.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
+        src = QUrl::fromLocalFile(src).toString(QUrl::FullyEncoded);
     }
 
     qreal targetWidth = asset.logicalWidth;
     qreal targetHeight = asset.logicalHeight;
-    const QSizeF nativeSize = intrinsicImageSize(asset.path);
+    const QSizeF nativeSize = intrinsicImageSize(resolveLocalImagePath(asset.path));
 
     if ((targetWidth <= 0.0 || targetHeight <= 0.0) && nativeSize.width() > 0.0 && nativeSize.height() > 0.0) {
         targetWidth = nativeSize.width();
@@ -389,16 +403,47 @@ QString buildImageTag(const ExportAssetRef &asset, qreal maxWidthPx, qreal defau
 
     if (targetWidth > 0.0 && targetHeight > 0.0) {
         return QStringLiteral("<img src=\"%1\" width=\"%2\" height=\"%3\"/>")
-            .arg(escapeHtml(src))
-            .arg(qMax(1, qRound(targetWidth)))
-            .arg(qMax(1, qRound(targetHeight)));
+            .arg(escapeHtml(src),
+                 QString::number(qMax(1, qRound(targetWidth))),
+                 QString::number(qMax(1, qRound(targetHeight))));
     }
     if (targetWidth > 0.0) {
         return QStringLiteral("<img src=\"%1\" width=\"%2\"/>")
-            .arg(escapeHtml(src))
-            .arg(qMax(1, qRound(targetWidth)));
+            .arg(escapeHtml(src),
+                 QString::number(qMax(1, qRound(targetWidth))));
     }
     return QStringLiteral("<img src=\"%1\"/>").arg(escapeHtml(src));
+}
+
+QString formatMarkdownDestination(const QString &path)
+{
+    bool needsAngleBrackets = false;
+    for (const QChar ch : path) {
+        if (ch.isSpace()
+            || ch == QLatin1Char('(')
+            || ch == QLatin1Char(')')
+            || ch == QLatin1Char('<')
+            || ch == QLatin1Char('>')
+            || ch == QLatin1Char('\\')) {
+            needsAngleBrackets = true;
+            break;
+        }
+    }
+    if (!needsAngleBrackets) {
+        return path;
+    }
+    QString safe = path;
+    safe.replace(QLatin1Char('\\'), QStringLiteral("%5C"));
+    safe.replace(QLatin1Char('<'), QStringLiteral("%3C"));
+    safe.replace(QLatin1Char('>'), QStringLiteral("%3E"));
+    return QLatin1Char('<') + safe + QLatin1Char('>');
+}
+
+QString sanitizeMaximaComment(QString text)
+{
+    text.replace(QStringLiteral("/*"), QStringLiteral("/ *"));
+    text.replace(QStringLiteral("*/"), QStringLiteral("* /"));
+    return text;
 }
 
 QString texSafeVerbatimBody(const QString &text)
@@ -660,6 +705,38 @@ int NotebookExporter::countUnevaluatedMathCells(const QVector<NotebookCell> &cel
     return count;
 }
 
+QString NotebookExporter::latexAssetDirName(const QString &filePath)
+{
+    const QString base = QFileInfo(filePath).completeBaseName();
+    QString safe;
+    safe.reserve(base.size());
+    bool lastWasUnderscore = false;
+    for (const QChar ch : base) {
+        const bool isAsciiAlnum = (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+                                  || (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z'))
+                                  || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'));
+        if (isAsciiAlnum || ch == QLatin1Char('-')) {
+            safe.append(ch);
+            lastWasUnderscore = false;
+        } else if (ch == QLatin1Char('_')) {
+            safe.append(ch);
+            lastWasUnderscore = true;
+        } else {
+            if (!lastWasUnderscore && !safe.isEmpty()) {
+                safe.append(QLatin1Char('_'));
+                lastWasUnderscore = true;
+            }
+        }
+    }
+    while (safe.endsWith(QLatin1Char('_'))) {
+        safe.chop(1);
+    }
+    if (safe.isEmpty()) {
+        safe = QStringLiteral("notebook");
+    }
+    return safe + QStringLiteral("_assets");
+}
+
 QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
 {
     const QStringList lines = markdown.split(QLatin1Char('\n'));
@@ -715,13 +792,24 @@ QString NotebookExporter::markdownToLatex(const QString &markdown, bool numbered
 
         // Display math block $$...$$
         if (trimmed.startsWith(QStringLiteral("$$"))) {
-            flushParagraph();
-            if (trimmed.size() > 4 && trimmed.endsWith(QStringLiteral("$$"))) {
-                const QString body = trimmed.mid(2, trimmed.size() - 4).trimmed();
-                out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(body);
+            const int closePos = trimmed.indexOf(QStringLiteral("$$"), 2);
+            if (closePos != -1) {
+                const QString trailing = trimmed.mid(closePos + 2).trimmed();
+                if (closePos > 2 && trailing.isEmpty()) {
+                    flushParagraph();
+                    const QString body = trimmed.mid(2, closePos - 2).trimmed();
+                    out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(body);
+                    ++i;
+                    continue;
+                }
+                // Single-line $$...$$ followed by text (or multiple $$...$$ on one line):
+                // treat as paragraph content so convertMarkdownInlineToLatex() handles it
+                // without swallowing subsequent lines.
+                paragraphLines.append(trimmed);
                 ++i;
                 continue;
             }
+            flushParagraph();
             QStringList mathLines;
             const QString afterOpen = trimmed.mid(2).trimmed();
             if (!afterOpen.isEmpty()) {
@@ -734,18 +822,25 @@ QString NotebookExporter::markdownToLatex(const QString &markdown, bool numbered
                     ++i;
                     break;
                 }
-                if (t.endsWith(QStringLiteral("$$"))) {
-                    const QString beforeClose = t.left(t.size() - 2).trimmed();
+                const int endPos = t.indexOf(QStringLiteral("$$"));
+                if (endPos != -1) {
+                    const QString beforeClose = t.left(endPos).trimmed();
                     if (!beforeClose.isEmpty()) {
                         mathLines.append(beforeClose);
                     }
+                    const QString afterClose = t.mid(endPos + 2).trimmed();
                     ++i;
-                    break;
+                    out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(mathLines.join(QLatin1Char('\n')).trimmed());
+                    if (!afterClose.isEmpty()) {
+                        paragraphLines.append(afterClose);
+                    }
+                    goto next_line;
                 }
                 mathLines.append(lines.at(i));
                 ++i;
             }
             out += QStringLiteral("\\[\n%1\n\\]\n\n").arg(mathLines.join(QLatin1Char('\n')).trimmed());
+            next_line:
             continue;
         }
 
@@ -885,7 +980,8 @@ QString NotebookExporter::toMarkdown(const QString &title,
                             out += linearOut + QStringLiteral("\n\n");
                         }
                     } else if (assets.mathGraphics.contains(i)) {
-                        out += QStringLiteral("![Math Result](%1)\n\n").arg(assets.mathGraphics.value(i).path);
+                        out += QStringLiteral("![Math Result](%1)\n\n")
+                                   .arg(formatMarkdownDestination(assets.mathGraphics.value(i).path));
                     } else if (!latexOut.isEmpty()) {
                         out += QStringLiteral("$$\n%1\n$$\n\n").arg(latexOut);
                     } else if (!linearOut.isEmpty()) {
@@ -913,13 +1009,17 @@ QString NotebookExporter::toMarkdown(const QString &title,
             }
 
             if (hasCapturedPlot && assets.capturedPlotGraphics.contains(i)) {
-                out += QStringLiteral("![Plot](%1)\n\n").arg(assets.capturedPlotGraphics.value(i).path);
+                out += QStringLiteral("![Plot](%1)\n\n")
+                           .arg(formatMarkdownDestination(assets.capturedPlotGraphics.value(i).path));
             }
         } else if (c.type == CellType::Plot) {
             const QString plotTitle = c.plot.title.trimmed();
             if (assets.plotGraphics.contains(i)) {
-                const QString alt = plotTitle.isEmpty() ? QStringLiteral("Plot") : plotTitle;
-                out += QStringLiteral("![%1](%2)\n\n").arg(alt, assets.plotGraphics.value(i).path);
+                QString alt = plotTitle.isEmpty() ? QStringLiteral("Plot") : plotTitle;
+                alt.replace(QLatin1Char('['), QStringLiteral("\\["));
+                alt.replace(QLatin1Char(']'), QStringLiteral("\\]"));
+                out += QStringLiteral("![%1](%2)\n\n")
+                           .arg(alt, formatMarkdownDestination(assets.plotGraphics.value(i).path));
             } else {
                 const QString heading = plotTitle.isEmpty()
                                             ? QStringLiteral("Gnuplot (%1)").arg(c.plot.mode)
@@ -929,9 +1029,10 @@ QString NotebookExporter::toMarkdown(const QString &title,
                     out += QStringLiteral("```gnuplot\n%1\n```\n\n").arg(c.plot.rawScript.trimmed());
                 } else {
                     out += QStringLiteral("- **Mode:** `%1`\n- **Expressions:** `%2`\n- **X Range:** `[%3, %4]`\n\n")
-                               .arg(c.plot.mode, c.plot.expressions)
-                               .arg(c.plot.xMin)
-                               .arg(c.plot.xMax);
+                               .arg(c.plot.mode,
+                                    c.plot.expressions,
+                                    QString::number(c.plot.xMin),
+                                    QString::number(c.plot.xMax));
                 }
             }
         } else if (c.type == CellType::Image) {
@@ -942,7 +1043,8 @@ QString NotebookExporter::toMarkdown(const QString &title,
                 }
                 alt.replace(QLatin1Char('['), QStringLiteral("\\["));
                 alt.replace(QLatin1Char(']'), QStringLiteral("\\]"));
-                out += QStringLiteral("![%1](%2)\n\n").arg(alt, assets.imageGraphics.value(i).path);
+                out += QStringLiteral("![%1](%2)\n\n")
+                           .arg(alt, formatMarkdownDestination(assets.imageGraphics.value(i).path));
             }
         }
     }
@@ -1130,12 +1232,11 @@ QString NotebookExporter::toLatex(const QString &title,
 QString NotebookExporter::toMaximaScript(const QString &title, const QVector<NotebookCell> &cells)
 {
     QString out;
-    out += QStringLiteral("/* SMaxPlus Maxima Export: %1 */\n\n").arg(title);
+    out += QStringLiteral("/* SMaxPlus Maxima Export: %1 */\n\n").arg(sanitizeMaximaComment(title));
 
     for (const NotebookCell &c : cells) {
         if (c.type == CellType::Markdown || c.type == CellType::Latex) {
-            QString safe = c.input.trimmed();
-            safe.replace(QStringLiteral("*/"), QStringLiteral("* /"));
+            const QString safe = sanitizeMaximaComment(c.input.trimmed());
             out += QStringLiteral("/*\n%1\n*/\n\n").arg(safe);
         } else if (c.type == CellType::Math) {
             QString expr = c.input.trimmed();
@@ -1145,17 +1246,21 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
             }
             out += expr + QStringLiteral("\n\n");
         } else if (c.type == CellType::Plot && c.plot.mode != QStringLiteral("script")) {
-            out += QStringLiteral("/* Plot Cell (%1): %2 */\n").arg(c.plot.mode, c.plot.expressions);
+            out += QStringLiteral("/* Plot Cell (%1): %2 */\n")
+                       .arg(sanitizeMaximaComment(c.plot.mode),
+                            sanitizeMaximaComment(c.plot.expressions));
             if (c.plot.mode == QStringLiteral("plot2d")) {
                 out += QStringLiteral("plot2d([%1], [x, %2, %3]);\n\n")
-                           .arg(c.plot.expressions)
-                           .arg(c.plot.xMin)
-                           .arg(c.plot.xMax);
+                           .arg(c.plot.expressions,
+                                QString::number(c.plot.xMin),
+                                QString::number(c.plot.xMax));
             } else if (c.plot.mode == QStringLiteral("plot3d")) {
-                out += QStringLiteral("plot3d(%1, [x, %2, %3], [y, %2, %3]);\n\n")
-                           .arg(c.plot.expressions)
-                           .arg(c.plot.xMin)
-                           .arg(c.plot.xMax);
+                out += QStringLiteral("plot3d(%1, [x, %2, %3], [y, %4, %5]);\n\n")
+                           .arg(c.plot.expressions,
+                                QString::number(c.plot.xMin),
+                                QString::number(c.plot.xMax),
+                                QString::number(c.plot.yMin),
+                                QString::number(c.plot.yMax));
             }
         } else if (c.type == CellType::Image) {
             QString label = c.image.caption.trimmed();
@@ -1163,8 +1268,7 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
                 label = QFileInfo(c.image.filePath).fileName();
             }
             if (!label.isEmpty()) {
-                label.replace(QStringLiteral("*/"), QStringLiteral("* /"));
-                out += QStringLiteral("/* Image: %1 */\n\n").arg(label);
+                out += QStringLiteral("/* Image: %1 */\n\n").arg(sanitizeMaximaComment(label));
             }
         }
     }
@@ -1452,7 +1556,7 @@ bool NotebookExporter::exportLatex(const QString &filePath,
     NotebookExportAssets assets = preRenderedAssets ? *preRenderedAssets : NotebookExportAssets{};
 
     const QFileInfo fi(filePath);
-    const QString assetDirName = fi.completeBaseName() + QStringLiteral("_assets");
+    const QString assetDirName = latexAssetDirName(filePath);
     const QString assetDirAbs = fi.dir().filePath(assetDirName);
     bool createdAssetDir = false;
 
