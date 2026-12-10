@@ -165,13 +165,17 @@ Item {
             visible: root.selectedTopic.length === 0
             Layout.fillWidth: true
             implicitHeight: catRow.implicitHeight
+                           + (catRow.implicitWidth > width ? categoryScrollBar.implicitHeight : 0)
             contentWidth: catRow.implicitWidth
             contentHeight: catRow.implicitHeight
             flickableDirection: Flickable.HorizontalFlick
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
-            Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+            Controls.ScrollBar.horizontal: Controls.ScrollBar {
+                id: categoryScrollBar
+                policy: Controls.ScrollBar.AsNeeded
+            }
 
             WheelHandler {
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
