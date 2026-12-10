@@ -1,7 +1,9 @@
 #include "engine/MaximaSession.h"
 
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QtTest>
 
 class TestMaximaSession : public QObject
@@ -76,6 +78,187 @@ private Q_SLOTS:
         QVERIFY(intMsg.contains(QStringLiteral("declare(")));
     }
 
+    void testSelectErrorMessage()
+    {
+        // 1. Syntax error: Maxima prints real diagnostic + caret in preErr, generic errcatch in postErr
+        const QString syntaxPre = QStringLiteral(
+            "/usr/share/maxima/stringproc.mac:1:5:incorrect syntax: * is not a prefix operator\n"
+            "1 + * \n"
+            "    ^");
+        const QString genericPost = QStringLiteral("An error was caught by errcatch.\ndone ");
+        QCOMPARE(MaximaSession::selectErrorMessage(syntaxPre, genericPost),
+                 syntaxPre);
+
+        // 2. Runtime error: preErr and postErr duplicate the same message
+        const QString runtimeMsg = QStringLiteral("expt: undefined: 0 to a negative exponent.");
+        QCOMPARE(MaximaSession::selectErrorMessage(runtimeMsg, runtimeMsg + QStringLiteral("\ndone")),
+                 runtimeMsg);
+
+        // 3. Distinct non-generic preErr and postErr are combined
+        QCOMPARE(MaximaSession::selectErrorMessage(QStringLiteral("warning: foo"),
+                                                   QStringLiteral("error: bar\ndone")),
+                 QStringLiteral("warning: foo\nerror: bar"));
+
+        // 4. Empty preErr + generic postErr falls back to stderr when available
+        QCOMPARE(MaximaSession::selectErrorMessage(QString(),
+                                                   genericPost,
+                                                   QStringLiteral("stderr diagnostic")),
+                 QStringLiteral("stderr diagnostic"));
+
+        // 5. Empty preErr + non-generic postErr uses postErr
+        QCOMPARE(MaximaSession::selectErrorMessage(QString(),
+                                                   QStringLiteral("division by zero\ndone")),
+                 QStringLiteral("division by zero"));
+
+        // 6. All empty falls back to default message
+        QCOMPARE(MaximaSession::selectErrorMessage(QString(), QStringLiteral("done"), QString()),
+                 QStringLiteral("Maxima evaluation error."));
+    }
+
+    void testBuildEvalCommandSinglePassArg()
+    {
+        const QString tok = QStringLiteral("deadbeef01234567");
+
+        // %6 inside user input must NOT be replaced by symsSnippet or deleted
+        const QString cmdWithSyms = MaximaSession::buildEvalCommand(
+            QStringLiteral("load(\"foo\"), \"%6\""),
+            tok,
+            QStringLiteral("/tmp/plot_%5_%6.gp"),
+            false,
+            16,
+            true);
+        QVERIFY(cmdWithSyms.contains(QStringLiteral("eval_string(\"load(\\\"foo\\\"), \\\"%6\\\"\")")));
+        QVERIFY(cmdWithSyms.contains(QStringLiteral("gnuplot_out_file, \"/tmp/plot_%5_%6.gp\"")));
+        QVERIFY(cmdWithSyms.contains(QStringLiteral("@@SMAX_SYMS_deadbeef01234567@@")));
+
+        // %1..%6 inside user input must all survive untouched
+        const QString cmdNoSyms = MaximaSession::buildEvalCommand(
+            QStringLiteral("\"%1 %2 %3 %4 %5 %6\""),
+            tok,
+            QStringLiteral("/tmp/plot.gp"),
+            true,
+            32,
+            false);
+        QVERIFY(cmdNoSyms.contains(QStringLiteral("eval_string(\"\\\"%1 %2 %3 %4 %5 %6\\\"\")")));
+        QVERIFY(cmdNoSyms.contains(QStringLiteral("fpprec: 32, numer: true")));
+    }
+
+    void testRandomRequestToken()
+    {
+        const QString t1 = MaximaSession::generateRequestToken();
+        const QString t2 = MaximaSession::generateRequestToken();
+        static const QRegularExpression hex16(QStringLiteral("^[0-9a-f]{16}$"));
+        QVERIFY2(hex16.match(t1).hasMatch(), qPrintable(t1));
+        QVERIFY2(hex16.match(t2).hasMatch(), qPrintable(t2));
+        QVERIFY(t1 != t2);
+    }
+
+    void testLineAnchoredMarkersAndUtf8Chunks()
+    {
+        const QByteArray marker = QByteArrayLiteral("@@SMAX_END_0123456789abcdef@@");
+
+        // Spoofed inline marker and marker with trailing text must not match
+        const QByteArray spoofed = QByteArrayLiteral("prefix @@SMAX_END_0123456789abcdef@@ \n"
+                                                     "@@SMAX_END_0123456789abcdef@@trailing\n");
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(spoofed, marker), qsizetype(-1));
+
+        // Complete line-anchored marker matches and reports lineEnd right after '\n'
+        const QByteArray valid = spoofed + QByteArrayLiteral("@@SMAX_END_0123456789abcdef@@ \nnext");
+        qsizetype lineEnd = 0;
+        const qsizetype pos = MaximaSession::findLineAnchoredMarker(valid, marker, 0, &lineEnd);
+        QCOMPARE(pos, spoofed.size());
+        QCOMPARE(valid.mid(lineEnd), QByteArrayLiteral("next"));
+
+        // Incremental scan offset across split chunks (including split multi-byte UTF-8)
+        const QString utf8Payload = QStringLiteral("π ≈ 3.14159, 𝐴 = 42");
+        const QByteArray fullStream = QByteArrayLiteral("@@SMAX_BEGIN_0123456789abcdef@@ \n")
+                                      + utf8Payload.toUtf8()
+                                      + QByteArrayLiteral("\n@@SMAX_END_0123456789abcdef@@ \n");
+
+        QByteArray buf;
+        qsizetype scanOffset = 0;
+        qsizetype foundPos = -1;
+        qsizetype foundEnd = 0;
+        // Feed 1 byte at a time to stress both UTF-8 splits and marker splits
+        for (qsizetype i = 0; i < fullStream.size(); ++i) {
+            buf.append(fullStream.at(i));
+            foundPos = MaximaSession::findLineAnchoredMarker(buf, marker, scanOffset, &foundEnd);
+            if (foundPos != -1) {
+                break;
+            }
+            scanOffset = qMax<qsizetype>(0, buf.size() - (marker.size() + 16));
+        }
+        QVERIFY(foundPos != -1);
+        QCOMPARE(foundEnd, fullStream.size());
+
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        const QString decoded = decoder.decode(buf.left(foundEnd));
+        QVERIFY(decoded.contains(utf8Payload));
+        QVERIFY(!decoded.contains(QChar(0xFFFD)));
+    }
+
+    void testParseEvalBlockMultilineAndErrors()
+    {
+        const QString tok = QStringLiteral("abcdef0123456789");
+
+        // 1. Multi-line variable value & function definition + spoofed inline ERR marker
+        const QString okBlock = QStringLiteral(
+            "@@SMAX_BEGIN_%1@@ \n"
+            "user printed @@SMAX_ERR_%1@@ inline\n"
+            "@@SMAX_TEX_%1@@ \n"
+            "\\mbox{ok} \n"
+            "@@SMAX_LIN_%1@@ \n"
+            "\"ok\" \n"
+            "@@SMAX_2D_%1@@ \n"
+            "ok\n"
+            "@@SMAX_VARS_%1@@ \n"
+            "@@SMAX_REC_%1@@s@@SMAX_EQ_%1@@\"line1\n"
+            "line2@@EQ@@still_line2\" \n"
+            "@@SMAX_REC_%1@@x@@SMAX_EQ_%1@@42 \n"
+            "@@SMAX_FUNCS_%1@@ \n"
+            "@@SMAX_REC_%1@@f(t)@@SMAX_EQ_%1@@f(t):=block(\n"
+            "  t+1) \n"
+            "@@SMAX_END_%1@@ \n")
+                                    .arg(tok);
+
+        const MaximaEvalResult okRes = MaximaSession::parseEvalBlock(
+            okBlock, QString(), tok, QStringLiteral("cell1"), 1, true);
+        QVERIFY2(okRes.success, qPrintable(okRes.errorMessage));
+        QCOMPARE(okRes.variables.size(), 2);
+        QCOMPARE(okRes.variables.at(0).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("s"));
+        QCOMPARE(okRes.variables.at(0).toMap().value(QStringLiteral("value")).toString(),
+                 QStringLiteral("\"line1\nline2@@EQ@@still_line2\""));
+        QCOMPARE(okRes.variables.at(1).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("x"));
+        QCOMPARE(okRes.variables.at(1).toMap().value(QStringLiteral("value")).toString(),
+                 QStringLiteral("42"));
+        QCOMPARE(okRes.functions.size(), 1);
+        QCOMPARE(okRes.functions.at(0).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("f(t)"));
+        QCOMPARE(okRes.functions.at(0).toMap().value(QStringLiteral("definition")).toString(),
+                 QStringLiteral("f(t):=block(\n  t+1)"));
+
+        // 2. Syntax error block preserves real diagnostic instead of generic errcatch
+        const QString errBlock = QStringLiteral(
+            "@@SMAX_BEGIN_%1@@ \n"
+            "stringproc.mac:1:5:incorrect syntax: * is not a prefix operator\n"
+            "1 + * \n"
+            "    ^\n"
+            "@@SMAX_ERR_%1@@ \n"
+            "An error was caught by errcatch.\n"
+            "done \n"
+            "@@SMAX_END_%1@@ \n")
+                                     .arg(tok);
+
+        const MaximaEvalResult errRes = MaximaSession::parseEvalBlock(
+            errBlock, QString(), tok, QStringLiteral("cell2"), 2, true);
+        QVERIFY(!errRes.success);
+        QVERIFY(errRes.errorMessage.contains(QStringLiteral("incorrect syntax")));
+        QVERIFY(errRes.errorMessage.contains(QStringLiteral("^")));
+        QVERIFY(!errRes.errorMessage.contains(QStringLiteral("An error was caught by errcatch")));
+    }
+
     void testLiveMaximaEvaluationAndRecovery()
     {
         const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
@@ -127,20 +310,47 @@ private Q_SLOTS:
         QVERIFY2(rAfter.success, qPrintable(rAfter.errorMessage));
         QCOMPARE(rAfter.linear, QStringLiteral("42"));
 
-        // 4. Inline Maxima plot2d gnuplot capture
+        // 4. Real Maxima syntax error is shown instead of generic errcatch message
+        const MaximaEvalResult rSyntax = evalAndWait(QStringLiteral("c_syntax"), QStringLiteral("1 + * 2"));
+        QVERIFY(!rSyntax.success);
+        QVERIFY2(rSyntax.errorMessage.contains(QStringLiteral("incorrect syntax"), Qt::CaseInsensitive),
+                 qPrintable(rSyntax.errorMessage));
+        QVERIFY2(!rSyntax.errorMessage.contains(QStringLiteral("An error was caught by errcatch"), Qt::CaseInsensitive),
+                 qPrintable(rSyntax.errorMessage));
+
+        // 5. User input containing %6 is not corrupted by .arg() substitution
+        const MaximaEvalResult rPct = evalAndWait(QStringLiteral("c_pct"), QStringLiteral("\"%6\""));
+        QVERIFY2(rPct.success, qPrintable(rPct.errorMessage));
+        QCOMPARE(rPct.linear, QStringLiteral("\"%6\""));
+
+        // 6. Multi-line variable values are preserved without truncation
+        const MaximaEvalResult rMl = evalAndWait(
+            QStringLiteral("c_ml"),
+            QStringLiteral("ml : sconcat(\"line1\", ascii(10), \"line2\")"));
+        QVERIFY2(rMl.success, qPrintable(rMl.errorMessage));
+        QString mlValue;
+        for (const QVariant &v : rMl.variables) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("name")).toString() == QStringLiteral("ml")) {
+                mlValue = m.value(QStringLiteral("value")).toString();
+            }
+        }
+        QCOMPARE(mlValue, QStringLiteral("\"line1\nline2\""));
+
+        // 7. Inline Maxima plot2d gnuplot capture
         const MaximaEvalResult rPlot = evalAndWait(QStringLiteral("c5"), QStringLiteral("plot2d(sin(u), [u, -3, 3])"));
         QVERIFY2(rPlot.success, qPrintable(rPlot.errorMessage));
         QVERIFY(!rPlot.capturedPlotScript.isEmpty());
         QVERIFY(rPlot.capturedPlotScript.contains(QStringLiteral("plot")));
 
-        // 5. 2D text formats Maxima symbols while Linear keeps raw Maxima syntax
+        // 8. 2D text formats Maxima symbols while Linear keeps raw Maxima syntax
         const MaximaEvalResult rSym = evalAndWait(QStringLiteral("c6"), QStringLiteral("%pi / 2"));
         QVERIFY2(rSym.success, qPrintable(rSym.errorMessage));
         QCOMPARE(rSym.linear, QStringLiteral("%pi/2"));
         QVERIFY(rSym.pretty2D.contains(QStringLiteral("π")));
         QVERIFY(!rSym.pretty2D.contains(QStringLiteral("%pi")));
 
-        // 6. Disabling symbol formatting leaves 2D text with raw Maxima symbols
+        // 9. Disabling symbol formatting leaves 2D text with raw Maxima symbols
         session.setFormatSymbols(false);
         const MaximaEvalResult rSymOff = evalAndWait(QStringLiteral("c7"), QStringLiteral("%pi / 2"));
         QVERIFY2(rSymOff.success, qPrintable(rSymOff.errorMessage));

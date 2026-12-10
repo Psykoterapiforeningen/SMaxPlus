@@ -81,6 +81,7 @@ SMaxPlusAI/
 ├── .gitignore                           # Ignores build/, dist/, artifacts/, .ccache/
 ├── dk.insanitysmp.smaxplus.desktop      # XDG desktop entry
 ├── dk.insanitysmp.smaxplus.metainfo.xml # AppStream metadata
+├── dk.insanitysmp.smaxplus.xml          # Shared-MIME-Info registration for *.smax
 ├── icons/
 │   └── dk.insanitysmp.smaxplus.svg      # Breeze-styled scalable app icon
 ├── docs/
