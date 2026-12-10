@@ -1512,7 +1512,7 @@ Controls.ScrollView {
                     Layout.fillWidth: true
                     visible: !AppSettings.plotConfigAutoUpdate
                     icon.name: "media-playback-start"
-                    text: i18n("Apply & Plot")
+                    text: i18n("Apply && Plot")
                     highlighted: true
                     enabled: AppSettings.gnuplotAvailable
                     onClicked: root.applyAndRender()

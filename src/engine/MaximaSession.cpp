@@ -791,18 +791,16 @@ MaximaEvalResult MaximaSession::parseEvalBlock(const QString &rawBlock,
         res.success = false;
         const QString preErr = sliceBetween(beginMarker, errMarker);
         const QString postErr = sliceBetween(errMarker, endMarker);
-        const QString selectedErr = selectErrorMessage(preErr, postErr, stderrText);
+        res.errorMessage = selectErrorMessage(preErr, postErr, stderrText);
         static const QString promptTag = QStringLiteral("@@SMAX_PROMPT@@");
-        const int promptIdx = selectedErr.indexOf(promptTag);
+        const int promptIdx = res.errorMessage.indexOf(promptTag);
         if (promptIdx != -1) {
-            QString question = selectedErr.mid(promptIdx + promptTag.size()).trimmed();
+            QString question = res.errorMessage.mid(promptIdx + promptTag.size()).trimmed();
             const int errSuffix = question.indexOf(QStringLiteral("\n -- an error"));
             if (errSuffix != -1) {
                 question = question.left(errSuffix).trimmed();
             }
             res.errorMessage = formatInteractivePromptError(question);
-        } else {
-            res.errorMessage = selectedErr;
         }
     } else {
         res.success = true;
