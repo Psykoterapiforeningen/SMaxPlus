@@ -323,6 +323,30 @@ private Q_SLOTS:
         QCOMPARE(finished.front().at(3).toString(), error);
     }
 
+    void testRenderDoesNotReusePreviousOutput()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString outputPath = directory.filePath(QStringLiteral("previous.svg"));
+        QFile output(outputPath);
+        QVERIFY(output.open(QIODevice::WriteOnly));
+        QVERIFY(output.write("<svg/>") > 0);
+        output.close();
+
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(gnuplot);
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.renderScriptAsync(QStringLiteral("no-plot"), QStringLiteral("print 1\n"), outputPath);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(finished.first().at(1).toString().isEmpty());
+        QVERIFY(!finished.first().at(3).toString().isEmpty());
+        QVERIFY(!QFileInfo::exists(outputPath));
+    }
+
     void testLiveGnuplotRenderStylesAndOverrides()
     {
         const QString gpBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));

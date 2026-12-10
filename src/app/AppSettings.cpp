@@ -39,7 +39,7 @@ QString AppSettings::resolveExecutable(const QString &configuredPath, const QStr
     const QString trimmed = configuredPath.trimmed();
     if (!trimmed.isEmpty()) {
         const QFileInfo fi(trimmed);
-        if (fi.exists() && fi.isExecutable()) {
+        if (fi.isFile() && fi.isExecutable()) {
             return fi.absoluteFilePath();
         }
         return QStandardPaths::findExecutable(trimmed);
@@ -656,13 +656,14 @@ QStringList AppSettings::visibleRightPanelViews() const
 bool AppSettings::leftPanelVisible() const { return m_leftPanelVisible; }
 void AppSettings::setLeftPanelVisible(bool visible)
 {
+    bool unhidAny = false;
     if (visible && visibleLeftPanelViews().isEmpty() && !m_leftPanelViews.isEmpty()) {
         // Unhide views docked in left panel when explicitly reopening it
         for (const QString &v : std::as_const(m_leftPanelViews)) {
-            m_hiddenViews.removeAll(v);
+            unhidAny = m_hiddenViews.removeAll(v) > 0 || unhidAny;
         }
     }
-    if (m_leftPanelVisible == visible && (!visible || !visibleLeftPanelViews().isEmpty())) {
+    if (m_leftPanelVisible == visible && !unhidAny) {
         return;
     }
     m_leftPanelVisible = visible;
@@ -676,12 +677,13 @@ void AppSettings::setLeftPanelVisible(bool visible)
 bool AppSettings::rightPanelVisible() const { return m_rightPanelVisible; }
 void AppSettings::setRightPanelVisible(bool visible)
 {
+    bool unhidAny = false;
     if (visible && visibleRightPanelViews().isEmpty() && !m_rightPanelViews.isEmpty()) {
         for (const QString &v : std::as_const(m_rightPanelViews)) {
-            m_hiddenViews.removeAll(v);
+            unhidAny = m_hiddenViews.removeAll(v) > 0 || unhidAny;
         }
     }
-    if (m_rightPanelVisible == visible && (!visible || !visibleRightPanelViews().isEmpty())) {
+    if (m_rightPanelVisible == visible && !unhidAny) {
         return;
     }
     m_rightPanelVisible = visible;

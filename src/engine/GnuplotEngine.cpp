@@ -1435,7 +1435,17 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
 
     cancelRender(requestId);
 
-    if (!QDir::isAbsolutePath(outputPath) || !validateGnuplotScript(
+    if (!QDir::isAbsolutePath(outputPath)) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("This plot uses unsupported Gnuplot commands or expressions."));
+        return;
+    }
+
+    if (QFileInfo::exists(outputPath) && !QFile::remove(outputPath)) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("Could not remove the previous Gnuplot output."));
+        return;
+    }
+
+    if (!validateGnuplotScript(
             script, QStringLiteral("set output \"%1\"").arg(escapeGnuplotString(outputPath)))) {
         Q_EMIT renderFinished(requestId, {}, script, i18n("This plot uses unsupported Gnuplot commands or expressions."));
         return;
