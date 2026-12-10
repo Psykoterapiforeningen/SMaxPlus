@@ -72,10 +72,10 @@ Controls.ScrollView {
                     model: [
                         { label: "d/dx  diff(f, x)", insert: "diff(sin(x), x)" },
                         { label: "∫  integrate(f, x)", insert: "integrate(x^2, x)" },
-                        { label: "∫ₐᵇ  Definite integral", insert: "integrate(sin(x), x, 0, %pi)" },
+                        { label: i18n("∫ₐᵇ  Definite integral"), insert: "integrate(sin(x), x, 0, %pi)" },
                         { label: "lim  limit(f, x, 0)", insert: "limit(sin(x)/x, x, 0)" },
                         { label: "∑  sum(expr, k, 1, n)", insert: "sum(1/k^2, k, 1, inf), simpsum" },
-                        { label: "Taylor series", insert: "taylor(exp(x), x, 0, 5)" }
+                        { label: i18n("Taylor series"), insert: "taylor(exp(x), x, 0, 5)" }
                     ]
                     delegate: Controls.ItemDelegate {
                         required property var modelData
@@ -105,7 +105,7 @@ Controls.ScrollView {
                         { label: "matrix([a,b],[c,d])", insert: "matrix([1, 2], [3, 4])" },
                         { label: "determinant(M)", insert: "determinant(matrix([1, 2], [3, 4]))" },
                         { label: "invert(M)", insert: "invert(matrix([2, -1], [-1, 2]))" },
-                        { label: "plot2d (inline)", insert: "plot2d(sin(x), [x, -%pi, %pi])" }
+                        { label: i18n("plot2d (inline)"), insert: "plot2d(sin(x), [x, -%pi, %pi])" }
                     ]
                     delegate: Controls.ItemDelegate {
                         required property var modelData

@@ -17,7 +17,8 @@ void MathFormulaItem::setLatex(const QString &latex)
         return;
     }
     m_latex = latex;
-    rebuildLayout();
+    m_parsed = LatexParser::parse(m_latex);
+    relayout();
     Q_EMIT latexChanged();
 }
 
@@ -40,7 +41,6 @@ void MathFormulaItem::setAccentColor(const QColor &color)
     }
     m_accentColor = color;
     Q_EMIT accentColorChanged();
-    update();
 }
 
 qreal MathFormulaItem::fontSize() const { return m_fontSize; }
@@ -51,7 +51,7 @@ void MathFormulaItem::setFontSize(qreal size)
         return;
     }
     m_fontSize = size;
-    rebuildLayout();
+    relayout();
     Q_EMIT fontSizeChanged();
 }
 
@@ -60,10 +60,10 @@ bool MathFormulaItem::fallbackRecommended() const
     return !m_parsed.ok || m_parsed.unknownCommandCount > 0;
 }
 
-void MathFormulaItem::rebuildLayout()
+void MathFormulaItem::relayout()
 {
-    m_parsed = LatexParser::parse(m_latex);
-    const QSizeF sz = MathFormulaRenderer::layoutSize(m_parsed, m_fontSize, &m_rootMetrics);
+    m_layout = MathFormulaRenderer::prepareLayout(m_parsed, m_fontSize);
+    const QSizeF sz = m_layout.size();
     setImplicitWidth(sz.width());
     setImplicitHeight(sz.height());
     update();
@@ -71,5 +71,5 @@ void MathFormulaItem::rebuildLayout()
 
 void MathFormulaItem::paint(QPainter *painter)
 {
-    MathFormulaRenderer::paint(painter, m_parsed, m_rootMetrics, m_fontSize, m_textColor);
+    MathFormulaRenderer::paint(painter, m_layout, m_textColor);
 }
