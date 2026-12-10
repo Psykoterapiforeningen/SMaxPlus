@@ -518,8 +518,16 @@ void EditImageStateCommand::applyState(const ImageSpec &spec)
     CellModel *model = m_doc->cellModel();
     const int row = model->indexOfId(m_cellId);
     if (row < 0) return;
+    const NotebookCell *cell = model->cellAt(row);
+    const bool sourceChanged = !cell
+        || cell->image.embedded != spec.embedded
+        || cell->image.data != spec.data
+        || cell->image.mimeType != spec.mimeType
+        || cell->image.filePath != spec.filePath;
     model->restoreImageState(row, spec);
-    m_doc->refreshImageCell(row);
+    if (sourceChanged) {
+        m_doc->refreshImageCell(row);
+    }
 }
 
 void EditImageStateCommand::undo()

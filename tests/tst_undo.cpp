@@ -320,6 +320,75 @@ private Q_SLOTS:
         QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.widthPercent, 50);
         QCOMPARE(doc->cellModel()->cellAt(restoredRow)->image.alignment, QStringLiteral("right"));
     }
+
+    void testImageMetadataEditsDoNotRewriteTempFile()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath1 = dir.filePath(QStringLiteral("img1.png"));
+        const QString pngPath2 = dir.filePath(QStringLiteral("img2.png"));
+        QImage img(16, 16, QImage::Format_ARGB32);
+        img.fill(Qt::blue);
+        QVERIFY(img.save(pngPath1, "PNG"));
+        img.fill(Qt::green);
+        QVERIFY(img.save(pngPath2, "PNG"));
+
+        AppSettings settings;
+        WorkspaceManager ws(&settings);
+        NotebookDocument *doc = ws.createNotebook();
+
+        const QString id = doc->addImageCell();
+        const int row = doc->cellModel()->indexOfId(id);
+        QVERIFY(row >= 0);
+
+        QVERIFY(doc->setImageFromFile(row, pngPath1, true));
+        const int rev1 = doc->cellModel()->cellAt(row)->imageRevision;
+        const QString preview1 = doc->cellModel()->cellAt(row)->imagePreviewPath;
+        QVERIFY(!preview1.isEmpty());
+        QVERIFY(QFileInfo::exists(preview1));
+
+        // Caption, width, and alignment edits (plus undo/redo) must not rewrite the temp file
+        doc->setImageCaption(row, QStringLiteral("A"));
+        doc->setImageCaption(row, QStringLiteral("AB"));
+        doc->setImageWidthPercent(row, 40);
+        doc->setImageWidthPercent(row, 65);
+        doc->setImageAlignment(row, QStringLiteral("left"));
+
+        QCOMPARE(doc->cellModel()->cellAt(row)->imageRevision, rev1);
+        QCOMPARE(doc->cellModel()->cellAt(row)->imagePreviewPath, preview1);
+        QVERIFY(QFileInfo::exists(preview1));
+
+        doc->undo();
+        doc->undo();
+        doc->undo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->imageRevision, rev1);
+        QCOMPARE(doc->cellModel()->cellAt(row)->imagePreviewPath, preview1);
+        QVERIFY(QFileInfo::exists(preview1));
+
+        doc->redo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->imageRevision, rev1);
+        QCOMPARE(doc->cellModel()->cellAt(row)->imagePreviewPath, preview1);
+
+        // Replacing the embedded image writes a new temp file and deletes the old one
+        QVERIFY(doc->setImageFromFile(row, pngPath2, true));
+        const int rev2 = doc->cellModel()->cellAt(row)->imageRevision;
+        const QString preview2 = doc->cellModel()->cellAt(row)->imagePreviewPath;
+        QVERIFY(rev2 > rev1);
+        QVERIFY(preview2 != preview1);
+        QVERIFY(QFileInfo::exists(preview2));
+        QVERIFY(!QFileInfo::exists(preview1));
+
+        // Converting embedded -> linked deletes temp file; linked -> embedded keeps user's linked file
+        const QString linkedOut = dir.filePath(QStringLiteral("linked.png"));
+        QVERIFY(doc->convertImageToLinked(row, linkedOut));
+        QVERIFY(!QFileInfo::exists(preview2));
+        QVERIFY(QFileInfo::exists(linkedOut));
+
+        QVERIFY(doc->convertImageToEmbedded(row));
+        QVERIFY(QFileInfo::exists(linkedOut));
+        QVERIFY(QFileInfo::exists(doc->cellModel()->cellAt(row)->imagePreviewPath));
+    }
 };
 
 QTEST_MAIN(TestUndo)
