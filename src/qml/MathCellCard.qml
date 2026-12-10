@@ -159,15 +159,12 @@ Kirigami.AbstractCard {
     }
 
     function activeInlineGhostSuffix() {
-        if (completionPopup.visible
-                && completionList.currentIndex >= 0
-                && completionList.currentIndex < card.completionItems.length) {
+        if (completionPopup.visible) {
             const item = card.completionItems[completionList.currentIndex]
-            if (item && item.ghostSuffix && item.ghostSuffix.length > 0) {
-                return item.ghostSuffix
-            }
+            return item && item.restOfLineEmpty === true ? (item.ghostSuffix || "") : ""
         }
-        return (card.ghostData && card.ghostData.available) ? (card.ghostData.ghostSuffix || "") : ""
+        return card.ghostData.available && card.ghostData.restOfLineEmpty === true
+                ? (card.ghostData.ghostSuffix || "") : ""
     }
 
     function refreshCompletionPopup(openIfFound) {
@@ -526,9 +523,7 @@ Kirigami.AbstractCard {
                         const _gd = card.ghostData
                         return card.activeInlineGhostSuffix()
                     }
-                    visible: mathEditor.activeFocus
-                             && suffixText.length > 0
-                             && (!card.ghostData.available || card.ghostData.restOfLineEmpty === true)
+                    visible: mathEditor.activeFocus && suffixText.length > 0
                     x: mathEditor.cursorRectangle.x
                     y: mathEditor.cursorRectangle.y
                     width: Math.max(0, mathEditor.width - mathEditor.cursorRectangle.x - mathEditor.rightPadding)

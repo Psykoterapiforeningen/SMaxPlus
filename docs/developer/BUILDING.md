@@ -36,6 +36,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data.
+
 To run just the built-in 2D math renderer regressions, add `-R tst_latexparser` to the test command. These tests cover Maxima-style notation and expression nesting limits without launching Maxima.
 
 To verify QML startup cleanly offscreen (exit code `124` from `timeout` indicates clean startup):

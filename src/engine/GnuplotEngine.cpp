@@ -1,6 +1,8 @@
 #include "GnuplotEngine.h"
 #include "math/MaximaSymbolFormatter.h"
 
+#include <KLocalizedString>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1277,6 +1279,11 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
     }
 
     cancelRender(requestId);
+
+    if (QFileInfo::exists(outputPath) && !QFile::remove(outputPath)) {
+        Q_EMIT renderFinished(requestId, {}, script, i18n("Could not remove the previous Gnuplot output."));
+        return;
+    }
 
     auto *proc = new QProcess(this);
     auto *timer = new QTimer(proc);

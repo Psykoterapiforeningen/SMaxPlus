@@ -9,7 +9,7 @@
 
 SMaxPlus is a desktop-first mathematical notebook application built with **KDE Kirigami** following the [KDE Human Interface Guidelines](https://develop.kde.org/hig/) and styled with **KDE Breeze** (`org.kde.desktop`). It combines:
 
-- **Ordered notebook worksheets** with five cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles), and **Image cells** (embedded base64 or relative-path linked PNG/JPEG/SVG/WebP/GIF/BMP images with captions, width scaling, and alignment).
+- **Ordered notebook worksheets** with five cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles), and **Image cells** (embedded base64, including clipboard SVGs, or relative-path linked PNG/JPEG/SVG/WebP/GIF/BMP images with captions, width scaling, and alignment).
 - **Persistent per-notebook Maxima CAS sessions** retaining variables, user functions, assumptions, and `%` history across evaluations.
 - **Native Qt/C++ 2D mathematical typesetting** rendered directly from Maxima's `tex1()` output using `Kirigami.Theme` Breeze colors, with automatic fallback to Maxima's 2D Unicode pretty-print.
 - **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls (with extraction into Maxima-bound or independent Plot cells), separate Editor/Export styling (**Breeze (System)**, **Breeze Light**, **Breeze Dark**, **Classic Gnuplot**), and a live configurable Inspector.
