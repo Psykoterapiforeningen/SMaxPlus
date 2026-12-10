@@ -1,72 +1,50 @@
 #include "LatexEngine.h"
 
-#include <KLocalizedString>
-
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
-#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSet>
-#include <QTemporaryDir>
 #include <QTimer>
+
+#include <algorithm>
 
 namespace {
 
-constexpr int kPdflatexTimeoutMs = 20000;
-constexpr int kDvisvgmTimeoutMs = 15000;
-
-const auto kTexFile = QStringLiteral("cell.tex");
-const auto kDviFile = QStringLiteral("cell.dvi");
-const auto kSvgFile = QStringLiteral("cell.svg");
-
-QString prepareJobDirectory(const QString &workDir)
+void reapProcessAsync(QProcess *proc)
 {
-    const QDir dir(workDir);
-    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
-        return {};
+    if (!proc) {
+        return;
     }
-    return dir.absoluteFilePath(QStringLiteral("latex-XXXXXX"));
-}
-
-void startPdfLatex(QProcess &process, const QString &executable, const QString &directory)
-{
-    auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("openin_any"), QStringLiteral("p"));
-    environment.insert(QStringLiteral("openout_any"), QStringLiteral("p"));
-    environment.remove(QStringLiteral("TEXMFOUTPUT"));
-    process.setProcessEnvironment(environment);
-    process.setWorkingDirectory(directory);
-    process.start(executable, {
-        QStringLiteral("-no-shell-escape"),
-        QStringLiteral("-no-parse-first-line"),
-        QStringLiteral("-interaction=nonstopmode"),
-        QStringLiteral("-halt-on-error"),
-        QStringLiteral("-output-format=dvi"),
-        kTexFile,
+    proc->disconnect();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
     });
+    proc->kill();
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    }
 }
 
-void startDvisvgm(QProcess &process, const QString &executable, const QString &directory)
+void reapProcessSync(QProcess *proc, int timeoutMs = 1000)
 {
-    process.setWorkingDirectory(directory);
-    process.start(executable, {
-        QStringLiteral("--no-fonts"),
-        QStringLiteral("--no-specials=ps,dvisvgm,pdf,em,html,tpic"),
-        QStringLiteral("--exact-bbox"),
-        QStringLiteral("--bbox=2pt"),
-        QStringLiteral("--scale=1.65"),
-        QStringLiteral("-o"),
-        kSvgFile,
-        kDviFile,
-    });
-}
-
-bool publishSvg(const QString &directory, const QString &outputPath)
-{
-    const QString svgPath = QDir(directory).filePath(kSvgFile);
-    return QFileInfo(svgPath).size() > 0 && QFile::copy(svgPath, outputPath);
+    if (!proc) {
+        return;
+    }
+    proc->disconnect();
+    if (proc->state() != QProcess::NotRunning) {
+        proc->kill();
+        proc->waitForFinished(timeoutMs);
+    }
 }
 
 bool isMathInnerEnvironment(const QString &envName)
@@ -92,6 +70,112 @@ bool isMathInnerEnvironment(const QString &envName)
     return kInnerEnvs.contains(envName);
 }
 
+QString stripLatexComments(const QString &source)
+{
+    QString out;
+    out.reserve(source.size());
+    const int n = source.size();
+    int i = 0;
+    while (i < n) {
+        const QChar ch = source.at(i);
+        if (ch == QLatin1Char('%')) {
+            int backslashes = 0;
+            for (int j = i - 1; j >= 0 && source.at(j) == QLatin1Char('\\'); --j) {
+                ++backslashes;
+            }
+            if ((backslashes % 2) == 0) {
+                while (i < n && source.at(i) != QLatin1Char('\n')) {
+                    ++i;
+                }
+                continue;
+            }
+        }
+        out += ch;
+        ++i;
+    }
+    return out;
+}
+
+bool hasUnescapedMathDelimiter(const QString &s)
+{
+    const int n = s.size();
+    for (int i = 0; i < n; ++i) {
+        const QChar ch = s.at(i);
+        if (ch == QLatin1Char('$')) {
+            int backslashes = 0;
+            for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
+                ++backslashes;
+            }
+            if ((backslashes % 2) == 0) {
+                return true;
+            }
+        } else if (ch == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = s.at(i + 1);
+            if (next == QLatin1Char('[') || next == QLatin1Char('(')) {
+                int backslashes = 0;
+                for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
+                    ++backslashes;
+                }
+                if ((backslashes % 2) == 0) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+QString stripEscapedPunctuation(const QString &s)
+{
+    QString out;
+    out.reserve(s.size());
+    const int n = s.size();
+    for (int i = 0; i < n; ++i) {
+        if (s.at(i) == QLatin1Char('\\') && i + 1 < n) {
+            const QChar next = s.at(i + 1);
+            if (next == QLatin1Char('$') || next == QLatin1Char('%')
+                || next == QLatin1Char('&') || next == QLatin1Char('#')
+                || next == QLatin1Char('_') || next == QLatin1Char('{')
+                || next == QLatin1Char('}')) {
+                int backslashes = 0;
+                for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
+                    ++backslashes;
+                }
+                if ((backslashes % 2) == 0) {
+                    ++i;
+                    continue;
+                }
+            }
+        }
+        out += s.at(i);
+    }
+    return out;
+}
+
+bool preambleConfiguresXcolor(const QString &preamble)
+{
+    const QString stripped = stripLatexComments(preamble);
+    static const QRegularExpression kXcolorRe(
+        QStringLiteral(R"(\\(?:usepackage|RequirePackage|PassOptionsToPackage)\b[^\n]*\{[^}]*\bxcolor\b[^}]*\})"));
+    return kXcolorRe.match(stripped).hasMatch();
+}
+
+bool moveFileOverwrite(const QString &srcPath, const QString &dstPath)
+{
+    if (srcPath == dstPath) {
+        return QFileInfo::exists(dstPath);
+    }
+    QFile::remove(dstPath);
+    if (QFile::rename(srcPath, dstPath)) {
+        return true;
+    }
+    if (QFile::copy(srcPath, dstPath)) {
+        QFile::remove(srcPath);
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 LatexEngine::LatexEngine(QObject *parent)
@@ -101,7 +185,29 @@ LatexEngine::LatexEngine(QObject *parent)
 
 LatexEngine::~LatexEngine()
 {
-    cancelAll();
+    const auto jobs = std::move(m_activeJobs);
+    m_activeJobs.clear();
+    for (ActiveJob *job : jobs) {
+        job->cancelled = true;
+        if (job->timer) {
+            job->timer->stop();
+            job->timer->disconnect();
+        }
+        if (job->process) {
+            reapProcessSync(job->process);
+        }
+        delete job;
+    }
+    const auto children = findChildren<QProcess *>();
+    for (QProcess *proc : children) {
+        reapProcessSync(proc);
+    }
+}
+
+void LatexEngine::setTimeouts(int pdflatexMs, int dvisvgmMs)
+{
+    m_pdflatexTimeoutMs = qMax(50, pdflatexMs);
+    m_dvisvgmTimeoutMs = qMax(50, dvisvgmMs);
 }
 
 void LatexEngine::setPdflatexExecutable(const QString &path)
@@ -132,20 +238,18 @@ bool LatexEngine::isAvailable() const
 
 bool LatexEngine::isLikelyBareMath(const QString &source)
 {
-    const QString s = source.trimmed();
+    const QString s = stripLatexComments(source).trimmed();
     if (s.isEmpty()) {
         return false;
     }
 
-    // Explicit math delimiters or LaTeX document/prose commands mean body mode.
-    if (s.contains(QLatin1Char('$'))
-        || s.contains(QStringLiteral("\\["))
-        || s.contains(QStringLiteral("\\("))) {
+    // Explicit unescaped math delimiters mean body mode.
+    if (hasUnescapedMathDelimiter(s)) {
         return false;
     }
 
     static const QRegularExpression kProseCmdRe(
-        QStringLiteral(R"(\\(?:section|subsection|subsubsection|paragraph|chapter|textbf|textit|emph|item|noindent|par|documentclass|usepackage|title|author|maketitle|centering|caption|label|ref|cite)\b)"));
+        QStringLiteral(R"(\\(?:section|subsection|subsubsection|paragraph|subparagraph|part|chapter|textbf|textit|texttt|textsf|textrm|textsc|textup|textmd|textsl|textnormal|underline|emph|item|noindent|par|documentclass|usepackage|title|author|maketitle|centering|caption|label|ref|cite|footnote|href|url)\b)"));
     if (kProseCmdRe.match(s).hasMatch()) {
         return false;
     }
@@ -161,21 +265,25 @@ bool LatexEngine::isLikelyBareMath(const QString &source)
         }
     }
 
-    // Check for multi-word natural prose without math tokens (\, ^, _, =, +, *, /, <, >).
-    const bool hasMathSignals = s.contains(QLatin1Char('\\'))
-        || s.contains(QLatin1Char('^'))
-        || s.contains(QLatin1Char('_'))
-        || s.contains(QLatin1Char('='))
-        || s.contains(QLatin1Char('+'))
-        || s.contains(QLatin1Char('*'))
-        || s.contains(QLatin1Char('/'))
-        || s.contains(QLatin1Char('<'))
-        || s.contains(QLatin1Char('>'));
+    // Check for multi-word natural prose without math tokens.
+    // Escaped punctuation (e.g. \$, \%, \_) and plain prose slashes (e.g. input/output,
+    // true/false, dates, URLs) should not force prose into math mode.
+    const QString signalText = stripEscapedPunctuation(s);
+    static const QRegularExpression kParenSlashRe(QStringLiteral(R"(\)\s*/|/\s*\()"));
+    const bool hasMathSignals = signalText.contains(QLatin1Char('\\'))
+        || signalText.contains(QLatin1Char('^'))
+        || signalText.contains(QLatin1Char('_'))
+        || signalText.contains(QLatin1Char('='))
+        || signalText.contains(QLatin1Char('+'))
+        || signalText.contains(QLatin1Char('*'))
+        || signalText.contains(QLatin1Char('<'))
+        || signalText.contains(QLatin1Char('>'))
+        || kParenSlashRe.match(signalText).hasMatch();
 
     if (!hasMathSignals) {
         static const QRegularExpression kWordRe(QStringLiteral(R"(\b[A-Za-z]{2,}\b)"));
         int wordCount = 0;
-        auto wit = kWordRe.globalMatch(s);
+        auto wit = kWordRe.globalMatch(signalText);
         while (wit.hasNext()) {
             wit.next();
             if (++wordCount >= 2) {
@@ -194,20 +302,28 @@ QString LatexEngine::buildDocument(const QString &cellSource,
 {
     const QColor fg = foregroundColor.isValid() ? foregroundColor : QColor(QStringLiteral("#232629"));
     const QString hexFg = fg.name(QColor::HexRgb).mid(1).toUpper();
+    const QString trimmedPreamble = notebookPreamble.trimmed();
+    const bool deferXcolor = !trimmedPreamble.isEmpty() && preambleConfiguresXcolor(trimmedPreamble);
 
     QString doc;
     doc += QStringLiteral(
         "\\documentclass[12pt]{article}\n"
         "\\usepackage[utf8]{inputenc}\n"
-        "\\usepackage{amsmath,amssymb,mathtools,xcolor}\n"
+        "\\usepackage{amsmath,amssymb,mathtools}\n");
+    if (!deferXcolor) {
+        doc += QStringLiteral("\\usepackage{xcolor}\n");
+    }
+    doc += QStringLiteral(
         "\\pagestyle{empty}\n"
         "\\setlength{\\textwidth}{42em}\n"
         "\\setlength{\\parindent}{0pt}\n");
 
-    const QString trimmedPreamble = notebookPreamble.trimmed();
     if (!trimmedPreamble.isEmpty()) {
         doc += QStringLiteral("% Notebook LaTeX preamble\n");
         doc += trimmedPreamble + QLatin1Char('\n');
+    }
+    if (deferXcolor) {
+        doc += QStringLiteral("\\usepackage{xcolor}\n");
     }
 
     doc += QStringLiteral("\\definecolor{smaxfg}{HTML}{%1}\n").arg(hexFg);
@@ -282,6 +398,66 @@ QString LatexEngine::stripMathDelimitersForFallback(const QString &source)
     return s;
 }
 
+QString LatexEngine::sanitizeJobName(const QString &requestId)
+{
+    QString prefix;
+    prefix.reserve(std::min<qsizetype>(requestId.size(), 32));
+    for (const QChar ch : requestId) {
+        if (prefix.size() >= 32) {
+            break;
+        }
+        const ushort u = ch.unicode();
+        const bool isAsciiAlnum = (u >= 'a' && u <= 'z')
+            || (u >= 'A' && u <= 'Z')
+            || (u >= '0' && u <= '9');
+        if (isAsciiAlnum || ch == QLatin1Char('_') || ch == QLatin1Char('-')) {
+            prefix += ch;
+        } else {
+            prefix += QLatin1Char('_');
+        }
+    }
+    const QByteArray hashHex = QCryptographicHash::hash(
+        requestId.toUtf8(), QCryptographicHash::Sha256).toHex().left(12);
+    const QString suffix = QString::fromLatin1(hashHex);
+    if (prefix.isEmpty()) {
+        return QStringLiteral("latex_%1").arg(suffix);
+    }
+    return QStringLiteral("latex_%1_%2").arg(prefix, suffix);
+}
+
+QStringList LatexEngine::pdflatexArguments(const QString &jobName)
+{
+    return {
+        QStringLiteral("-no-shell-escape"),
+        QStringLiteral("-no-parse-first-line"),
+        QStringLiteral("-interaction=nonstopmode"),
+        QStringLiteral("-halt-on-error"),
+        QStringLiteral("-output-format=dvi"),
+        QStringLiteral("-jobname=%1").arg(jobName),
+        QStringLiteral("-output-directory=."),
+        jobName + QStringLiteral(".tex"),
+    };
+}
+
+void LatexEngine::cleanupIntermediateFiles(const QString &workDir, const QString &jobName)
+{
+    if (workDir.isEmpty() || jobName.isEmpty()) {
+        return;
+    }
+    const QDir dir(workDir);
+    static const QStringList kExtensions = {
+        QStringLiteral(".tex"),
+        QStringLiteral(".dvi"),
+        QStringLiteral(".aux"),
+        QStringLiteral(".log"),
+        QStringLiteral(".out"),
+        QStringLiteral("_tmp.svg"),
+    };
+    for (const QString &ext : kExtensions) {
+        QFile::remove(dir.filePath(jobName + ext));
+    }
+}
+
 void LatexEngine::cancelAll()
 {
     const QStringList keys = m_activeJobs.keys();
@@ -301,16 +477,13 @@ void LatexEngine::cancelJob(const QString &requestId)
     job->cancelled = true;
     if (job->timer) {
         job->timer->stop();
+        job->timer->disconnect();
         job->timer->deleteLater();
     }
     if (job->process) {
-        job->process->disconnect(this);
-        if (job->process->state() != QProcess::NotRunning) {
-            job->process->kill();
-            job->process->waitForFinished(1000);
-        }
-        job->process->deleteLater();
+        reapProcessAsync(job->process);
     }
+    cleanupIntermediateFiles(job->workDir, job->jobName);
     delete job;
 }
 
@@ -324,12 +497,13 @@ void LatexEngine::finishJob(const QString &requestId,
         m_activeJobs.erase(it);
         if (job->timer) {
             job->timer->stop();
+            job->timer->disconnect();
             job->timer->deleteLater();
         }
         if (job->process) {
-            job->process->disconnect(this);
-            job->process->deleteLater();
+            reapProcessAsync(job->process);
         }
+        cleanupIntermediateFiles(job->workDir, job->jobName);
         delete job;
     }
     Q_EMIT renderFinished(requestId, outputSvgPath, errorMessage);
@@ -351,29 +525,47 @@ void LatexEngine::renderAsync(const QString &requestId,
         return;
     }
 
-    const QString jobTemplate = prepareJobDirectory(workDir);
-    auto directory = jobTemplate.isEmpty() ? nullptr : std::make_unique<QTemporaryDir>(jobTemplate);
-    if (!directory || !directory->isValid()) {
-        Q_EMIT renderFinished(requestId, {}, i18n("Could not create temporary LaTeX working directory."));
+    QDir dir(workDir);
+    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
+        Q_EMIT renderFinished(requestId, QString(), QStringLiteral("Could not create temporary LaTeX working directory."));
         return;
     }
 
-    QFile::remove(outputSvgPath);
+    const QString jobName = sanitizeJobName(requestId);
+    const QString texFileName = jobName + QStringLiteral(".tex");
+    const QString dviFileName = jobName + QStringLiteral(".dvi");
+    const QString tempSvgFileName = jobName + QStringLiteral("_tmp.svg");
+    const QString texPath = dir.filePath(texFileName);
+    const QString dviPath = dir.filePath(dviFileName);
+    const QString tempSvgPath = dir.filePath(tempSvgFileName);
+    const QString absOutputSvgPath = QFileInfo(outputSvgPath).absoluteFilePath();
+
+    cleanupIntermediateFiles(workDir, jobName);
+    QFile::remove(absOutputSvgPath);
+
     {
-        QFile f(directory->filePath(kTexFile));
-        const auto texBytes = texDocument.toUtf8();
-        if (!f.open(QIODevice::WriteOnly) || f.write(texBytes) != texBytes.size() || !f.flush()) {
-            Q_EMIT renderFinished(requestId, {}, i18n("Failed to write temporary LaTeX file: %1", f.errorString()));
+        QFile f(texPath);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            Q_EMIT renderFinished(requestId, QString(), QStringLiteral("Failed to write temporary LaTeX file: %1").arg(f.errorString()));
             return;
         }
+        f.write(texDocument.toUtf8());
     }
 
     auto *job = new ActiveJob();
-    job->directory = std::move(directory);
+    job->workDir = workDir;
+    job->jobName = jobName;
+    job->dviFileName = dviFileName;
+    job->dviPath = dviPath;
+    job->tempSvgFileName = tempSvgFileName;
+    job->tempSvgPath = tempSvgPath;
     job->svgPath = outputSvgPath;
+    job->absSvgPath = absOutputSvgPath;
+    job->stage = 0;
 
     auto *proc = new QProcess(this);
     job->process = proc;
+    proc->setWorkingDirectory(workDir);
 
     auto *timer = new QTimer(this);
     timer->setSingleShot(true);
@@ -388,18 +580,13 @@ void LatexEngine::renderAsync(const QString &requestId,
         }
         ActiveJob *j = it.value();
         const QString stageName = (j->stage == 0) ? QStringLiteral("pdflatex") : QStringLiteral("dvisvgm");
-        if (j->process && j->process->state() != QProcess::NotRunning) {
-            j->process->disconnect(this);
-            j->process->kill();
-            j->process->waitForFinished(1000);
-        }
         finishJob(requestId, QString(), QStringLiteral("%1 timed out.").arg(stageName));
     });
 
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, requestId, proc](int exitCode, QProcess::ExitStatus exitStatus) {
                 auto it = m_activeJobs.find(requestId);
-                if (it == m_activeJobs.end() || it.value()->cancelled) {
+                if (it == m_activeJobs.end() || it.value()->cancelled || it.value()->process != proc) {
                     return;
                 }
                 ActiveJob *j = it.value();
@@ -410,23 +597,32 @@ void LatexEngine::renderAsync(const QString &requestId,
                     finishJob(requestId, QString(), extractLatexError(out, err));
                     return;
                 }
-                if (!QFileInfo::exists(j->directory->filePath(kDviFile))) {
+                if (!QFileInfo::exists(j->dviPath)) {
                     finishJob(requestId, QString(), QStringLiteral("pdflatex completed without producing a DVI file."));
                     return;
                 }
                 startDvisvgmStage(requestId);
             });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
         auto it = m_activeJobs.find(requestId);
-        if (it == m_activeJobs.end() || it.value()->cancelled) {
+        if (it == m_activeJobs.end() || it.value()->cancelled || it.value()->process != proc) {
             return;
         }
         finishJob(requestId, QString(), QStringLiteral("Failed to run pdflatex: %1").arg(proc->errorString()));
     });
 
-    timer->start(kPdflatexTimeoutMs);
-    startPdfLatex(*proc, m_pdflatexExecutable, job->directory->path());
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("openin_any"), QStringLiteral("p"));
+    env.insert(QStringLiteral("openout_any"), QStringLiteral("p"));
+    env.remove(QStringLiteral("TEXMFOUTPUT"));
+    proc->setProcessEnvironment(env);
+
+    timer->start(m_pdflatexTimeoutMs);
+    proc->start(m_pdflatexExecutable, pdflatexArguments(jobName));
 }
 
 void LatexEngine::startDvisvgmStage(const QString &requestId)
@@ -437,18 +633,19 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
     }
     ActiveJob *job = it.value();
     if (job->process) {
-        job->process->disconnect(this);
-        job->process->deleteLater();
+        reapProcessAsync(job->process);
+        job->process = nullptr;
     }
 
     job->stage = 1;
     auto *proc = new QProcess(this);
     job->process = proc;
+    proc->setWorkingDirectory(job->workDir);
 
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, requestId, proc](int exitCode, QProcess::ExitStatus exitStatus) {
                 auto jit = m_activeJobs.find(requestId);
-                if (jit == m_activeJobs.end() || jit.value()->cancelled) {
+                if (jit == m_activeJobs.end() || jit.value()->cancelled || jit.value()->process != proc) {
                     return;
                 }
                 ActiveJob *j = jit.value();
@@ -457,26 +654,42 @@ void LatexEngine::startDvisvgmStage(const QString &requestId)
                     finishJob(requestId, QString(), err.isEmpty() ? QStringLiteral("dvisvgm failed to convert DVI to SVG.") : err);
                     return;
                 }
-                if (!publishSvg(j->directory->path(), j->svgPath)) {
-                    finishJob(requestId, {}, i18n("Could not save the rendered LaTeX SVG."));
+                if (!QFileInfo::exists(j->tempSvgPath) || QFileInfo(j->tempSvgPath).size() == 0) {
+                    finishJob(requestId, QString(), QStringLiteral("dvisvgm produced an empty SVG."));
+                    return;
+                }
+                if (!moveFileOverwrite(j->tempSvgPath, j->absSvgPath)) {
+                    finishJob(requestId, QString(), QStringLiteral("Failed to move rendered SVG to output path."));
                     return;
                 }
                 finishJob(requestId, j->svgPath, QString());
             });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, requestId, proc](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart) {
+            return;
+        }
         auto jit = m_activeJobs.find(requestId);
-        if (jit == m_activeJobs.end() || jit.value()->cancelled) {
+        if (jit == m_activeJobs.end() || jit.value()->cancelled || jit.value()->process != proc) {
             return;
         }
         finishJob(requestId, QString(), QStringLiteral("Failed to run dvisvgm: %1").arg(proc->errorString()));
     });
 
     if (job->timer) {
-        job->timer->start(kDvisvgmTimeoutMs);
+        job->timer->start(m_dvisvgmTimeoutMs);
     }
 
-    startDvisvgm(*proc, m_dvisvgmExecutable, job->directory->path());
+    proc->start(m_dvisvgmExecutable, {
+        QStringLiteral("--no-fonts"),
+        QStringLiteral("--no-specials=ps,dvisvgm,pdf,em,html,tpic"),
+        QStringLiteral("--exact-bbox"),
+        QStringLiteral("--bbox=2pt"),
+        QStringLiteral("--scale=1.65"),
+        QStringLiteral("-o"),
+        job->tempSvgFileName,
+        job->dviFileName,
+    });
 }
 
 bool LatexEngine::renderSync(const QString &texDocument,
@@ -491,38 +704,60 @@ bool LatexEngine::renderSync(const QString &texDocument,
         return false;
     }
 
-    const QString jobTemplate = prepareJobDirectory(workDir);
-    QTemporaryDir directory(jobTemplate);
-    if (jobTemplate.isEmpty() || !directory.isValid()) {
+    QDir dir(workDir);
+    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
         if (errorOut) {
-            *errorOut = i18n("Could not create temporary LaTeX working directory.");
+            *errorOut = QStringLiteral("Could not create working directory.");
         }
         return false;
     }
 
-    QFile::remove(outputSvgPath);
+    const QString jobName = QStringLiteral("latex_sync");
+    const QString texFileName = jobName + QStringLiteral(".tex");
+    const QString dviFileName = jobName + QStringLiteral(".dvi");
+    const QString tempSvgFileName = jobName + QStringLiteral("_tmp.svg");
+    const QString texPath = dir.filePath(texFileName);
+    const QString dviPath = dir.filePath(dviFileName);
+    const QString tempSvgPath = dir.filePath(tempSvgFileName);
+    const QString absOutputSvgPath = QFileInfo(outputSvgPath).absoluteFilePath();
+
+    struct CleanupGuard {
+        QString dirPath;
+        QString name;
+        ~CleanupGuard() { cleanupIntermediateFiles(dirPath, name); }
+    } cleanupGuard{workDir, jobName};
+
+    cleanupIntermediateFiles(workDir, jobName);
+    QFile::remove(absOutputSvgPath);
 
     {
-        QFile f(directory.filePath(kTexFile));
-        const auto texBytes = texDocument.toUtf8();
-        if (!f.open(QIODevice::WriteOnly) || f.write(texBytes) != texBytes.size() || !f.flush()) {
+        QFile f(texPath);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
             if (errorOut) {
                 *errorOut = f.errorString();
             }
             return false;
         }
+        f.write(texDocument.toUtf8());
     }
 
     QProcess pdfProc;
-    startPdfLatex(pdfProc, m_pdflatexExecutable, directory.path());
-    if (!pdfProc.waitForFinished(kPdflatexTimeoutMs)) {
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("openin_any"), QStringLiteral("p"));
+    env.insert(QStringLiteral("openout_any"), QStringLiteral("p"));
+    env.remove(QStringLiteral("TEXMFOUTPUT"));
+    pdfProc.setProcessEnvironment(env);
+    pdfProc.setWorkingDirectory(workDir);
+    pdfProc.start(m_pdflatexExecutable, pdflatexArguments(jobName));
+    if (!pdfProc.waitForFinished(m_pdflatexTimeoutMs)) {
         pdfProc.kill();
+        pdfProc.waitForFinished(1000);
         if (errorOut) {
             *errorOut = QStringLiteral("pdflatex timed out.");
         }
         return false;
     }
-    if (pdfProc.exitStatus() != QProcess::NormalExit || pdfProc.exitCode() != 0 || !QFileInfo::exists(directory.filePath(kDviFile))) {
+    if (pdfProc.exitStatus() != QProcess::NormalExit || pdfProc.exitCode() != 0 || !QFileInfo::exists(dviPath)) {
         if (errorOut) {
             *errorOut = extractLatexError(
                 QString::fromUtf8(pdfProc.readAllStandardOutput()),
@@ -532,19 +767,36 @@ bool LatexEngine::renderSync(const QString &texDocument,
     }
 
     QProcess svgProc;
-    startDvisvgm(svgProc, m_dvisvgmExecutable, directory.path());
-    if (!svgProc.waitForFinished(kDvisvgmTimeoutMs)) {
+    svgProc.setWorkingDirectory(workDir);
+    svgProc.start(m_dvisvgmExecutable, {
+        QStringLiteral("--no-fonts"),
+        QStringLiteral("--no-specials=ps,dvisvgm,pdf,em,html,tpic"),
+        QStringLiteral("--exact-bbox"),
+        QStringLiteral("--bbox=2pt"),
+        QStringLiteral("--scale=1.65"),
+        QStringLiteral("-o"),
+        tempSvgFileName,
+        dviFileName,
+    });
+    if (!svgProc.waitForFinished(m_dvisvgmTimeoutMs)) {
         svgProc.kill();
+        svgProc.waitForFinished(1000);
         if (errorOut) {
             *errorOut = QStringLiteral("dvisvgm timed out.");
         }
         return false;
     }
     if (svgProc.exitStatus() != QProcess::NormalExit || svgProc.exitCode() != 0
-        || !publishSvg(directory.path(), outputSvgPath)) {
+        || !QFileInfo::exists(tempSvgPath) || QFileInfo(tempSvgPath).size() == 0) {
         if (errorOut) {
             const QString err = QString::fromUtf8(svgProc.readAllStandardError()).trimmed();
             *errorOut = err.isEmpty() ? QStringLiteral("dvisvgm failed to convert DVI to SVG.") : err;
+        }
+        return false;
+    }
+    if (!moveFileOverwrite(tempSvgPath, absOutputSvgPath)) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed to move rendered SVG to output path.");
         }
         return false;
     }

@@ -3,21 +3,17 @@
 
 #include <QFontDatabase>
 #include <QFontMetricsF>
+#include <QHash>
 #include <QPainter>
 #include <QPainterPath>
 #include <QtMath>
 #include <algorithm>
+#include <variant>
 
 namespace {
 constexpr qreal kMinScriptPx = 10.0;
 constexpr qreal kScriptScale = 0.72;
 constexpr qreal kFracScale = 0.88;
-
-struct ResolvedTextRun {
-    QFont font;
-    QString text;
-    bool italicPad = false;
-};
 
 QFont makePiFont(qreal pxSize, bool italic, bool bold)
 {
@@ -53,14 +49,121 @@ QFont makePiFont(qreal pxSize, bool italic, bool bold)
     return MathFormulaRenderer::makeFont(pxSize, italic, bold);
 }
 
-ResolvedTextRun resolveTextRun(const QString &text, qreal pxSize, bool italic, bool bold)
+using BoxMetrics = MathFormulaRenderer::BoxMetrics;
+
+QSizeF paddedSize(const BoxMetrics &metrics, qreal fontSize)
 {
-    if (text == QStringLiteral("π")) {
-        return {makePiFont(pxSize, italic, bold), text, italic};
-    }
-    return {MathFormulaRenderer::makeFont(pxSize, italic, bold), text, italic};
+    return QSizeF(
+        qCeil(metrics.width + MathFormulaRenderer::kPaddingX * 2.0),
+        qCeil(qMax(fontSize * 1.4, metrics.height()) + MathFormulaRenderer::kPaddingY * 2.0));
 }
+
+struct TextCommand {
+    QString text;
+    QFont font;
+    QPointF baseline;
+
+    void paint(QPainter &painter, const QColor &color) const
+    {
+        painter.setFont(font);
+        painter.setPen(color);
+        painter.drawText(baseline, text);
+    }
+};
+
+struct CenteredTextCommand {
+    QString text;
+    QFont font;
+    QRectF rect;
+
+    void paint(QPainter &painter, const QColor &color) const
+    {
+        painter.setFont(font);
+        painter.setPen(color);
+        painter.drawText(rect, Qt::AlignCenter, text);
+    }
+};
+
+struct PathCommand {
+    QPainterPath path;
+    qreal width;
+
+    void paint(QPainter &painter, const QColor &color) const
+    {
+        painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(path);
+    }
+};
+
+struct FontMetrics {
+    QFont font;
+    QFontMetricsF metrics;
+};
+
 } // namespace
+
+struct MathFormulaRenderer::LayoutData {
+    QVector<std::variant<TextCommand, CenteredTextCommand, PathCommand>> commands;
+};
+
+// One parsed level can contribute both a row and a script node.
+constexpr int kMaxRenderDepth = MathAst::kMaxNestingDepth * 2;
+
+class MathFormulaRenderer::LayoutBuilder
+{
+public:
+    BoxMetrics measure(const MathAst::NodePtr &node, qreal pxSize, int depth = 0);
+    void recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize, int depth = 0);
+    LayoutData data;
+
+private:
+    using BoxKey = std::pair<const MathAst::Node *, qreal>;
+
+    BoxMetrics measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth);
+    BoxMetrics measured(const MathAst::NodePtr &node, qreal pxSize) const;
+    const FontMetrics &fontMetrics(qreal pxSize, bool italic = false, bool bold = false, bool pi = false);
+    void recordDelimiter(const QString &delim, qreal x, qreal topY, qreal height, qreal pxSize);
+
+    QHash<BoxKey, BoxMetrics> m_boxes;
+    QHash<int, FontMetrics> m_fonts;
+};
+
+const FontMetrics &MathFormulaRenderer::LayoutBuilder::fontMetrics(qreal pxSize, bool italic, bool bold, bool pi)
+{
+    const int pixels = qMax(9, qRound(pxSize));
+    const int key = pixels * 8 + int(italic) + 2 * int(bold) + 4 * int(pi);
+    auto cached = m_fonts.constFind(key);
+    if (cached == m_fonts.cend()) {
+        const QFont font = pi ? makePiFont(pixels, italic, bold) : makeFont(pixels, italic, bold);
+        cached = m_fonts.insert(key, {font, QFontMetricsF(font)});
+    }
+    return cached.value();
+}
+
+MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measure(const MathAst::NodePtr &node, qreal pxSize, int depth)
+{
+    if (!node || depth >= kMaxRenderDepth) {
+        return {};
+    }
+    const BoxKey key(node.get(), pxSize);
+    auto cached = m_boxes.constFind(key);
+    if (cached == m_boxes.cend()) {
+        const BoxMetrics box = measureNode(node, pxSize, depth);
+        cached = m_boxes.insert(key, box);
+    }
+    return cached.value();
+}
+
+MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measured(const MathAst::NodePtr &node, qreal pxSize) const
+{
+    if (!node) {
+        return {};
+    }
+    const auto box = m_boxes.constFind({node.get(), pxSize});
+    Q_ASSERT(box != m_boxes.cend());
+    return box == m_boxes.cend() ? BoxMetrics{} : box.value();
+}
 
 QFont MathFormulaRenderer::makeFont(qreal pxSize, bool italic, bool bold)
 {
@@ -84,22 +187,23 @@ QFont MathFormulaRenderer::makeFont(qreal pxSize, bool italic, bool bold)
 
 MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::NodePtr &node, qreal pxSize)
 {
-    using namespace MathAst;
-    if (!node) {
-        return {};
-    }
+    return LayoutBuilder().measure(node, pxSize);
+}
 
+MathFormulaRenderer::BoxMetrics MathFormulaRenderer::LayoutBuilder::measureNode(const MathAst::NodePtr &node, qreal pxSize, int depth)
+{
+    using namespace MathAst;
     switch (node->kind) {
     case NodeKind::Row: {
         BoxMetrics total;
         for (const auto &ch : node->children) {
-            const BoxMetrics cm = measure(ch, pxSize);
+            const BoxMetrics cm = measure(ch, pxSize, depth + 1);
             total.width += cm.width;
             total.ascent = qMax(total.ascent, cm.ascent);
             total.descent = qMax(total.descent, cm.descent);
         }
         if (total.ascent == 0.0 && total.descent == 0.0) {
-            const QFontMetricsF fm(makeFont(pxSize));
+            const QFontMetricsF &fm = fontMetrics(pxSize, false, node->bold).metrics;
             total.ascent = fm.ascent();
             total.descent = fm.descent();
         }
@@ -107,14 +211,14 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     }
 
     case NodeKind::Text: {
-        const ResolvedTextRun run = resolveTextRun(node->text, pxSize, node->italic, node->bold);
-        const QFontMetricsF fm(run.font);
-        const qreal italicPad = run.italicPad ? pxSize * 0.07 : 0.0;
-        return {fm.horizontalAdvance(run.text) + italicPad, fm.ascent(), fm.descent()};
+        const bool pi = node->text == QStringLiteral("π");
+        const auto &fm = fontMetrics(pxSize, node->italic, node->bold, pi).metrics;
+        const qreal italicPad = node->italic ? pxSize * 0.07 : 0.0;
+        return {fm.horizontalAdvance(node->text) + italicPad, fm.ascent(), fm.descent()};
     }
 
     case NodeKind::Operator: {
-        const QFontMetricsF fm(makeFont(pxSize, false, false));
+        const auto &fm = fontMetrics(pxSize, false, node->bold).metrics;
         const qreal pad = pxSize * 0.24;
         return {fm.horizontalAdvance(node->text) + pad * 2.0, fm.ascent(), fm.descent()};
     }
@@ -125,8 +229,8 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
 
     case NodeKind::Fraction: {
         const qreal childPx = qMax(kMinScriptPx, pxSize * kFracScale);
-        const BoxMetrics num = measure(node->primary, childPx);
-        const BoxMetrics den = measure(node->secondary, childPx);
+        const BoxMetrics num = measure(node->primary, childPx, depth + 1);
+        const BoxMetrics den = measure(node->secondary, childPx, depth + 1);
         const qreal axisY = pxSize * 0.30;
         const qreal gap = pxSize * 0.16;
         const qreal ruleHalf = qMax(1.0, pxSize * 0.04);
@@ -139,14 +243,14 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     }
 
     case NodeKind::Sqrt: {
-        const BoxMetrics inner = measure(node->primary, pxSize);
+        const BoxMetrics inner = measure(node->primary, pxSize, depth + 1);
         const qreal hookW = pxSize * 0.58;
         const qreal topGap = pxSize * 0.18;
         const qreal rPad = pxSize * 0.12;
         qreal indexExtraW = 0.0;
         qreal indexExtraAsc = 0.0;
         if (node->secondary) {
-            const BoxMetrics idx = measure(node->secondary, qMax(kMinScriptPx, pxSize * 0.58));
+            const BoxMetrics idx = measure(node->secondary, qMax(kMinScriptPx, pxSize * 0.58), depth + 1);
             indexExtraW = qMax(0.0, idx.width - hookW * 0.45);
             indexExtraAsc = qMax(0.0, idx.height() * 0.4);
         }
@@ -158,12 +262,12 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     }
 
     case NodeKind::Script: {
-        const BoxMetrics base = measure(node->primary, pxSize);
+        const BoxMetrics base = measure(node->primary, pxSize, depth + 1);
         const qreal scriptPx = qMax(kMinScriptPx, pxSize * kScriptScale);
         BoxMetrics subM;
         BoxMetrics supM;
-        if (node->secondary) subM = measure(node->secondary, scriptPx);
-        if (node->tertiary) supM = measure(node->tertiary, scriptPx);
+        if (node->secondary) subM = measure(node->secondary, scriptPx, depth + 1);
+        if (node->tertiary) supM = measure(node->tertiary, scriptPx, depth + 1);
 
         const qreal supShift = qMax(base.ascent * 0.48, pxSize * 0.38);
         const qreal subShift = qMax(base.descent * 0.65, pxSize * 0.25);
@@ -183,14 +287,14 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     case NodeKind::BigOp: {
         const bool isLim = (node->text == QStringLiteral("lim"));
         const qreal opPx = isLim ? pxSize : pxSize * 1.55;
-        const QFontMetricsF fm(makeFont(opPx, false, false));
+        const auto &fm = fontMetrics(opPx, false, node->bold).metrics;
         const qreal opW = fm.horizontalAdvance(node->text);
         const qreal opAsc = isLim ? fm.ascent() : opPx * 0.65;
         const qreal opDesc = isLim ? fm.descent() : opPx * 0.35;
 
         const qreal limPx = qMax(kMinScriptPx, pxSize * 0.65);
-        BoxMetrics lowerM = node->secondary ? measure(node->secondary, limPx) : BoxMetrics{};
-        BoxMetrics upperM = node->tertiary ? measure(node->tertiary, limPx) : BoxMetrics{};
+        BoxMetrics lowerM = node->secondary ? measure(node->secondary, limPx, depth + 1) : BoxMetrics{};
+        BoxMetrics upperM = node->tertiary ? measure(node->tertiary, limPx, depth + 1) : BoxMetrics{};
 
         if (node->text == QStringLiteral("∫") || node->text == QStringLiteral("∬")) {
             const qreal w = opW + pxSize * 0.14 + qMax(lowerM.width, upperM.width) + pxSize * 0.18;
@@ -207,7 +311,7 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
     }
 
     case NodeKind::Delimited: {
-        const BoxMetrics body = measure(node->primary, pxSize);
+        const BoxMetrics body = measure(node->primary, pxSize, depth + 1);
         const qreal dW = pxSize * 0.36;
         const qreal leftW = node->leftDelim.isEmpty() ? 0.0 : dW;
         const qreal rightW = node->rightDelim.isEmpty() ? 0.0 : dW;
@@ -228,7 +332,7 @@ MathFormulaRenderer::BoxMetrics MathFormulaRenderer::measure(const MathAst::Node
         QVector<qreal> rowDesc(rows, 0.0);
         for (int r = 0; r < rows; ++r) {
             for (int c = 0; c < node->matrixRows.at(r).size(); ++c) {
-                const BoxMetrics cm = measure(node->matrixRows.at(r).at(c), pxSize * 0.94);
+                const BoxMetrics cm = measure(node->matrixRows.at(r).at(c), pxSize * 0.94, depth + 1);
                 colW[c] = qMax(colW[c], cm.width);
                 rowAsc[r] = qMax(rowAsc[r], cm.ascent);
                 rowDesc[r] = qMax(rowDesc[r], cm.descent);
@@ -270,18 +374,11 @@ QSizeF MathFormulaRenderer::layoutSize(const MathAst::ParseResult &parsed,
     if (rootMetricsOut) {
         *rootMetricsOut = metrics;
     }
-    return QSizeF(
-        qCeil(metrics.width + kPaddingX * 2.0),
-        qCeil(qMax(fontSize * 1.4, metrics.height()) + kPaddingY * 2.0));
+    return paddedSize(metrics, fontSize);
 }
 
-void MathFormulaRenderer::drawDelimiter(QPainter *p,
-                                        const QString &delim,
-                                        qreal x,
-                                        qreal topY,
-                                        qreal height,
-                                        qreal pxSize,
-                                        const QColor &textColor)
+void MathFormulaRenderer::LayoutBuilder::recordDelimiter(const QString &delim, qreal x, qreal topY,
+                                                          qreal height, qreal pxSize)
 {
     if (delim.isEmpty()) {
         return;
@@ -289,38 +386,34 @@ void MathFormulaRenderer::drawDelimiter(QPainter *p,
     const qreal w = pxSize * 0.34;
     const qreal strokeW = qMax(1.1, pxSize * 0.075);
 
-    p->save();
-    QPen pen(textColor, strokeW, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    p->setPen(pen);
-    p->setBrush(Qt::NoBrush);
+    QPainterPath path;
+    const auto line = [&path](QPointF from, QPointF to) {
+        path.moveTo(from);
+        path.lineTo(to);
+    };
 
     if (delim == QStringLiteral("(")) {
-        QPainterPath path;
         path.moveTo(x + w * 0.85, topY);
         path.cubicTo(x + w * 0.15, topY + height * 0.25,
                      x + w * 0.15, topY + height * 0.75,
                      x + w * 0.85, topY + height);
-        p->drawPath(path);
     } else if (delim == QStringLiteral(")")) {
-        QPainterPath path;
         path.moveTo(x + w * 0.15, topY);
         path.cubicTo(x + w * 0.85, topY + height * 0.25,
                      x + w * 0.85, topY + height * 0.75,
                      x + w * 0.15, topY + height);
-        p->drawPath(path);
     } else if (delim == QStringLiteral("[")) {
         const qreal tick = w * 0.55;
-        p->drawLine(QPointF(x + w * 0.25 + tick, topY), QPointF(x + w * 0.25, topY));
-        p->drawLine(QPointF(x + w * 0.25, topY), QPointF(x + w * 0.25, topY + height));
-        p->drawLine(QPointF(x + w * 0.25, topY + height), QPointF(x + w * 0.25 + tick, topY + height));
+        line(QPointF(x + w * 0.25 + tick, topY), QPointF(x + w * 0.25, topY));
+        line(QPointF(x + w * 0.25, topY), QPointF(x + w * 0.25, topY + height));
+        line(QPointF(x + w * 0.25, topY + height), QPointF(x + w * 0.25 + tick, topY + height));
     } else if (delim == QStringLiteral("]")) {
         const qreal tick = w * 0.55;
-        p->drawLine(QPointF(x + w * 0.75 - tick, topY), QPointF(x + w * 0.75, topY));
-        p->drawLine(QPointF(x + w * 0.75, topY), QPointF(x + w * 0.75, topY + height));
-        p->drawLine(QPointF(x + w * 0.75, topY + height), QPointF(x + w * 0.75 - tick, topY + height));
+        line(QPointF(x + w * 0.75 - tick, topY), QPointF(x + w * 0.75, topY));
+        line(QPointF(x + w * 0.75, topY), QPointF(x + w * 0.75, topY + height));
+        line(QPointF(x + w * 0.75, topY + height), QPointF(x + w * 0.75 - tick, topY + height));
     } else if (delim == QStringLiteral("{")) {
         const qreal midY = topY + height * 0.5;
-        QPainterPath path;
         path.moveTo(x + w * 0.85, topY);
         path.quadTo(x + w * 0.45, topY, x + w * 0.45, topY + height * 0.15);
         path.lineTo(x + w * 0.45, midY - height * 0.08);
@@ -328,10 +421,8 @@ void MathFormulaRenderer::drawDelimiter(QPainter *p,
         path.quadTo(x + w * 0.45, midY, x + w * 0.45, midY + height * 0.08);
         path.lineTo(x + w * 0.45, topY + height * 0.85);
         path.quadTo(x + w * 0.45, topY + height, x + w * 0.85, topY + height);
-        p->drawPath(path);
     } else if (delim == QStringLiteral("}")) {
         const qreal midY = topY + height * 0.5;
-        QPainterPath path;
         path.moveTo(x + w * 0.15, topY);
         path.quadTo(x + w * 0.55, topY, x + w * 0.55, topY + height * 0.15);
         path.lineTo(x + w * 0.55, midY - height * 0.08);
@@ -339,29 +430,23 @@ void MathFormulaRenderer::drawDelimiter(QPainter *p,
         path.quadTo(x + w * 0.55, midY, x + w * 0.55, midY + height * 0.08);
         path.lineTo(x + w * 0.55, topY + height * 0.85);
         path.quadTo(x + w * 0.55, topY + height, x + w * 0.15, topY + height);
-        p->drawPath(path);
     } else if (delim == QStringLiteral("|")) {
-        p->drawLine(QPointF(x + w * 0.5, topY), QPointF(x + w * 0.5, topY + height));
+        line(QPointF(x + w * 0.5, topY), QPointF(x + w * 0.5, topY + height));
     } else if (delim == QStringLiteral("‖")) {
-        p->drawLine(QPointF(x + w * 0.35, topY), QPointF(x + w * 0.35, topY + height));
-        p->drawLine(QPointF(x + w * 0.65, topY), QPointF(x + w * 0.65, topY + height));
+        line(QPointF(x + w * 0.35, topY), QPointF(x + w * 0.35, topY + height));
+        line(QPointF(x + w * 0.65, topY), QPointF(x + w * 0.65, topY + height));
     } else {
-        p->setFont(makeFont(pxSize));
-        p->drawText(QRectF(x, topY, w, height), Qt::AlignCenter, delim);
+        data.commands.append(CenteredTextCommand{delim, fontMetrics(pxSize).font, QRectF(x, topY, w, height)});
+        return;
     }
 
-    p->restore();
+    data.commands.append(PathCommand{std::move(path), strokeW});
 }
 
-void MathFormulaRenderer::drawNode(QPainter *p,
-                                   const MathAst::NodePtr &node,
-                                   qreal x,
-                                   qreal baselineY,
-                                   qreal pxSize,
-                                   const QColor &textColor)
+void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize, int depth)
 {
     using namespace MathAst;
-    if (!node) {
+    if (!node || depth >= kMaxRenderDepth) {
         return;
     }
 
@@ -369,24 +454,22 @@ void MathFormulaRenderer::drawNode(QPainter *p,
     case NodeKind::Row: {
         qreal curX = x;
         for (const auto &ch : node->children) {
-            drawNode(p, ch, curX, baselineY, pxSize, textColor);
-            curX += measure(ch, pxSize).width;
+            recordNode(ch, curX, baselineY, pxSize, depth + 1);
+            curX += measured(ch, pxSize).width;
         }
         break;
     }
 
     case NodeKind::Text: {
-        const ResolvedTextRun run = resolveTextRun(node->text, pxSize, node->italic, node->bold);
-        p->setFont(run.font);
-        p->setPen(textColor);
-        p->drawText(QPointF(x, baselineY), run.text);
+        const bool pi = node->text == QStringLiteral("π");
+        const auto &font = fontMetrics(pxSize, node->italic, node->bold, pi).font;
+        data.commands.append(TextCommand{node->text, font, QPointF(x, baselineY)});
         break;
     }
 
     case NodeKind::Operator: {
-        p->setFont(makeFont(pxSize, false, false));
-        p->setPen(textColor);
-        p->drawText(QPointF(x + pxSize * 0.24, baselineY), node->text);
+        data.commands.append(TextCommand{node->text, fontMetrics(pxSize, false, node->bold).font,
+                                         QPointF(x + pxSize * 0.24, baselineY)});
         break;
     }
 
@@ -395,8 +478,8 @@ void MathFormulaRenderer::drawNode(QPainter *p,
 
     case NodeKind::Fraction: {
         const qreal childPx = qMax(kMinScriptPx, pxSize * kFracScale);
-        const BoxMetrics num = measure(node->primary, childPx);
-        const BoxMetrics den = measure(node->secondary, childPx);
+        const BoxMetrics num = measured(node->primary, childPx);
+        const BoxMetrics den = measured(node->secondary, childPx);
         const qreal contentW = qMax(num.width, den.width);
         const qreal hPad = pxSize * 0.18;
         const qreal totalW = contentW + hPad * 2.0;
@@ -406,30 +489,29 @@ void MathFormulaRenderer::drawNode(QPainter *p,
 
         const qreal numX = x + (totalW - num.width) * 0.5;
         const qreal numBaseline = axisY - ruleHalf - gap - num.descent;
-        drawNode(p, node->primary, numX, numBaseline, childPx, textColor);
+        recordNode(node->primary, numX, numBaseline, childPx, depth + 1);
 
-        p->save();
-        p->setPen(QPen(textColor, qMax(1.1, pxSize * 0.065), Qt::SolidLine, Qt::RoundCap));
-        p->drawLine(QPointF(x + hPad * 0.4, axisY), QPointF(x + totalW - hPad * 0.4, axisY));
-        p->restore();
+        QPainterPath rule(QPointF(x + hPad * 0.4, axisY));
+        rule.lineTo(QPointF(x + totalW - hPad * 0.4, axisY));
+        data.commands.append(PathCommand{std::move(rule), qMax(1.1, pxSize * 0.065)});
 
         const qreal denX = x + (totalW - den.width) * 0.5;
         const qreal denBaseline = axisY + ruleHalf + gap + den.ascent;
-        drawNode(p, node->secondary, denX, denBaseline, childPx, textColor);
+        recordNode(node->secondary, denX, denBaseline, childPx, depth + 1);
         break;
     }
 
     case NodeKind::Sqrt: {
-        const BoxMetrics inner = measure(node->primary, pxSize);
+        const BoxMetrics inner = measured(node->primary, pxSize);
         const qreal hookW = pxSize * 0.58;
         const qreal topGap = pxSize * 0.16;
         const qreal rPad = pxSize * 0.12;
         qreal indexExtraW = 0.0;
         if (node->secondary) {
             const qreal idxPx = qMax(kMinScriptPx, pxSize * 0.58);
-            const BoxMetrics idx = measure(node->secondary, idxPx);
+            const BoxMetrics idx = measured(node->secondary, idxPx);
             indexExtraW = qMax(0.0, idx.width - hookW * 0.45);
-            drawNode(p, node->secondary, x, baselineY - inner.ascent * 0.52, idxPx, textColor);
+            recordNode(node->secondary, x, baselineY - inner.ascent * 0.52, idxPx, depth + 1);
         }
 
         const qreal radX = x + indexExtraW;
@@ -437,34 +519,31 @@ void MathFormulaRenderer::drawNode(QPainter *p,
         const qreal botY = baselineY + inner.descent;
         const qreal midY = topY + (botY - topY) * 0.58;
 
-        p->save();
-        p->setPen(QPen(textColor, qMax(1.2, pxSize * 0.07), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         QPainterPath radical;
         radical.moveTo(radX + hookW * 0.05, midY);
         radical.lineTo(radX + hookW * 0.28, midY - pxSize * 0.06);
         radical.lineTo(radX + hookW * 0.52, botY);
         radical.lineTo(radX + hookW * 0.92, topY);
         radical.lineTo(radX + hookW + inner.width + rPad * 0.6, topY);
-        p->drawPath(radical);
-        p->restore();
+        data.commands.append(PathCommand{std::move(radical), qMax(1.2, pxSize * 0.07)});
 
-        drawNode(p, node->primary, radX + hookW, baselineY, pxSize, textColor);
+        recordNode(node->primary, radX + hookW, baselineY, pxSize, depth + 1);
         break;
     }
 
     case NodeKind::Script: {
-        const BoxMetrics base = measure(node->primary, pxSize);
+        const BoxMetrics base = measured(node->primary, pxSize);
         const qreal scriptPx = qMax(kMinScriptPx, pxSize * kScriptScale);
-        drawNode(p, node->primary, x, baselineY, pxSize, textColor);
+        recordNode(node->primary, x, baselineY, pxSize, depth + 1);
 
         const qreal scriptX = x + base.width + pxSize * 0.06;
         if (node->tertiary) {
             const qreal supShift = qMax(base.ascent * 0.48, pxSize * 0.38);
-            drawNode(p, node->tertiary, scriptX, baselineY - supShift, scriptPx, textColor);
+            recordNode(node->tertiary, scriptX, baselineY - supShift, scriptPx, depth + 1);
         }
         if (node->secondary) {
             const qreal subShift = qMax(base.descent * 0.65, pxSize * 0.25);
-            drawNode(p, node->secondary, scriptX, baselineY + subShift, scriptPx, textColor);
+            recordNode(node->secondary, scriptX, baselineY + subShift, scriptPx, depth + 1);
         }
         break;
     }
@@ -473,24 +552,22 @@ void MathFormulaRenderer::drawNode(QPainter *p,
         const bool isLim = (node->text == QStringLiteral("lim"));
         const bool isInt = (node->text == QStringLiteral("∫") || node->text == QStringLiteral("∬"));
         const qreal opPx = isLim ? pxSize : pxSize * 1.55;
-        const QFont opFont = makeFont(opPx, false, false);
-        const QFontMetricsF fm(opFont);
+        const auto &op = fontMetrics(opPx, false, node->bold);
+        const auto &fm = op.metrics;
         const qreal opW = fm.horizontalAdvance(node->text);
         const qreal limPx = qMax(kMinScriptPx, pxSize * 0.65);
 
-        const BoxMetrics lowerM = node->secondary ? measure(node->secondary, limPx) : BoxMetrics{};
-        const BoxMetrics upperM = node->tertiary ? measure(node->tertiary, limPx) : BoxMetrics{};
+        const BoxMetrics lowerM = node->secondary ? measured(node->secondary, limPx) : BoxMetrics{};
+        const BoxMetrics upperM = node->tertiary ? measured(node->tertiary, limPx) : BoxMetrics{};
 
         if (isInt) {
-            p->setFont(opFont);
-            p->setPen(textColor);
-            p->drawText(QPointF(x, baselineY + opPx * 0.14), node->text);
+            data.commands.append(TextCommand{node->text, op.font, QPointF(x, baselineY + opPx * 0.14)});
             const qreal limX = x + opW + pxSize * 0.10;
             if (node->tertiary) {
-                drawNode(p, node->tertiary, limX, baselineY - opPx * 0.45, limPx, textColor);
+                recordNode(node->tertiary, limX, baselineY - opPx * 0.45, limPx, depth + 1);
             }
             if (node->secondary) {
-                drawNode(p, node->secondary, limX, baselineY + opPx * 0.32, limPx, textColor);
+                recordNode(node->secondary, limX, baselineY + opPx * 0.32, limPx, depth + 1);
             }
         } else {
             const qreal totalW = std::max({opW, lowerM.width, upperM.width}) + pxSize * 0.22;
@@ -498,37 +575,36 @@ void MathFormulaRenderer::drawNode(QPainter *p,
             const qreal opDesc = isLim ? fm.descent() : opPx * 0.35;
             const qreal gap = pxSize * 0.10;
 
-            p->setFont(opFont);
-            p->setPen(textColor);
-            p->drawText(QPointF(x + (totalW - opW) * 0.5, baselineY + (isLim ? 0.0 : opPx * 0.12)), node->text);
+            const QPointF baseline(x + (totalW - opW) * 0.5, baselineY + (isLim ? 0.0 : opPx * 0.12));
+            data.commands.append(TextCommand{node->text, op.font, baseline});
 
             if (node->tertiary) {
                 const qreal upX = x + (totalW - upperM.width) * 0.5;
                 const qreal upBase = baselineY - opAsc - gap - upperM.descent;
-                drawNode(p, node->tertiary, upX, upBase, limPx, textColor);
+                recordNode(node->tertiary, upX, upBase, limPx, depth + 1);
             }
             if (node->secondary) {
                 const qreal loX = x + (totalW - lowerM.width) * 0.5;
                 const qreal loBase = baselineY + opDesc + gap + lowerM.ascent;
-                drawNode(p, node->secondary, loX, loBase, limPx, textColor);
+                recordNode(node->secondary, loX, loBase, limPx, depth + 1);
             }
         }
         break;
     }
 
     case NodeKind::Delimited: {
-        const BoxMetrics body = measure(node->primary, pxSize);
+        const BoxMetrics body = measured(node->primary, pxSize);
         const qreal dW = pxSize * 0.36;
         const qreal leftW = node->leftDelim.isEmpty() ? 0.0 : dW;
         const qreal topY = baselineY - body.ascent - pxSize * 0.04;
         const qreal totalH = body.height() + pxSize * 0.08;
 
         if (!node->leftDelim.isEmpty()) {
-            drawDelimiter(p, node->leftDelim, x, topY, totalH, pxSize, textColor);
+            recordDelimiter(node->leftDelim, x, topY, totalH, pxSize);
         }
-        drawNode(p, node->primary, x + leftW + pxSize * 0.05, baselineY, pxSize, textColor);
+        recordNode(node->primary, x + leftW + pxSize * 0.05, baselineY, pxSize, depth + 1);
         if (!node->rightDelim.isEmpty()) {
-            drawDelimiter(p, node->rightDelim, x + leftW + body.width + pxSize * 0.10, topY, totalH, pxSize, textColor);
+            recordDelimiter(node->rightDelim, x + leftW + body.width + pxSize * 0.10, topY, totalH, pxSize);
         }
         break;
     }
@@ -545,7 +621,7 @@ void MathFormulaRenderer::drawNode(QPainter *p,
         QVector<qreal> rowDesc(rows, 0.0);
         for (int r = 0; r < rows; ++r) {
             for (int c = 0; c < node->matrixRows.at(r).size(); ++c) {
-                const BoxMetrics cm = measure(node->matrixRows.at(r).at(c), cellPx);
+                const BoxMetrics cm = measured(node->matrixRows.at(r).at(c), cellPx);
                 colW[c] = qMax(colW[c], cm.width);
                 rowAsc[r] = qMax(rowAsc[r], cm.ascent);
                 rowDesc[r] = qMax(rowDesc[r], cm.descent);
@@ -573,7 +649,7 @@ void MathFormulaRenderer::drawNode(QPainter *p,
         const qreal delimH = innerH + pxSize * 0.20;
 
         if (!node->leftDelim.isEmpty()) {
-            drawDelimiter(p, node->leftDelim, x, delimTop, delimH, pxSize, textColor);
+            recordDelimiter(node->leftDelim, x, delimTop, delimH, pxSize);
         }
 
         qreal curY = topY;
@@ -582,35 +658,59 @@ void MathFormulaRenderer::drawNode(QPainter *p,
             qreal curX = x + leftW + pxSize * 0.12;
             for (int c = 0; c < node->matrixRows.at(r).size(); ++c) {
                 const auto &cellNode = node->matrixRows.at(r).at(c);
-                const BoxMetrics cm = measure(cellNode, cellPx);
-                drawNode(p, cellNode, curX + (colW[c] - cm.width) * 0.5, rowBaseY, cellPx, textColor);
+                const BoxMetrics cm = measured(cellNode, cellPx);
+                recordNode(cellNode, curX + (colW[c] - cm.width) * 0.5, rowBaseY, cellPx, depth + 1);
                 curX += colW[c] + colGap;
             }
             curY += rowAsc[r] + rowDesc[r] + rowGap;
         }
 
         if (!node->rightDelim.isEmpty()) {
-            drawDelimiter(p, node->rightDelim, x + leftW + innerW + pxSize * 0.20, delimTop, delimH, pxSize, textColor);
+            recordDelimiter(node->rightDelim, x + leftW + innerW + pxSize * 0.20, delimTop, delimH, pxSize);
         }
         break;
     }
     }
 }
 
-void MathFormulaRenderer::paint(QPainter *painter,
-                                const MathAst::ParseResult &parsed,
-                                const BoxMetrics &rootMetrics,
-                                qreal fontSize,
-                                const QColor &textColor)
+MathFormulaRenderer::Layout MathFormulaRenderer::buildLayout(const MathAst::ParseResult &parsed,
+                                                              qreal fontSize, const BoxMetrics *rootMetrics)
 {
-    if (!painter || !parsed.root) {
+    LayoutBuilder builder;
+    const BoxMetrics measured = parsed.root ? builder.measure(parsed.root, fontSize) : BoxMetrics{0.0, fontSize, fontSize * 0.25};
+    const BoxMetrics &box = rootMetrics ? *rootMetrics : measured;
+    Layout layout;
+    layout.m_size = paddedSize(box, fontSize);
+    if (parsed.root) {
+        builder.recordNode(parsed.root, kPaddingX, kPaddingY + box.ascent, fontSize);
+        layout.m_data = std::make_shared<LayoutData>(std::move(builder.data));
+    }
+    return layout;
+}
+
+MathFormulaRenderer::Layout MathFormulaRenderer::prepareLayout(const MathAst::ParseResult &parsed, qreal fontSize)
+{
+    return buildLayout(parsed, fontSize, nullptr);
+}
+
+void MathFormulaRenderer::paint(QPainter *painter, const Layout &layout, const QColor &textColor)
+{
+    if (!painter || !layout.m_data) {
         return;
     }
+    painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setRenderHint(QPainter::TextAntialiasing, true);
+    for (const auto &command : layout.m_data->commands) {
+        std::visit([&](const auto &op) { op.paint(*painter, textColor); }, command);
+    }
+    painter->restore();
+}
 
-    const qreal baselineY = kPaddingY + rootMetrics.ascent;
-    drawNode(painter, parsed.root, kPaddingX, baselineY, fontSize, textColor);
+void MathFormulaRenderer::paint(QPainter *painter, const MathAst::ParseResult &parsed, const BoxMetrics &rootMetrics,
+                                qreal fontSize, const QColor &textColor)
+{
+    paint(painter, buildLayout(parsed, fontSize, &rootMetrics), textColor);
 }
 
 QImage MathFormulaRenderer::renderToImage(const QString &latex,
@@ -630,8 +730,8 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
     const qreal clampedFont = qBound(10.0, fontSize, 42.0);
     const qreal clampedScale = qBound(1.0, scaleFactor, 6.0);
 
-    BoxMetrics rootMetrics;
-    const QSizeF logicalSize = layoutSize(parsed, clampedFont, &rootMetrics);
+    const Layout layout = prepareLayout(parsed, clampedFont);
+    const QSizeF logicalSize = layout.size();
 
     const int imgW = qMax(1, qCeil(logicalSize.width() * clampedScale));
     const int imgH = qMax(1, qCeil(logicalSize.height() * clampedScale));
@@ -641,7 +741,7 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
     raw.setDevicePixelRatio(clampedScale);
 
     QPainter painter(&raw);
-    paint(&painter, parsed, rootMetrics, clampedFont, textColor);
+    paint(&painter, layout, textColor);
     painter.end();
     raw.setDevicePixelRatio(1.0);
 

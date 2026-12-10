@@ -39,6 +39,21 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    // Subtle Breeze left accent rail
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: {
+            if (card.latexError.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.latexBusy) return Kirigami.Theme.neutralTextColor
+            if (card.isActive || latexEditor.activeFocus) return Kirigami.Theme.highlightColor
+            return "transparent"
+        }
+    }
+
     Connections {
         target: card
         function onCellInputChanged() {
@@ -228,16 +243,19 @@ Kirigami.AbstractCard {
                 visible: !card.latexFallback && card.latexSvgPath.length > 0
                 implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.5, latexImg.implicitHeight + Kirigami.Units.largeSpacing * 2)
                 contentWidth: Math.max(width, latexImg.implicitWidth + Kirigami.Units.largeSpacing * 2)
-                contentHeight: latexImg.implicitHeight + Kirigami.Units.largeSpacing * 2
+                contentHeight: Math.max(height, latexImg.implicitHeight + Kirigami.Units.largeSpacing * 2)
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.HorizontalFlick
+
+                Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
                 Image {
                     id: latexImg
                     anchors.verticalCenter: parent.verticalCenter
                     x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
-                    cache: false
-                    asynchronous: false
+                    cache: true
+                    asynchronous: true
                     smooth: true
                     mipmap: true
                     fillMode: Image.Pad
@@ -257,9 +275,12 @@ Kirigami.AbstractCard {
                 visible: card.latexFallback
                 implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.5, fallbackFormula.implicitHeight + Kirigami.Units.largeSpacing * 2)
                 contentWidth: Math.max(width, fallbackFormula.implicitWidth + Kirigami.Units.largeSpacing * 2)
-                contentHeight: fallbackFormula.implicitHeight + Kirigami.Units.largeSpacing * 2
+                contentHeight: Math.max(height, fallbackFormula.implicitHeight + Kirigami.Units.largeSpacing * 2)
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.HorizontalFlick
+
+                Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
                 MathFormulaItem {
                     id: fallbackFormula

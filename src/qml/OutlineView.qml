@@ -12,6 +12,7 @@ ListView {
 
     clip: true
     model: root.document ? root.document.cells : null
+    Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
 
     Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
