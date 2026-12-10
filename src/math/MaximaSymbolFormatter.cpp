@@ -92,17 +92,23 @@ QString formatTextImpl(const QString &text, bool preserveColumnWidth)
                                         && end < n && text.at(end) == QLatin1Char('(');
                 if (!isFuncCall) {
                     const QString &rep = it.value();
+                    int marksEnd = end;
+                    while (marksEnd < n && text.at(marksEnd).isMark()) {
+                        ++marksEnd;
+                    }
                     if (preserveColumnWidth && rep.size() < token.size()) {
                         const int diff = token.size() - rep.size();
                         const int leftPad = diff / 2;
                         const int rightPad = diff - leftPad;
                         out.append(QString(leftPad, QLatin1Char(' ')));
                         out.append(rep);
+                        out.append(QStringView(text).mid(end, marksEnd - end));
                         out.append(QString(rightPad, QLatin1Char(' ')));
                     } else {
                         out.append(rep);
+                        out.append(QStringView(text).mid(end, marksEnd - end));
                     }
-                    i = end;
+                    i = marksEnd;
                     continue;
                 }
             }
@@ -117,17 +123,72 @@ QString formatTextImpl(const QString &text, bool preserveColumnWidth)
     return out;
 }
 
-bool shouldSkipGnuplotDirective(const QString &trimmedLine)
+bool isGnuplotLabelDirective(QStringView word)
 {
-    return trimmedLine.startsWith(QStringLiteral("set output"))
-           || trimmedLine.startsWith(QStringLiteral("set term "))
-           || trimmedLine.startsWith(QStringLiteral("set terminal "))
-           || trimmedLine.startsWith(QStringLiteral("set format"))
-           || trimmedLine.startsWith(QStringLiteral("set loadpath"))
-           || trimmedLine.startsWith(QStringLiteral("set fontpath"))
-           || trimmedLine.startsWith(QStringLiteral("load "))
-           || trimmedLine.startsWith(QStringLiteral("save "))
-           || trimmedLine.startsWith(QStringLiteral("cd "));
+    return word == u"title" || word == u"xlabel" || word == u"ylabel" || word == u"zlabel"
+           || word == u"x2label" || word == u"y2label" || word == u"cblabel";
+}
+
+qsizetype continuationLength(QStringView script, qsizetype i)
+{
+    if (script.mid(i, 2) == u"\\\n") {
+        return 2;
+    }
+    return script.mid(i, 3) == u"\\\r\n" ? 3 : 0;
+}
+
+qsizetype quotedEscapeLength(QStringView script, qsizetype i, QChar quote)
+{
+    if (const qsizetype continuation = continuationLength(script, i)) {
+        return continuation;
+    }
+    if (quote == u'\'' && script.mid(i, 2) == u"''") {
+        return 2;
+    }
+    if (quote == u'"' && script.at(i) == u'\\' && i + 1 < script.size()) {
+        // Gnuplot also accepts up to three octal digits after a backslash.
+        qsizetype end = i + 1;
+        while (end < script.size() && end <= i + 3 && script.at(end) >= u'0' && script.at(end) <= u'7') {
+            ++end;
+        }
+        return qMax(qsizetype(2), end - i);
+    }
+    return 0;
+}
+
+qsizetype appendGnuplotString(QString &out, QStringView script, qsizetype start, bool format)
+{
+    const QChar quote = script.at(start);
+    QString formatted;
+    qsizetype textStart = start + 1;
+    qsizetype i = textStart;
+    while (i < script.size()) {
+        const qsizetype escape = quotedEscapeLength(script, i, quote);
+        if (escape) {
+            if (format) {
+                formatted += formatTextImpl(script.mid(textStart, i - textStart).toString(), false);
+                formatted += script.mid(i, escape);
+            }
+            i += escape;
+            textStart = i;
+        } else if (script.at(i) == quote) {
+            if (format) {
+                out += quote;
+                out += formatted;
+                out += formatTextImpl(script.mid(textStart, i - textStart).toString(), false);
+                out += quote;
+            } else {
+                out += script.mid(start, i - start + 1);
+            }
+            return i + 1;
+        } else if (script.at(i) == u'\n') {
+            break;
+        } else {
+            ++i;
+        }
+    }
+    out += script.mid(start, i - start);
+    return i;
 }
 
 } // namespace
@@ -158,66 +219,84 @@ QString MaximaSymbolFormatter::format2DText(const QString &text)
 
 QString MaximaSymbolFormatter::formatGnuplotLineStrings(const QString &line)
 {
-    const QString trimmed = line.trimmed();
-    if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')) || shouldSkipGnuplotDirective(trimmed)) {
-        return line;
-    }
-
-    QString out;
-    out.reserve(line.size());
-    const int n = line.size();
-    int i = 0;
-    while (i < n) {
-        const QChar ch = line.at(i);
-        if (ch == QLatin1Char('#')) {
-            // Rest of line is a Gnuplot comment
-            out.append(line.mid(i));
-            break;
-        }
-        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
-            const QChar quote = ch;
-            out.append(quote);
-            ++i;
-            QString content;
-            while (i < n) {
-                const QChar c = line.at(i);
-                if (quote == QLatin1Char('"') && c == QLatin1Char('\\') && i + 1 < n) {
-                    content.append(c);
-                    content.append(line.at(i + 1));
-                    i += 2;
-                    continue;
-                }
-                if (c == quote) {
-                    if (quote == QLatin1Char('\'') && i + 1 < n && line.at(i + 1) == QLatin1Char('\'')) {
-                        // Doubled single-quote escape inside single-quoted string
-                        content.append(QStringLiteral("''"));
-                        i += 2;
-                        continue;
-                    }
-                    ++i;
-                    break;
-                }
-                content.append(c);
-                ++i;
-            }
-            out.append(formatInline(content));
-            out.append(quote);
-            continue;
-        }
-        out.append(ch);
-        ++i;
-    }
-    return out;
+    return formatGnuplotScriptStrings(line);
 }
 
 QString MaximaSymbolFormatter::formatGnuplotScriptStrings(const QString &script)
 {
-    if (script.isEmpty()) {
-        return script;
+    QString out;
+    out.reserve(script.size());
+    QStringView firstWord;
+    QStringView secondWord;
+    QStringView lastWord;
+    bool expectCommand = true;
+    bool expectSetDirective = false;
+    bool expectLabel = false;
+    bool allowLabelTag = false;
+    int depth = 0;
+    for (qsizetype i = 0; i < script.size();) {
+        const QChar ch = script.at(i);
+        if (const qsizetype continuation = continuationLength(script, i)) {
+            out += QStringView(script).mid(i, continuation);
+            i += continuation;
+            continue;
+        }
+        if (ch == u'#') {
+            const qsizetype end = script.indexOf(u'\n', i);
+            out += QStringView(script).mid(i, end < 0 ? -1 : end - i);
+            i = end < 0 ? script.size() : end;
+            continue;
+        }
+        if (ch == u'\n' || (ch == u';' && depth == 0)) {
+            expectCommand = true;
+            expectSetDirective = false;
+            expectLabel = false;
+            allowLabelTag = false;
+            depth = 0;
+            firstWord = secondWord = lastWord = {};
+        } else if (ch == u'"' || ch == u'\'') {
+            i = appendGnuplotString(out, script, i, depth == 0 && expectLabel);
+            expectCommand = expectSetDirective = expectLabel = allowLabelTag = false;
+            lastWord = {};
+            continue;
+        } else if (ch.isLetterOrNumber() || ch == u'_') {
+            const qsizetype start = i++;
+            while (i < script.size() && (script.at(i).isLetterOrNumber() || script.at(i) == u'_')) {
+                ++i;
+            }
+            const auto word = QStringView(script).mid(start, i - start);
+            if (expectCommand) {
+                firstWord = word;
+                expectSetDirective = word == u"set";
+            } else if (expectSetDirective) {
+                secondWord = word;
+                expectSetDirective = false;
+                allowLabelTag = word == u"label";
+                expectLabel = allowLabelTag || isGnuplotLabelDirective(word);
+            } else if (allowLabelTag && ch.isDigit()) {
+                allowLabelTag = false;
+            } else {
+                allowLabelTag = false;
+                expectLabel = depth == 0 && word == u"title"
+                              && ((firstWord == u"set" && secondWord == u"key")
+                                  || ((firstWord == u"plot" || firstWord == u"splot" || firstWord == u"replot")
+                                      && lastWord != firstWord && lastWord != u"with"));
+            }
+            expectCommand = false;
+            lastWord = word;
+            out += word;
+            continue;
+        } else if (!ch.isSpace()) {
+            expectCommand = expectSetDirective = expectLabel = allowLabelTag = false;
+            lastWord = {};
+            if (ch == u'(' || ch == u'[' || ch == u'{') {
+                ++depth;
+            } else if ((ch == u')' || ch == u']' || ch == u'}') && depth > 0) {
+                --depth;
+            }
+        }
+        out += ch;
+        ++i;
     }
-    QStringList lines = script.split(QLatin1Char('\n'));
-    for (QString &line : lines) {
-        line = formatGnuplotLineStrings(line);
-    }
-    return lines.join(QLatin1Char('\n'));
+    return out;
 }
