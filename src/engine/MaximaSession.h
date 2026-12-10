@@ -65,6 +65,7 @@ public:
 
     static QString normalizeExpression(const QString &expr);
     static QString escapeForMaximaString(const QString &str);
+    static QString formatInteractivePromptError(const QString &question);
     static QString generateRequestToken();
     static QString buildEvalCommand(const QString &expression,
                                     const QString &token,
