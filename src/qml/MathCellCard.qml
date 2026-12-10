@@ -383,6 +383,13 @@ Kirigami.AbstractCard {
                     }
                 }
 
+                Keys.onShortcutOverride: (event) => {
+                    if (event.key === Qt.Key_Escape
+                        && (completionPopup.visible || (card.ghostData && card.ghostData.available))) {
+                        event.accepted = true
+                    }
+                }
+
                 Keys.onPressed: (event) => {
                     if (event.matches(StandardKey.Undo)) {
                         event.accepted = true
