@@ -16,6 +16,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QStandardPaths>
+#include <QKeyEvent>
 
 #include <memory>
 
@@ -339,7 +340,10 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QVERIFY(xMaxField->hasActiveFocus());
         xMaxField->setProperty("text", QStringLiteral("-4"));
-        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QKeyEvent xReturnPress(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMaxField, &xReturnPress);
+        QKeyEvent xReturnRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMaxField, &xReturnRelease);
         QCoreApplication::processEvents();
         QCOMPARE(modelValue(CellModel::PlotXMaxRole), -4.0);
         QVERIFY2(generatedScript().contains(QStringLiteral("set xrange [-10:-4]")),
@@ -351,7 +355,10 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QVERIFY(yMinField->hasActiveFocus());
         yMinField->setProperty("text", QStringLiteral("-7"));
-        QTest::keyClick(&window, Qt::Key_Enter, Qt::ShiftModifier);
+        QKeyEvent yEnterPress(QEvent::KeyPress, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMinField, &yEnterPress);
+        QKeyEvent yEnterRelease(QEvent::KeyRelease, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMinField, &yEnterRelease);
         QCoreApplication::processEvents();
         QCOMPARE(modelValue(CellModel::PlotYMinRole), -7.0);
         QVERIFY2(generatedScript().contains(QStringLiteral("set yrange [-7:2]")),
