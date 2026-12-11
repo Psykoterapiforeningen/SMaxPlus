@@ -11,6 +11,9 @@ Plan for adding a WebAssembly (browser) target to SMaxPlus while keeping one
 codebase for desktop and web. Status: **pre-implementation**, Phase 0 research
 complete, Phase 1 spike not started.
 
+The [verification review](09-verification.md) identifies corrections to the
+architecture and proposes revised Phase 1 acceptance tests before implementation.
+
 ## Verified facts this plan rests on
 
 - The Maxima Emscripten port exists and is active: `gitlab.com/mgerbershagen/maxima`
