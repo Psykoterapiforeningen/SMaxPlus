@@ -692,6 +692,41 @@ Kirigami.ScrollablePage {
                 anchors.topMargin: Kirigami.Units.largeSpacing
                 spacing: Kirigami.Units.mediumSpacing
 
+                onPositioningComplete: {
+                    const rows = []
+                    for (let i = 0; i < children.length; ++i) {
+                        const child = children[i]
+                        if (!child.visible || child.width <= 0) {
+                            continue
+                        }
+                        let row = null
+                        for (let r = 0; r < rows.length; ++r) {
+                            if (Math.abs(rows[r].y - child.y) < 1) {
+                                row = rows[r]
+                                break
+                            }
+                        }
+                        if (!row) {
+                            row = { y: child.y, minX: child.x, maxX: child.x + child.width, items: [] }
+                            rows.push(row)
+                        } else {
+                            row.minX = Math.min(row.minX, child.x)
+                            row.maxX = Math.max(row.maxX, child.x + child.width)
+                        }
+                        row.items.push(child)
+                    }
+                    for (let r = 0; r < rows.length; ++r) {
+                        const row = rows[r]
+                        const rowWidth = row.maxX - row.minX
+                        const offset = Math.round((footerRow.width - rowWidth) / 2) - row.minX
+                        if (offset !== 0) {
+                            for (let i = 0; i < row.items.length; ++i) {
+                                row.items[i].x += offset
+                            }
+                        }
+                    }
+                }
+
                 Controls.Button {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Math Cell")
