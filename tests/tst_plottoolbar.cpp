@@ -1,11 +1,19 @@
 #include <QtTest>
 
+#include "app/AppSettings.h"
+#include "app/CellModel.h"
+#include "app/NotebookDocument.h"
+
+#include <KLocalizedQmlContext>
+
 #include <QEventLoop>
 #include <QPointF>
 #include <QQuickWindow>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QStandardPaths>
 
 #include <memory>
 
@@ -185,6 +193,155 @@ private Q_SLOTS:
         root->setProperty("showExtra", false);
         QTRY_COMPARE(itemYInRoot(trailing, root.get()), itemYInRoot(leading, root.get()));
         QTRY_COMPARE(toolbar->property("controlHeight").toReal(), 32.0);
+    }
+
+    void rangeFieldShiftEnterRendersPlot()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+
+        qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
+        qmlRegisterUncreatableType<NotebookDocument>("dk.insanitysmp.smaxplus", 1, 0, "NotebookDocument", QStringLiteral("Owned by test"));
+
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString cellId = doc.cellModel()->addCell(CellType::Plot);
+        const int row = doc.cellModel()->indexOfId(cellId);
+        doc.cellModel()->updatePlotField(row, QStringLiteral("autoY"), false);
+        const NotebookCell *cell = doc.cellModel()->cellAt(row);
+        QVERIFY(cell);
+
+        QQmlEngine engine;
+        KLocalization::setupLocalizedContext(&engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
+        engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), &doc);
+        engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
+        engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cell->id);
+
+        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString qml = QStringLiteral(R"QML(
+            import QtQuick
+            import "%1"
+
+            Item {
+                width: 800
+                height: 600
+
+                PlotCellCard {
+                    id: card
+                    objectName: "plotCard"
+                    width: parent.width
+                    document: testDoc
+                    cellRow: testCellRow
+                    cellId: testCellId
+                    plotMode: "plot2d"
+                    plotExpressions: "sin(x)"
+                    plotTitle: ""
+                    plotXLabel: "x"
+                    plotYLabel: "y"
+                    plotZLabel: "z"
+                    plotXMin: -10
+                    plotXMax: 10
+                    plotYMin: -10
+                    plotYMax: 10
+                    plotTMin: 0
+                    plotTMax: 6.28
+                    plotAutoX: false
+                    plotAutoY: false
+                    plotShowGrid: true
+                    plotShowLegend: true
+                    plotSamples: 200
+                    plotViewRotX: 60
+                    plotViewRotZ: 30
+                    plotWidth: 0
+                    plotHeight: 0
+                    plotStyle: "auto"
+                    plotRawScript: ""
+                    plotSvgPath: ""
+                    plotGeneratedScript: ""
+                    plotError: ""
+                    plotBusy: false
+                    plotRevision: 0
+                    plotCollapsed: false
+                    cellCollapsed: false
+                    cellSummary: ""
+                    boundMathCellId: ""
+                    boundAutoUpdate: false
+                    boundPlotScript: ""
+                }
+            }
+        )QML").arg(importUrl);
+
+        QQmlComponent component(&engine);
+        component.setData(qml.toUtf8(), QUrl(QStringLiteral("inmemory:/PlotCellCardRangeTest.qml")));
+        if (component.isLoading()) {
+            QEventLoop loop;
+            QObject::connect(&component, &QQmlComponent::statusChanged, &loop, [&loop](QQmlComponent::Status status) {
+                if (status != QQmlComponent::Loading) {
+                    loop.quit();
+                }
+            });
+            if (component.isLoading()) {
+                loop.exec();
+            }
+        }
+        if (component.isError()) {
+            qWarning().noquote() << component.errors();
+        }
+        QVERIFY(!component.isError());
+
+        std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY(root);
+
+        QQuickWindow window;
+        window.resize(800, 600);
+        root->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto *xMinField = root->findChild<QQuickItem *>(QStringLiteral("xOrTMinField"));
+        auto *xMaxField = root->findChild<QQuickItem *>(QStringLiteral("xOrTMaxField"));
+        auto *yMinField = root->findChild<QQuickItem *>(QStringLiteral("yMinField"));
+        auto *yMaxField = root->findChild<QQuickItem *>(QStringLiteral("yMaxField"));
+        QVERIFY(xMinField);
+        QVERIFY(xMaxField);
+        QVERIFY(yMinField);
+        QVERIFY(yMaxField);
+
+        // Shift+Return in X min field commits and renders plot
+        xMinField->forceActiveFocus();
+        QTRY_VERIFY(xMinField->hasActiveFocus());
+        xMinField->setProperty("text", QStringLiteral("-5"));
+        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMin, -5.0);
+        QCOMPARE(xMinField->property("text").toString(), QStringLiteral("-5.00"));
+        QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:")));
+
+        // Shift+Enter (keypad) in X max field commits and renders plot
+        xMaxField->forceActiveFocus();
+        QTRY_VERIFY(xMaxField->hasActiveFocus());
+        xMaxField->setProperty("text", QStringLiteral("12"));
+        QTest::keyClick(&window, Qt::Key_Enter, Qt::ShiftModifier);
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMax, 12.0);
+        QCOMPARE(xMaxField->property("text").toString(), QStringLiteral("12.00"));
+        QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:12]")));
+
+        // Shift+Return in Y min field commits and renders plot
+        yMinField->forceActiveFocus();
+        QTRY_VERIFY(yMinField->hasActiveFocus());
+        yMinField->setProperty("text", QStringLiteral("-3"));
+        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.yMin, -3.0);
+        QCOMPARE(yMinField->property("text").toString(), QStringLiteral("-3.00"));
+        QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set yrange [-3:")));
+
+        // Shift+Enter (keypad) in Y max field commits and renders plot
+        yMaxField->forceActiveFocus();
+        QTRY_VERIFY(yMaxField->hasActiveFocus());
+        yMaxField->setProperty("text", QStringLiteral("7"));
+        QTest::keyClick(&window, Qt::Key_Enter, Qt::ShiftModifier);
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.yMax, 7.0);
+        QCOMPARE(yMaxField->property("text").toString(), QStringLiteral("7.00"));
+        QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set yrange [-3:7]")));
     }
 };
 
