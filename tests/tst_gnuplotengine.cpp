@@ -769,6 +769,47 @@ private Q_SLOTS:
         const QString err = GnuplotEngine::validatePlotExpression(
             GnuplotEngine::substituteMaximaPlaceholders(badSpec.expressions, unresolved, true));
         QVERIFY(err.contains(QStringLiteral("missingVar")));
+
+        // 9. Range selector placeholders & validation
+        PlotSpec rangeSpec;
+        rangeSpec.mode = QStringLiteral("plot2d");
+        rangeSpec.expressions = QStringLiteral("sin(x)");
+        rangeSpec.xMinExpr = QStringLiteral("-${k}");
+        rangeSpec.xMaxExpr = QStringLiteral("${k}");
+        rangeSpec.yMinExpr = QStringLiteral("-${p}");
+        rangeSpec.yMaxExpr = QStringLiteral("${p}");
+        rangeSpec.tMinExpr = QStringLiteral("${ignoredT}");
+        rangeSpec.autoY = true;
+        QCOMPARE(GnuplotEngine::extractPlotSpecPlaceholders(rangeSpec), QStringList({QStringLiteral("k")}));
+
+        rangeSpec.autoY = false;
+        QCOMPARE(GnuplotEngine::extractPlotSpecPlaceholders(rangeSpec),
+                 QStringList({QStringLiteral("k"), QStringLiteral("p")}));
+
+        const QString rangeGp = GnuplotEngine::buildScript(
+            rangeSpec, theme, QStringLiteral("/tmp/range.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+        QVERIFY(!rangeGp.isEmpty());
+        QVERIFY(rangeGp.contains(QStringLiteral("set xrange [-3.5:3.5]")));
+        QVERIFY(rangeGp.contains(QStringLiteral("set yrange [-(pi/2):(pi/2)]")));
+
+        PlotSpec paramRangeSpec;
+        paramRangeSpec.mode = QStringLiteral("parametric");
+        paramRangeSpec.expressions = QStringLiteral("cos(t), sin(t)");
+        paramRangeSpec.tMinExpr = QStringLiteral("0");
+        paramRangeSpec.tMaxExpr = QStringLiteral("2*${p}");
+        QCOMPARE(GnuplotEngine::extractPlotSpecPlaceholders(paramRangeSpec), QStringList({QStringLiteral("p")}));
+        const QString paramGp = GnuplotEngine::buildScript(
+            paramRangeSpec, theme, QStringLiteral("/tmp/param.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+        QVERIFY(!paramGp.isEmpty());
+        QVERIFY(paramGp.contains(QStringLiteral("set trange [0:2*(pi/2)]")));
+
+        QVERIFY(!GnuplotEngine::validatePlotRangeBound(QStringLiteral("1:2")).isEmpty());
+        PlotSpec badRangeSpec;
+        badRangeSpec.expressions = QStringLiteral("sin(x)");
+        badRangeSpec.xMinExpr = QStringLiteral("${missingVar}");
+        QVERIFY(GnuplotEngine::buildScript(
+                    badRangeSpec, theme, QStringLiteral("/tmp/badrange.svg"), QStringLiteral("svg"), 760, 440, &unresolved)
+                    .isEmpty());
     }
 };
 

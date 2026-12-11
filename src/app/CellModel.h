@@ -40,6 +40,12 @@ struct PlotSpec {
     double yMax = 2.0;
     double tMin = 0.0;
     double tMax = 6.28318530718;
+    QString xMinExpr;
+    QString xMaxExpr;
+    QString yMinExpr;
+    QString yMaxExpr;
+    QString tMinExpr;
+    QString tMaxExpr;
     bool autoX = false;
     bool autoY = true;
     bool showGrid = true;
@@ -158,6 +164,12 @@ public:
         PlotYMaxRole,
         PlotTMinRole,
         PlotTMaxRole,
+        PlotXMinExprRole,
+        PlotXMaxExprRole,
+        PlotYMinExprRole,
+        PlotYMaxExprRole,
+        PlotTMinExprRole,
+        PlotTMaxExprRole,
         PlotAutoXRole,
         PlotAutoYRole,
         PlotShowGridRole,

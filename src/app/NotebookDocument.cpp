@@ -819,6 +819,32 @@ void NotebookDocument::startGnuplotPlotRender(int row, const QHash<QString, QStr
             }
         }
         if (validationError.isEmpty()) {
+            const bool isParamOrPolar = (cell->plot.mode == QStringLiteral("parametric")
+                                         || cell->plot.mode == QStringLiteral("polar"));
+            QStringList rangeFields;
+            if (isParamOrPolar) {
+                rangeFields << cell->plot.tMinExpr << cell->plot.tMaxExpr;
+            }
+            if (cell->plot.mode != QStringLiteral("polar") && (!isParamOrPolar || !cell->plot.autoY)) {
+                rangeFields << cell->plot.xMinExpr << cell->plot.xMaxExpr;
+            }
+            if (cell->plot.mode != QStringLiteral("polar") && !cell->plot.autoY) {
+                rangeFields << cell->plot.yMinExpr << cell->plot.yMaxExpr;
+            }
+            for (const QString &rawBound : std::as_const(rangeFields)) {
+                if (rawBound.trimmed().isEmpty()) {
+                    continue;
+                }
+                const QString substituted = resolvedPlaceholders
+                                                ? GnuplotEngine::substituteMaximaPlaceholders(rawBound.trimmed(), *resolvedPlaceholders, true)
+                                                : rawBound.trimmed();
+                validationError = GnuplotEngine::validatePlotRangeBound(substituted);
+                if (!validationError.isEmpty()) {
+                    break;
+                }
+            }
+        }
+        if (validationError.isEmpty()) {
             validationError = i18n("This plot uses unsupported Gnuplot commands or expressions.");
         }
         cell->plotGeneratedScript.clear();
@@ -866,20 +892,41 @@ void NotebookDocument::zoomPlotCell(int row, double factor)
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
 
-    const double cx = 0.5 * (afterPlot.xMin + afterPlot.xMax);
-    const double halfX = 0.5 * (afterPlot.xMax - afterPlot.xMin) * factor;
+    auto resolveNumericBound = [cell](const QString &expr, double fallback) -> double {
+        const QString trimmed = expr.trimmed();
+        if (trimmed.isEmpty()) {
+            return fallback;
+        }
+        const QString substituted = !cell->plotResolvedPlaceholders.isEmpty()
+                                        ? GnuplotEngine::substituteMaximaPlaceholders(trimmed, cell->plotResolvedPlaceholders, true)
+                                        : trimmed;
+        bool ok = false;
+        const double v = substituted.trimmed().toDouble(&ok);
+        return (ok && std::isfinite(v)) ? v : fallback;
+    };
+
+    const double baseXMin = resolveNumericBound(afterPlot.xMinExpr, afterPlot.xMin);
+    const double baseXMax = resolveNumericBound(afterPlot.xMaxExpr, afterPlot.xMax);
+    const double cx = 0.5 * (baseXMin + baseXMax);
+    const double halfX = 0.5 * (baseXMax - baseXMin) * factor;
     afterPlot.xMin = cx - halfX;
     afterPlot.xMax = cx + halfX;
+    afterPlot.xMinExpr.clear();
+    afterPlot.xMaxExpr.clear();
     afterPlot.autoX = false;
     if (!afterCustom.contains(QStringLiteral("xRange"))) {
         afterCustom.append(QStringLiteral("xRange"));
     }
 
     if (!afterPlot.autoY) {
-        const double cy = 0.5 * (afterPlot.yMin + afterPlot.yMax);
-        const double halfY = 0.5 * (afterPlot.yMax - afterPlot.yMin) * factor;
+        const double baseYMin = resolveNumericBound(afterPlot.yMinExpr, afterPlot.yMin);
+        const double baseYMax = resolveNumericBound(afterPlot.yMaxExpr, afterPlot.yMax);
+        const double cy = 0.5 * (baseYMin + baseYMax);
+        const double halfY = 0.5 * (baseYMax - baseYMin) * factor;
         afterPlot.yMin = cy - halfY;
         afterPlot.yMax = cy + halfY;
+        afterPlot.yMinExpr.clear();
+        afterPlot.yMaxExpr.clear();
         if (!afterCustom.contains(QStringLiteral("yRange"))) {
             afterCustom.append(QStringLiteral("yRange"));
         }
@@ -909,18 +956,39 @@ void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
 
-    const double spanX = afterPlot.xMax - afterPlot.xMin;
-    afterPlot.xMin += spanX * dxFraction;
-    afterPlot.xMax += spanX * dxFraction;
+    auto resolveNumericBound = [cell](const QString &expr, double fallback) -> double {
+        const QString trimmed = expr.trimmed();
+        if (trimmed.isEmpty()) {
+            return fallback;
+        }
+        const QString substituted = !cell->plotResolvedPlaceholders.isEmpty()
+                                        ? GnuplotEngine::substituteMaximaPlaceholders(trimmed, cell->plotResolvedPlaceholders, true)
+                                        : trimmed;
+        bool ok = false;
+        const double v = substituted.trimmed().toDouble(&ok);
+        return (ok && std::isfinite(v)) ? v : fallback;
+    };
+
+    const double baseXMin = resolveNumericBound(afterPlot.xMinExpr, afterPlot.xMin);
+    const double baseXMax = resolveNumericBound(afterPlot.xMaxExpr, afterPlot.xMax);
+    const double spanX = baseXMax - baseXMin;
+    afterPlot.xMin = baseXMin + spanX * dxFraction;
+    afterPlot.xMax = baseXMax + spanX * dxFraction;
+    afterPlot.xMinExpr.clear();
+    afterPlot.xMaxExpr.clear();
     afterPlot.autoX = false;
     if (!afterCustom.contains(QStringLiteral("xRange"))) {
         afterCustom.append(QStringLiteral("xRange"));
     }
 
     if (!afterPlot.autoY) {
-        const double spanY = afterPlot.yMax - afterPlot.yMin;
-        afterPlot.yMin += spanY * dyFraction;
-        afterPlot.yMax += spanY * dyFraction;
+        const double baseYMin = resolveNumericBound(afterPlot.yMinExpr, afterPlot.yMin);
+        const double baseYMax = resolveNumericBound(afterPlot.yMaxExpr, afterPlot.yMax);
+        const double spanY = baseYMax - baseYMin;
+        afterPlot.yMin = baseYMin + spanY * dyFraction;
+        afterPlot.yMax = baseYMax + spanY * dyFraction;
+        afterPlot.yMinExpr.clear();
+        afterPlot.yMaxExpr.clear();
         if (!afterCustom.contains(QStringLiteral("yRange"))) {
             afterCustom.append(QStringLiteral("yRange"));
         }
@@ -965,6 +1033,12 @@ void NotebookDocument::resetPlotView(int row)
         preview.plot.xMax = 10.0;
         preview.plot.yMin = -2.0;
         preview.plot.yMax = 2.0;
+        preview.plot.xMinExpr.clear();
+        preview.plot.xMaxExpr.clear();
+        preview.plot.yMinExpr.clear();
+        preview.plot.yMaxExpr.clear();
+        preview.plot.tMinExpr.clear();
+        preview.plot.tMaxExpr.clear();
         preview.plot.autoX = false;
         preview.plot.autoY = true;
         preview.plot.viewRotX = 60.0;

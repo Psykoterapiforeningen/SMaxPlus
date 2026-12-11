@@ -135,6 +135,15 @@ Controls.ScrollView {
         return Number(Number(val).toFixed(4)).toString()
     }
 
+    function formatRangeDisplay(expr, numVal) {
+        if (expr && expr.length > 0) return expr
+        return formatRangeNumber(numVal)
+    }
+
+    function isPlainNumber(textVal) {
+        return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(textVal.trim())
+    }
+
     function formatByteSize(bytes) {
         if (bytes < 1024) return i18n("%1 B", Math.round(bytes))
         if (bytes < 1024 * 1024) return i18n("%1 KB", (bytes / 1024).toFixed(1))
@@ -181,12 +190,12 @@ Controls.ScrollView {
         if (cellChanged || !xLabelField.activeFocus) xLabelField.text = c.plotXLabel || ""
         if (cellChanged || !yLabelField.activeFocus) yLabelField.text = c.plotYLabel || ""
         if (cellChanged || !zLabelField.activeFocus) zLabelField.text = c.plotZLabel || ""
-        if (cellChanged || !xMinField.activeFocus) xMinField.text = formatRangeNumber(c.plotXMin)
-        if (cellChanged || !xMaxField.activeFocus) xMaxField.text = formatRangeNumber(c.plotXMax)
-        if (cellChanged || !yMinField.activeFocus) yMinField.text = formatRangeNumber(c.plotYMin)
-        if (cellChanged || !yMaxField.activeFocus) yMaxField.text = formatRangeNumber(c.plotYMax)
-        if (cellChanged || !tMinField.activeFocus) tMinField.text = formatRangeNumber(c.plotTMin)
-        if (cellChanged || !tMaxField.activeFocus) tMaxField.text = formatRangeNumber(c.plotTMax)
+        if (cellChanged || !xMinField.activeFocus) xMinField.text = formatRangeDisplay(c.plotXMinExpr, c.plotXMin)
+        if (cellChanged || !xMaxField.activeFocus) xMaxField.text = formatRangeDisplay(c.plotXMaxExpr, c.plotXMax)
+        if (cellChanged || !yMinField.activeFocus) yMinField.text = formatRangeDisplay(c.plotYMinExpr, c.plotYMin)
+        if (cellChanged || !yMaxField.activeFocus) yMaxField.text = formatRangeDisplay(c.plotYMaxExpr, c.plotYMax)
+        if (cellChanged || !tMinField.activeFocus) tMinField.text = formatRangeDisplay(c.plotTMinExpr, c.plotTMin)
+        if (cellChanged || !tMaxField.activeFocus) tMaxField.text = formatRangeDisplay(c.plotTMaxExpr, c.plotTMax)
     }
 
     function commitFieldIfChanged(fieldName, newVal, currentVal) {
@@ -203,6 +212,27 @@ Controls.ScrollView {
         }
     }
 
+    function commitRangeField(exprFieldName, numFieldName, textVal, currentExpr, currentNum) {
+        if (!root.document || root.targetRow < 0) return
+        if (root.isBoundToMaxima) {
+            commitNumericField(numFieldName, textVal, currentNum)
+            return
+        }
+        const trimmed = textVal.trim()
+        if (trimmed.length === 0) return
+        if (isPlainNumber(trimmed)) {
+            const parsed = parseFloat(trimmed)
+            if (!isNaN(parsed) && isFinite(parsed)
+                && ((currentExpr && currentExpr.length > 0) || Math.abs(parsed - Number(currentNum)) > 1e-9)) {
+                root.document.cells.updatePlotField(root.targetRow, numFieldName, parsed)
+            }
+            return
+        }
+        if (trimmed !== (currentExpr || "")) {
+            root.document.cells.updatePlotField(root.targetRow, exprFieldName, trimmed)
+        }
+    }
+
     function applyAndRender() {
         if (!root.document || root.targetRow < 0 || !root.targetCell) return
         const c = root.targetCell
@@ -215,16 +245,16 @@ Controls.ScrollView {
                 commitFieldIfChanged("zLabel", zLabelField.text, c.plotZLabel || "")
             }
             if (root.isParametricOrPolar) {
-                commitNumericField("tMin", tMinField.text, c.plotTMin)
-                commitNumericField("tMax", tMaxField.text, c.plotTMax)
+                commitRangeField("tMinExpr", "tMin", tMinField.text, c.plotTMinExpr, c.plotTMin)
+                commitRangeField("tMaxExpr", "tMax", tMaxField.text, c.plotTMaxExpr, c.plotTMax)
             }
             if (!root.isParametricOrPolar || !c.plotAutoY) {
-                commitNumericField("xMin", xMinField.text, c.plotXMin)
-                commitNumericField("xMax", xMaxField.text, c.plotXMax)
+                commitRangeField("xMinExpr", "xMin", xMinField.text, c.plotXMinExpr, c.plotXMin)
+                commitRangeField("xMaxExpr", "xMax", xMaxField.text, c.plotXMaxExpr, c.plotXMax)
             }
             if (!c.plotAutoY) {
-                commitNumericField("yMin", yMinField.text, c.plotYMin)
-                commitNumericField("yMax", yMaxField.text, c.plotYMax)
+                commitRangeField("yMinExpr", "yMin", yMinField.text, c.plotYMinExpr, c.plotYMin)
+                commitRangeField("yMaxExpr", "yMax", yMaxField.text, c.plotYMaxExpr, c.plotYMax)
             }
             if (root.isPlotCell && !root.isBoundToMaxima) {
                 commitFieldIfChanged("samples", samplesSpin.value, c.plotSamples)
@@ -1346,7 +1376,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("tMin", text, root.targetCell.plotTMin)
+                                root.commitRangeField("tMinExpr", "tMin", text, root.targetCell.plotTMinExpr, root.targetCell.plotTMin)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1358,7 +1388,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("tMax", text, root.targetCell.plotTMax)
+                                root.commitRangeField("tMaxExpr", "tMax", text, root.targetCell.plotTMaxExpr, root.targetCell.plotTMax)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1382,7 +1412,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("xMin", text, root.targetCell.plotXMin)
+                                root.commitRangeField("xMinExpr", "xMin", text, root.targetCell.plotXMinExpr, root.targetCell.plotXMin)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1394,7 +1424,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("xMax", text, root.targetCell.plotXMax)
+                                root.commitRangeField("xMaxExpr", "xMax", text, root.targetCell.plotXMaxExpr, root.targetCell.plotXMax)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1429,7 +1459,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("yMin", text, root.targetCell.plotYMin)
+                                root.commitRangeField("yMinExpr", "yMin", text, root.targetCell.plotYMinExpr, root.targetCell.plotYMin)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1441,7 +1471,7 @@ Controls.ScrollView {
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
                             onEditingFinished: if (root.targetCell) {
-                                root.commitNumericField("yMax", text, root.targetCell.plotYMax)
+                                root.commitRangeField("yMaxExpr", "yMax", text, root.targetCell.plotYMaxExpr, root.targetCell.plotYMax)
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()

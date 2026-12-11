@@ -1118,6 +1118,21 @@ QStringList GnuplotEngine::extractPlotSpecPlaceholders(const PlotSpec &spec)
     collect(spec.xLabel);
     collect(spec.yLabel);
     collect(spec.zLabel);
+
+    const bool isParamOrPolar = (spec.mode == QStringLiteral("parametric")
+                                 || spec.mode == QStringLiteral("polar"));
+    if (isParamOrPolar) {
+        collect(spec.tMinExpr);
+        collect(spec.tMaxExpr);
+    }
+    if (spec.mode != QStringLiteral("polar") && (!isParamOrPolar || !spec.autoY)) {
+        collect(spec.xMinExpr);
+        collect(spec.xMaxExpr);
+    }
+    if (spec.mode != QStringLiteral("polar") && !spec.autoY) {
+        collect(spec.yMinExpr);
+        collect(spec.yMaxExpr);
+    }
     return result;
 }
 
@@ -1187,6 +1202,22 @@ QString GnuplotEngine::substituteMaximaPlaceholders(const QString &text,
         out += text.at(i);
     }
     return out;
+}
+
+QString GnuplotEngine::validatePlotRangeBound(const QString &expr)
+{
+    const QString trimmed = expr.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    if (trimmed.contains(QLatin1Char('\n')) || trimmed.contains(QLatin1Char('\r'))) {
+        return i18n("Plot range bounds must be on a single line.");
+    }
+    if (trimmed.contains(QLatin1Char(':')) || trimmed.contains(QLatin1Char('['))
+        || trimmed.contains(QLatin1Char(']')) || trimmed.contains(QLatin1Char(','))) {
+        return i18n("Plot range bounds cannot contain ':', '[', ']', or ','.");
+    }
+    return validatePlotExpression(trimmed);
 }
 
 QString GnuplotEngine::validatePlotExpression(const QString &expr)
@@ -1378,14 +1409,69 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 20000));
     s += breeze ? QStringLiteral("set zeroaxis ls 101\n") : QStringLiteral("set zeroaxis\n");
 
+    auto resolveRangeBound = [resolvedPlaceholders](const QString &expr, double fallback, QString *out) -> bool {
+        const QString trimmed = expr.trimmed();
+        if (trimmed.isEmpty()) {
+            *out = QString::number(fallback);
+            return true;
+        }
+        const QString substituted = resolvedPlaceholders
+                                        ? substituteMaximaPlaceholders(trimmed, *resolvedPlaceholders, true)
+                                        : trimmed;
+        const QString gpBound = convertPowersToGnuplot(substituted).trimmed();
+        if (gpBound.isEmpty()
+            || gpBound.contains(QLatin1Char('\n')) || gpBound.contains(QLatin1Char('\r'))
+            || gpBound.contains(QLatin1Char(':')) || gpBound.contains(QLatin1Char('['))
+            || gpBound.contains(QLatin1Char(']')) || gpBound.contains(QLatin1Char(','))
+            || !validatePlotArguments(gpBound, QStringLiteral("expression"))) {
+            return false;
+        }
+        *out = gpBound;
+        return true;
+    };
+
+    const bool isParamOrPolar = (spec.mode == QStringLiteral("parametric")
+                                 || spec.mode == QStringLiteral("polar"));
+    QString xMinStr;
+    QString xMaxStr;
+    QString yMinStr;
+    QString yMaxStr;
+    QString tMinStr;
+    QString tMaxStr;
+
+    if (isParamOrPolar) {
+        if (!resolveRangeBound(spec.tMinExpr, spec.tMin, &tMinStr)
+            || !resolveRangeBound(spec.tMaxExpr, spec.tMax, &tMaxStr)) {
+            return {};
+        }
+    }
+    if (spec.mode != QStringLiteral("polar") && (!isParamOrPolar || !spec.autoY)) {
+        if (!resolveRangeBound(spec.xMinExpr, spec.xMin, &xMinStr)
+            || !resolveRangeBound(spec.xMaxExpr, spec.xMax, &xMaxStr)) {
+            return {};
+        }
+    }
+    if (spec.mode != QStringLiteral("polar") && !spec.autoY) {
+        if (!resolveRangeBound(spec.yMinExpr, spec.yMin, &yMinStr)
+            || !resolveRangeBound(spec.yMaxExpr, spec.yMax, &yMaxStr)) {
+            return {};
+        }
+    }
+
     if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))) {
         return {};
     }
     const QStringList rawExprs = splitTopLevelExpressions(spec.expressions);
     if (rawExprs.isEmpty()) {
+        if (xMinStr.isEmpty() || xMaxStr.isEmpty()) {
+            if (!resolveRangeBound(spec.xMinExpr, spec.xMin, &xMinStr)
+                || !resolveRangeBound(spec.xMaxExpr, spec.xMax, &xMaxStr)) {
+                return {};
+            }
+        }
         s += breeze
-                 ? QStringLiteral("plot [%1:%2] sin(x) with lines lt 1 title \"sin(x)\"\n").arg(spec.xMin).arg(spec.xMax)
-                 : QStringLiteral("plot [%1:%2] sin(x) with lines title \"sin(x)\"\n").arg(spec.xMin).arg(spec.xMax);
+                 ? QStringLiteral("plot [%1:%2] sin(x) with lines lt 1 title \"sin(x)\"\n").arg(xMinStr, xMaxStr)
+                 : QStringLiteral("plot [%1:%2] sin(x) with lines title \"sin(x)\"\n").arg(xMinStr, xMaxStr);
         s += QStringLiteral("unset output\n");
         return s;
     }
@@ -1415,11 +1501,11 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             s += QStringLiteral("set palette defined (0 \"#1d6fa5\", 0.5 \"#3daee9\", 1 \"#27ae60\")\n");
         }
         s += QStringLiteral("set view %1, %2\n").arg(spec.viewRotX).arg(spec.viewRotZ);
-        s += QStringLiteral("set xrange [%1:%2]\n").arg(spec.xMin).arg(spec.xMax);
+        s += QStringLiteral("set xrange [%1:%2]\n").arg(xMinStr, xMaxStr);
         if (!spec.autoY) {
-            s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.yMin).arg(spec.yMax);
+            s += QStringLiteral("set yrange [%1:%2]\n").arg(yMinStr, yMaxStr);
         } else {
-            s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.xMin).arg(spec.xMax);
+            s += QStringLiteral("set yrange [%1:%2]\n").arg(xMinStr, xMaxStr);
         }
         QStringList clauses;
         for (int i = 0; i < gpExprs.size(); ++i) {
@@ -1429,11 +1515,11 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         s += QStringLiteral("splot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("parametric")) {
         s += QStringLiteral("set parametric\n");
-        s += QStringLiteral("set trange [%1:%2]\n").arg(spec.tMin).arg(spec.tMax);
+        s += QStringLiteral("set trange [%1:%2]\n").arg(tMinStr, tMaxStr);
         s += QStringLiteral("set size ratio -1\n");
         if (!spec.autoY) {
-            s += QStringLiteral("set xrange [%1:%2]\n").arg(spec.xMin).arg(spec.xMax);
-            s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.yMin).arg(spec.yMax);
+            s += QStringLiteral("set xrange [%1:%2]\n").arg(xMinStr, xMaxStr);
+            s += QStringLiteral("set yrange [%1:%2]\n").arg(yMinStr, yMaxStr);
         }
         QStringList clauses;
         for (int i = 0; i + 1 < gpExprs.size(); i += 2) {
@@ -1452,7 +1538,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("polar")) {
         s += QStringLiteral("set polar\n");
-        s += QStringLiteral("set trange [%1:%2]\n").arg(spec.tMin).arg(spec.tMax);
+        s += QStringLiteral("set trange [%1:%2]\n").arg(tMinStr, tMaxStr);
         s += QStringLiteral("set size ratio -1\n");
         if (spec.showGrid) {
             s += breeze ? QStringLiteral("set grid polar ls 101\n") : QStringLiteral("set grid polar\n");
@@ -1467,9 +1553,9 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else {
         // Default 2D Cartesian plot
-        s += QStringLiteral("set xrange [%1:%2]\n").arg(spec.xMin).arg(spec.xMax);
+        s += QStringLiteral("set xrange [%1:%2]\n").arg(xMinStr, xMaxStr);
         if (!spec.autoY) {
-            s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.yMin).arg(spec.yMax);
+            s += QStringLiteral("set yrange [%1:%2]\n").arg(yMinStr, yMaxStr);
         }
         QStringList clauses;
         for (int i = 0; i < gpExprs.size(); ++i) {

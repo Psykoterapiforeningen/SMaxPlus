@@ -72,6 +72,7 @@ public:
                                                 const QHash<QString, QString> &resolvedValues,
                                                 bool forExpression);
     static QString validatePlotExpression(const QString &expr);
+    static QString validatePlotRangeBound(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);
     static QString escapeGnuplotString(const QString &text);
     static MaximaPlotMetadata parseMaximaPlot(const QString &maximaInput, const QString &rawMaximaGp);

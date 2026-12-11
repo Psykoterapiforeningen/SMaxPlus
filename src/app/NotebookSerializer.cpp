@@ -47,6 +47,12 @@ QJsonObject plotSpecToJson(const PlotSpec &plot)
     p.insert(QStringLiteral("yMax"), plot.yMax);
     p.insert(QStringLiteral("tMin"), plot.tMin);
     p.insert(QStringLiteral("tMax"), plot.tMax);
+    if (!plot.xMinExpr.isEmpty()) p.insert(QStringLiteral("xMinExpr"), plot.xMinExpr);
+    if (!plot.xMaxExpr.isEmpty()) p.insert(QStringLiteral("xMaxExpr"), plot.xMaxExpr);
+    if (!plot.yMinExpr.isEmpty()) p.insert(QStringLiteral("yMinExpr"), plot.yMinExpr);
+    if (!plot.yMaxExpr.isEmpty()) p.insert(QStringLiteral("yMaxExpr"), plot.yMaxExpr);
+    if (!plot.tMinExpr.isEmpty()) p.insert(QStringLiteral("tMinExpr"), plot.tMinExpr);
+    if (!plot.tMaxExpr.isEmpty()) p.insert(QStringLiteral("tMaxExpr"), plot.tMaxExpr);
     p.insert(QStringLiteral("autoX"), plot.autoX);
     p.insert(QStringLiteral("autoY"), plot.autoY);
     p.insert(QStringLiteral("showGrid"), plot.showGrid);
@@ -77,6 +83,12 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
     plot.yMax = p.value(QStringLiteral("yMax")).toDouble(2.0);
     plot.tMin = p.value(QStringLiteral("tMin")).toDouble(0.0);
     plot.tMax = p.value(QStringLiteral("tMax")).toDouble(6.28318530718);
+    plot.xMinExpr = p.value(QStringLiteral("xMinExpr")).toString().trimmed();
+    plot.xMaxExpr = p.value(QStringLiteral("xMaxExpr")).toString().trimmed();
+    plot.yMinExpr = p.value(QStringLiteral("yMinExpr")).toString().trimmed();
+    plot.yMaxExpr = p.value(QStringLiteral("yMaxExpr")).toString().trimmed();
+    plot.tMinExpr = p.value(QStringLiteral("tMinExpr")).toString().trimmed();
+    plot.tMaxExpr = p.value(QStringLiteral("tMaxExpr")).toString().trimmed();
     plot.autoX = p.value(QStringLiteral("autoX")).toBool(false);
     plot.autoY = p.value(QStringLiteral("autoY")).toBool(true);
     plot.showGrid = p.value(QStringLiteral("showGrid")).toBool(true);
