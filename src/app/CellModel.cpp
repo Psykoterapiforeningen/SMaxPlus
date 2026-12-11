@@ -687,7 +687,7 @@ bool CellModel::applyPlotFieldToCell(NotebookCell &c,
         roles << PlotShowLegendRole;
         markCustom(field);
     } else if (field == QStringLiteral("samples")) {
-        c.plot.samples = std::clamp(value.toInt(), 30, 5000);
+        c.plot.samples = std::clamp(value.toInt(), 30, 20000);
         roles << PlotSamplesRole;
         markCustom(field);
     } else if (field == QStringLiteral("viewRotX")) {

@@ -572,6 +572,80 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(session.isRunning(), 3000);
         session.stop();
     }
+
+    void testWideRangePlotSamplingQuality()
+    {
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        QVERIFY(session.start());
+
+        auto evalAndWait = [&](const QString &cellId, const QString &expr) -> MaximaEvalResult {
+            MaximaEvalResult captured;
+            QEventLoop loop;
+            auto conn = connect(&session, &MaximaSession::evaluationFinished, &loop, [&](const MaximaEvalResult &res) {
+                if (res.cellId == cellId) {
+                    captured = res;
+                    loop.quit();
+                }
+            });
+            QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+            session.evaluate(cellId, expr, false, 16);
+            loop.exec();
+            disconnect(conn);
+            return captured;
+        };
+
+        // Wide x-range curve should have dense sampling rather than Maxima's coarse default (nticks=29 -> 117 pts, dx=8.62)
+        const MaximaEvalResult rPlot = evalAndWait(QStringLiteral("p1"), QStringLiteral("plot2d(x^2, [x, 0, 1000])"));
+        QVERIFY2(rPlot.success, qPrintable(rPlot.errorMessage));
+        QVERIFY(!rPlot.capturedPlotScript.isEmpty());
+
+        QList<double> xs;
+        bool inData = false;
+        for (const QString &rawLine : rPlot.capturedPlotScript.split(QLatin1Char('\n'))) {
+            const QString line = rawLine.trimmed();
+            if (!inData) {
+                if (line.startsWith(QStringLiteral("plot "))) {
+                    inData = true;
+                }
+                continue;
+            }
+            if (line == QStringLiteral("e") || line.isEmpty()) {
+                break;
+            }
+            const QStringList cols = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (cols.size() >= 2) {
+                bool ok = false;
+                const double x = cols.at(0).toDouble(&ok);
+                if (ok) {
+                    xs.append(x);
+                }
+            }
+        }
+
+        QVERIFY2(xs.size() >= 600,
+                 qPrintable(QStringLiteral("Expected >= 600 sampled points over [0, 1000], got %1").arg(xs.size())));
+        double maxDx = 0.0;
+        for (int i = 1; i < xs.size(); ++i) {
+            maxDx = qMax(maxDx, xs.at(i) - xs.at(i - 1));
+        }
+        QVERIFY2(maxDx <= 2.0,
+                 qPrintable(QStringLiteral("Expected max dx <= 2.0 over [0, 1000], got %1").arg(maxDx)));
+
+        // Explicit user set_plot_option([nticks, 50]) must persist and not be overwritten by eval wrapper
+        const MaximaEvalResult rSet = evalAndWait(QStringLiteral("p2"), QStringLiteral("set_plot_option([nticks, 50])"));
+        QVERIFY2(rSet.success, qPrintable(rSet.errorMessage));
+        const MaximaEvalResult rGet = evalAndWait(QStringLiteral("p3"), QStringLiteral("get_plot_option(nticks)"));
+        QVERIFY2(rGet.success, qPrintable(rGet.errorMessage));
+        QCOMPARE(rGet.linear, QStringLiteral("[nticks,50]"));
+
+        session.stop();
+    }
 };
 
 QTEST_MAIN(TestMaximaSession)

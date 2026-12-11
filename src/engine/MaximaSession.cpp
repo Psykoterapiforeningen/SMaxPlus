@@ -224,6 +224,9 @@ void MaximaSession::handleProcessStarted()
         "set_plot_option([plot_format, gnuplot])$\n"
         "set_plot_option([run_viewer, false])$\n"
         "set_plot_option([gnuplot_out_file, \"%1\"])$\n"
+        "set_plot_option([nticks, 200])$\n"
+        "set_plot_option([adapt_depth, 8])$\n"
+        "set_plot_option([grid, 50, 50])$\n"
         ":lisp (progn (defun retrieve (msg flag &aux (print? nil)) "
         "(declare (ignore flag print?)) "
         "(let* (($display2d nil) "
@@ -934,12 +937,14 @@ void MaximaSession::processNext()
     if (m_hasCurrent || m_queue.isEmpty()) {
         return;
     }
-    if (!isRunning() && !start()) {
-        const QString err = QStringLiteral("Maxima is not running. Check the Maxima path in Settings.");
-        const QList<MaximaEvalResult> failed = takePendingFailures(err, err);
-        Q_EMIT busyChanged();
-        for (const MaximaEvalResult &res : failed) {
-            Q_EMIT evaluationFinished(res);
+    if (!isRunning()) {
+        if (!start()) {
+            const QString err = QStringLiteral("Maxima is not running. Check the Maxima path in Settings.");
+            const QList<MaximaEvalResult> failed = takePendingFailures(err, err);
+            Q_EMIT busyChanged();
+            for (const MaximaEvalResult &res : failed) {
+                Q_EMIT evaluationFinished(res);
+            }
         }
         return;
     }

@@ -104,7 +104,7 @@ QJsonObject plotSpecSchema()
         {QStringLiteral("autoY"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Auto-scale Y axis."))},
         {QStringLiteral("showGrid"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Show background grid."))},
         {QStringLiteral("showLegend"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Show plot legend."))},
-        {QStringLiteral("samples"), schemaProp(QStringLiteral("integer"), QStringLiteral("Sampling resolution (30-5000)."))},
+        {QStringLiteral("samples"), schemaProp(QStringLiteral("integer"), QStringLiteral("Sampling resolution (30-20000)."))},
         {QStringLiteral("viewRotX"), schemaProp(QStringLiteral("number"), QStringLiteral("3D X rotation angle in degrees."))},
         {QStringLiteral("viewRotZ"), schemaProp(QStringLiteral("number"), QStringLiteral("3D Z rotation angle in degrees."))},
         {QStringLiteral("width"), schemaProp(QStringLiteral("integer"), QStringLiteral("Per-plot width in pixels (0 = use app default)."))},
