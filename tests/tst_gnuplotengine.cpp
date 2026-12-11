@@ -653,6 +653,35 @@ private Q_SLOTS:
         }
 #endif
     }
+
+    void testHighSampleResolution()
+    {
+        PlotSpec spec;
+        QVERIFY2(spec.samples >= 1000,
+                 qPrintable(QStringLiteral("Expected default PlotSpec::samples >= 1000, got %1").arg(spec.samples)));
+        spec.expressions = QStringLiteral("sin(x)");
+        spec.xMin = 0.0;
+        spec.xMax = 1000.0;
+
+        const QString defaultScript = GnuplotEngine::buildScript(
+            spec, GnuplotTheme{}, QStringLiteral("/tmp/s1.svg"), QStringLiteral("svg"));
+        QVERIFY(defaultScript.contains(QStringLiteral("set samples %1").arg(spec.samples)));
+
+        spec.samples = 10000;
+        const QString highScript = GnuplotEngine::buildScript(
+            spec, GnuplotTheme{}, QStringLiteral("/tmp/s2.svg"), QStringLiteral("svg"));
+        QVERIFY(highScript.contains(QStringLiteral("set samples 10000")));
+
+        spec.samples = 50000;
+        const QString clampedHigh = GnuplotEngine::buildScript(
+            spec, GnuplotTheme{}, QStringLiteral("/tmp/s3.svg"), QStringLiteral("svg"));
+        QVERIFY(clampedHigh.contains(QStringLiteral("set samples 20000")));
+
+        spec.samples = 5;
+        const QString clampedLow = GnuplotEngine::buildScript(
+            spec, GnuplotTheme{}, QStringLiteral("/tmp/s4.svg"), QStringLiteral("svg"));
+        QVERIFY(clampedLow.contains(QStringLiteral("set samples 30")));
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

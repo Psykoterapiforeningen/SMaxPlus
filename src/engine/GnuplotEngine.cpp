@@ -1142,7 +1142,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         s += QStringLiteral("unset key\n");
     }
 
-    s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 5000));
+    s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 20000));
     s += breeze ? QStringLiteral("set zeroaxis ls 101\n") : QStringLiteral("set zeroaxis\n");
 
     if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))

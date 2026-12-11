@@ -81,7 +81,7 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
     plot.autoY = p.value(QStringLiteral("autoY")).toBool(true);
     plot.showGrid = p.value(QStringLiteral("showGrid")).toBool(true);
     plot.showLegend = p.value(QStringLiteral("showLegend")).toBool(true);
-    plot.samples = p.value(QStringLiteral("samples")).toInt(400);
+    plot.samples = p.value(QStringLiteral("samples")).toInt(1000);
     plot.viewRotX = p.value(QStringLiteral("viewRotX")).toDouble(60.0);
     plot.viewRotZ = p.value(QStringLiteral("viewRotZ")).toDouble(30.0);
     plot.width = p.value(QStringLiteral("width")).toInt(0);

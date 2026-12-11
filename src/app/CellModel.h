@@ -44,7 +44,7 @@ struct PlotSpec {
     bool autoY = true;
     bool showGrid = true;
     bool showLegend = true;
-    int samples = 400;
+    int samples = 1000;
     double viewRotX = 60.0;
     double viewRotZ = 30.0;
     int width = 0;  // 0 = use AppSettings default plotWidth

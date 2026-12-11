@@ -1488,10 +1488,10 @@ Controls.ScrollView {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         from: 30
-                        to: 5000
-                        stepSize: 50
+                        to: 20000
+                        stepSize: 100
                         editable: true
-                        value: root.targetCell ? (root.targetCell.plotSamples || 400) : 400
+                        value: root.targetCell ? (root.targetCell.plotSamples || 1000) : 1000
                         onValueModified: if (root.document && root.targetRow >= 0) {
                             root.document.cells.updatePlotField(root.targetRow, "samples", value)
                             root.scheduleAutoRender()
