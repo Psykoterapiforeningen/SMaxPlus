@@ -997,6 +997,228 @@ QString GnuplotEngine::convertPowersToGnuplot(const QString &expr)
     return out;
 }
 
+namespace {
+
+qsizetype findPlaceholderEnd(const QString &text, qsizetype openBraceIndex)
+{
+    int depth = 1;
+    for (qsizetype i = openBraceIndex + 1; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (isQuote(ch)) {
+            i = quotedEnd(text, i);
+        } else if (ch == u'{') {
+            ++depth;
+        } else if (ch == u'}') {
+            --depth;
+            if (depth == 0) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+bool isAtomicGnuplotExpr(const QString &expr)
+{
+    const QString t = expr.trimmed();
+    if (t.isEmpty()) {
+        return true;
+    }
+    static const QRegularExpression simpleNumRe(QStringLiteral(R"(^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$)"));
+    if (simpleNumRe.match(t).hasMatch()) {
+        return true;
+    }
+    static const QRegularExpression simpleIdentRe(QStringLiteral(R"(^[A-Za-z_][A-Za-z_0-9]*$)"));
+    if (simpleIdentRe.match(t).hasMatch()) {
+        return true;
+    }
+    if (t.front() == u'(' && t.back() == u')') {
+        int depth = 0;
+        for (qsizetype i = 0; i < t.size(); ++i) {
+            const QChar ch = t.at(i);
+            if (ch == u'(') {
+                ++depth;
+            } else if (ch == u')') {
+                --depth;
+                if (depth == 0 && i < t.size() - 1) {
+                    return false;
+                }
+            }
+        }
+        return depth == 0;
+    }
+    return false;
+}
+
+} // namespace
+
+QString GnuplotEngine::maximaExprToGnuplot(const QString &maximaExpr)
+{
+    QString s = maximaExpr.trimmed();
+    if (s.isEmpty()) {
+        return s;
+    }
+
+    // Normalize Maxima bigfloat exponent notation (e.g. 1.5b-3 -> 1.5e-3)
+    static const QRegularExpression bigfloatRe(QStringLiteral(R"((?<![A-Za-z_0-9])([0-9]+(?:\.[0-9]*)?|\.[0-9]+)[bB]([+-]?[0-9]+))"));
+    s.replace(bigfloatRe, QStringLiteral(R"(\1e\2)"));
+
+    // Map Maxima math function names whose Gnuplot names differ
+    static const QRegularExpression ceilingRe(QStringLiteral(R"(\bceiling(?=\s*\())"));
+    s.replace(ceilingRe, QStringLiteral("ceil"));
+    static const QRegularExpression signumRe(QStringLiteral(R"(\bsignum(?=\s*\())"));
+    s.replace(signumRe, QStringLiteral("sgn"));
+
+    // Avoid Gnuplot truncating integer division (e.g. 1/2 -> 0) by promoting integer numerators before '/'
+    static const QRegularExpression intDivRe(QStringLiteral(R"((?<![A-Za-z_0-9.])([0-9]+)(?=\s*/))"));
+    s.replace(intDivRe, QStringLiteral(R"(\1.0)"));
+
+    return convertPowersToGnuplot(s);
+}
+
+QStringList GnuplotEngine::extractMaximaPlaceholders(const QString &text)
+{
+    QStringList result;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == u'\\' && i + 2 < text.size()
+            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
+            i += 2;
+            continue;
+        }
+        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
+            const qsizetype end = findPlaceholderEnd(text, i + 1);
+            if (end != -1) {
+                const QString inner = text.mid(i + 2, end - (i + 2)).trimmed();
+                if (!inner.isEmpty() && !result.contains(inner)) {
+                    result.append(inner);
+                }
+                i = end;
+            }
+        }
+    }
+    return result;
+}
+
+QStringList GnuplotEngine::extractPlotSpecPlaceholders(const PlotSpec &spec)
+{
+    if (spec.mode == QStringLiteral("script")) {
+        return {};
+    }
+    QStringList result;
+    auto collect = [&result](const QString &field) {
+        const QStringList found = extractMaximaPlaceholders(field);
+        for (const QString &expr : found) {
+            if (!result.contains(expr)) {
+                result.append(expr);
+            }
+        }
+    };
+    collect(spec.expressions);
+    collect(spec.title);
+    collect(spec.xLabel);
+    collect(spec.yLabel);
+    collect(spec.zLabel);
+    return result;
+}
+
+bool GnuplotEngine::hasMaximaPlaceholders(const PlotSpec &spec)
+{
+    return !extractPlotSpecPlaceholders(spec).isEmpty();
+}
+
+QString GnuplotEngine::stripPlaceholderDelimiters(const QString &text)
+{
+    QString out;
+    out.reserve(text.size());
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == u'\\' && i + 2 < text.size()
+            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
+            out += QStringLiteral("${");
+            i += 2;
+            continue;
+        }
+        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
+            const qsizetype end = findPlaceholderEnd(text, i + 1);
+            if (end != -1) {
+                out += text.mid(i + 2, end - (i + 2)).trimmed();
+                i = end;
+                continue;
+            }
+        }
+        out += text.at(i);
+    }
+    return out;
+}
+
+QString GnuplotEngine::substituteMaximaPlaceholders(const QString &text,
+                                                    const QHash<QString, QString> &resolvedValues,
+                                                    bool forExpression)
+{
+    QString out;
+    out.reserve(text.size() + 16);
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (text.at(i) == u'\\' && i + 2 < text.size()
+            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
+            out += QStringLiteral("${");
+            i += 2;
+            continue;
+        }
+        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
+            const qsizetype end = findPlaceholderEnd(text, i + 1);
+            if (end != -1) {
+                const QString key = text.mid(i + 2, end - (i + 2)).trimmed();
+                const auto it = resolvedValues.constFind(key);
+                if (it != resolvedValues.constEnd()) {
+                    if (forExpression) {
+                        const QString gpVal = maximaExprToGnuplot(it.value());
+                        if (isAtomicGnuplotExpr(gpVal)) {
+                            out += gpVal;
+                        } else {
+                            out += u'(' + gpVal + u')';
+                        }
+                    } else {
+                        out += it.value();
+                    }
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        out += text.at(i);
+    }
+    return out;
+}
+
+QString GnuplotEngine::validatePlotExpression(const QString &expr)
+{
+    if (expr.contains(QLatin1Char('\n')) || expr.contains(QLatin1Char('\r'))) {
+        return i18n("Plot expressions must be on a single line.");
+    }
+    const QString gpExpr = convertPowersToGnuplot(expr);
+    if (validatePlotArguments(gpExpr, QStringLiteral("expression"))) {
+        return {};
+    }
+
+    qsizetype offset = 0;
+    while (offset < gpExpr.size()) {
+        const auto match = kPlotToken.match(gpExpr, offset, QRegularExpression::NormalMatch,
+                                           QRegularExpression::AnchorAtOffsetMatchOption);
+        if (!match.hasMatch()) {
+            return i18n("This plot uses unsupported Gnuplot commands or expressions.");
+        }
+        const QString token = match.captured();
+        offset = match.capturedEnd();
+        const QChar first = token.front();
+        if (first.isSpace()) {
+            continue;
+        }
+        if ((first.isLetter() || first == QLatin1Char('_')) && !isNumericPlotWord(token)) {
+            return i18n("Undefined Maxima variable or unsupported symbol in plot expression: %1", token);
+        }
+    }
+    return i18n("This plot uses unsupported Gnuplot commands or expressions.");
+}
+
 QStringList GnuplotEngine::splitTopLevelExpressions(const QString &exprList)
 {
     QStringList parts;
@@ -1006,9 +1228,9 @@ QStringList GnuplotEngine::splitTopLevelExpressions(const QString &exprList)
         const QChar ch = exprList.at(i);
         if (isQuote(ch)) {
             i = quotedEnd(exprList, i);
-        } else if (ch == u'(' || ch == u'[') {
+        } else if (ch == u'(' || ch == u'[' || ch == u'{') {
             ++depth;
-        } else if (ch == u')' || ch == u']') {
+        } else if (ch == u')' || ch == u']' || ch == u'}') {
             depth = qMax(0, depth - 1);
         } else if (depth == 0 && ch == u',') {
             const QString part = exprList.mid(start, i - start).trimmed();
@@ -1088,7 +1310,8 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
                                    const QString &outputPath,
                                    const QString &format,
                                    int width,
-                                   int height)
+                                   int height,
+                                   const QHash<QString, QString> *resolvedPlaceholders)
 {
     const bool breeze = theme.useBreezeStyle;
     const QString fg = theme.foreground.name(QColor::HexRgb);
@@ -1098,6 +1321,11 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     const bool fmtSyms = theme.formatSymbols;
     auto fmtLabel = [fmtSyms](const QString &s) {
         return fmtSyms ? MaximaSymbolFormatter::formatInline(s) : s;
+    };
+    auto resolveLabel = [resolvedPlaceholders](const QString &text) {
+        return resolvedPlaceholders
+                   ? substituteMaximaPlaceholders(text, *resolvedPlaceholders, false)
+                   : text;
     };
 
     if (spec.mode == QStringLiteral("script")) {
@@ -1112,21 +1340,26 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
         return s;
     }
 
-    if (!spec.title.trimmed().isEmpty()) {
+    const QString titleText = resolveLabel(spec.title).trimmed();
+    const QString xLabelText = resolveLabel(spec.xLabel).trimmed();
+    const QString yLabelText = resolveLabel(spec.yLabel).trimmed();
+    const QString zLabelText = resolveLabel(spec.zLabel).trimmed();
+
+    if (!titleText.isEmpty()) {
         s += QStringLiteral("set title \"%1\"%2\n")
-                 .arg(escapeGnuplotString(fmtLabel(spec.title.trimmed())), tcSuffix);
+                 .arg(escapeGnuplotString(fmtLabel(titleText)), tcSuffix);
     }
-    if (!spec.xLabel.trimmed().isEmpty()) {
+    if (!xLabelText.isEmpty()) {
         s += QStringLiteral("set xlabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(fmtLabel(spec.xLabel.trimmed())), tcSuffix);
+                 .arg(escapeGnuplotString(fmtLabel(xLabelText)), tcSuffix);
     }
-    if (!spec.yLabel.trimmed().isEmpty()) {
+    if (!yLabelText.isEmpty()) {
         s += QStringLiteral("set ylabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(fmtLabel(spec.yLabel.trimmed())), tcSuffix);
+                 .arg(escapeGnuplotString(fmtLabel(yLabelText)), tcSuffix);
     }
-    if (spec.mode == QStringLiteral("plot3d") && !spec.zLabel.trimmed().isEmpty()) {
+    if (spec.mode == QStringLiteral("plot3d") && !zLabelText.isEmpty()) {
         s += QStringLiteral("set zlabel \"%1\"%2\n")
-                 .arg(escapeGnuplotString(fmtLabel(spec.zLabel.trimmed())), tcSuffix);
+                 .arg(escapeGnuplotString(fmtLabel(zLabelText)), tcSuffix);
     }
 
     if (spec.showGrid) {
@@ -1145,8 +1378,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 20000));
     s += breeze ? QStringLiteral("set zeroaxis ls 101\n") : QStringLiteral("set zeroaxis\n");
 
-    if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))
-        || !validatePlotArguments(convertPowersToGnuplot(spec.expressions), QStringLiteral("expression"))) {
+    if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))) {
         return {};
     }
     const QStringList rawExprs = splitTopLevelExpressions(spec.expressions);
@@ -1156,6 +1388,23 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
                  : QStringLiteral("plot [%1:%2] sin(x) with lines title \"sin(x)\"\n").arg(spec.xMin).arg(spec.xMax);
         s += QStringLiteral("unset output\n");
         return s;
+    }
+
+    QStringList gpExprs;
+    QStringList legendExprs;
+    gpExprs.reserve(rawExprs.size());
+    legendExprs.reserve(rawExprs.size());
+    for (const QString &rawExpr : rawExprs) {
+        const QString substituted = resolvedPlaceholders
+                                        ? substituteMaximaPlaceholders(rawExpr, *resolvedPlaceholders, true)
+                                        : rawExpr;
+        const QString gpExpr = convertPowersToGnuplot(substituted);
+        if (gpExpr.contains(QLatin1Char('\n')) || gpExpr.contains(QLatin1Char('\r'))
+            || !validatePlotArguments(gpExpr, QStringLiteral("expression"))) {
+            return {};
+        }
+        gpExprs.append(gpExpr);
+        legendExprs.append(stripPlaceholderDelimiters(rawExpr));
     }
 
     if (spec.mode == QStringLiteral("plot3d")) {
@@ -1173,10 +1422,9 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.xMin).arg(spec.xMax);
         }
         QStringList clauses;
-        for (int i = 0; i < rawExprs.size(); ++i) {
-            const QString gpExpr = convertPowersToGnuplot(rawExprs.at(i));
+        for (int i = 0; i < gpExprs.size(); ++i) {
             clauses.append(QStringLiteral("%1 with pm3d title \"%2\"")
-                               .arg(gpExpr, escapeGnuplotString(fmtLabel(rawExprs.at(i)))));
+                               .arg(gpExprs.at(i), escapeGnuplotString(fmtLabel(legendExprs.at(i)))));
         }
         s += QStringLiteral("splot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("parametric")) {
@@ -1188,21 +1436,18 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.yMin).arg(spec.yMax);
         }
         QStringList clauses;
-        for (int i = 0; i + 1 < rawExprs.size(); i += 2) {
-            const QString fx = convertPowersToGnuplot(rawExprs.at(i));
-            const QString fy = convertPowersToGnuplot(rawExprs.at(i + 1));
+        for (int i = 0; i + 1 < gpExprs.size(); i += 2) {
             const int lt = ((i / 2) % kBreezeSeriesColors.size()) + 1;
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1, %2 with lines%3 title \"(%4, %5)\"")
-                               .arg(fx, fy, ltClause,
-                                    escapeGnuplotString(fmtLabel(rawExprs.at(i))),
-                                    escapeGnuplotString(fmtLabel(rawExprs.at(i + 1)))));
+                               .arg(gpExprs.at(i), gpExprs.at(i + 1), ltClause,
+                                    escapeGnuplotString(fmtLabel(legendExprs.at(i))),
+                                    escapeGnuplotString(fmtLabel(legendExprs.at(i + 1)))));
         }
         if (clauses.isEmpty()) {
-            const QString f = convertPowersToGnuplot(rawExprs.first());
             const QString ltClause = breeze ? QStringLiteral(" lt 1") : QString();
             clauses.append(QStringLiteral("cos(t), %1 with lines%2 title \"(cos(t), %3)\"")
-                               .arg(f, ltClause, escapeGnuplotString(fmtLabel(rawExprs.first()))));
+                               .arg(gpExprs.first(), ltClause, escapeGnuplotString(fmtLabel(legendExprs.first()))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else if (spec.mode == QStringLiteral("polar")) {
@@ -1213,12 +1458,11 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             s += breeze ? QStringLiteral("set grid polar ls 101\n") : QStringLiteral("set grid polar\n");
         }
         QStringList clauses;
-        for (int i = 0; i < rawExprs.size(); ++i) {
-            const QString gpExpr = convertPowersToGnuplot(rawExprs.at(i));
+        for (int i = 0; i < gpExprs.size(); ++i) {
             const int lt = (i % kBreezeSeriesColors.size()) + 1;
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1 with lines%2 title \"%3\"")
-                               .arg(gpExpr, ltClause, escapeGnuplotString(fmtLabel(rawExprs.at(i)))));
+                               .arg(gpExprs.at(i), ltClause, escapeGnuplotString(fmtLabel(legendExprs.at(i)))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     } else {
@@ -1228,12 +1472,11 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             s += QStringLiteral("set yrange [%1:%2]\n").arg(spec.yMin).arg(spec.yMax);
         }
         QStringList clauses;
-        for (int i = 0; i < rawExprs.size(); ++i) {
-            const QString gpExpr = convertPowersToGnuplot(rawExprs.at(i));
+        for (int i = 0; i < gpExprs.size(); ++i) {
             const int lt = (i % kBreezeSeriesColors.size()) + 1;
             const QString ltClause = breeze ? QStringLiteral(" lt %1").arg(lt) : QString();
             clauses.append(QStringLiteral("%1 with lines%2 title \"%3\"")
-                               .arg(gpExpr, ltClause, escapeGnuplotString(fmtLabel(rawExprs.at(i)))));
+                               .arg(gpExprs.at(i), ltClause, escapeGnuplotString(fmtLabel(legendExprs.at(i)))));
         }
         s += QStringLiteral("plot ") + clauses.join(QStringLiteral(", ")) + QLatin1Char('\n');
     }

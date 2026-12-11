@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QByteArrayView>
+#include <QHash>
 #include <QObject>
 #include <QProcess>
 #include <QQueue>
@@ -60,7 +61,8 @@ public:
                   const QString &expression,
                   bool preferFloat = false,
                   int precision = 16,
-                  const QString &requestId = {});
+                  const QString &requestId = {},
+                  bool internal = false);
     void cancelQueuedCellEvaluations(const QString &cellId);
 
     static constexpr qsizetype kMaxStdoutBytes = 16 * 1024 * 1024;
@@ -75,7 +77,15 @@ public:
                                     const QString &plotFilePath,
                                     bool preferFloat,
                                     int precision,
-                                    bool querySymbols);
+                                    bool querySymbols,
+                                    bool preserveLastResult = false);
+    static QString buildBatchEvalExpression(const QStringList &expressions,
+                                            const QString &separator);
+    static bool parseBatchEvalResult(const QString &linearOutput,
+                                     const QStringList &expressions,
+                                     const QString &separator,
+                                     QHash<QString, QString> *valuesOut,
+                                     QString *errorOut = nullptr);
     static qsizetype findLineAnchoredMarker(QByteArrayView data,
                                             QByteArrayView marker,
                                             qsizetype from = 0,
@@ -112,6 +122,7 @@ private:
         QString token;
         int execCount = 0;
         bool querySymbols = false;
+        bool internal = false;
     };
 
     void processNext();

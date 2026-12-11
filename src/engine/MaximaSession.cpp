@@ -546,7 +546,8 @@ void MaximaSession::evaluate(const QString &cellId,
                              const QString &expression,
                              bool preferFloat,
                              int precision,
-                             const QString &requestId)
+                             const QString &requestId,
+                             bool internal)
 {
     const QString normalized = normalizeExpression(expression);
     if (normalized.isEmpty()) {
@@ -575,10 +576,11 @@ void MaximaSession::evaluate(const QString &cellId,
     req.preferFloat = preferFloat;
     req.precision = qBound(4, precision, 64);
     req.token = generateRequestToken();
-    req.execCount = ++m_executionCounter;
+    req.internal = internal;
+    req.execCount = internal ? 0 : ++m_executionCounter;
     static const QRegularExpression loadOrKillRe(QStringLiteral("\\b(load|batch|batchload|kill)\\s*\\("),
                                                  QRegularExpression::CaseInsensitiveOption);
-    req.querySymbols = loadOrKillRe.match(normalized).hasMatch();
+    req.querySymbols = !internal && loadOrKillRe.match(normalized).hasMatch();
 
     m_queue.enqueue(req);
     Q_EMIT busyChanged();
@@ -598,11 +600,43 @@ QString MaximaSession::buildEvalCommand(const QString &expression,
                                         const QString &plotFilePath,
                                         bool preferFloat,
                                         int precision,
-                                        bool querySymbols)
+                                        bool querySymbols,
+                                        bool preserveLastResult)
 {
     const QString escapedExpr = escapeForMaximaString(expression);
     const QString escapedPlotPath = escapeForMaximaString(plotFilePath);
     const QString floatFlag = preferFloat ? QStringLiteral("true") : QStringLiteral("false");
+
+    if (preserveLastResult) {
+        return QStringLiteral(
+                   "block([__smax_prev: %, __smax_p, __smax_r], "
+                   "linel: 100000, display2d: false, "
+                   "fpprec: %1, numer: %2, "
+                   "print(\"@@SMAX_BEGIN_%3@@\"), "
+                   "__smax_p : errcatch(eval_string(\"%4\")), "
+                   "if __smax_p = [] then ("
+                   "  print(\"@@SMAX_ERR_%3@@\"), "
+                   "  print(errormsg()), "
+                   "  print(\"@@SMAX_END_%3@@\"), "
+                   "  linel: 96, "
+                   "  __smax_prev"
+                   ") else ("
+                   "  __smax_r : first(__smax_p), "
+                   "  print(\"@@SMAX_TEX_%3@@\"), "
+                   "  print(\"@@SMAX_LIN_%3@@\"), "
+                   "  print(string(__smax_r)), "
+                   "  print(\"@@SMAX_2D_%3@@\"), "
+                   "  print(\"@@SMAX_VARS_%3@@\"), "
+                   "  print(\"@@SMAX_FUNCS_%3@@\"), "
+                   "  print(\"@@SMAX_END_%3@@\"), "
+                   "  linel: 96, "
+                   "  __smax_prev"
+                   "))$\n")
+            .arg(QString::number(precision),
+                 floatFlag,
+                 token,
+                 escapedExpr);
+    }
 
     const QString symsSnippet = querySymbols
                                     ? QStringLiteral(
@@ -660,6 +694,95 @@ QString MaximaSession::buildEvalCommand(const QString &expression,
              token,
              escapedExpr,
              symsSnippet);
+}
+
+QString MaximaSession::buildBatchEvalExpression(const QStringList &expressions,
+                                                const QString &separator)
+{
+    const QString escapedSep = escapeForMaximaString(separator);
+    QString expr = QStringLiteral("block([__smax_acc: \"\", __smax_e]");
+    for (const QString &item : expressions) {
+        const QString escapedItem = escapeForMaximaString(item);
+        expr += QStringLiteral(
+                    ", __smax_e: errcatch(eval_string(\"%1\"))"
+                    ", __smax_acc: concat(__smax_acc, \"%2\", "
+                    "if __smax_e = [] then concat(\"ERR:\", if listp(error) and length(error) > 0 then string(first(error)) else \"Evaluation failed\") "
+                    "else concat(\"OK:\", string(first(__smax_e))))")
+                    .arg(escapedItem, escapedSep);
+    }
+    expr += QStringLiteral(", __smax_acc)");
+    return expr;
+}
+
+bool MaximaSession::parseBatchEvalResult(const QString &linearOutput,
+                                         const QStringList &expressions,
+                                         const QString &separator,
+                                         QHash<QString, QString> *valuesOut,
+                                         QString *errorOut)
+{
+    if (!valuesOut || separator.isEmpty()) {
+        return false;
+    }
+    valuesOut->clear();
+
+    QString decoded = linearOutput.trimmed();
+    if (decoded.size() >= 2 && decoded.front() == QLatin1Char('"') && decoded.back() == QLatin1Char('"')) {
+        QString unescaped;
+        unescaped.reserve(decoded.size() - 2);
+        for (qsizetype i = 1; i + 1 < decoded.size(); ++i) {
+            const QChar ch = decoded.at(i);
+            if (ch == QLatin1Char('\\') && i + 2 < decoded.size()) {
+                const QChar next = decoded.at(++i);
+                if (next == QLatin1Char('n')) {
+                    unescaped.append(QLatin1Char('\n'));
+                } else if (next == QLatin1Char('t')) {
+                    unescaped.append(QLatin1Char('\t'));
+                } else {
+                    unescaped.append(next);
+                }
+            } else {
+                unescaped.append(ch);
+            }
+        }
+        decoded = unescaped;
+    }
+
+    if (!decoded.startsWith(separator)) {
+        if (errorOut) {
+            *errorOut = i18n("Could not read Maxima values for plot placeholders.");
+        }
+        return false;
+    }
+
+    const QStringList parts = decoded.mid(separator.size()).split(separator);
+    if (parts.size() != expressions.size()) {
+        if (errorOut) {
+            *errorOut = i18n("Could not read Maxima values for plot placeholders.");
+        }
+        return false;
+    }
+
+    for (int i = 0; i < expressions.size(); ++i) {
+        const QString &part = parts.at(i);
+        if (part.startsWith(QStringLiteral("OK:"))) {
+            valuesOut->insert(expressions.at(i), part.mid(3).trimmed());
+        } else if (part.startsWith(QStringLiteral("ERR:"))) {
+            QString msg = part.mid(4).trimmed();
+            if (msg.size() >= 2 && msg.front() == QLatin1Char('"') && msg.back() == QLatin1Char('"')) {
+                msg = msg.mid(1, msg.size() - 2);
+            }
+            if (errorOut) {
+                *errorOut = i18n("Could not evaluate Maxima expression '%1': %2", expressions.at(i), msg);
+            }
+            return false;
+        } else {
+            if (errorOut) {
+                *errorOut = i18n("Could not evaluate Maxima expression '%1'.", expressions.at(i));
+            }
+            return false;
+        }
+    }
+    return true;
 }
 
 qsizetype MaximaSession::findLineAnchoredMarker(QByteArrayView data,
@@ -959,7 +1082,9 @@ void MaximaSession::processNext()
         QFile::remove(m_plotFilePath);
     }
 
-    setStatusText(QStringLiteral("Evaluating [%1]...").arg(m_current.execCount));
+    setStatusText(m_current.internal
+                      ? i18n("Resolving plot expressions...")
+                      : QStringLiteral("Evaluating [%1]...").arg(m_current.execCount));
     Q_EMIT evaluationStarted(m_current.cellId);
     Q_EMIT busyChanged();
 
@@ -968,7 +1093,8 @@ void MaximaSession::processNext()
                                          m_plotFilePath,
                                          m_current.preferFloat,
                                          m_current.precision,
-                                         m_current.querySymbols);
+                                         m_current.querySymbols,
+                                         m_current.internal);
 
     m_process->write(cmd.toUtf8());
     m_timeoutTimer.start();

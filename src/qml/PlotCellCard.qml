@@ -399,6 +399,8 @@ Kirigami.AbstractCard {
                                  : (card.plotMode === "plot3d"
                                     ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
                                     : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)"))
+                Controls.ToolTip.visible: hovered && !card.isBoundToMaxima
+                Controls.ToolTip.text: i18n("Use ${expr} to insert Maxima variables, functions, or expressions (for example: ${a}*sin(x) or ${f(x)})")
                 onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)

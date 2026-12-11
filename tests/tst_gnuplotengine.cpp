@@ -682,6 +682,94 @@ private Q_SLOTS:
             spec, GnuplotTheme{}, QStringLiteral("/tmp/s4.svg"), QStringLiteral("svg"));
         QVERIFY(clampedLow.contains(QStringLiteral("set samples 30")));
     }
+
+    void testMaximaPlaceholderHelpers()
+    {
+        // 1. Extraction with commas, nested braces, deduplication, and escaped \${
+        const QStringList extracted = GnuplotEngine::extractMaximaPlaceholders(
+            QStringLiteral("${a}*sin(x) + ${diff(f(x), x)} + ${a} + \\${literal} + ${cardinality({1, 2})}"));
+        QCOMPARE(extracted, QStringList({
+            QStringLiteral("a"),
+            QStringLiteral("diff(f(x), x)"),
+            QStringLiteral("cardinality({1, 2})"),
+        }));
+
+        // 2. PlotSpec extraction skips raw script mode
+        PlotSpec scriptSpec;
+        scriptSpec.mode = QStringLiteral("script");
+        scriptSpec.rawScript = QStringLiteral("plot ${a}*sin(x)\n");
+        scriptSpec.title = QStringLiteral("Title ${a}");
+        QVERIFY(!GnuplotEngine::hasMaximaPlaceholders(scriptSpec));
+
+        // 3. Legend delimiter stripping
+        QCOMPARE(GnuplotEngine::stripPlaceholderDelimiters(QStringLiteral("${a}*sin(x) + ${f(x)}")),
+                 QStringLiteral("a*sin(x) + f(x)"));
+        QCOMPARE(GnuplotEngine::stripPlaceholderDelimiters(QStringLiteral("\\${raw}")),
+                 QStringLiteral("${raw}"));
+
+        // 4. Maxima-to-Gnuplot expression translation (fractions, powers, constants, functions, bigfloats)
+        QCOMPARE(GnuplotEngine::maximaExprToGnuplot(QStringLiteral("1/2*x^2 + %pi")),
+                 QStringLiteral("1.0/2*x**2 + pi"));
+        QCOMPARE(GnuplotEngine::maximaExprToGnuplot(QStringLiteral("ceiling(x) + signum(x) + 1.5b-3")),
+                 QStringLiteral("ceil(x) + sgn(x) + 1.5e-3"));
+
+        // 5. splitTopLevelExpressions preserves commas inside ${...}
+        const QStringList split = GnuplotEngine::splitTopLevelExpressions(
+            QStringLiteral("${diff(f(x), x)}, ${g(x, y)}, cos(x)"));
+        QCOMPARE(split, QStringList({
+            QStringLiteral("${diff(f(x), x)}"),
+            QStringLiteral("${g(x, y)}"),
+            QStringLiteral("cos(x)"),
+        }));
+
+        // 6. Substitution preserves operator precedence in expressions and raw text in labels
+        const QHash<QString, QString> resolved = {
+            {QStringLiteral("a"), QStringLiteral("x+1")},
+            {QStringLiteral("k"), QStringLiteral("3.5")},
+            {QStringLiteral("f(x)"), QStringLiteral("1/2*x^2 - 1")},
+            {QStringLiteral("diff(f(x), x)"), QStringLiteral("x")},
+            {QStringLiteral("p"), QStringLiteral("%pi/2")},
+        };
+        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(QStringLiteral("2*${a}"), resolved, true),
+                 QStringLiteral("2*(x+1)"));
+        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(QStringLiteral("${k}*sin(x)"), resolved, true),
+                 QStringLiteral("3.5*sin(x)"));
+        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(QStringLiteral("Phase = ${p}"), resolved, false),
+                 QStringLiteral("Phase = %pi/2"));
+
+        // 7. buildScript substitutes expressions & titles/labels while keeping stripped user expressions in legends
+        PlotSpec spec;
+        spec.mode = QStringLiteral("plot2d");
+        spec.expressions = QStringLiteral("${f(x)}, ${diff(f(x), x)}");
+        spec.title = QStringLiteral("k = ${k}, phase = ${p}");
+        spec.xLabel = QStringLiteral("x (${p})");
+        spec.yLabel = QStringLiteral("y = ${k}");
+
+        GnuplotTheme theme;
+        theme.useBreezeStyle = true;
+        theme.formatSymbols = true;
+        const QString gp = GnuplotEngine::buildScript(
+            spec, theme, QStringLiteral("/tmp/ph.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+        QVERIFY(!gp.isEmpty());
+        QVERIFY(gp.contains(QStringLiteral("set title \"k = 3.5, phase = π/2\"")));
+        QVERIFY(gp.contains(QStringLiteral("set xlabel \"x (π/2)\"")));
+        QVERIFY(gp.contains(QStringLiteral("set ylabel \"y = 3.5\"")));
+        QVERIFY(gp.contains(QStringLiteral("(1.0/2*x**2 - 1) with lines lt 1 title \"f(x)\"")));
+        QVERIFY(gp.contains(QStringLiteral("x with lines lt 2 title \"diff(f(x), x)\"")));
+
+        // 8. Undefined symbol fails buildScript and produces a clear diagnostic
+        const QHash<QString, QString> unresolved = {
+            {QStringLiteral("missingVar"), QStringLiteral("missingVar")},
+        };
+        PlotSpec badSpec;
+        badSpec.expressions = QStringLiteral("${missingVar}*sin(x)");
+        QVERIFY(GnuplotEngine::buildScript(
+                    badSpec, theme, QStringLiteral("/tmp/bad.svg"), QStringLiteral("svg"), 760, 440, &unresolved)
+                    .isEmpty());
+        const QString err = GnuplotEngine::validatePlotExpression(
+            GnuplotEngine::substituteMaximaPlaceholders(badSpec.expressions, unresolved, true));
+        QVERIFY(err.contains(QStringLiteral("missingVar")));
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

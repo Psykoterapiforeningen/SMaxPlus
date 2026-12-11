@@ -445,7 +445,9 @@ void NotebookDocument::removeCellDirect(int row)
         cancelLatexRender(cellId);
     }
     m_pendingCellEvaluations.remove(cellId);
+    m_pendingPlotPlaceholders.remove(cellId);
     m_maxima.cancelQueuedCellEvaluations(cellId);
+    m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
     m_latex.cancelJob(cellId);
@@ -735,17 +737,104 @@ void NotebookDocument::renderPlotCell(int row)
         }
     }
 
-    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
-    QString script;
     if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
+        const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
         const QSize updatedSz = resolvedSizeForPlot(cell->plot);
         const GnuplotTheme updatedTheme = resolvedThemeForPlot(cell->plot);
-        script = GnuplotEngine::restyleMaximaPlotScript(
+        const QString script = GnuplotEngine::restyleMaximaPlotScript(
             cell->boundPlotScript, updatedTheme, outPath, QStringLiteral("svg"),
             updatedSz.width(), updatedSz.height(), &cell->plot);
-    } else {
-        script = GnuplotEngine::buildScript(
-            cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), sz.width(), sz.height());
+        cell->plotGeneratedScript = script;
+        cell->plotBusy = true;
+        cell->plotError.clear();
+        m_cells.notifyCellChanged(row, {
+            CellModel::PlotGeneratedScriptRole,
+            CellModel::PlotBusyRole,
+            CellModel::PlotErrorRole,
+        });
+        m_gnuplot.renderScriptAsync(QStringLiteral("plot:%1").arg(cell->id), script, outPath);
+        return;
+    }
+
+    const QStringList placeholders = GnuplotEngine::extractPlotSpecPlaceholders(cell->plot);
+    if (!placeholders.isEmpty()) {
+        const QString plotPhCellId = QStringLiteral("plotph:%1").arg(cell->id);
+        m_maxima.cancelQueuedCellEvaluations(plotPhCellId);
+        m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cell->id));
+
+        const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
+        const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
+        const QString separator = QStringLiteral("@@SMAX_PH_%1@@").arg(MaximaSession::generateRequestToken());
+
+        PendingPlotPlaceholderEval pending;
+        pending.cellId = cell->id;
+        pending.requestId = reqId;
+        pending.placeholders = placeholders;
+        pending.separator = separator;
+        m_pendingPlotPlaceholders.insert(cell->id, pending);
+
+        cell->plotBusy = true;
+        cell->plotError.clear();
+        m_cells.notifyCellChanged(row, {
+            CellModel::PlotBusyRole,
+            CellModel::PlotErrorRole,
+        });
+
+        const QString batchExpr = MaximaSession::buildBatchEvalExpression(placeholders, separator);
+        const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
+        const int precision = m_settings ? m_settings->numericPrecision() : 16;
+        m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
+        m_maxima.evaluate(plotPhCellId, batchExpr, preferFloat, precision, reqId, true);
+        return;
+    }
+
+    m_pendingPlotPlaceholders.remove(cell->id);
+    cell->plotResolvedPlaceholders.clear();
+    startGnuplotPlotRender(row, nullptr);
+}
+
+void NotebookDocument::startGnuplotPlotRender(int row, const QHash<QString, QString> *resolvedPlaceholders)
+{
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Plot) {
+        return;
+    }
+
+    const QSize sz = resolvedSizeForPlot(cell->plot);
+    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
+    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
+    const QString script = GnuplotEngine::buildScript(
+        cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), sz.width(), sz.height(), resolvedPlaceholders);
+
+    if (script.isEmpty()) {
+        QString validationError;
+        const QStringList rawExprs = GnuplotEngine::splitTopLevelExpressions(cell->plot.expressions);
+        for (const QString &rawExpr : rawExprs) {
+            const QString substituted = resolvedPlaceholders
+                                            ? GnuplotEngine::substituteMaximaPlaceholders(rawExpr, *resolvedPlaceholders, true)
+                                            : rawExpr;
+            validationError = GnuplotEngine::validatePlotExpression(substituted);
+            if (!validationError.isEmpty()) {
+                break;
+            }
+        }
+        if (validationError.isEmpty()) {
+            validationError = i18n("This plot uses unsupported Gnuplot commands or expressions.");
+        }
+        cell->plotGeneratedScript.clear();
+        cell->plotSvgPath.clear();
+        cell->plotBusy = false;
+        cell->plotError = validationError;
+        cell->plotRevision++;
+        m_cells.notifyCellChanged(row, {
+            CellModel::PlotGeneratedScriptRole,
+            CellModel::PlotSvgPathRole,
+            CellModel::PlotBusyRole,
+            CellModel::PlotErrorRole,
+            CellModel::PlotRevisionRole,
+        });
+        Q_EMIT plotUpdated(cell->id);
+        return;
     }
 
     cell->plotGeneratedScript = script;
@@ -976,8 +1065,9 @@ bool PlotExport::render(GnuplotEngine &engine, const QString &path, const QStrin
     const int scale = format == QStringLiteral("png") ? 2 : 1;
     const int width = baseSize.width() * scale;
     const int height = baseSize.height() * scale;
+    const QHash<QString, QString> *placeholdersPtr = resolvedPlaceholders.isEmpty() ? nullptr : &resolvedPlaceholders;
     const QString script = maximaScript.isEmpty()
-        ? GnuplotEngine::buildScript(spec, theme, path, format, width, height)
+        ? GnuplotEngine::buildScript(spec, theme, path, format, width, height, placeholdersPtr)
         : GnuplotEngine::restyleMaximaPlotScript(maximaScript, theme, path, format, width, height, &spec);
     return engine.renderScriptSync(script, path, errorOut);
 }
@@ -990,10 +1080,20 @@ std::optional<PlotExport> NotebookDocument::plotExport(int row) const
     }
 
     QString maximaScript = cell->capturedPlotScript;
+    QHash<QString, QString> resolvedPlaceholders;
     if (cell->type == CellType::Plot) {
         maximaScript = cell->boundMathCellId.isEmpty() ? QString() : cell->boundPlotScript;
+        if (cell->boundMathCellId.isEmpty()) {
+            resolvedPlaceholders = cell->plotResolvedPlaceholders;
+        }
     }
-    return PlotExport{cell->plot, maximaScript, resolvedThemeForPlotExport(cell->plot), resolvedSizeForPlot(cell->plot)};
+    return PlotExport{
+        cell->plot,
+        maximaScript,
+        resolvedThemeForPlotExport(cell->plot),
+        resolvedSizeForPlot(cell->plot),
+        std::move(resolvedPlaceholders),
+    };
 }
 
 std::shared_ptr<const QTemporaryDir> NotebookDocument::temporaryAssets() const
@@ -1026,6 +1126,18 @@ void NotebookDocument::interruptMaxima()
 void NotebookDocument::restartMaxima()
 {
     syncToolPaths();
+    m_pendingPlotPlaceholders.clear();
+    for (int i = 0; i < m_cells.rowCount(); ++i) {
+        if (NotebookCell *c = m_cells.mutableCellAt(i)) {
+            if (c->type == CellType::Plot) {
+                c->plotResolvedPlaceholders.clear();
+                if (c->plotBusy) {
+                    c->plotBusy = false;
+                    m_cells.notifyCellChanged(i, {CellModel::PlotBusyRole});
+                }
+            }
+        }
+    }
     m_maxima.restart();
     m_variables.clear();
     m_functions.clear();
@@ -1073,6 +1185,67 @@ void NotebookDocument::clearOutputs()
 
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 {
+    static const QString plotPhPrefix = QStringLiteral("plotph:");
+    if (result.cellId.startsWith(plotPhPrefix)) {
+        const QString plotCellId = result.cellId.mid(plotPhPrefix.size());
+        const auto pendingIt = m_pendingPlotPlaceholders.find(plotCellId);
+        if (pendingIt == m_pendingPlotPlaceholders.end() || pendingIt->requestId != result.requestId) {
+            return;
+        }
+        const PendingPlotPlaceholderEval pending = *pendingIt;
+        m_pendingPlotPlaceholders.erase(pendingIt);
+
+        const int row = m_cells.indexOfId(plotCellId);
+        NotebookCell *cell = m_cells.mutableCellAt(row);
+        if (!cell || cell->type != CellType::Plot) {
+            return;
+        }
+
+        if (!result.success) {
+            cell->plotBusy = false;
+            cell->plotSvgPath.clear();
+            cell->plotGeneratedScript.clear();
+            cell->plotError = result.errorMessage.isEmpty()
+                                  ? i18n("Could not evaluate Maxima expressions for this plot.")
+                                  : result.errorMessage;
+            cell->plotRevision++;
+            m_cells.notifyCellChanged(row, {
+                CellModel::PlotBusyRole,
+                CellModel::PlotSvgPathRole,
+                CellModel::PlotGeneratedScriptRole,
+                CellModel::PlotErrorRole,
+                CellModel::PlotRevisionRole,
+            });
+            Q_EMIT plotUpdated(plotCellId);
+            return;
+        }
+
+        QHash<QString, QString> resolved;
+        QString parseErr;
+        if (!MaximaSession::parseBatchEvalResult(result.linear, pending.placeholders, pending.separator, &resolved, &parseErr)) {
+            cell->plotBusy = false;
+            cell->plotSvgPath.clear();
+            cell->plotGeneratedScript.clear();
+            cell->plotError = parseErr.isEmpty()
+                                  ? i18n("Could not evaluate Maxima expressions for this plot.")
+                                  : parseErr;
+            cell->plotRevision++;
+            m_cells.notifyCellChanged(row, {
+                CellModel::PlotBusyRole,
+                CellModel::PlotSvgPathRole,
+                CellModel::PlotGeneratedScriptRole,
+                CellModel::PlotErrorRole,
+                CellModel::PlotRevisionRole,
+            });
+            Q_EMIT plotUpdated(plotCellId);
+            return;
+        }
+
+        cell->plotResolvedPlaceholders = resolved;
+        startGnuplotPlotRender(row, &cell->plotResolvedPlaceholders);
+        return;
+    }
+
     if (isExpressionRequestId(result.cellId)) {
         Q_EMIT expressionEvaluated(result);
     }
