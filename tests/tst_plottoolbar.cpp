@@ -15,6 +15,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QKeyEvent>
 
@@ -322,6 +323,9 @@ private Q_SLOTS:
         window.show();
         QCoreApplication::processEvents();
 
+        QSignalSpy plotUpdatedSpy(&doc, &NotebookDocument::plotUpdated);
+        QVERIFY(plotUpdatedSpy.isValid());
+
         auto *xMaxField = root->findChild<QQuickItem *>(QStringLiteral("xOrTMaxField"));
         auto *yMinField = root->findChild<QQuickItem *>(QStringLiteral("yMinField"));
         QVERIFY(xMaxField);
@@ -345,6 +349,7 @@ private Q_SLOTS:
         QKeyEvent xReturnRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::ShiftModifier);
         QCoreApplication::sendEvent(xMaxField, &xReturnRelease);
         QCoreApplication::processEvents();
+        QTRY_VERIFY(plotUpdatedSpy.count() == 1);
         QCOMPARE(modelValue(CellModel::PlotXMaxRole), -4.0);
         QVERIFY2(generatedScript().contains(QStringLiteral("set xrange [-10:-4]")),
                  qPrintable(generatedScript()));
@@ -360,6 +365,7 @@ private Q_SLOTS:
         QKeyEvent yEnterRelease(QEvent::KeyRelease, Qt::Key_Enter, Qt::ShiftModifier);
         QCoreApplication::sendEvent(yMinField, &yEnterRelease);
         QCoreApplication::processEvents();
+        QTRY_VERIFY(plotUpdatedSpy.count() == 2);
         QCOMPARE(modelValue(CellModel::PlotYMinRole), -7.0);
         QVERIFY2(generatedScript().contains(QStringLiteral("set yrange [-7:2]")),
                  qPrintable(generatedScript()));
