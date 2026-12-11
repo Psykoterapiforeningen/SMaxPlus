@@ -297,7 +297,7 @@ Kirigami.AbstractCard {
             border.width: 1
             border.color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35)
 
-            Flow {
+            PlotToolbar {
                 id: boundBannerRow
                 anchors.top: parent.top
                 anchors.topMargin: Kirigami.Units.smallSpacing
@@ -305,47 +305,71 @@ Kirigami.AbstractCard {
                 anchors.right: parent.right
                 anchors.leftMargin: Kirigami.Units.smallSpacing
                 anchors.rightMargin: Kirigami.Units.smallSpacing
-                spacing: Kirigami.Units.smallSpacing
+                height: implicitHeight
+                leadingContent: Component {
+                    Flow {
+                        spacing: boundBannerRow.groupSpacing
 
-                Kirigami.Icon {
-                    source: "link"
-                    implicitWidth: Kirigami.Units.iconSizes.small
-                    implicitHeight: Kirigami.Units.iconSizes.small
+                        Item {
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: Kirigami.Units.iconSizes.small
+                            width: implicitWidth
+                            height: boundBannerRow.controlHeight
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: Kirigami.Units.iconSizes.small
+                                source: "link"
+                            }
+                        }
+                        Controls.Label {
+                            height: boundBannerRow.controlHeight
+                            width: Math.max(0, boundBannerRow.leadingAvailableWidth
+                                            - Kirigami.Units.iconSizes.small
+                                            - boundBannerRow.groupSpacing)
+                            text: i18n("Bound to Maxima evaluation")
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.textColor
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
                 }
-                Controls.Label {
-                    width: Math.min(implicitWidth, boundBannerRow.width)
-                    text: i18n("Bound to Maxima evaluation")
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.textColor
-                    elide: Text.ElideRight
-                }
-                Controls.ToolButton {
-                    width: Math.min(implicitWidth, boundBannerRow.width)
-                    icon.name: "go-up"
-                    text: i18n("Focus Math Cell")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    onClicked: card.jumpToCell(card.boundMathCellId)
-                }
-                Controls.CheckBox {
-                    width: Math.min(implicitWidth, boundBannerRow.width)
-                    text: i18n("Auto-update")
-                    font: Kirigami.Theme.smallFont
-                    checked: card.boundAutoUpdate
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Automatically update this plot whenever the linked Maxima cell is re-evaluated")
-                    onToggled: card.document.cells.updatePlotField(card.cellRow, "boundAutoUpdate", checked)
-                }
-                Controls.Button {
-                    width: Math.min(implicitWidth, boundBannerRow.width)
-                    icon.name: "unlock"
-                    text: i18n("Make Independent")
-                    font: Kirigami.Theme.smallFont
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Detach from the Maxima cell and unlock Expressions for standalone Gnuplot editing")
-                    onClicked: {
-                        card.activated()
-                        card.document.unbindPlotCell(card.cellRow)
+                trailingContent: Component {
+                    Flow {
+                        spacing: boundBannerRow.groupSpacing
+
+                        Controls.ToolButton {
+                            height: boundBannerRow.controlHeight
+                            icon.name: "go-up"
+                            text: i18n("Focus Math Cell")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            onClicked: card.jumpToCell(card.boundMathCellId)
+                        }
+                        Controls.CheckBox {
+                            height: boundBannerRow.controlHeight
+                            rightPadding: padding + Kirigami.Units.smallSpacing
+                            text: i18n("Auto-update")
+                            font: Kirigami.Theme.smallFont
+                            checked: card.boundAutoUpdate
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Automatically update this plot whenever the linked Maxima cell is re-evaluated")
+                            onToggled: card.document.cells.updatePlotField(card.cellRow, "boundAutoUpdate", checked)
+                        }
+                        Controls.Button {
+                            height: boundBannerRow.controlHeight
+                            icon.name: "unlock"
+                            text: i18n("Make Independent")
+                            font: Kirigami.Theme.smallFont
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Detach from the Maxima cell and unlock Expressions for standalone Gnuplot editing")
+                            onClicked: {
+                                card.activated()
+                                card.document.unbindPlotCell(card.cellRow)
+                            }
+                        }
                     }
                 }
             }
@@ -563,113 +587,121 @@ Kirigami.AbstractCard {
         }
 
         // Interactive zoom/pan/rotate + export toolbar
-        Flow {
+        PlotToolbar {
             id: plotActions
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Kirigami.Units.smallSpacing
+            leadingContent: Component {
+                Flow {
+                    spacing: plotActions.groupSpacing
 
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: card.plotCollapsed ? "go-next" : "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
-                onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                        display: Controls.AbstractButton.IconOnly
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                        onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "zoom-in"
+                        enabled: card.plotMode !== "script"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Zoom in")
+                        onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "zoom-out"
+                        enabled: card.plotMode !== "script"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Zoom out")
+                        onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "go-previous"
+                        enabled: card.plotMode !== "script"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Pan left")
+                        onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "go-next"
+                        enabled: card.plotMode !== "script"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Pan right")
+                        onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "object-rotate-left"
+                        visible: card.plotMode === "plot3d"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Rotate 3D view left")
+                        onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "object-rotate-right"
+                        visible: card.plotMode === "plot3d"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Rotate 3D view right")
+                        onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "zoom-original"
+                        enabled: card.plotMode !== "script"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Reset plot view")
+                        onClicked: card.document.resetPlotView(card.cellRow)
+                    }
+                }
             }
+            trailingContent: Component {
+                Flow {
+                    spacing: plotActions.groupSpacing
 
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "zoom-in"
-                enabled: card.plotMode !== "script"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Zoom in")
-                onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "zoom-out"
-                enabled: card.plotMode !== "script"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Zoom out")
-                onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "go-previous"
-                enabled: card.plotMode !== "script"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Pan left")
-                onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "go-next"
-                enabled: card.plotMode !== "script"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Pan right")
-                onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "object-rotate-left"
-                visible: card.plotMode === "plot3d"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Rotate 3D view left")
-                onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "object-rotate-right"
-                visible: card.plotMode === "plot3d"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Rotate 3D view right")
-                onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "zoom-original"
-                enabled: card.plotMode !== "script"
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Reset plot view")
-                onClicked: card.document.resetPlotView(card.cellRow)
-            }
-
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "code-context"
-                checkable: true
-                checked: card.showGeneratedScript
-                text: i18n("Script")
-                display: Controls.AbstractButton.TextBesideIcon
-                font: Kirigami.Theme.smallFont
-                onClicked: card.showGeneratedScript = !card.showGeneratedScript
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "document-export"
-                text: i18n("SVG")
-                display: Controls.AbstractButton.TextBesideIcon
-                font: Kirigami.Theme.smallFont
-                enabled: AppSettings.gnuplotAvailable
-                onClicked: card.requestExportPlot(card.cellRow, "svg")
-            }
-            Controls.ToolButton {
-                width: Math.min(implicitWidth, plotActions.width)
-                icon.name: "image-x-generic"
-                text: i18n("PNG")
-                display: Controls.AbstractButton.TextBesideIcon
-                font: Kirigami.Theme.smallFont
-                enabled: AppSettings.gnuplotAvailable
-                onClicked: card.requestExportPlot(card.cellRow, "png")
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "code-context"
+                        checkable: true
+                        checked: card.showGeneratedScript
+                        text: i18n("Script")
+                        display: Controls.AbstractButton.TextBesideIcon
+                        font: Kirigami.Theme.smallFont
+                        onClicked: card.showGeneratedScript = !card.showGeneratedScript
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "document-export"
+                        text: i18n("SVG")
+                        display: Controls.AbstractButton.TextBesideIcon
+                        font: Kirigami.Theme.smallFont
+                        enabled: AppSettings.gnuplotAvailable
+                        onClicked: card.requestExportPlot(card.cellRow, "svg")
+                    }
+                    Controls.ToolButton {
+                        height: plotActions.controlHeight
+                        icon.name: "image-x-generic"
+                        text: i18n("PNG")
+                        display: Controls.AbstractButton.TextBesideIcon
+                        font: Kirigami.Theme.smallFont
+                        enabled: AppSettings.gnuplotAvailable
+                        onClicked: card.requestExportPlot(card.cellRow, "png")
+                    }
+                }
             }
         }
 

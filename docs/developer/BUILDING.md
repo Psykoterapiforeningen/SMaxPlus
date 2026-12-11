@@ -36,7 +36,7 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data.
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, and exporting a captured Maxima plot as PNG through `WorkspaceManager`. The plot toolbar tests check responsive wrapping, consistent control heights, and spacing.
 
 To check the first-save filename suggestion manually, create an unsaved notebook, set its title in **Notebook → Notebook Settings…**, and use **Save** (or close the unsaved notebook and choose **Save**). The save dialog should suggest `<title>.smax` in its current folder; the filename remains editable. **Save As** on an already saved notebook should continue to start with that notebook's current filename.
 
@@ -54,7 +54,7 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 
 For a keyboard navigation check, use **Ctrl+Tab** and **Shift+Tab** from an editable cell. In Notebook Settings, use **Tab** from the LaTeX preamble to reach the dialog buttons. With MCP enabled, tab to its status indicator and open Settings with **Space**.
 
-When checking compact layouts, narrow the notebook with both dock panels open. Check that the insertion and plot actions wrap and that a 100% image fits with a visible scrollbar. Narrow a dock panel until its tabs overflow, then check that the scrollbar sits below the tabs, the tabs remain scrollable, and widening the panel removes the extra scrollbar lane. In the Reference view, repeat this check for the category filters. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
+When checking compact layouts, narrow the notebook with both dock panels open. Check that plot navigation and linked-cell status stay grouped at the left, export/link actions align at the right when they fit, and the groups wrap onto separate lines when they do not; confirm that buttons and labels stay centered and consistently spaced, and repeat with a 3D plot to include its extra controls. Also check that captured Maxima plots can be exported as PNG, insertion actions wrap, and a 100% image fits with a visible scrollbar. Narrow a dock panel until its tabs overflow, then check that the scrollbar sits below the tabs, the tabs remain scrollable, and widening the panel removes the extra scrollbar lane. In the Reference view, repeat this check for the category filters. Open completion near the bottom of the window and check that it opens above the cursor when space below runs out.
 
 To check menu mnemonics under the desktop style, launch the app and press **Alt** to show the access keys. Check that the **Cell**, **View**, and **Help** actions each have distinct keys and that **Variables & Symbols** and **Apply & Plot** retain their ampersands.
 

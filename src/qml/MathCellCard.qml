@@ -1036,65 +1036,99 @@ Kirigami.AbstractCard {
             }
 
             // Inline captured plot header & preview (hidden once extracted to a bound Plot cell)
-            Flow {
+            PlotToolbar {
                 id: capturedPlotActions
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: Kirigami.Units.smallSpacing
                 visible: card.linkedPlotCellId.length === 0
-                Controls.ToolButton {
-                    width: Math.min(implicitWidth, capturedPlotActions.width)
-                    icon.name: card.plotCollapsed ? "go-next" : "go-down"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
-                    onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
-                }
-                Kirigami.Icon {
-                    source: "office-chart-line"
-                    implicitWidth: Kirigami.Units.iconSizes.small
-                    implicitHeight: Kirigami.Units.iconSizes.small
-                }
-                Controls.Label {
-                    width: Math.min(implicitWidth, capturedPlotActions.width)
-                    elide: Text.ElideRight
-                    text: i18n("Captured Maxima Plot (Gnuplot)")
-                    font: Kirigami.Theme.smallFont
-                    color: Kirigami.Theme.disabledTextColor
-                }
-                Controls.ToolButton {
-                    width: Math.min(implicitWidth, capturedPlotActions.width)
-                    icon.name: "window-duplicate"
-                    text: i18n("Extract to Plot Cell")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: i18n("Extract into a Gnuplot cell below, linked to this Maxima evaluation")
-                    onClicked: {
-                        const newId = card.document.extractMaximaPlotToCell(card.cellRow)
-                        if (newId.length > 0) {
-                            Workspace.openCellInInspector(newId)
-                            card.jumpToCell(newId)
+                leadingContent: Component {
+                    Flow {
+                        spacing: capturedPlotActions.groupSpacing
+
+                        Controls.ToolButton {
+                            id: capturedPlotCollapse
+                            height: capturedPlotActions.controlHeight
+                            icon.name: card.plotCollapsed ? "go-next" : "go-down"
+                            display: Controls.AbstractButton.IconOnly
+                            Accessible.name: Controls.ToolTip.text
+                            Controls.ToolTip.visible: hovered || activeFocus
+                            Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                            onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
+                        }
+                        Item {
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: Kirigami.Units.iconSizes.small
+                            width: implicitWidth
+                            height: capturedPlotActions.controlHeight
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                source: "office-chart-line"
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: Kirigami.Units.iconSizes.small
+                            }
+                        }
+                        Controls.Label {
+                            height: capturedPlotActions.controlHeight
+                            width: Math.max(0, capturedPlotActions.leadingAvailableWidth
+                                            - capturedPlotCollapse.implicitWidth
+                                            - Kirigami.Units.iconSizes.small
+                                            - capturedPlotActions.groupSpacing * 2)
+                            elide: Text.ElideRight
+                            text: i18n("Captured Maxima Plot (Gnuplot)")
+                            font: Kirigami.Theme.smallFont
+                            color: Kirigami.Theme.disabledTextColor
+                            verticalAlignment: Text.AlignVCenter
                         }
                     }
                 }
-                Controls.ToolButton {
-                    width: Math.min(implicitWidth, capturedPlotActions.width)
-                    icon.name: "view-right-new"
-                    text: i18n("Open in Inspector")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    onClicked: Workspace.openCellInInspector(card.cellId)
-                }
-                Controls.ToolButton {
-                    width: Math.min(implicitWidth, capturedPlotActions.width)
-                    icon.name: "document-export"
-                    text: i18n("SVG")
-                    display: Controls.AbstractButton.TextBesideIcon
-                    font: Kirigami.Theme.smallFont
-                    enabled: AppSettings.gnuplotAvailable
-                    onClicked: card.requestExportPlot(card.cellRow, "svg")
+                trailingContent: Component {
+                    Flow {
+                        spacing: capturedPlotActions.groupSpacing
+
+                        Controls.ToolButton {
+                            height: capturedPlotActions.controlHeight
+                            icon.name: "window-duplicate"
+                            text: i18n("Extract to Plot Cell")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Extract into a Gnuplot cell below, linked to this Maxima evaluation")
+                            onClicked: {
+                                const newId = card.document.extractMaximaPlotToCell(card.cellRow)
+                                if (newId.length > 0) {
+                                    Workspace.openCellInInspector(newId)
+                                    card.jumpToCell(newId)
+                                }
+                            }
+                        }
+                        Controls.ToolButton {
+                            height: capturedPlotActions.controlHeight
+                            icon.name: "view-right-new"
+                            text: i18n("Open in Inspector")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            onClicked: Workspace.openCellInInspector(card.cellId)
+                        }
+                        Controls.ToolButton {
+                            height: capturedPlotActions.controlHeight
+                            icon.name: "document-export"
+                            text: i18n("SVG")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            enabled: AppSettings.gnuplotAvailable
+                            onClicked: card.requestExportPlot(card.cellRow, "svg")
+                        }
+                        Controls.ToolButton {
+                            height: capturedPlotActions.controlHeight
+                            icon.name: "image-x-generic"
+                            text: i18n("PNG")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            enabled: AppSettings.gnuplotAvailable
+                            onClicked: card.requestExportPlot(card.cellRow, "png")
+                        }
+                    }
                 }
             }
 
