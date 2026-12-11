@@ -260,7 +260,7 @@ LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temp
 - **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`)**:
   - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
-  - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell, renders the active Markdown cell, or commits an edited Gnuplot range-selector value and re-renders that plot; `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
   - Cell editors support **Ctrl+Tab** and **Shift+Tab** to move focus while preserving plain **Tab** for editing and completion. The Notebook Settings preamble uses plain **Tab** to move forward.
   - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
   - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
