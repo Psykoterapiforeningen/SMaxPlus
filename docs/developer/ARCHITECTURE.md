@@ -133,6 +133,7 @@ SMaxPlus/
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
 │       ├── MathCellCard.qml             # Collapsible Maxima cell, completions/calltips, 2D/text/linear/LaTeX output, inline plot
 │       ├── PlotCellCard.qml             # Collapsible Gnuplot cell, Maxima-bound controls, separate plot-image collapse, SVG view
+│       ├── PlotToolbar.qml              # Responsive action groups with shared control sizing for plot toolbars
 │       ├── MarkdownCellCard.qml         # Collapsible rendered Markdown / syntax-highlighted editor
 │       ├── LatexCellCard.qml            # Collapsible LaTeX editor + hybrid SVG / native 2D math preview
 │       ├── ImageCellCard.qml            # Collapsible Image cell (embedded/linked, drop/paste, caption/width/alignment preview)
@@ -198,7 +199,7 @@ Notebook and plot exports run on QtConcurrent workers using snapshots of the cel
   - Wraps execution in `errcatch(eval_string(...))` so Maxima errors report cleanly without crashing or desynchronizing the session.
   - Returns `__smax_r` from the top-level block so Maxima's `%` (previous output) works naturally across cells.
   - Extracts user-defined `values` and `functions` (via `apply(fundef, [op(...)])`) while filtering internal `__smax_*` locals.
-- **Inline Maxima Plot Capture**: Before each evaluation, configures `set_plot_option([plot_format, gnuplot])`, `[run_viewer, false]`, and `[gnuplot_out_file, "<temp>/maxima_plot.gp"]`. If Maxima's `plot2d`/`plot3d`/`contour_plot` writes to that file, `MaximaSession` reads the generated `.gp` script into `MaximaEvalResult::capturedPlotScript`, and `NotebookDocument` immediately restyles and renders it inline via `GnuplotEngine`.
+- **Inline Maxima Plot Capture**: Before each evaluation, configures `set_plot_option([plot_format, gnuplot])`, `[run_viewer, false]`, and `[gnuplot_out_file, "<temp>/maxima_plot.gp"]`. If Maxima's `plot2d`/`plot3d`/`contour_plot` writes to that file, `MaximaSession` reads the generated `.gp` script into `MaximaEvalResult::capturedPlotScript`, and `NotebookDocument` immediately restyles and renders it inline via `GnuplotEngine`; the captured-plot toolbar supports direct SVG and PNG export.
 - **Interrupt & Recovery**: Sends `SIGINT` on Unix (`#ifdef Q_OS_UNIX`) and cleanly restarts the session, plus enforces a 30-second per-evaluation watchdog timer.
 
 LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temporary directory. The TeX process requests restrictive file access and disables shell escape. Because TeX Live 2026 no longer enforces the read restriction, previews and PDF export use the built-in renderer for notebooks opened from disk until the user grants per-tab permission. SVG conversion disables specials that can embed external resources or raw SVG. [TeX Live change record](https://tug.tug.org/pipermail/tex-live-commits/2026-January/035883.html)

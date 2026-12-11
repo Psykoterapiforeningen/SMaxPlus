@@ -15,3 +15,8 @@ smax_add_test(tst_undo tst_undo.cpp)
 smax_add_test(tst_mcpprotocol tst_mcpprotocol.cpp)
 smax_add_test(tst_mcptools tst_mcptools.cpp)
 smax_add_test(tst_mcpbridge tst_mcpbridge.cpp)
+
+smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
+target_compile_definitions(tst_plottoolbar PRIVATE
+    SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
+)

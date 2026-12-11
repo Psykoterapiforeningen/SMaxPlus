@@ -311,6 +311,40 @@ private Q_SLOTS:
         QVERIFY(!svg.contains(QStringLiteral("rgb( 35, 38, 41)")) && !svg.contains(QStringLiteral("#232629")));
     }
 
+    void testWorkspaceExportsCapturedPlotAsPng()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        settings.setGnuplotPath(gnuplot);
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const int row = doc->cellModel()->indexOfId(doc->addMathCell());
+        NotebookCell *mathCell = doc->cellModel()->mutableCellAt(row);
+        QVERIFY(mathCell);
+        mathCell->capturedPlotScript = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "plot '-' notitle with lines\n"
+            "-1 -1\n"
+            "0 0\n"
+            "1 1\n"
+            "e\n");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("captured.png"));
+        QVERIFY(workspace.exportCellPlotUrl(row, QUrl::fromLocalFile(pngPath), QStringLiteral("png")));
+        QTRY_COMPARE_WITH_TIMEOUT(workspace.notificationType(), 1, 15000);
+
+        QFile png(pngPath);
+        QVERIFY(png.open(QIODevice::ReadOnly));
+        QCOMPARE(png.peek(8), QByteArray::fromHex("89504e470d0a1a0a"));
+    }
+
     void testExports()
     {
         QVector<NotebookCell> cells;
