@@ -315,9 +315,9 @@ private Q_SLOTS:
         engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cellId);
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
 
+        QQuickWindow window;
         std::unique_ptr<QQuickItem> root(createPlotCardHarness(engine));
         QVERIFY(root);
-        QQuickWindow window;
         window.resize(900, 700);
         root->setParentItem(window.contentItem());
         window.show();
