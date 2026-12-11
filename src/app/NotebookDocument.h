@@ -24,6 +24,7 @@ struct PlotExport {
     QString maximaScript;
     GnuplotTheme theme;
     QSize baseSize;
+    QHash<QString, QString> resolvedPlaceholders;
 
     bool render(GnuplotEngine &engine, const QString &path, const QString &format, QString *errorOut) const;
 };
@@ -213,6 +214,7 @@ private:
     void handleLatexFinished(const QString &requestId,
                              const QString &outputSvgPath,
                              const QString &errorMessage);
+    void startGnuplotPlotRender(int row, const QHash<QString, QString> *resolvedPlaceholders);
     void cancelLatexRender(const QString &cellId);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
     GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
@@ -247,6 +249,14 @@ private:
     };
     QHash<QString, PendingLatexRender> m_pendingLatexRenders;
     quint64 m_nextLatexRenderToken = 0;
+    struct PendingPlotPlaceholderEval {
+        QString cellId;
+        QString requestId;
+        QStringList placeholders;
+        QString separator;
+    };
+    QHash<QString, PendingPlotPlaceholderEval> m_pendingPlotPlaceholders;
+    quint64 m_nextPlotPlaceholderToken = 0;
     GnuplotTheme m_theme;
     std::shared_ptr<QTemporaryDir> m_plotTempDir = std::make_shared<QTemporaryDir>();
     QVariantList m_variables;

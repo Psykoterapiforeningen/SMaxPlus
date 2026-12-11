@@ -646,6 +646,82 @@ private Q_SLOTS:
 
         session.stop();
     }
+
+    void testBatchPlaceholderEvaluationPreservesLastResult()
+    {
+        // 1. Pure parser unit test (success + error cases)
+        const QString sep = QStringLiteral("@@SMAX_PH_TEST@@");
+        const QStringList exprs = {QStringLiteral("a"), QStringLiteral("f(x)")};
+        QHash<QString, QString> parsed;
+        QString err;
+        QVERIFY(MaximaSession::parseBatchEvalResult(
+            QStringLiteral("\"@@SMAX_PH_TEST@@OK:3/2@@SMAX_PH_TEST@@OK:3/2*x^2+1\""),
+            exprs, sep, &parsed, &err));
+        QCOMPARE(parsed.value(QStringLiteral("a")), QStringLiteral("3/2"));
+        QCOMPARE(parsed.value(QStringLiteral("f(x)")), QStringLiteral("3/2*x^2+1"));
+
+        QVERIFY(!MaximaSession::parseBatchEvalResult(
+            QStringLiteral("\"@@SMAX_PH_TEST@@OK:3/2@@SMAX_PH_TEST@@ERR:\\\"division by zero\\\"\""),
+            exprs, sep, &parsed, &err));
+        QVERIFY(err.contains(QStringLiteral("f(x)")));
+        QVERIFY(err.contains(QStringLiteral("division by zero")));
+
+        // 2. Live Maxima test: internal batch evaluation resolves variables/functions and preserves '%'
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maximaBin.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        MaximaSession session;
+        session.setMaximaExecutable(maximaBin);
+        QVERIFY(session.start());
+
+        auto evalAndWait = [&](const QString &cellId, const QString &expr, bool internal = false) -> MaximaEvalResult {
+            MaximaEvalResult captured;
+            QEventLoop loop;
+            auto conn = connect(&session, &MaximaSession::evaluationFinished, &loop, [&](const MaximaEvalResult &res) {
+                if (res.cellId == cellId) {
+                    captured = res;
+                    loop.quit();
+                }
+            });
+            QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+            session.evaluate(cellId, expr, false, 16, {}, internal);
+            loop.exec();
+            disconnect(conn);
+            return captured;
+        };
+
+        const MaximaEvalResult setup = evalAndWait(
+            QStringLiteral("s1"), QStringLiteral("a: 3/2; f(x) := a*x^2 + 1; 42"));
+        QVERIFY2(setup.success, qPrintable(setup.errorMessage));
+        QCOMPARE(setup.linear, QStringLiteral("42"));
+
+        const QStringList phList = {
+            QStringLiteral("a"),
+            QStringLiteral("f(x)"),
+            QStringLiteral("diff(f(x), x)"),
+        };
+        const QString batchExpr = MaximaSession::buildBatchEvalExpression(phList, sep);
+        const MaximaEvalResult batchRes = evalAndWait(QStringLiteral("plotph:p1"), batchExpr, true);
+        QVERIFY2(batchRes.success, qPrintable(batchRes.errorMessage));
+        QCOMPARE(batchRes.executionCount, 0);
+
+        QHash<QString, QString> liveValues;
+        QString parseErr;
+        QVERIFY2(MaximaSession::parseBatchEvalResult(batchRes.linear, phList, sep, &liveValues, &parseErr),
+                 qPrintable(parseErr));
+        QCOMPARE(liveValues.value(QStringLiteral("a")), QStringLiteral("3/2"));
+        QCOMPARE(liveValues.value(QStringLiteral("f(x)")), QStringLiteral("(3*x^2)/2+1"));
+        QCOMPARE(liveValues.value(QStringLiteral("diff(f(x), x)")), QStringLiteral("3*x"));
+
+        // Verify '%' was preserved as 42
+        const MaximaEvalResult checkPct = evalAndWait(QStringLiteral("s2"), QStringLiteral("% + 8"));
+        QVERIFY2(checkPct.success, qPrintable(checkPct.errorMessage));
+        QCOMPARE(checkPct.linear, QStringLiteral("50"));
+
+        session.stop();
+    }
 };
 
 QTEST_MAIN(TestMaximaSession)

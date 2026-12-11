@@ -1249,18 +1249,24 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
             out += QStringLiteral("/* Plot Cell (%1): %2 */\n")
                        .arg(sanitizeMaximaComment(c.plot.mode),
                             sanitizeMaximaComment(c.plot.expressions));
+            auto rangeBoundForMac = [](const QString &expr, double num) {
+                const QString trimmed = expr.trimmed();
+                return trimmed.isEmpty()
+                           ? QString::number(num)
+                           : GnuplotEngine::stripPlaceholderDelimiters(trimmed);
+            };
             if (c.plot.mode == QStringLiteral("plot2d")) {
                 out += QStringLiteral("plot2d([%1], [x, %2, %3]);\n\n")
                            .arg(c.plot.expressions,
-                                QString::number(c.plot.xMin),
-                                QString::number(c.plot.xMax));
+                                rangeBoundForMac(c.plot.xMinExpr, c.plot.xMin),
+                                rangeBoundForMac(c.plot.xMaxExpr, c.plot.xMax));
             } else if (c.plot.mode == QStringLiteral("plot3d")) {
                 out += QStringLiteral("plot3d(%1, [x, %2, %3], [y, %4, %5]);\n\n")
                            .arg(c.plot.expressions,
-                                QString::number(c.plot.xMin),
-                                QString::number(c.plot.xMax),
-                                QString::number(c.plot.yMin),
-                                QString::number(c.plot.yMax));
+                                rangeBoundForMac(c.plot.xMinExpr, c.plot.xMin),
+                                rangeBoundForMac(c.plot.xMaxExpr, c.plot.xMax),
+                                rangeBoundForMac(c.plot.yMinExpr, c.plot.yMin),
+                                rangeBoundForMac(c.plot.yMaxExpr, c.plot.yMax));
             }
         } else if (c.type == CellType::Image) {
             QString label = c.image.caption.trimmed();

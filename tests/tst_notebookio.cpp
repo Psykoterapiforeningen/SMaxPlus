@@ -1713,6 +1713,104 @@ private Q_SLOTS:
         QCOMPARE(doc.variables(), savedVars);
         QCOMPARE(doc.functions(), savedFuncs);
     }
+
+    void testPlotMaximaPlaceholders()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+
+        const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        const QString gnuplotBin = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (maximaBin.isEmpty() || gnuplotBin.isEmpty()) {
+            QSKIP("maxima or gnuplot binary not found in PATH");
+        }
+
+        AppSettings settings;
+        settings.setMaximaPath(maximaBin);
+        settings.setGnuplotPath(gnuplotBin);
+        NotebookDocument doc(&settings);
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        QVERIFY(mathRow >= 0);
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("a: 2; f(x) := a*x^2;"));
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        QVERIFY(plotRow >= 0);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"), QStringLiteral("${f(x)}"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("title"), QStringLiteral("Scale = ${a}"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+
+        // Evaluating Math cell must NOT automatically render the standalone Plot cell
+        doc.evaluateCell(mathRow);
+        QTRY_COMPARE_WITH_TIMEOUT(evalSpy.count(), 1, 15000);
+        QTest::qWait(300);
+        QCOMPARE(plotSpy.count(), 0);
+        QVERIFY(doc.cellModel()->cellAt(plotRow)->plotGeneratedScript.isEmpty());
+
+        // Manual Plot renders with resolved Maxima placeholders and brace-stripped legend
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+
+        const NotebookCell *pc = doc.cellModel()->cellAt(plotRow);
+        QVERIFY(pc != nullptr);
+        QVERIFY2(pc->plotError.isEmpty(), qPrintable(pc->plotError));
+        QVERIFY(QFileInfo::exists(pc->plotSvgPath));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("set title \"Scale = 2\"")));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("2*x**2")));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("title \"f(x)\"")));
+
+        // Updating a: 5 in Math cell must NOT auto-update the Plot cell; manual Plot updates it
+        plotSpy.clear();
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("a: 5;"));
+        doc.evaluateCell(mathRow);
+        QTRY_COMPARE_WITH_TIMEOUT(evalSpy.count(), 2, 15000);
+        QTest::qWait(300);
+        QCOMPARE(plotSpy.count(), 0);
+        QVERIFY(doc.cellModel()->cellAt(plotRow)->plotGeneratedScript.contains(QStringLiteral("2*x**2")));
+
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        pc = doc.cellModel()->cellAt(plotRow);
+        QVERIFY2(pc->plotError.isEmpty(), qPrintable(pc->plotError));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("set title \"Scale = 5\"")));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("5*x**2")));
+
+        // Variable support in range selector (xMinExpr/xMaxExpr/yMinExpr/yMaxExpr) + JSON round-trip
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("autoY"), false);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("xMinExpr"), QStringLiteral("-${a}"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("xMaxExpr"), QStringLiteral("${a}"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("yMinExpr"), QStringLiteral("-${a}"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("yMaxExpr"), QStringLiteral("${a}"));
+
+        plotSpy.clear();
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        pc = doc.cellModel()->cellAt(plotRow);
+        QVERIFY2(pc->plotError.isEmpty(), qPrintable(pc->plotError));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:5]")));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("set yrange [-5:5]")));
+
+        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Range Expr Test"), {*pc});
+        SerializedNotebook loaded;
+        QString err;
+        QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
+        QCOMPARE(loaded.cells.size(), 1);
+        QCOMPARE(loaded.cells.at(0).plot.xMinExpr, QStringLiteral("-${a}"));
+        QCOMPARE(loaded.cells.at(0).plot.xMaxExpr, QStringLiteral("${a}"));
+        QCOMPARE(loaded.cells.at(0).plot.yMinExpr, QStringLiteral("-${a}"));
+        QCOMPARE(loaded.cells.at(0).plot.yMaxExpr, QStringLiteral("${a}"));
+
+        // Zooming clears range expressions and zooms from the resolved numeric range [-5, 5] -> [-2.5, 2.5]
+        doc.zoomPlotCell(plotRow, 0.5);
+        pc = doc.cellModel()->cellAt(plotRow);
+        QVERIFY(pc->plot.xMinExpr.isEmpty());
+        QVERIFY(pc->plot.xMaxExpr.isEmpty());
+        QCOMPARE(pc->plot.xMin, -2.5);
+        QCOMPARE(pc->plot.xMax, 2.5);
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)
