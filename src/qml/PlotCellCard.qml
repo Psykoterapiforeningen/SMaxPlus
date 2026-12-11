@@ -116,6 +116,46 @@ Kirigami.AbstractCard {
         if (yMaxField.text !== yMaxText) yMaxField.text = yMaxText
     }
 
+    function commitRangeField(fieldItem, fieldName, currentVal) {
+        const v = parseFloat(fieldItem.text)
+        if (!isNaN(v)) {
+            if (Math.abs(v - currentVal) > 1e-9) {
+                card.document.cells.updatePlotField(card.cellRow, fieldName, v)
+            }
+            fieldItem.text = v.toFixed(2)
+        } else {
+            fieldItem.text = currentVal.toFixed(2)
+        }
+    }
+
+    function commitXOrTMin() {
+        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
+        commitRangeField(xOrTMinField, isParam ? "tMin" : "xMin", isParam ? card.plotTMin : card.plotXMin)
+    }
+
+    function commitXOrTMax() {
+        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
+        commitRangeField(xOrTMaxField, isParam ? "tMax" : "xMax", isParam ? card.plotTMax : card.plotXMax)
+    }
+
+    function commitYMin() {
+        commitRangeField(yMinField, "yMin", card.plotYMin)
+    }
+
+    function commitYMax() {
+        commitRangeField(yMaxField, "yMax", card.plotYMax)
+    }
+
+    function handleRangeFieldKey(event, commitFn) {
+        if (card.handleUndoRedoKey(event)) return
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            && (event.modifiers & Qt.ShiftModifier)) {
+            event.accepted = true
+            commitFn()
+            card.document.renderPlotCell(card.cellRow)
+        }
+    }
+
     Connections {
         target: card
         function onPlotExpressionsChanged() {
@@ -423,50 +463,26 @@ Kirigami.AbstractCard {
                 spacing: Kirigami.Units.smallSpacing
                 Controls.TextField {
                     id: xOrTMinField
+                    objectName: "xOrTMinField"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
                     text: (card.plotMode === "parametric" || card.plotMode === "polar")
                           ? card.plotTMin.toFixed(2)
                           : card.plotXMin.toFixed(2)
                     onActiveFocusChanged: if (activeFocus) card.activated()
-                    onEditingFinished: {
-                        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
-                        const currentVal = isParam ? card.plotTMin : card.plotXMin
-                        const v = parseFloat(text)
-                        if (!isNaN(v)) {
-                            const field = isParam ? "tMin" : "xMin"
-                            if (Math.abs(v - currentVal) > 1e-9) {
-                                card.document.cells.updatePlotField(card.cellRow, field, v)
-                            }
-                            text = v.toFixed(2)
-                        } else {
-                            text = currentVal.toFixed(2)
-                        }
-                    }
-                    Keys.onPressed: (event) => card.handleUndoRedoKey(event)
+                    onEditingFinished: card.commitXOrTMin()
+                    Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitXOrTMin)
                 }
                 Controls.Label { text: "…" }
                 Controls.TextField {
                     id: xOrTMaxField
+                    objectName: "xOrTMaxField"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
                     text: (card.plotMode === "parametric" || card.plotMode === "polar")
                           ? card.plotTMax.toFixed(2)
                           : card.plotXMax.toFixed(2)
                     onActiveFocusChanged: if (activeFocus) card.activated()
-                    onEditingFinished: {
-                        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
-                        const currentVal = isParam ? card.plotTMax : card.plotXMax
-                        const v = parseFloat(text)
-                        if (!isNaN(v)) {
-                            const field = isParam ? "tMax" : "xMax"
-                            if (Math.abs(v - currentVal) > 1e-9) {
-                                card.document.cells.updatePlotField(card.cellRow, field, v)
-                            }
-                            text = v.toFixed(2)
-                        } else {
-                            text = currentVal.toFixed(2)
-                        }
-                    }
-                    Keys.onPressed: (event) => card.handleUndoRedoKey(event)
+                    onEditingFinished: card.commitXOrTMax()
+                    Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitXOrTMax)
                 }
             }
 
@@ -502,40 +518,22 @@ Kirigami.AbstractCard {
                 spacing: Kirigami.Units.smallSpacing
                 Controls.TextField {
                     id: yMinField
+                    objectName: "yMinField"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 4
                     text: card.plotYMin.toFixed(2)
                     onActiveFocusChanged: if (activeFocus) card.activated()
-                    onEditingFinished: {
-                        const v = parseFloat(text)
-                        if (!isNaN(v)) {
-                            if (Math.abs(v - card.plotYMin) > 1e-9) {
-                                card.document.cells.updatePlotField(card.cellRow, "yMin", v)
-                            }
-                            text = v.toFixed(2)
-                        } else {
-                            text = card.plotYMin.toFixed(2)
-                        }
-                    }
-                    Keys.onPressed: (event) => card.handleUndoRedoKey(event)
+                    onEditingFinished: card.commitYMin()
+                    Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitYMin)
                 }
                 Controls.Label { text: "…" }
                 Controls.TextField {
                     id: yMaxField
+                    objectName: "yMaxField"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 4
                     text: card.plotYMax.toFixed(2)
                     onActiveFocusChanged: if (activeFocus) card.activated()
-                    onEditingFinished: {
-                        const v = parseFloat(text)
-                        if (!isNaN(v)) {
-                            if (Math.abs(v - card.plotYMax) > 1e-9) {
-                                card.document.cells.updatePlotField(card.cellRow, "yMax", v)
-                            }
-                            text = v.toFixed(2)
-                        } else {
-                            text = card.plotYMax.toFixed(2)
-                        }
-                    }
-                    Keys.onPressed: (event) => card.handleUndoRedoKey(event)
+                    onEditingFinished: card.commitYMax()
+                    Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitYMax)
                 }
             }
         }
