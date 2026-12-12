@@ -320,6 +320,15 @@ private Q_SLOTS:
         QVERIFY(yMinField);
         QVERIFY(yMaxField);
 
+        // A numeric prefix must not truncate an expression when the shortcut commits it.
+        xMinField->forceActiveFocus();
+        QTRY_VERIFY(xMinField->hasActiveFocus());
+        xMinField->setProperty("text", QStringLiteral("-2*pi"));
+        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMinExpr, QStringLiteral("-2*pi"));
+        QCOMPARE(xMinField->property("text").toString(), QStringLiteral("-2*pi"));
+        QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-2*pi:")));
+
         // Shift+Return in X min field commits and renders plot
         xMinField->forceActiveFocus();
         QTRY_VERIFY(xMinField->hasActiveFocus());
@@ -329,6 +338,7 @@ private Q_SLOTS:
         QKeyEvent xMinRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::ShiftModifier);
         QCoreApplication::sendEvent(xMinField, &xMinRelease);
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMin, -5.0);
+        QVERIFY(doc.cellModel()->cellAt(row)->plot.xMinExpr.isEmpty());
         QCOMPARE(xMinField->property("text").toString(), QStringLiteral("-5.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:")));
 

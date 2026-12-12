@@ -110,10 +110,19 @@ public:
     static GnuplotTheme resolveThemeForStyle(const QString &effectiveStyle,
                                              const GnuplotTheme &desktopBreezeTheme);
     static QString convertPowersToGnuplot(const QString &expr);
+    static QString maximaExprToGnuplot(const QString &maximaExpr);
+    static QStringList extractMaximaPlaceholders(const QString &text);
+    static QStringList extractPlotSpecPlaceholders(const PlotSpec &spec);
+    static bool hasMaximaPlaceholders(const PlotSpec &spec);
+    static QString stripPlaceholderDelimiters(const QString &text, bool groupExpressions = false);
+    static QString substituteMaximaPlaceholders(const QString &text,
+                                                const QHash<QString, QString> &resolvedValues,
+                                                bool forExpression);
+    static QString validatePlotExpression(const QString &expr);
+    static QString validatePlotRangeBound(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);
     static QString escapeGnuplotString(const QString &text);
-    static MaximaPlotMetadata parseMaximaPlot(const QString &maximaInput,
-                                              const QString &rawMaximaGp);
+    static MaximaPlotMetadata parseMaximaPlot(const QString &maximaInput, const QString &rawMaximaGp);
     static QString cleanMaximaRawScript(const QString &rawMaximaGp);
 
     static QString buildScript(const PlotSpec &spec,
@@ -121,7 +130,9 @@ public:
                                const QString &outputPath,
                                const QString &format = QStringLiteral("svg"),
                                int width = 760,
-                               int height = 440);
+                               int height = 440,
+                               const QHash<QString, QString> &resolvedPlaceholders = {},
+                               QString *errorOut = nullptr);
 
     static QString restyleMaximaPlotScript(const QString &rawMaximaGp,
                                            const GnuplotTheme &theme,
@@ -134,7 +145,8 @@ public:
     void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
-                           const QString &outputPath);
+                           const QString &outputPath,
+                           bool captureBounds = false);
 
     bool renderScriptSync(const QString &script,
                           const QString &outputPath,
@@ -144,7 +156,8 @@ Q_SIGNALS:
     void renderFinished(const QString &requestId,
                         const QString &outputPath,
                         const QString &script,
-                        const QString &errorMessage);
+                        const QString &errorMessage,
+                        const QRectF &bounds = {});
 
 private:
     static QString buildTerminalHeader(const GnuplotTheme &theme,
@@ -179,12 +192,12 @@ private:
 | `escapeGnuplotString(text)` | static | text | `QString` | Escapes `\` → `\\`, `"` → `\"`, newline → `\n` for embedding in a Gnuplot double-quoted string. |
 | `parseMaximaPlot(maximaInput, rawMaximaGp)` | static | Maxima input, generated `.gp` | `MaximaPlotMetadata` | Extracts mode, expressions, labels, ranges, grid/legend, 3D view. See §5.1. |
 | `cleanMaximaRawScript(rawMaximaGp)` | static | generated `.gp` | `QString` | Removes Maxima terminal/output/background commands for use as `PlotSpec::rawScript`. See §5.2. |
-| `buildScript(spec, theme, outputPath, format = "svg", width = 760, height = 440)` | static | see signature | `QString` | Full script for `plot2d`/`plot3d`/`parametric`/`polar`/`script`; returns an empty string when the structured expressions are invalid. See §4. |
+| `buildScript(spec, theme, outputPath, format = "svg", width = 760, height = 440, resolvedPlaceholders = {}, errorOut = nullptr)` | static | see signature | `QString` | Full script for `plot2d`/`plot3d`/`parametric`/`polar`/`script`; returns an empty string when the structured expressions are invalid. See §4. |
 | `restyleMaximaPlotScript(rawMaximaGp, theme, outputPath, format = "svg", width = 760, height = 440, overrideSpec = nullptr)` | static | see signature | `QString` | Rewrites a Maxima `.gp` script with the resolved preamble/theme and optional `PlotSpec` overrides while preserving sampled inline data. See §5.3. |
 | `cancelRender(requestId)` | instance | request ID | — | Removes and asynchronously kills the process for that ID. Emits **no** `renderFinished`. |
-| `renderScriptAsync(requestId, script, outputPath)` | instance | request ID, script, absolute output path | — | Validates, starts `gnuplot`, writes the script to stdin, and emits `renderFinished` exactly once. See §8.1. |
+| `renderScriptAsync(requestId, script, outputPath, captureBounds = false)` | instance | request ID, script, absolute output path | — | Validates, starts `gnuplot`, writes the script to stdin, and emits `renderFinished` exactly once. See §8.1. |
 | `renderScriptSync(script, outputPath, errorOut = nullptr)` | instance | script, absolute output path, error sink | `bool` | Blocking render for export. See §8.2. |
-| `renderFinished(requestId, outputPath, script, errorMessage)` | signal | — | — | Result of one async render. On success `outputPath` is set and `errorMessage` is empty; on failure `outputPath` is empty and `errorMessage` explains why. `script` always echoes the submitted script. |
+| `renderFinished(requestId, outputPath, script, errorMessage, bounds = {})` | signal | — | — | Result of one async render. On success `outputPath` is set and `errorMessage` is empty; on failure `outputPath` is empty and `errorMessage` explains why. `script` always echoes the submitted script. |
 
 Note: `buildTerminalHeader()` is private; it is described in §4.1 because its output is part
 of the observable script contract.
@@ -261,6 +274,7 @@ the following fields.
 | `xMin` / `xMax` | `-10.0` / `10.0` | Yes | Yes (override only) | `restyle` writes `set xrange` only when `!autoX && xMin < xMax`. |
 | `yMin` / `yMax` | `-2.0` / `2.0` | Yes when `!autoY` | Yes (override only) | `restyle` writes `set yrange` only when `!autoY && yMin < yMax`; otherwise emits `set autoscale y` for non-3D plots. |
 | `tMin` / `tMax` | `0.0` / `6.28318530718` | Yes (`parametric`/`polar`) | No | |
+| `xMinExpr` / `xMaxExpr`, `yMinExpr` / `yMaxExpr`, `tMinExpr` / `tMaxExpr` | empty | Active ranges only | No | Nonempty expressions take precedence over numeric bounds. |
 | `autoY` | `true` | Yes | Yes | In `buildScript`, `true` omits `set yrange` (2D) or reuses the x range (3D). |
 | `autoX` | `false` | **No** | Yes | Only `restyle` consults it. |
 | `showGrid` / `showLegend` | `true` / `true` | Yes | Yes (override only) | |
@@ -282,6 +296,7 @@ struct PlotExport {
     QString maximaScript;
     GnuplotTheme theme;
     QSize baseSize;
+    QHash<QString, QString> resolvedPlaceholders;
 
     bool render(GnuplotEngine &engine, const QString &path, const QString &format,
                 QString *errorOut) const;
@@ -385,6 +400,23 @@ theme.formatSymbols = AppSettings::formatMaximaSymbols()
 ---
 
 ## 4. Script Generation (`buildScript`)
+
+For standalone structured plots, `extractPlotSpecPlaceholders()` collects each distinct
+`${...}` expression once in field order. It skips inactive axes and the hidden 2D Z label.
+`NotebookDocument::renderPlotCell()` queues the expressions together in the notebook's
+Maxima session. A new request supersedes earlier work on the same plot. Raw scripts
+and bound plots bypass this evaluation.
+
+`buildScript()` takes the resolved values as input. Expressions and bounds use Gnuplot
+syntax and preserve precedence. Labels use the Maxima text, and curve legends use the
+original expression without delimiters. `\${` escapes a literal opening delimiter.
+Unresolved values and invalid expressions return an empty script and a diagnostic.
+Automatic redraws and image exports use the runtime cache. They never start Maxima.
+
+For expression-based axes, `renderScriptAsync()` appends a fixed request for Gnuplot's
+`GPVAL_X_MIN`, `GPVAL_X_MAX`, `GPVAL_Y_MIN` and `GPVAL_Y_MAX` after script validation.
+The completion signal carries those coordinates in `bounds` so zoom and pan can start
+at the rendered range. This adds no process and leaves the user script allowlist unchanged.
 
 ### 4.1 Common preamble (`buildTerminalHeader`)
 
@@ -737,7 +769,7 @@ x%e + x %e + %pi^2 + %e      ->  x%e + x %e + pi**2 + exp(1)
 
 ### 7.2 `splitTopLevelExpressions(exprList)`
 
-Splits on commas only at bracket/parenthesis depth 0, skipping quoted regions and dropping
+Splits on commas only at bracket/parenthesis depth 0, skipping quoted regions and `${...}` expressions and dropping
 empty parts. Verified: `sin(x), atan2(y, x), cos(2*x)` → three parts; quoted commas and
 brackets stay inside their part (`testSplitTopLevelExpressions`,
 `testExpressionQuotesAndConstantBoundaries`).

@@ -123,7 +123,7 @@ Kirigami.AbstractCard {
         if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
             const v = parseFloat(trimmed)
             if (!isNaN(v) && isFinite(v)) {
-                if ((currentExpr && currentExpr.length > 0) || Math.abs(v - currentNum) > 1e-9) {
+                if ((currentExpr && currentExpr.length > 0) || v !== currentNum) {
                     card.document.cells.updatePlotField(card.cellRow, numFieldName, v)
                 }
                 fieldControl.text = v.toFixed(2)
@@ -529,7 +529,7 @@ Kirigami.AbstractCard {
                 checked: card.plotShowGrid
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "showGrid", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 
@@ -538,7 +538,7 @@ Kirigami.AbstractCard {
                 checked: card.plotShowLegend
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "showLegend", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 
@@ -547,7 +547,7 @@ Kirigami.AbstractCard {
                 checked: card.plotAutoY
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "autoY", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 

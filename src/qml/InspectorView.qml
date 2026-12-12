@@ -205,35 +205,21 @@ Controls.ScrollView {
         }
     }
 
-    function commitNumericField(fieldName, textVal, currentVal) {
-        const parsed = parseFloat(textVal)
-        if (!isNaN(parsed) && Math.abs(parsed - Number(currentVal)) > 1e-9) {
-            root.document.cells.updatePlotField(root.targetRow, fieldName, parsed)
-        }
-    }
-
     function commitRangeField(exprFieldName, numFieldName, textVal, currentExpr, currentNum) {
         if (!root.document || root.targetRow < 0) return
-        if (root.isBoundToMaxima) {
-            commitNumericField(numFieldName, textVal, currentNum)
-            return
-        }
         const trimmed = textVal.trim()
-        if (trimmed.length === 0) return
+        if (!trimmed || trimmed === formatRangeDisplay(currentExpr, currentNum)) return
         if (isPlainNumber(trimmed)) {
-            const parsed = parseFloat(trimmed)
-            if (!isNaN(parsed) && isFinite(parsed)
-                && ((currentExpr && currentExpr.length > 0) || Math.abs(parsed - Number(currentNum)) > 1e-9)) {
+            const parsed = Number(trimmed)
+            if (isFinite(parsed) && (currentExpr || parsed !== Number(currentNum))) {
                 root.document.cells.updatePlotField(root.targetRow, numFieldName, parsed)
             }
-            return
-        }
-        if (trimmed !== (currentExpr || "")) {
+        } else if (!root.isBoundToMaxima && !root.isCapturedMaximaPlot) {
             root.document.cells.updatePlotField(root.targetRow, exprFieldName, trimmed)
         }
     }
 
-    function applyAndRender() {
+    function applyAndRender(automatic = false) {
         if (!root.document || root.targetRow < 0 || !root.targetCell) return
         const c = root.targetCell
 
@@ -269,7 +255,9 @@ Controls.ScrollView {
             commitFieldIfChanged("height", heightSpin.value, c.plotHeight)
         }
 
-        root.document.renderPlotCell(root.targetRow)
+        autoRenderTimer.stop()
+        if (automatic) root.document.redrawPlotCell(root.targetRow)
+        else root.document.renderPlotCell(root.targetRow)
     }
 
     function scheduleAutoRender() {
@@ -280,8 +268,7 @@ Controls.ScrollView {
 
     function triggerAutoRenderNow() {
         if (AppSettings.plotConfigAutoUpdate) {
-            autoRenderTimer.stop()
-            applyAndRender()
+            applyAndRender(true)
         }
     }
 
@@ -289,7 +276,7 @@ Controls.ScrollView {
         id: autoRenderTimer
         interval: 350
         repeat: false
-        onTriggered: root.applyAndRender()
+        onTriggered: root.applyAndRender(true)
     }
 
     onTargetRowChanged: autoRenderTimer.stop()

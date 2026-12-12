@@ -683,6 +683,24 @@ private Q_SLOTS:
         QVERIFY(clampedLow.contains(QStringLiteral("set samples 30")));
     }
 
+    void testOnlyActiveLabelsUseMaxima()
+    {
+        PlotSpec spec;
+        spec.zLabel = QStringLiteral("hidden ${zScale}");
+        spec.title = QStringLiteral("literal \\${name}");
+        QVERIFY(!GnuplotEngine::hasMaximaPlaceholders(spec));
+        const auto script = GnuplotEngine::buildScript(spec, {}, QStringLiteral("/tmp/plot.svg"));
+        QVERIFY(script.contains(QStringLiteral("literal ${name}")));
+        QVERIFY(!script.contains(QStringLiteral("hidden")));
+
+        spec.mode = QStringLiteral("plot3d");
+        QCOMPARE(GnuplotEngine::extractPlotSpecPlaceholders(spec), QStringList{QStringLiteral("zScale")});
+        QString error;
+        QVERIFY(GnuplotEngine::buildScript(spec, {}, QStringLiteral("/tmp/plot.svg"),
+                                           QStringLiteral("svg"), 760, 440, {}, &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("zScale")));
+    }
+
     void testMaximaPlaceholderHelpers()
     {
         // 1. Extraction with commas, nested braces, deduplication, and escaped \${
@@ -712,6 +730,12 @@ private Q_SLOTS:
                  QStringLiteral("1.0/2*x**2 + pi"));
         QCOMPARE(GnuplotEngine::maximaExprToGnuplot(QStringLiteral("ceiling(x) + signum(x) + 1.5b-3")),
                  QStringLiteral("ceil(x) + sgn(x) + 1.5e-3"));
+
+        QCOMPARE(GnuplotEngine::maximaExprToGnuplot(QStringLiteral("1.2b-3/2")),
+                 QStringLiteral("1.2e-3/2"));
+
+        QCOMPARE(GnuplotEngine::splitTopLevelExpressions(QStringLiteral("${'x}, ${f(x)}")),
+                 QStringList({QStringLiteral("${'x}"), QStringLiteral("${f(x)}")}));
 
         // 5. splitTopLevelExpressions preserves commas inside ${...}
         const QStringList split = GnuplotEngine::splitTopLevelExpressions(
@@ -749,7 +773,7 @@ private Q_SLOTS:
         theme.useBreezeStyle = true;
         theme.formatSymbols = true;
         const QString gp = GnuplotEngine::buildScript(
-            spec, theme, QStringLiteral("/tmp/ph.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+            spec, theme, QStringLiteral("/tmp/ph.svg"), QStringLiteral("svg"), 760, 440, resolved);
         QVERIFY(!gp.isEmpty());
         QVERIFY(gp.contains(QStringLiteral("set title \"k = 3.5, phase = π/2\"")));
         QVERIFY(gp.contains(QStringLiteral("set xlabel \"x (π/2)\"")));
@@ -764,7 +788,7 @@ private Q_SLOTS:
         PlotSpec badSpec;
         badSpec.expressions = QStringLiteral("${missingVar}*sin(x)");
         QVERIFY(GnuplotEngine::buildScript(
-                    badSpec, theme, QStringLiteral("/tmp/bad.svg"), QStringLiteral("svg"), 760, 440, &unresolved)
+                    badSpec, theme, QStringLiteral("/tmp/bad.svg"), QStringLiteral("svg"), 760, 440, unresolved)
                     .isEmpty());
         const QString err = GnuplotEngine::validatePlotExpression(
             GnuplotEngine::substituteMaximaPlaceholders(badSpec.expressions, unresolved, true));
@@ -787,7 +811,7 @@ private Q_SLOTS:
                  QStringList({QStringLiteral("k"), QStringLiteral("p")}));
 
         const QString rangeGp = GnuplotEngine::buildScript(
-            rangeSpec, theme, QStringLiteral("/tmp/range.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+            rangeSpec, theme, QStringLiteral("/tmp/range.svg"), QStringLiteral("svg"), 760, 440, resolved);
         QVERIFY(!rangeGp.isEmpty());
         QVERIFY(rangeGp.contains(QStringLiteral("set xrange [-3.5:3.5]")));
         QVERIFY(rangeGp.contains(QStringLiteral("set yrange [-(pi/2):(pi/2)]")));
@@ -799,7 +823,7 @@ private Q_SLOTS:
         paramRangeSpec.tMaxExpr = QStringLiteral("2*${p}");
         QCOMPARE(GnuplotEngine::extractPlotSpecPlaceholders(paramRangeSpec), QStringList({QStringLiteral("p")}));
         const QString paramGp = GnuplotEngine::buildScript(
-            paramRangeSpec, theme, QStringLiteral("/tmp/param.svg"), QStringLiteral("svg"), 760, 440, &resolved);
+            paramRangeSpec, theme, QStringLiteral("/tmp/param.svg"), QStringLiteral("svg"), 760, 440, resolved);
         QVERIFY(!paramGp.isEmpty());
         QVERIFY(paramGp.contains(QStringLiteral("set trange [0:2*(pi/2)]")));
 
@@ -808,7 +832,7 @@ private Q_SLOTS:
         badRangeSpec.expressions = QStringLiteral("sin(x)");
         badRangeSpec.xMinExpr = QStringLiteral("${missingVar}");
         QVERIFY(GnuplotEngine::buildScript(
-                    badRangeSpec, theme, QStringLiteral("/tmp/badrange.svg"), QStringLiteral("svg"), 760, 440, &unresolved)
+                    badRangeSpec, theme, QStringLiteral("/tmp/badrange.svg"), QStringLiteral("svg"), 760, 440, unresolved)
                     .isEmpty());
     }
 };

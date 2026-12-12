@@ -70,7 +70,7 @@ void InsertCellCommand::redo()
     m_row = insertAt;
 
     if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
-        m_doc->renderPlotCell(insertAt);
+        m_doc->redrawPlotCell(insertAt);
     } else if (m_cell.type == CellType::Image) {
         m_doc->refreshImageCell(insertAt);
     }
@@ -328,7 +328,7 @@ void EditPlotStateCommand::applyState(const PlotSpec &spec,
         if (const NotebookCell *cell = model->cellAt(row)) {
             const bool hasRenderedPlot = !cell->plotSvgPath.isEmpty() || !cell->capturedPlotSvgPath.isEmpty();
             if (m_renderOnInitialRedo || hasRenderedPlot) {
-                m_doc->renderPlotCell(row);
+                m_doc->redrawPlotCell(row);
             }
         }
     }
@@ -404,7 +404,7 @@ void UnbindPlotCellCommand::undo()
         model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
     }
     if (!cell->plotSvgPath.isEmpty()) {
-        m_doc->renderPlotCell(row);
+        m_doc->redrawPlotCell(row);
     }
 }
 
@@ -434,11 +434,11 @@ void UnbindPlotCellCommand::redo()
         model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
         if (const NotebookCell *mathCell = model->cellAt(mathRow)) {
             if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
-                m_doc->renderPlotCell(mathRow);
+                m_doc->redrawPlotCell(mathRow);
             }
         }
     }
-    m_doc->renderPlotCell(row);
+    m_doc->redrawPlotCell(row);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +472,9 @@ void ClearOutputsCommand::undo()
         c->capturedPlotGeneratedScript = snap.capturedPlotGeneratedScript;
         c->capturedPlotSvgPath = snap.capturedPlotSvgPath;
         c->capturedPlotError = snap.capturedPlotError;
+        c->plotGeneratedScript = snap.plotGeneratedScript;
+        c->plotResolvedPlaceholders = snap.plotResolvedPlaceholders;
+        c->plotRenderedBounds = snap.plotRenderedBounds;
         c->plotSvgPath = snap.plotSvgPath;
         c->plotError = snap.plotError;
         model->notifyCellChanged(row);
@@ -495,6 +498,9 @@ void ClearOutputsCommand::redo()
         c->capturedPlotGeneratedScript.clear();
         c->capturedPlotSvgPath.clear();
         c->capturedPlotError.clear();
+        c->plotGeneratedScript.clear();
+        c->plotResolvedPlaceholders.clear();
+        c->plotRenderedBounds = {};
         c->plotSvgPath.clear();
         c->plotError.clear();
         model->notifyCellChanged(row);

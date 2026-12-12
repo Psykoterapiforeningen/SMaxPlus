@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QRectF>
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -100,6 +101,7 @@ struct NotebookCell {
     int plotRevision = 0;
     bool plotCollapsed = false;
     QHash<QString, QString> plotResolvedPlaceholders;
+    QRectF plotRenderedBounds; // Runtime only, for navigation from expression-based axes.
 
     // Maxima-bound Plot cell state (non-empty boundMathCellId when linked to a Math cell)
     QString boundMathCellId;

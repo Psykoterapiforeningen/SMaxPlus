@@ -282,6 +282,7 @@ Produced by `plotSpecToJson()`, parsed by `plotSpecFromJson()`
 | `xMin` / `xMax` | `double` | `-10.0` / `10.0` | same | X range |
 | `yMin` / `yMax` | `double` | `-2.0` / `2.0` | same | Y range |
 | `tMin` / `tMax` | `double` | `0.0` / `6.28318530718` | same | Parameter range |
+| `xMinExpr` / `xMaxExpr`, `yMinExpr` / `yMaxExpr`, `tMinExpr` / `tMaxExpr` | `string` | empty | omitted when empty | Source expression for a range bound. Takes precedence over its numeric fallback. |
 | `autoX` / `autoY` | `bool` | `false` / `true` | same | Automatic range flags |
 | `showGrid` / `showLegend` | `bool` | `true` / `true` | same | Grid/legend toggles |
 | `samples` | `int` | `1000` | `1000` | Sampling count |
@@ -344,7 +345,7 @@ recomputed after load.
 | Identity | `id`, `type`, `input` | — |
 | Collapse | `collapsed`, `plotCollapsed` | — |
 | Math | `executionCount`, `outputLatex`, `outputLinear`, `output2D`, `errorMessage`, `outputViewMode`, `capturedPlotScript`, captured `PlotSpec`, `plotCustomFields` | `busy`, `capturedPlotGeneratedScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision` |
-| Plot | `plot` (`PlotSpec`), `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields` | `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision` |
+| Plot | `plot` (`PlotSpec`), `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields` | `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision`, `plotResolvedPlaceholders`, `plotRenderedBounds` |
 | Markdown/LaTeX | `input` | `editing`, `latexSvgPath`, `latexError`, `latexBusy`, `latexRevision`, `latexFallback` |
 | Image | `image` (`ImageSpec`) | `imagePreviewPath`, `imageError`, `imageRevision`, `imageNaturalWidth`, `imageNaturalHeight` |
 | Notebook | `title`, `latexPreamble`, `exportOptions` | Notebook ID (UUID per tab), `filePath`, `dirty`, external-LaTeX trust state, Gnuplot theme |

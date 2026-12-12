@@ -104,7 +104,7 @@ explicit MaximaSession(QObject *parent = nullptr);
 
 | Method | Returns | Behavior |
 | --- | --- | --- |
-| `void evaluate(const QString &cellId, const QString &expression, bool preferFloat = false, int precision = 16, const QString &requestId = {})` | — | Normalizes the expression, starts Maxima if needed, then enqueues a `PendingRequest`. Results arrive asynchronously via `evaluationFinished`. |
+| `void evaluate(const QString &cellId, const QString &expression, bool preferFloat = false, int precision = 16, const QString &requestId = {}, bool internal = false)` | — | Normalizes the expression, starts Maxima if needed, then enqueues a `PendingRequest`. Results arrive asynchronously via `evaluationFinished`. |
 | `void cancelQueuedCellEvaluations(const QString &cellId)` | — | Removes **queued** (not in-flight) requests whose `cellId` matches; emits `busyChanged()` if anything was removed. |
 
 `evaluate()` behaves specially for degenerate input and startup failure:
@@ -143,7 +143,7 @@ explicit MaximaSession(QObject *parent = nullptr);
 | `static QString escapeForMaximaString(const QString &str)` | escaped text | Escapes `\` → `\\` and `"` → `\"`; drops `\r`; leaves `\n` intact. |
 | `static QString formatInteractivePromptError(const QString &question)` | guidance text | Wraps an asksign/askinteger/askequal question with an `assume(...)`/`declare(...)` hint (§3.7). |
 | `static QString generateRequestToken()` | 16 lowercase hex chars | `QRandomGenerator::global()->generate64()` rendered as `%016x`. |
-| `static QString buildEvalCommand(const QString &expression, const QString &token, const QString &plotFilePath, bool preferFloat, int precision, bool querySymbols)` | Maxima source | Builds the self-contained evaluation block (§3.2). |
+| `static QString buildEvalCommand(const QString &expression, const QString &token, const QString &plotFilePath, bool preferFloat, int precision, bool querySymbols, bool preserveLastResult = false)` | Maxima source | Builds the self-contained evaluation block (§3.2). |
 | `static qsizetype findLineAnchoredMarker(QByteArrayView data, QByteArrayView marker, qsizetype from = 0, qsizetype *lineEndOut = nullptr)` | index or `-1` | Finds `marker` only at the start of a line, optionally followed by spaces/CR, then `\n`. On success `*lineEndOut` is one past the newline. |
 | `static qsizetype findLineAnchoredMarker(QStringView text, QStringView marker, qsizetype from = 0, qsizetype *contentStartOut = nullptr)` | index or `-1` | Same rule for `QString`; on success `*contentStartOut` is the first character of the following line (or the end). |
 | `static QString selectErrorMessage(const QString &preErr, const QString &postErr, const QString &stderrText = {})` | diagnostic | Picks the most specific error text (§3.7). |
@@ -221,6 +221,15 @@ assumption hint instead of blocking for up to 30 s, and it preserves all user va
 because no restart is needed.
 
 ### 3.2 Per-request framing (`buildEvalCommand`)
+
+Plot requests use `internal = true`. `buildBatchEvalExpression()` builds one Maxima
+block for the distinct expressions in a plot. Each evaluation uses `errcatch`, and
+`parseBatchEvalResult()` matches the returned fields in order using a request-specific
+separator. A failed expression discards the whole batch. The internal command scopes
+its formatting settings locally and returns the previous `%`. It reports execution
+count zero and skips the symbol queries. The expressions themselves run in the live
+notebook session and can have side effects.
+
 
 Each request is a self-contained `block(...)` with four reserved locals. It does not rely
 on any prior setup except the binary itself, so it still works after `kill(all)`.

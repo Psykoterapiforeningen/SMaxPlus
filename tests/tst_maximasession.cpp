@@ -647,7 +647,7 @@ private Q_SLOTS:
         session.stop();
     }
 
-    void testBatchPlaceholderEvaluationPreservesLastResult()
+    void testBatchPlaceholderResultParsing()
     {
         // 1. Pure parser unit test (success + error cases)
         const QString sep = QStringLiteral("@@SMAX_PH_TEST@@");
@@ -665,8 +665,12 @@ private Q_SLOTS:
             exprs, sep, &parsed, &err));
         QVERIFY(err.contains(QStringLiteral("f(x)")));
         QVERIFY(err.contains(QStringLiteral("division by zero")));
+        QVERIFY(parsed.isEmpty());
+    }
 
-        // 2. Live Maxima test: internal batch evaluation resolves variables/functions and preserves '%'
+    void testLivePlaceholderEvaluationPreservesLastResult()
+    {
+        const QString sep = QStringLiteral("@@SMAX_PH_TEST@@");
         const QString maximaBin = QStandardPaths::findExecutable(QStringLiteral("maxima"));
         if (maximaBin.isEmpty()) {
             QSKIP("maxima binary not found in PATH");
@@ -719,6 +723,7 @@ private Q_SLOTS:
         const MaximaEvalResult checkPct = evalAndWait(QStringLiteral("s2"), QStringLiteral("% + 8"));
         QVERIFY2(checkPct.success, qPrintable(checkPct.errorMessage));
         QCOMPARE(checkPct.linear, QStringLiteral("50"));
+        QCOMPARE(checkPct.executionCount, 2);
 
         session.stop();
     }

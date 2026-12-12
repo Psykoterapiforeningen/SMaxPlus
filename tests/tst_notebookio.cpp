@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <cmath>
 
 class TestNotebookIO : public QObject
 {
@@ -1714,6 +1715,69 @@ private Q_SLOTS:
         QCOMPARE(doc.functions(), savedFuncs);
     }
 
+    void testPlotPlaceholderExports()
+    {
+        NotebookCell cell;
+        cell.type = CellType::Plot;
+        cell.plot.expressions = QStringLiteral("2*${a+b}, ${diff(f(x), x)}");
+        cell.plot.xMinExpr = QStringLiteral("-${a+b}");
+        cell.plot.xMaxExpr = QStringLiteral("${limitX}");
+        const QString mac = NotebookExporter::toMaximaScript(QStringLiteral("Example"), {cell});
+        QVERIFY2(mac.contains(QStringLiteral("plot2d([2*(a+b), (diff(f(x), x))], [x, -(a+b), limitX]);")), qPrintable(mac));
+
+        cell.plot.mode = QStringLiteral("plot3d");
+        cell.plot.expressions = QStringLiteral("${scale}*x*y");
+        cell.plot.yMinExpr = QStringLiteral("-${limitY}");
+        cell.plot.yMaxExpr = QStringLiteral("${limitY}");
+        const QString mac3d = NotebookExporter::toMaximaScript(QStringLiteral("Surface"), {cell});
+        QVERIFY2(mac3d.contains(QStringLiteral("plot3d(scale*x*y, [x, -(a+b), limitX], [y, -limitY, limitY]);")), qPrintable(mac3d));
+
+        // Exporting an unrendered title must not execute Maxima or write an unresolved label.
+        NotebookDocument doc(nullptr);
+        const int row = doc.cellModel()->indexOfId(doc.addPlotCell());
+        doc.cellModel()->updatePlotField(row, QStringLiteral("title"), QStringLiteral("Scale = ${scale}"));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto file = directory.filePath(QStringLiteral("unresolved.svg"));
+        QVERIFY(!doc.exportPlotImage(row, file, QStringLiteral("svg")));
+        QVERIFY(doc.lastError().contains(QStringLiteral("scale")));
+        QVERIFY(!QFileInfo::exists(file));
+        doc.redrawPlotCell(row);
+        QVERIFY(!doc.maximaRunning());
+        QVERIFY(!doc.cellModel()->cellAt(row)->plotBusy);
+        QVERIFY(doc.cellModel()->cellAt(row)->plotError.contains(QStringLiteral("scale")));
+    }
+
+    void testPlotExpressionNavigation()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot binary not found in PATH");
+        }
+        NotebookDocument doc(nullptr);
+        const int row = doc.cellModel()->indexOfId(doc.addPlotCell());
+        doc.cellModel()->updatePlotField(row, QStringLiteral("xMinExpr"), QStringLiteral("-pi/2"));
+        doc.cellModel()->updatePlotField(row, QStringLiteral("xMaxExpr"), QStringLiteral("pi/2"));
+        doc.cellModel()->updatePlotField(row, QStringLiteral("autoY"), false);
+        doc.cellModel()->updatePlotField(row, QStringLiteral("yMinExpr"), QStringLiteral("-sqrt(4)"));
+        doc.cellModel()->updatePlotField(row, QStringLiteral("yMaxExpr"), QStringLiteral("sqrt(4)"));
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.renderPlotCell(row);
+        QTRY_COMPARE_WITH_TIMEOUT(plotSpy.size(), 1, 15000);
+        const NotebookCell *cell = doc.cellModel()->cellAt(row);
+        QVERIFY2(cell->plotError.isEmpty(), qPrintable(cell->plotError));
+
+        doc.panPlotCell(row, 0.5, 0.25);
+        QVERIFY(cell->plot.xMinExpr.isEmpty());
+        QVERIFY(cell->plot.yMaxExpr.isEmpty());
+        QVERIFY(qAbs(cell->plot.xMin) < 1e-12);
+        QCOMPARE(cell->plot.xMax, std::acos(-1.0));
+        QCOMPARE(cell->plot.yMin, -1.0);
+        QCOMPARE(cell->plot.yMax, 3.0);
+        doc.undo();
+        QCOMPARE(cell->plot.xMinExpr, QStringLiteral("-pi/2"));
+        QCOMPARE(cell->plot.yMaxExpr, QStringLiteral("sqrt(4)"));
+    }
+
     void testPlotMaximaPlaceholders()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -1762,6 +1826,13 @@ private Q_SLOTS:
         QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("2*x**2")));
         QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("title \"f(x)\"")));
 
+        doc.clearOutputs();
+        QVERIFY(pc->plotResolvedPlaceholders.isEmpty());
+        QVERIFY(pc->plotGeneratedScript.isEmpty());
+        doc.undo();
+        QCOMPARE(pc->plotResolvedPlaceholders.value(QStringLiteral("a")), QStringLiteral("2"));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("Scale = 2")));
+
         // Updating a: 5 in Math cell must NOT auto-update the Plot cell; manual Plot updates it
         plotSpy.clear();
         doc.cellModel()->updateInput(mathRow, QStringLiteral("a: 5;"));
@@ -1770,6 +1841,14 @@ private Q_SLOTS:
         QTest::qWait(300);
         QCOMPARE(plotSpy.count(), 0);
         QVERIFY(doc.cellModel()->cellAt(plotRow)->plotGeneratedScript.contains(QStringLiteral("2*x**2")));
+
+        // A style change redraws the previous result without rerunning Maxima.
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("showGrid"), false);
+        doc.redrawPlotCell(plotRow);
+        QTRY_COMPARE_WITH_TIMEOUT(plotSpy.size(), 1, 15000);
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("Scale = 2")));
+        QVERIFY(pc->plotGeneratedScript.contains(QStringLiteral("unset grid")));
+        plotSpy.clear();
 
         doc.renderPlotCell(plotRow);
         QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
@@ -1810,6 +1889,32 @@ private Q_SLOTS:
         QVERIFY(pc->plot.xMaxExpr.isEmpty());
         QCOMPARE(pc->plot.xMin, -2.5);
         QCOMPARE(pc->plot.xMax, 2.5);
+        QTRY_VERIFY_WITH_TIMEOUT(!pc->plotBusy, 15000);
+
+        // Run All resolves bounds in notebook order, including negative fractions.
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("a: 3/2;"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("xMinExpr"), QStringLiteral("-${a}"));
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("xMaxExpr"), QStringLiteral("${a}"));
+        plotSpy.clear();
+        doc.evaluateAll();
+        QTRY_COMPARE_WITH_TIMEOUT(plotSpy.size(), 1, 15000);
+        QVERIFY2(pc->plotError.isEmpty(), qPrintable(pc->plotError));
+        doc.zoomPlotCell(plotRow, 0.5);
+        QCOMPARE(pc->plot.xMin, -0.75);
+        QCOMPARE(pc->plot.xMax, 0.75);
+        QTRY_VERIFY_WITH_TIMEOUT(!pc->plotBusy, 15000);
+
+        // A failed refresh must not leave the old value available for export.
+        doc.cellModel()->updateInput(mathRow, QStringLiteral("kill(a);"));
+        doc.evaluateCell(mathRow);
+        plotSpy.clear();
+        doc.renderPlotCell(plotRow);
+        QTRY_COMPARE_WITH_TIMEOUT(plotSpy.size(), 1, 15000);
+        QVERIFY(!pc->plotBusy);
+        QVERIFY(!pc->plotError.isEmpty());
+        QVERIFY(pc->plotResolvedPlaceholders.isEmpty());
+        QVERIFY(pc->plotSvgPath.isEmpty());
+        QVERIFY(pc->plotGeneratedScript.isEmpty());
     }
 };
 

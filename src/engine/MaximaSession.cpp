@@ -609,16 +609,15 @@ QString MaximaSession::buildEvalCommand(const QString &expression,
 
     if (preserveLastResult) {
         return QStringLiteral(
-                   "block([__smax_prev: %, __smax_p, __smax_r], "
+                   "block([__smax_prev: %, __smax_p, __smax_r, "
                    "linel: 100000, display2d: false, "
-                   "fpprec: %1, numer: %2, "
+                   "fpprec: %1, numer: %2], "
                    "print(\"@@SMAX_BEGIN_%3@@\"), "
                    "__smax_p : errcatch(eval_string(\"%4\")), "
                    "if __smax_p = [] then ("
                    "  print(\"@@SMAX_ERR_%3@@\"), "
                    "  print(errormsg()), "
                    "  print(\"@@SMAX_END_%3@@\"), "
-                   "  linel: 96, "
                    "  __smax_prev"
                    ") else ("
                    "  __smax_r : first(__smax_p), "
@@ -629,7 +628,6 @@ QString MaximaSession::buildEvalCommand(const QString &expression,
                    "  print(\"@@SMAX_VARS_%3@@\"), "
                    "  print(\"@@SMAX_FUNCS_%3@@\"), "
                    "  print(\"@@SMAX_END_%3@@\"), "
-                   "  linel: 96, "
                    "  __smax_prev"
                    "))$\n")
             .arg(QString::number(precision),
@@ -724,6 +722,7 @@ bool MaximaSession::parseBatchEvalResult(const QString &linearOutput,
         return false;
     }
     valuesOut->clear();
+    if (errorOut) errorOut->clear();
 
     QString decoded = linearOutput.trimmed();
     if (decoded.size() >= 2 && decoded.front() == QLatin1Char('"') && decoded.back() == QLatin1Char('"')) {
@@ -762,10 +761,11 @@ bool MaximaSession::parseBatchEvalResult(const QString &linearOutput,
         return false;
     }
 
+    QHash<QString, QString> values;
     for (int i = 0; i < expressions.size(); ++i) {
         const QString &part = parts.at(i);
         if (part.startsWith(QStringLiteral("OK:"))) {
-            valuesOut->insert(expressions.at(i), part.mid(3).trimmed());
+            values.insert(expressions.at(i), part.mid(3).trimmed());
         } else if (part.startsWith(QStringLiteral("ERR:"))) {
             QString msg = part.mid(4).trimmed();
             if (msg.size() >= 2 && msg.front() == QLatin1Char('"') && msg.back() == QLatin1Char('"')) {
@@ -782,6 +782,7 @@ bool MaximaSession::parseBatchEvalResult(const QString &linearOutput,
             return false;
         }
     }
+    *valuesOut = std::move(values);
     return true;
 }
 

@@ -8,8 +8,10 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
+#include <cmath>
 
 namespace {
 
@@ -1004,7 +1006,7 @@ qsizetype findPlaceholderEnd(const QString &text, qsizetype openBraceIndex)
     int depth = 1;
     for (qsizetype i = openBraceIndex + 1; i < text.size(); ++i) {
         const QChar ch = text.at(i);
-        if (isQuote(ch)) {
+        if (ch == u'"') {
             i = quotedEnd(text, i);
         } else if (ch == u'{') {
             ++depth;
@@ -1016,6 +1018,33 @@ qsizetype findPlaceholderEnd(const QString &text, qsizetype openBraceIndex)
         }
     }
     return -1;
+}
+
+// Extraction, legend text, Maxima export and Gnuplot substitution must agree on
+// nesting, quoting and escapes. A null output lets extraction skip copying text.
+template<typename Visitor>
+void visitPlaceholders(const QString &text, QString *output, Visitor visit)
+{
+    qsizetype start = 0;
+    while (true) {
+        const qsizetype pos = text.indexOf(QStringLiteral("${"), start);
+        if (pos < 0) break;
+        const bool escaped = pos > start && text.at(pos - 1) == u'\\';
+        if (escaped) {
+            if (output) {
+                *output += QStringView(text).mid(start, pos - start - 1);
+                *output += QStringLiteral("${");
+            }
+            start = pos + 2;
+            continue;
+        }
+        const qsizetype end = findPlaceholderEnd(text, pos + 1);
+        if (end < 0) break;
+        if (output) *output += QStringView(text).mid(start, pos - start);
+        visit(text.mid(pos + 2, end - pos - 2).trimmed());
+        start = end + 1;
+    }
+    if (output) *output += QStringView(text).mid(start);
 }
 
 bool isAtomicGnuplotExpr(const QString &expr)
@@ -1070,32 +1099,27 @@ QString GnuplotEngine::maximaExprToGnuplot(const QString &maximaExpr)
     s.replace(signumRe, QStringLiteral("sgn"));
 
     // Avoid Gnuplot truncating integer division (e.g. 1/2 -> 0) by promoting integer numerators before '/'
-    static const QRegularExpression intDivRe(QStringLiteral(R"((?<![A-Za-z_0-9.])([0-9]+)(?=\s*/))"));
+    static const QRegularExpression intDivRe(QStringLiteral(R"((?<![A-Za-z_0-9.])(?<![eE][+-])([0-9]+)(?=\s*/))"));
     s.replace(intDivRe, QStringLiteral(R"(\1.0)"));
 
     return convertPowersToGnuplot(s);
 }
 
+static void collectPlaceholderKeys(const QString &text, QSet<QString> &seen, QStringList &keys)
+{
+    visitPlaceholders(text, nullptr, [&](const QString &key) {
+        if (!key.isEmpty() && !seen.contains(key)) {
+            seen.insert(key);
+            keys.append(key);
+        }
+    });
+}
+
 QStringList GnuplotEngine::extractMaximaPlaceholders(const QString &text)
 {
     QStringList result;
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (text.at(i) == u'\\' && i + 2 < text.size()
-            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
-            i += 2;
-            continue;
-        }
-        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
-            const qsizetype end = findPlaceholderEnd(text, i + 1);
-            if (end != -1) {
-                const QString inner = text.mid(i + 2, end - (i + 2)).trimmed();
-                if (!inner.isEmpty() && !result.contains(inner)) {
-                    result.append(inner);
-                }
-                i = end;
-            }
-        }
-    }
+    QSet<QString> seen;
+    collectPlaceholderKeys(text, seen, result);
     return result;
 }
 
@@ -1105,19 +1129,15 @@ QStringList GnuplotEngine::extractPlotSpecPlaceholders(const PlotSpec &spec)
         return {};
     }
     QStringList result;
-    auto collect = [&result](const QString &field) {
-        const QStringList found = extractMaximaPlaceholders(field);
-        for (const QString &expr : found) {
-            if (!result.contains(expr)) {
-                result.append(expr);
-            }
-        }
+    QSet<QString> seen;
+    auto collect = [&](const QString &field) {
+        collectPlaceholderKeys(field, seen, result);
     };
     collect(spec.expressions);
     collect(spec.title);
     collect(spec.xLabel);
     collect(spec.yLabel);
-    collect(spec.zLabel);
+    if (spec.mode == QStringLiteral("plot3d")) collect(spec.zLabel);
 
     const bool isParamOrPolar = (spec.mode == QStringLiteral("parametric")
                                  || spec.mode == QStringLiteral("polar"));
@@ -1141,27 +1161,13 @@ bool GnuplotEngine::hasMaximaPlaceholders(const PlotSpec &spec)
     return !extractPlotSpecPlaceholders(spec).isEmpty();
 }
 
-QString GnuplotEngine::stripPlaceholderDelimiters(const QString &text)
+QString GnuplotEngine::stripPlaceholderDelimiters(const QString &text, bool groupExpressions)
 {
     QString out;
     out.reserve(text.size());
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (text.at(i) == u'\\' && i + 2 < text.size()
-            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
-            out += QStringLiteral("${");
-            i += 2;
-            continue;
-        }
-        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
-            const qsizetype end = findPlaceholderEnd(text, i + 1);
-            if (end != -1) {
-                out += text.mid(i + 2, end - (i + 2)).trimmed();
-                i = end;
-                continue;
-            }
-        }
-        out += text.at(i);
-    }
+    visitPlaceholders(text, &out, [&](const QString &key) {
+        out += groupExpressions && !isAtomicGnuplotExpr(key) ? u'(' + key + u')' : key;
+    });
     return out;
 }
 
@@ -1169,38 +1175,20 @@ QString GnuplotEngine::substituteMaximaPlaceholders(const QString &text,
                                                     const QHash<QString, QString> &resolvedValues,
                                                     bool forExpression)
 {
+    if (!text.contains(QStringLiteral("${"))) return text;
     QString out;
-    out.reserve(text.size() + 16);
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (text.at(i) == u'\\' && i + 2 < text.size()
-            && text.at(i + 1) == u'$' && text.at(i + 2) == u'{') {
-            out += QStringLiteral("${");
-            i += 2;
-            continue;
+    out.reserve(text.size());
+    visitPlaceholders(text, &out, [&](const QString &key) {
+        const auto it = resolvedValues.constFind(key);
+        if (it == resolvedValues.constEnd()) {
+            out += QStringLiteral("${") + key + u'}';
+        } else if (forExpression) {
+            const QString value = maximaExprToGnuplot(it.value());
+            out += isAtomicGnuplotExpr(value) ? value : u'(' + value + u')';
+        } else {
+            out += it.value();
         }
-        if (text.at(i) == u'$' && i + 1 < text.size() && text.at(i + 1) == u'{') {
-            const qsizetype end = findPlaceholderEnd(text, i + 1);
-            if (end != -1) {
-                const QString key = text.mid(i + 2, end - (i + 2)).trimmed();
-                const auto it = resolvedValues.constFind(key);
-                if (it != resolvedValues.constEnd()) {
-                    if (forExpression) {
-                        const QString gpVal = maximaExprToGnuplot(it.value());
-                        if (isAtomicGnuplotExpr(gpVal)) {
-                            out += gpVal;
-                        } else {
-                            out += u'(' + gpVal + u')';
-                        }
-                    } else {
-                        out += it.value();
-                    }
-                    i = end;
-                    continue;
-                }
-            }
-        }
-        out += text.at(i);
-    }
+    });
     return out;
 }
 
@@ -1257,7 +1245,12 @@ QStringList GnuplotEngine::splitTopLevelExpressions(const QString &exprList)
     qsizetype start = 0;
     for (qsizetype i = 0; i < exprList.size(); ++i) {
         const QChar ch = exprList.at(i);
-        if (isQuote(ch)) {
+        if (ch == u'$' && i + 1 < exprList.size() && exprList.at(i + 1) == u'{') {
+            // Maxima uses an apostrophe to suppress evaluation, not as a string delimiter.
+            const qsizetype end = findPlaceholderEnd(exprList, i + 1);
+            if (end < 0) break;
+            i = end;
+        } else if (isQuote(ch)) {
             i = quotedEnd(exprList, i);
         } else if (ch == u'(' || ch == u'[' || ch == u'{') {
             ++depth;
@@ -1342,8 +1335,20 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
                                    const QString &format,
                                    int width,
                                    int height,
-                                   const QHash<QString, QString> *resolvedPlaceholders)
+                                   const QHash<QString, QString> &resolvedPlaceholders,
+                                   QString *errorOut)
 {
+    if (errorOut) errorOut->clear();
+    const auto fail = [errorOut](const QString &message) {
+        if (errorOut) *errorOut = message;
+        return QString();
+    };
+    for (const QString &key : extractPlotSpecPlaceholders(spec)) {
+        if (!resolvedPlaceholders.contains(key)) {
+            return fail(i18n("Click Plot to evaluate the Maxima expression '%1'.", key));
+        }
+    }
+
     const bool breeze = theme.useBreezeStyle;
     const QString fg = theme.foreground.name(QColor::HexRgb);
     const QString tcSuffix = breeze ? QStringLiteral(" tc rgb \"%1\"").arg(fg) : QString();
@@ -1353,10 +1358,8 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     auto fmtLabel = [fmtSyms](const QString &s) {
         return fmtSyms ? MaximaSymbolFormatter::formatInline(s) : s;
     };
-    auto resolveLabel = [resolvedPlaceholders](const QString &text) {
-        return resolvedPlaceholders
-                   ? substituteMaximaPlaceholders(text, *resolvedPlaceholders, false)
-                   : text;
+    auto resolveLabel = [&resolvedPlaceholders](const QString &text) {
+        return substituteMaximaPlaceholders(text, resolvedPlaceholders, false);
     };
 
     if (spec.mode == QStringLiteral("script")) {
@@ -1409,24 +1412,18 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     s += QStringLiteral("set samples %1\n").arg(qBound(30, spec.samples, 20000));
     s += breeze ? QStringLiteral("set zeroaxis ls 101\n") : QStringLiteral("set zeroaxis\n");
 
-    auto resolveRangeBound = [resolvedPlaceholders](const QString &expr, double fallback, QString *out) -> bool {
-        const QString trimmed = expr.trimmed();
-        if (trimmed.isEmpty()) {
-            *out = QString::number(fallback);
+    auto resolveRangeBound = [&](const QString &expr, double fallback, QString *out) -> bool {
+        if (expr.trimmed().isEmpty()) {
+            *out = QString::number(fallback, 'g', 15);
             return true;
         }
-        const QString substituted = resolvedPlaceholders
-                                        ? substituteMaximaPlaceholders(trimmed, *resolvedPlaceholders, true)
-                                        : trimmed;
-        const QString gpBound = convertPowersToGnuplot(substituted).trimmed();
-        if (gpBound.isEmpty()
-            || gpBound.contains(QLatin1Char('\n')) || gpBound.contains(QLatin1Char('\r'))
-            || gpBound.contains(QLatin1Char(':')) || gpBound.contains(QLatin1Char('['))
-            || gpBound.contains(QLatin1Char(']')) || gpBound.contains(QLatin1Char(','))
-            || !validatePlotArguments(gpBound, QStringLiteral("expression"))) {
+        const QString substituted = substituteMaximaPlaceholders(expr, resolvedPlaceholders, true);
+        const QString error = validatePlotRangeBound(substituted);
+        if (!error.isEmpty()) {
+            if (errorOut) *errorOut = error;
             return false;
         }
-        *out = gpBound;
+        *out = convertPowersToGnuplot(substituted).trimmed();
         return true;
     };
 
@@ -1459,7 +1456,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     }
 
     if (spec.expressions.contains(QLatin1Char('\n')) || spec.expressions.contains(QLatin1Char('\r'))) {
-        return {};
+        return fail(i18n("Plot expressions must be on a single line."));
     }
     const QStringList rawExprs = splitTopLevelExpressions(spec.expressions);
     if (rawExprs.isEmpty()) {
@@ -1481,15 +1478,10 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     gpExprs.reserve(rawExprs.size());
     legendExprs.reserve(rawExprs.size());
     for (const QString &rawExpr : rawExprs) {
-        const QString substituted = resolvedPlaceholders
-                                        ? substituteMaximaPlaceholders(rawExpr, *resolvedPlaceholders, true)
-                                        : rawExpr;
-        const QString gpExpr = convertPowersToGnuplot(substituted);
-        if (gpExpr.contains(QLatin1Char('\n')) || gpExpr.contains(QLatin1Char('\r'))
-            || !validatePlotArguments(gpExpr, QStringLiteral("expression"))) {
-            return {};
-        }
-        gpExprs.append(gpExpr);
+        const QString substituted = substituteMaximaPlaceholders(rawExpr, resolvedPlaceholders, true);
+        const QString error = validatePlotExpression(substituted);
+        if (!error.isEmpty()) return fail(error);
+        gpExprs.append(convertPowersToGnuplot(substituted));
         legendExprs.append(stripPlaceholderDelimiters(rawExpr));
     }
 
@@ -1749,9 +1741,23 @@ void GnuplotEngine::cancelRender(const QString &requestId)
     }
 }
 
+static QRectF parseRenderedBounds(const QString &stderrText)
+{
+    const QStringList fields = stderrText.section(QLatin1Char('\n'), -1).split(QLatin1Char(' '));
+    if (fields.size() != 5 || fields.first() != QStringLiteral("SMAX_BOUNDS")) return {};
+    double values[4];
+    for (int i = 0; i < 4; ++i) {
+        bool ok = false;
+        values[i] = fields.at(i + 1).toDouble(&ok);
+        if (!ok || !std::isfinite(values[i])) return {};
+    }
+    return QRectF(QPointF(values[0], values[2]), QPointF(values[1], values[3]));
+}
+
 void GnuplotEngine::renderScriptAsync(const QString &requestId,
                                       const QString &script,
-                                      const QString &outputPath)
+                                      const QString &outputPath,
+                                      bool captureBounds)
 {
     if (m_executable.trimmed().isEmpty()) {
         Q_EMIT renderFinished(
@@ -1800,7 +1806,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
             });
 
     connect(proc, &QProcess::finished, this,
-            [this, proc, timer, requestId, outputPath, script](int exitCode, QProcess::ExitStatus status) {
+            [this, proc, timer, requestId, outputPath, script, captureBounds](int exitCode, QProcess::ExitStatus status) {
                 timer->stop();
                 if (m_activeProcesses.value(requestId) != proc) {
                     proc->deleteLater();
@@ -1830,7 +1836,8 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                             : errOut);
                     return;
                 }
-                Q_EMIT renderFinished(requestId, outputPath, script, QString());
+                const QRectF bounds = captureBounds ? parseRenderedBounds(errOut) : QRectF{};
+                Q_EMIT renderFinished(requestId, outputPath, script, QString(), bounds);
             });
 
     connect(proc, &QProcess::errorOccurred, this,
@@ -1854,6 +1861,12 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
     proc->start(m_executable, {QStringLiteral("-d")});
     if (proc->state() != QProcess::NotRunning) {
         proc->write(script.toUtf8());
+        if (captureBounds) {
+            // Read the actual range in the same process, without evaluating user
+            // expressions twice or allowing print in user-supplied scripts.
+            proc->write("\nprint sprintf(\"SMAX_BOUNDS %.17g %.17g %.17g %.17g\", "
+                        "GPVAL_X_MIN, GPVAL_X_MAX, GPVAL_Y_MIN, GPVAL_Y_MAX)\n");
+        }
         proc->closeWriteChannel();
     }
 }

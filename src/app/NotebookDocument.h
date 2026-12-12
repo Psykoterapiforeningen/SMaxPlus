@@ -137,6 +137,7 @@ public:
     void evaluateExpression(const QString &requestId, const QString &code);
     static bool isExpressionRequestId(const QString &id);
     Q_INVOKABLE void renderPlotCell(int row);
+    Q_INVOKABLE void redrawPlotCell(int row);
     Q_INVOKABLE void renderPlotCellById(const QString &cellId);
     Q_INVOKABLE void renderLatexCell(int row, bool closeEditorOnSuccess = true);
     Q_INVOKABLE void renderAllLatexCells();
@@ -210,11 +211,13 @@ private:
     void handleGnuplotFinished(const QString &requestId,
                                const QString &outputPath,
                                const QString &script,
-                               const QString &errorMessage);
+                               const QString &errorMessage,
+                               const QRectF &bounds = {});
     void handleLatexFinished(const QString &requestId,
                              const QString &outputSvgPath,
                              const QString &errorMessage);
-    void startGnuplotPlotRender(int row, const QHash<QString, QString> *resolvedPlaceholders);
+    void renderPlot(int row, bool evaluatePlaceholders);
+    void startGnuplotPlotRender(int row);
     void cancelLatexRender(const QString &cellId);
     GnuplotTheme resolvedThemeForPlot(const PlotSpec &spec) const;
     GnuplotTheme resolvedThemeForPlotExport(const PlotSpec &spec) const;
@@ -250,7 +253,6 @@ private:
     QHash<QString, PendingLatexRender> m_pendingLatexRenders;
     quint64 m_nextLatexRenderToken = 0;
     struct PendingPlotPlaceholderEval {
-        QString cellId;
         QString requestId;
         QStringList placeholders;
         QString separator;

@@ -67,7 +67,7 @@ public:
     static QStringList extractMaximaPlaceholders(const QString &text);
     static QStringList extractPlotSpecPlaceholders(const PlotSpec &spec);
     static bool hasMaximaPlaceholders(const PlotSpec &spec);
-    static QString stripPlaceholderDelimiters(const QString &text);
+    static QString stripPlaceholderDelimiters(const QString &text, bool groupExpressions = false);
     static QString substituteMaximaPlaceholders(const QString &text,
                                                 const QHash<QString, QString> &resolvedValues,
                                                 bool forExpression);
@@ -84,7 +84,8 @@ public:
                                const QString &format = QStringLiteral("svg"),
                                int width = 760,
                                int height = 440,
-                               const QHash<QString, QString> *resolvedPlaceholders = nullptr);
+                               const QHash<QString, QString> &resolvedPlaceholders = {},
+                               QString *errorOut = nullptr);
 
     static QString restyleMaximaPlotScript(const QString &rawMaximaGp,
                                            const GnuplotTheme &theme,
@@ -97,7 +98,8 @@ public:
     void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
-                           const QString &outputPath);
+                           const QString &outputPath,
+                           bool captureBounds = false);
 
     bool renderScriptSync(const QString &script,
                           const QString &outputPath,
@@ -107,7 +109,8 @@ Q_SIGNALS:
     void renderFinished(const QString &requestId,
                         const QString &outputPath,
                         const QString &script,
-                        const QString &errorMessage);
+                        const QString &errorMessage,
+                        const QRectF &bounds = {});
 
 private:
     static QString buildTerminalHeader(const GnuplotTheme &theme,

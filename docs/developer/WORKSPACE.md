@@ -317,6 +317,7 @@ Plot operations:
 | Signature | Returns | Behavior |
 | --- | --- | --- |
 | `Q_INVOKABLE void renderPlotCell(int row)` | — | Renders a Plot cell or a Math cell with a captured plot (§3.4). |
+| `Q_INVOKABLE void redrawPlotCell(int row)` | — | Rebuilds the plot with cached Maxima values for appearance changes and undo. |
 | `Q_INVOKABLE void renderPlotCellById(const QString &cellId)` | — | Resolves the row by ID, then renders. |
 | `Q_INVOKABLE void zoomPlotCell(int row, double factor)` | — | Scales the visible x range (and y only when `!autoY`) about the center; `factor <= 0` is ignored. |
 | `Q_INVOKABLE void panPlotCell(int row, double dxFraction, double dyFraction)` | — | Shifts ranges by a fraction of their span. |
@@ -566,7 +567,7 @@ up the new theme on their next `renderPlotCell()` (for example after an edit or 
 
 | Cell type | Effect |
 | --- | --- |
-| `Plot` | `renderPlotCell(row)` — no Maxima request. |
+| `Plot` | `renderPlotCell(row)` queues one Maxima request when a standalone plot uses `${...}` in an active field. |
 | `Markdown` | `setEditing(row, false)` — commits the note. |
 | `Latex` | `renderLatexCell(row, true)` — render and close the editor on success. |
 | `Image` | `refreshImageCell(row)` — no Maxima request. |
@@ -632,19 +633,22 @@ and `removeCellDirect()` erases the pending set and cancels queued Maxima work.
    `GnuplotEngine::renderScriptAsync("cap:<cellId>", script, outPath)`.
 3. **Plot cell**: if bound, first pulls the source Math cell's newest
    `capturedPlotScript` when it differs from `boundPlotScript`, applies Maxima metadata with
-   `preserveCustom = true`, and notifies the row. Then builds the script:
-   `restyleMaximaPlotScript()` when bound with a non-empty script, otherwise
-   `buildScript()`. Writes `plot_<cellId>.svg`, sets `plotGeneratedScript`,
+   `preserveCustom = true`, and notifies the row. Bound plots require a captured script
+   and use `restyleMaximaPlotScript()`. Standalone plots resolve active `${...}` expressions
+   through the Maxima queue before calling `buildScript()`. A superseded or removed cell's
+   pending result is discarded by request ID. The render writes `plot_<cellId>.svg`, sets `plotGeneratedScript`,
    `plotBusy = true`, clears `plotError`, and renders asynchronously under
    `"plot:<cellId>"`.
 4. Other cell types are ignored.
 
-`handleGnuplotFinished(requestId, outputPath, script, errorMessage)` strips the `cap:` or
+`handleGnuplotFinished(requestId, outputPath, script, errorMessage, bounds)` strips the `cap:` or
 `plot:` prefix, re-resolves the row by ID (`-1` drops the result), writes the corresponding
 SVG path/script/error, increments the revision, notifies the relevant roles, and emits
 `plotUpdated(cellId)`.
 
-Zoom/pan/rotate/reset are undoable `EditPlotStateCommand`s:
+Zoom and pan use the bounds returned by Gnuplot to replace active range expressions
+with numeric coordinates. Undo restores the original inputs. Zoom, pan, rotation, and
+reset are undoable `EditPlotStateCommand`s.
 
 | Operation | Geometry change | Custom field marked | Merge key | Render on first redo |
 | --- | --- | --- | --- | --- |

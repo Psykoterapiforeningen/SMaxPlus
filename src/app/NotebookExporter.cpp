@@ -1249,20 +1249,21 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Not
             out += QStringLiteral("/* Plot Cell (%1): %2 */\n")
                        .arg(sanitizeMaximaComment(c.plot.mode),
                             sanitizeMaximaComment(c.plot.expressions));
+            const QString expressions = GnuplotEngine::stripPlaceholderDelimiters(c.plot.expressions, true);
             auto rangeBoundForMac = [](const QString &expr, double num) {
                 const QString trimmed = expr.trimmed();
                 return trimmed.isEmpty()
                            ? QString::number(num)
-                           : GnuplotEngine::stripPlaceholderDelimiters(trimmed);
+                           : GnuplotEngine::stripPlaceholderDelimiters(trimmed, true);
             };
             if (c.plot.mode == QStringLiteral("plot2d")) {
                 out += QStringLiteral("plot2d([%1], [x, %2, %3]);\n\n")
-                           .arg(c.plot.expressions,
+                           .arg(expressions,
                                 rangeBoundForMac(c.plot.xMinExpr, c.plot.xMin),
                                 rangeBoundForMac(c.plot.xMaxExpr, c.plot.xMax));
             } else if (c.plot.mode == QStringLiteral("plot3d")) {
                 out += QStringLiteral("plot3d(%1, [x, %2, %3], [y, %4, %5]);\n\n")
-                           .arg(c.plot.expressions,
+                           .arg(expressions,
                                 rangeBoundForMac(c.plot.xMinExpr, c.plot.xMin),
                                 rangeBoundForMac(c.plot.xMaxExpr, c.plot.xMax),
                                 rangeBoundForMac(c.plot.yMinExpr, c.plot.yMin),

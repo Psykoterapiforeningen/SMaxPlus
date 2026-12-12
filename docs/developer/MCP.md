@@ -572,6 +572,7 @@ the seeded values in `CellModel::createDefaultCell()`):
 | `expressions` | string | Default seeded `sin(x), cos(x)` for a new cell. |
 | `title`, `xLabel`, `yLabel`, `zLabel` | string | Labels default `x`/`y`/`z`. |
 | `xMin`/`xMax`, `yMin`/`yMax`, `tMin`/`tMax` | number | Defaults `-10/10`, `-2/2`, `0/6.28318530718`. |
+| `xMinExpr`/`xMaxExpr`, `yMinExpr`/`yMaxExpr`, `tMinExpr`/`tMaxExpr` | string | Standalone range expressions, including `${...}`. Assigning a number clears the corresponding expression. Use `render_plot` to evaluate Maxima expressions. |
 | `autoX`/`autoY` | boolean | Defaults `false`/`true`. |
 | `showGrid`/`showLegend` | boolean | Defaults `true`/`true`. |
 | `samples` | integer | Documented `30–20000`; live edit clamps. |
