@@ -981,83 +981,97 @@ Controls.ScrollView {
                 }
             }
 
-            // Interactive zoom / pan / reset controls
-            RowLayout {
+            // Interactive zoom / pan / 3D rotation / reset controls
+            Flow {
+                objectName: "inspectorPlotNavFlow"
                 Layout.fillWidth: true
                 visible: root.targetCell !== null && !root.isRawScriptMode
                 spacing: Kirigami.Units.smallSpacing
 
-                Controls.Button {
+                Controls.ToolButton {
+                    objectName: "inspectorZoomInButton"
                     icon.name: "zoom-in"
+                    display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Zoom in")
                     onClicked: root.document.zoomPlotCell(root.targetRow, 0.7)
                 }
-                Controls.Button {
+                Controls.ToolButton {
+                    objectName: "inspectorZoomOutButton"
                     icon.name: "zoom-out"
+                    display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Zoom out")
                     onClicked: root.document.zoomPlotCell(root.targetRow, 1.4)
                 }
-                Controls.Button {
+                Controls.ToolButton {
+                    objectName: "inspectorPanLeftButton"
                     icon.name: "go-previous"
+                    display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Pan left")
                     onClicked: root.document.panPlotCell(root.targetRow, -0.2, 0.0)
                 }
-                Controls.Button {
+                Controls.ToolButton {
+                    objectName: "inspectorPanRightButton"
                     icon.name: "go-next"
+                    display: Controls.AbstractButton.IconOnly
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Pan right")
                     onClicked: root.document.panPlotCell(root.targetRow, 0.2, 0.0)
                 }
-                Controls.Button {
-                    icon.name: "zoom-original"
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Reset view")
-                    onClicked: root.document.resetPlotView(root.targetRow)
-                }
-            }
-
-            // 3D view rotation buttons
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.targetCell !== null && !root.isRawScriptMode && root.is3DPlot
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Label { text: i18n("3D View:") }
-                Controls.Button {
-                    text: "←"
+                Controls.ToolButton {
+                    objectName: "inspectorRotateLeftButton"
+                    icon.name: "object-rotate-left"
+                    display: Controls.AbstractButton.IconOnly
+                    visible: root.is3DPlot
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Rotate 3D view left")
                     onClicked: root.document.rotatePlot3D(root.targetRow, 0, -15)
                 }
-                Controls.Button {
-                    text: "→"
+                Controls.ToolButton {
+                    objectName: "inspectorRotateRightButton"
+                    icon.name: "object-rotate-right"
+                    display: Controls.AbstractButton.IconOnly
+                    visible: root.is3DPlot
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Rotate 3D view right")
                     onClicked: root.document.rotatePlot3D(root.targetRow, 0, 15)
                 }
-                Controls.Button {
-                    text: "↑"
+                Controls.ToolButton {
+                    objectName: "inspectorRotateUpButton"
+                    icon.name: "go-up"
+                    display: Controls.AbstractButton.IconOnly
+                    visible: root.is3DPlot
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Rotate 3D view up")
                     onClicked: root.document.rotatePlot3D(root.targetRow, -10, 0)
                 }
-                Controls.Button {
-                    text: "↓"
+                Controls.ToolButton {
+                    objectName: "inspectorRotateDownButton"
+                    icon.name: "go-down"
+                    display: Controls.AbstractButton.IconOnly
+                    visible: root.is3DPlot
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Rotate 3D view down")
                     onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0)
+                }
+                Controls.ToolButton {
+                    objectName: "inspectorResetViewButton"
+                    icon.name: "zoom-original"
+                    display: Controls.AbstractButton.IconOnly
+                    Accessible.name: Controls.ToolTip.text
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.text: i18n("Reset view")
+                    onClicked: root.document.resetPlotView(root.targetRow)
                 }
             }
 

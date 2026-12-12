@@ -630,6 +630,7 @@ Kirigami.AbstractCard {
                         onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
                     }
                     Controls.ToolButton {
+                        objectName: "cellPanRightButton"
                         height: plotActions.controlHeight
                         icon.name: "go-next"
                         enabled: card.plotMode !== "script"
@@ -639,6 +640,7 @@ Kirigami.AbstractCard {
                         onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
                     }
                     Controls.ToolButton {
+                        objectName: "cellRotateLeftButton"
                         height: plotActions.controlHeight
                         icon.name: "object-rotate-left"
                         visible: card.plotMode === "plot3d"
@@ -648,6 +650,7 @@ Kirigami.AbstractCard {
                         onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
                     }
                     Controls.ToolButton {
+                        objectName: "cellRotateRightButton"
                         height: plotActions.controlHeight
                         icon.name: "object-rotate-right"
                         visible: card.plotMode === "plot3d"
@@ -657,6 +660,27 @@ Kirigami.AbstractCard {
                         onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
                     }
                     Controls.ToolButton {
+                        objectName: "cellRotateUpButton"
+                        height: plotActions.controlHeight
+                        icon.name: "go-up"
+                        visible: card.plotMode === "plot3d"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Rotate 3D view up")
+                        onClicked: card.document.rotatePlot3D(card.cellRow, -10, 0)
+                    }
+                    Controls.ToolButton {
+                        objectName: "cellRotateDownButton"
+                        height: plotActions.controlHeight
+                        icon.name: "go-down"
+                        visible: card.plotMode === "plot3d"
+                        Accessible.name: Controls.ToolTip.text
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("Rotate 3D view down")
+                        onClicked: card.document.rotatePlot3D(card.cellRow, 10, 0)
+                    }
+                    Controls.ToolButton {
+                        objectName: "cellResetViewButton"
                         height: plotActions.controlHeight
                         icon.name: "zoom-original"
                         enabled: card.plotMode !== "script"
