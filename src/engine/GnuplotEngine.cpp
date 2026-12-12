@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStringTokenizer>
 #include <QTimer>
 
 namespace {
@@ -176,26 +177,26 @@ bool validateGnuplotScript(const QString &script, const QString &outputLine)
 
     bool terminalSet = false;
     bool outputSet = false;
-    for (const QString &rawLine : script.split(QLatin1Char('\n'))) {
-        const QString line = rawLine.trimmed();
+    for (const QStringView rawLine : QStringView(script).tokenize(u'\n')) {
+        const QStringView line = rawLine.trimmed();
         if (line.endsWith(QLatin1Char('\\'))) {
             return false;
         }
         if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line == QStringLiteral("reset")
             || line == QStringLiteral("unset output") || line == QStringLiteral("unset multiplot")
             || line == QStringLiteral("set encoding utf8") || line == QStringLiteral("set datafile missing \"NaN\"")
-            || dataPattern.match(line).hasMatch()) {
+            || dataPattern.matchView(line).hasMatch()) {
             continue;
         }
         if (!outputSet && terminalSet && line == outputLine) {
             outputSet = true;
             continue;
         }
-        const auto plot = plotPattern.match(line);
+        const auto plot = plotPattern.matchView(line);
         if (plot.hasMatch() && validatePlotArguments(plot.captured(1), QStringLiteral("plot"))) {
             continue;
         }
-        const auto settingMatch = settingPattern.match(line);
+        const auto settingMatch = settingPattern.matchView(line);
         const QString setting = settingMatch.captured(2);
         const QString arguments = settingMatch.captured(3);
         if (!terminalSet && setting == QStringLiteral("terminal") && settingMatch.captured(1) == QStringLiteral("set")
@@ -667,9 +668,8 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
     bool hasExplicitUnsetKey = false;
     bool hasKeyTitleInPlot = false;
 
-    const QStringList gpLines = rawMaximaGp.split(QLatin1Char('\n'));
-    for (const QString &rawLine : gpLines) {
-        const QString trimmed = rawLine.trimmed();
+    for (const QStringView rawLine : QStringView(rawMaximaGp).tokenize(u'\n')) {
+        const QString trimmed = rawLine.trimmed().toString();
         if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))) {
             continue;
         }
@@ -918,13 +918,13 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
 
 QString GnuplotEngine::cleanMaximaRawScript(const QString &rawMaximaGp)
 {
-    QStringList kept;
+    QString kept;
+    kept.reserve(rawMaximaGp.size());
     QString source = rawMaximaGp;
     source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     bool pastPlotCmd = false;
-    const QStringList lines = source.split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        const QString trimmed = line.trimmed();
+    for (const QStringView line : QStringView(source).tokenize(u'\n')) {
+        const QStringView trimmed = line.trimmed();
         if (!pastPlotCmd) {
             if (kMaximaBorderCommands.contains(trimmed)
                 || trimmed.startsWith(QStringLiteral("reset"))
@@ -942,9 +942,10 @@ QString GnuplotEngine::cleanMaximaRawScript(const QString &rawMaximaGp)
         } else if (trimmed == QStringLiteral("unset output")) {
             continue;
         }
-        kept.append(line);
+        kept += line;
+        kept += u'\n';
     }
-    return kept.join(QLatin1Char('\n')).trimmed();
+    return std::move(kept).trimmed();
 }
 
 QString GnuplotEngine::escapeGnuplotString(const QString &text)
@@ -1266,16 +1267,17 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
     QString source = rawMaximaGp;
     source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     bool pastPlotCmd = false;
-    const QStringList lines = source.split(QLatin1Char('\n'));
-    for (QString line : lines) {
+    out.reserve(out.size() + source.size());
+    for (const QStringView rawLine : QStringView(source).tokenize(u'\n')) {
         if (pastPlotCmd) {
-            if (line.trimmed() == QStringLiteral("unset output")) {
-                continue;
+            if (rawLine.trimmed() != u"unset output") {
+                out += rawLine;
+                out += u'\n';
             }
-            out += line + QLatin1Char('\n');
             continue;
         }
 
+        QString line = rawLine.toString();
         const QString trimmed = line.trimmed();
         if (kMaximaBorderCommands.contains(trimmed)
             || trimmed.startsWith(QStringLiteral("reset"))
@@ -1415,7 +1417,11 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
 
 void GnuplotEngine::cancelRender(const QString &requestId)
 {
-    if (QProcess *process = m_activeProcesses.take(requestId)) {
+    if (m_pendingRenders.remove(requestId)) {
+        m_renderQueue.removeAll(requestId);
+    }
+    if (QProcess *process = m_activeProcesses.value(requestId)) {
+        releaseRender(requestId);
         reapProcessAsync(process);
     }
 }
@@ -1424,6 +1430,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                                       const QString &script,
                                       const QString &outputPath)
 {
+    cancelRender(requestId);
     if (m_executable.trimmed().isEmpty()) {
         Q_EMIT renderFinished(
             requestId,
@@ -1432,8 +1439,6 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
             QStringLiteral("Gnuplot is not installed or not configured. Install gnuplot or set its path in Settings."));
         return;
     }
-
-    cancelRender(requestId);
 
     if (!QDir::isAbsolutePath(outputPath)) {
         Q_EMIT renderFinished(requestId, {}, script, i18n("This plot uses unsupported Gnuplot commands or expressions."));
@@ -1451,6 +1456,30 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
         return;
     }
 
+    m_pendingRenders.insert(requestId, {script, outputPath, m_executable, m_renderTimeoutMs});
+    m_renderQueue.enqueue(requestId);
+    startNextRender();
+}
+
+void GnuplotEngine::releaseRender(const QString &requestId)
+{
+    m_activeProcesses.remove(requestId);
+    if (!m_renderQueue.isEmpty()) {
+        // A launch failure may be synchronous. Continue on the next event loop turn.
+        QMetaObject::invokeMethod(this, &GnuplotEngine::startNextRender, Qt::QueuedConnection);
+    }
+}
+
+void GnuplotEngine::startNextRender()
+{
+    constexpr int maxActiveRenders = 2;
+    if (m_activeProcesses.size() >= maxActiveRenders || m_renderQueue.isEmpty()) {
+        return;
+    }
+    const QString requestId = m_renderQueue.dequeue();
+    const auto pending = m_pendingRenders.take(requestId);
+    const auto &script = pending.script;
+    const auto &outputPath = pending.outputPath;
     auto *proc = new QProcess(this);
     auto *timer = new QTimer(proc);
     timer->setSingleShot(true);
@@ -1461,7 +1490,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                 if (m_activeProcesses.value(requestId) != proc) {
                     return;
                 }
-                m_activeProcesses.remove(requestId);
+                releaseRender(requestId);
                 reapProcessAsync(proc);
                 Q_EMIT renderFinished(
                     requestId,
@@ -1477,7 +1506,7 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                     proc->deleteLater();
                     return;
                 }
-                m_activeProcesses.remove(requestId);
+                releaseRender(requestId);
                 const QString errOut = QString::fromUtf8(proc->readAllStandardError()).trimmed();
                 proc->deleteLater();
 
@@ -1514,15 +1543,15 @@ void GnuplotEngine::renderScriptAsync(const QString &requestId,
                     proc->deleteLater();
                     return;
                 }
-                m_activeProcesses.remove(requestId);
+                releaseRender(requestId);
                 const QString msg = QStringLiteral("Failed to launch Gnuplot (%1): %2")
-                                        .arg(m_executable, proc->errorString());
+                                        .arg(proc->program(), proc->errorString());
                 proc->deleteLater();
                 Q_EMIT renderFinished(requestId, QString(), script, msg);
             });
 
-    timer->start(m_renderTimeoutMs);
-    proc->start(m_executable, {QStringLiteral("-d")});
+    timer->start(pending.timeoutMs);
+    proc->start(pending.executable, {QStringLiteral("-d")});
     if (proc->state() != QProcess::NotRunning) {
         proc->write(script.toUtf8());
         proc->closeWriteChannel();

@@ -89,7 +89,8 @@ SMaxPlus/
 ├── docs/
 │   └── developer/
 │       ├── ARCHITECTURE.md              # This architecture document
-│       └── BUILDING.md                  # Dependencies, build/test commands, and advanced installer options
+│       ├── BUILDING.md                  # Dependencies, build/test commands, and advanced installer options
+│       └── PERFORMANCE.md               # Linux performance and memory audit, methodology, and results
 ├── .github/
 │   ├── actions/
 │   │   ├── setup-linux/action.yml       # Shared Ubuntu 26.04 Azure APT mirror, APT/ccache caches, Qt6/KF6 setup
@@ -147,7 +148,7 @@ SMaxPlus/
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
 │       └── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
 └── tests/
-    ├── CMakeLists.txt                   # QtTest target definitions
+    ├── CMakeLists.txt                   # QtTest target definitions and optional Linux benchmark target
     ├── tst_latexparser.cpp              # LaTeX AST & Maxima matrix parsing tests
     ├── tst_latexengine.cpp              # LaTeX document generation, fallback, errors, and live SVG conversion
     ├── tst_maximasymbolformatter.cpp    # Unicode Maxima symbols in text and Gnuplot labels
@@ -158,7 +159,10 @@ SMaxPlus/
     ├── tst_undo.cpp                     # Per-notebook undo/redo, text coalescing, plot/binding & clean-state tests
     ├── tst_mcpprotocol.cpp              # JSON-RPC protocol and tool guards
     ├── tst_mcptools.cpp                 # Workspace, cell, Maxima, plotting, and settings tools
-    └── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
+    ├── bench_performance.cpp            # Opt-in Linux C++ core benchmark runner
+    └── measure_performance.py           # Opt-in Linux core + UI RSS benchmark harness
 ```
 
 ---
@@ -217,7 +221,7 @@ LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temp
 - **`MaximaSymbolFormatter`** applies Unicode symbol formatting to literal Gnuplot labels and titles while preserving escape sequences and line continuations.
 - **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.
 - **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, applies the resolved Breeze or Classic Gnuplot theme, and optionally injects `PlotSpec` overrides (size, title, axis labels, ranges, grid, legend, 3D view angles) while preserving Maxima's sampled inline data.
-- Runs `gnuplot` asynchronously (`renderScriptAsync`, cancelling any superseded render for the same cell) for non-blocking UI updates, and synchronously (`renderScriptSync`) for SVG/PNG/PDF export.
+- Each notebook runs up to two asynchronous Gnuplot previews at a time. A new request for the same cell supersedes its queued or running preview. The timeout starts at launch. SVG/PNG/PDF export uses the synchronous renderer separately.
 
 ### 4.6 Native 2D Math Renderer (`src/math/`)
 - **`LatexParser`**:
@@ -233,6 +237,7 @@ LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temp
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
+- File saves write one cell at a time to `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading still parses a complete JSON document.
 - **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), cell order, inputs, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
 - **Exporters (`NotebookExporter`)**:
   - **Markdown (`.md`)**: Report-style Markdown following each Math cell's selected output format (`math2d` as `$$...$$` or companion PNG, `unicode2d` as preformatted 2D ASCII/Unicode code block, `linear` as plaintext, `latex` as fenced `latex` block, `maxima` as fenced `maxima` block) with rendered plot PNGs in `<name>_assets/`.
@@ -308,7 +313,8 @@ flowchart LR
 
 ## 8. Automated Testing (`tests/`)
 
-Run all eleven QtTest suites with `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`.
+Run the QtTest suites with `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`.
+The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks and the workloads they cover.
 
 | Suite | File | What It Verifies |
 | --- | --- | --- |
@@ -323,6 +329,7 @@ Run all eleven QtTest suites with `QT_QPA_PLATFORM=offscreen ctest --test-dir bu
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
 | `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
+| `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 
 ---
 
@@ -334,7 +341,7 @@ All three workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub 
   - **`setup-linux/action.yml`** (`ubuntu:26.04` container): Switches APT to `azure.archive.ubuntu.com`, disables APT translations and `dpkg` fsyncs (`force-unsafe-io`), shares one unified `/var/cache/apt/archives` cache keyed by the action file across all workflows, installs the minimal Qt6/KF6/Maxima/Gnuplot/ccache toolchain, and restores/saves a unified Release `ccache` (`CCACHE_NOHASHDIR=true`, falling back to `main`'s cache on PRs and tags).
   - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2@v2` `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
 - **Pull Request Testing (`.github/workflows/pr-test.yml`)**:
-  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all 9 CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the Linux offscreen QML startup smoke test.
+  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the Linux offscreen QML startup smoke test.
 - **Main Branch Builds (`.github/workflows/main-build.yml`)**:
   - Triggered on `push` to `main` (plus manual `workflow_dispatch`).
   - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packaging Linux `.tar.gz` and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`) and uploading `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).

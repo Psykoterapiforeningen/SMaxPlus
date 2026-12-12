@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -563,6 +564,49 @@ private Q_SLOTS:
         QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
     }
 
+    void testBoundedPreviewQueue()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) QSKIP("gnuplot binary not found in PATH");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        GnuplotEngine engine;
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.setGnuplotExecutable(gnuplot);
+        auto request = [&](const QString &id, const QString &name) {
+            const QString path = directory.filePath(name + QStringLiteral(".svg"));
+            const QString script = GnuplotEngine::buildScript(PlotSpec{}, GnuplotTheme{}, path, QStringLiteral("svg"));
+            engine.renderScriptAsync(id, script, path);
+            return script;
+        };
+        // Fill the queue before the event loop delivers any process completions.
+        request(QStringLiteral("a"), QStringLiteral("a"));
+        request(QStringLiteral("b"), QStringLiteral("b"));
+        request(QStringLiteral("c"), QStringLiteral("old"));
+        request(QStringLiteral("d"), QStringLiteral("d"));
+        engine.setGnuplotExecutable(directory.filePath(QStringLiteral("missing-gnuplot")));
+        const QString replacement = request(QStringLiteral("c"), QStringLiteral("new"));
+        engine.setGnuplotExecutable(gnuplot);
+        request(QStringLiteral("e"), QStringLiteral("e"));
+        engine.cancelRender(QStringLiteral("d"));
+        QCOMPARE(engine.findChildren<QProcess *>().size(), 2);
+        engine.cancelRender(QStringLiteral("a"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
+        QStringList ids;
+        for (const auto &result : finished) {
+            const QString id = result.at(0).toString();
+            ids.append(id);
+            if (id == QStringLiteral("c")) {
+                QCOMPARE(result.at(2).toString(), replacement);
+                QVERIFY(result.at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+            } else {
+                QVERIFY2(result.at(3).toString().isEmpty(), qPrintable(result.at(3).toString()));
+            }
+        }
+        ids.sort();
+        QCOMPARE(ids, QStringList({QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("e")}));
+    }
+
     void testAsyncTimeoutSupersedeAndDestructorCleanup()
     {
 #ifdef Q_OS_WIN
@@ -652,6 +696,21 @@ private Q_SLOTS:
             QCOMPARE(signalCount, 0);
         }
 #endif
+    }
+
+    void testLargeMaximaInlineData()
+    {
+        const QString data = QStringLiteral("  1.0  2.0  3.0\n").repeated(10000);
+        const QString commands = QStringLiteral("set title \"data\"\nplot '-' title \"x\" with lines\n");
+        QString script = QStringLiteral("reset\n") + commands + data + QStringLiteral("e\nunset output\n");
+        script.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+        const auto meta = GnuplotEngine::parseMaximaPlot(QStringLiteral("plot2d(x,[x,0,1])"), script);
+        QCOMPARE(meta.title, QStringLiteral("data"));
+        QCOMPARE(GnuplotEngine::cleanMaximaRawScript(script), commands + data + QStringLiteral("e"));
+        const auto styled = GnuplotEngine::restyleMaximaPlotScript(script, GnuplotTheme{}, QStringLiteral("result.svg"));
+        QVERIFY(styled.contains(data + QStringLiteral("e\n")));
+        QCOMPARE(styled.count(QStringLiteral("unset output")), 1);
+        QVERIFY(!styled.contains(u'\r'));
     }
 
     void testHighSampleResolution()

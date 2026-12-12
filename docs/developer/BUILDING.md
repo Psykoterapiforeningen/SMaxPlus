@@ -36,7 +36,16 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, and exporting a captured Maxima plot as PNG through `WorkspaceManager`. The plot toolbar tests check responsive wrapping, consistent control heights, and spacing.
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, exporting a captured Maxima plot as PNG through `WorkspaceManager`, and comparing streamed saves against the in-memory JSON representation. The plot toolbar tests check responsive wrapping, consistent control heights, spacing, and math output visibility.
+
+`tst_plottoolbar` embeds the application's QML and JavaScript from `SMAX_QML_FILES`. Rebuild the test after editing those files. To exercise the generated module lookup used on Windows, run the following in Bash or MSYS2 from the project root. CTest enables Qt console logging on Windows.
+
+```bash
+cmake --build build --target tst_plottoolbar
+QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$PWD/build" ctest --test-dir build -R '^tst_plottoolbar$' -V
+```
+
+For repeatable Linux timing and memory measurements, see the [performance audit](PERFORMANCE.md). The optional benchmark target is excluded from normal builds and CTest.
 
 To check the first-save filename suggestion manually, create an unsaved notebook, set its title in **Notebook → Notebook Settings…**, and use **Save** (or close the unsaved notebook and choose **Save**). The save dialog should suggest `<title>.smax` in its current folder; the filename remains editable. **Save As** on an already saved notebook should continue to start with that notebook's current filename.
 

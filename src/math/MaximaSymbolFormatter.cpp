@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QStringList>
+#include <algorithm>
 
 namespace {
 
@@ -224,6 +225,11 @@ QString MaximaSymbolFormatter::formatGnuplotLineStrings(const QString &line)
 
 QString MaximaSymbolFormatter::formatGnuplotScriptStrings(const QString &script)
 {
+    // Inline plot data can dwarf the commands. Only quoted strings need formatting.
+    const qsizetype lastQuote = std::max(script.lastIndexOf(u'"'), script.lastIndexOf(u'\''));
+    if (lastQuote < 0) {
+        return script;
+    }
     QString out;
     out.reserve(script.size());
     QStringView firstWord;
@@ -234,7 +240,8 @@ QString MaximaSymbolFormatter::formatGnuplotScriptStrings(const QString &script)
     bool expectLabel = false;
     bool allowLabelTag = false;
     int depth = 0;
-    for (qsizetype i = 0; i < script.size();) {
+    qsizetype i = 0;
+    while (i <= lastQuote) {
         const QChar ch = script.at(i);
         if (const qsizetype continuation = continuationLength(script, i)) {
             out += QStringView(script).mid(i, continuation);
@@ -298,5 +305,6 @@ QString MaximaSymbolFormatter::formatGnuplotScriptStrings(const QString &script)
         out += ch;
         ++i;
     }
+    out += QStringView(script).sliced(i);
     return out;
 }

@@ -217,8 +217,9 @@ void McpServer::rejectExtraClient(QLocalSocket *extra)
     connect(extra, &QLocalSocket::disconnected, extra, &QObject::deleteLater);
     auto buffer = std::make_shared<QByteArray>();
     const auto readRequest = [extra, buffer, sendRejectionAndClose]() {
+        const qsizetype start = buffer->size();
         buffer->append(extra->read(MaxBufferBytes + 1 - buffer->size()));
-        const qsizetype nl = buffer->indexOf('\n');
+        const qsizetype nl = buffer->indexOf('\n', start);
         if (nl < 0 && buffer->size() <= MaxBufferBytes) {
             return;
         }
@@ -247,6 +248,8 @@ void McpServer::handleClientReadyRead()
     if (!m_client) {
         return;
     }
+    // A previous readyRead already checked the partial line for a delimiter.
+    qsizetype scanFrom = m_readBuffer.size();
     m_readBuffer.append(m_client->read(MaxBufferBytes + 1 - m_readBuffer.size()));
     if (m_readBuffer.size() > MaxBufferBytes) {
         m_readBuffer.clear();
@@ -260,16 +263,17 @@ void McpServer::handleClientReadyRead()
     }
 
     while (true) {
-        const qsizetype nl = m_readBuffer.indexOf('\n');
+        const qsizetype nl = m_readBuffer.indexOf('\n', scanFrom);
         if (nl < 0) {
             break;
         }
         QByteArray line = m_readBuffer.left(nl);
         m_readBuffer.remove(0, nl + 1);
+        scanFrom = 0;
         if (line.endsWith('\r')) {
             line.chop(1);
         }
-        if (!line.trimmed().isEmpty()) {
+        if (!QByteArrayView(line).trimmed().isEmpty()) {
             m_protocol.handleMessage(line);
         }
     }

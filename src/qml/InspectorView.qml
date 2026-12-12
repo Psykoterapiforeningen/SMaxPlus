@@ -283,11 +283,10 @@ Controls.ScrollView {
             if (roles && roles.length > 0 && !root.hasInspectorRelevantRole(roles)) {
                 return
             }
-            if (root.targetRow >= 0 && topLeft && bottomRight
-                    && (bottomRight.row < root.targetRow || topLeft.row > root.targetRow)) {
-                if (roles && roles.length > 0 && !root.hasTargetSelectionRole(roles)) {
-                    return
-                }
+            if (roles && roles.length > 0 && !root.hasTargetSelectionRole(roles)
+                    && (root.targetRow < 0 || (topLeft && bottomRight
+                        && (bottomRight.row < root.targetRow || topLeft.row > root.targetRow)))) {
+                return
             }
             root.refreshTick++
         }
