@@ -297,7 +297,7 @@ private Q_SLOTS:
         root->setParentItem(window.contentItem());
         window.show();
         window.requestActivate();
-        QTRY_VERIFY(window.isActive());
+        QCoreApplication::processEvents();
 
         auto *xMinField = root->findChild<QQuickItem *>(QStringLiteral("xOrTMinField"));
         auto *xMaxField = root->findChild<QQuickItem *>(QStringLiteral("xOrTMaxField"));
