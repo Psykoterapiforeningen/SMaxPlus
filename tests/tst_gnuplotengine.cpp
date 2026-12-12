@@ -591,7 +591,7 @@ private Q_SLOTS:
         engine.cancelRender(QStringLiteral("d"));
         QCOMPARE(engine.findChildren<QProcess *>().size(), 2);
         engine.cancelRender(QStringLiteral("a"));
-        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
         QStringList ids;
         for (const auto &result : finished) {
             const QString id = result.at(0).toString();

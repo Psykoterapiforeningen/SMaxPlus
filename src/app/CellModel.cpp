@@ -121,7 +121,8 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case SummaryRole: {
         auto firstLine = [](const QString &text) {
             const auto trimmed = QStringView(text).trimmed();
-            return trimmed.left(trimmed.indexOf(u'\n'));
+            const qsizetype nl = trimmed.indexOf(u'\n');
+            return nl >= 0 ? trimmed.first(nl) : trimmed;
         };
         QString s;
         if (c.type == CellType::Plot) {

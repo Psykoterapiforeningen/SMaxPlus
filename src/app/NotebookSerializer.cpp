@@ -256,8 +256,23 @@ bool writeBase64(QIODevice &file, const QByteArray &data)
 
 // Stream the cells in Qt's indented format. Encode binary data in blocks to
 // avoid keeping the entire base64 string, JSON tree and encoded file in memory.
-bool writeNotebook(QIODevice &file, const QJsonObject &metadata, const QVector<NotebookCell> &cells)
+bool writeNotebook(QIODevice &file,
+                   const QJsonObject &metadata,
+                   const QVector<NotebookCell> &cells,
+                   QString *internalError = nullptr)
 {
+    const QString internalFailure = QStringLiteral("Internal error while formatting notebook JSON.");
+    // The streamed format writes the "cells" array first and then appends the
+    // metadata object without its opening brace, so every metadata key must
+    // sort after "cells" in QJsonObject's lexicographical ordering.
+    for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
+        if (it.key() <= QStringLiteral("cells")) {
+            if (internalError) {
+                *internalError = internalFailure;
+            }
+            return false;
+        }
+    }
     QByteArray buffer = "{\n    \"cells\": [\n";
     auto flush = [&] {
         if (file.write(buffer) != buffer.size()) {
@@ -273,6 +288,9 @@ bool writeNotebook(QIODevice &file, const QJsonObject &metadata, const QVector<N
         for (qsizetype pos = 0; pos < cell.size();) {
             const qsizetype end = cell.indexOf('\n', pos);
             if (end < 0) {
+                if (internalError) {
+                    *internalError = internalFailure;
+                }
                 return false;
             }
             const auto line = QByteArrayView(cell).sliced(pos, end - pos);
@@ -297,13 +315,26 @@ bool writeNotebook(QIODevice &file, const QJsonObject &metadata, const QVector<N
             }
             buffer += '\n';
         }
-        if (pendingImage || (buffer.size() >= 64 * 1024 && !flush())) {
+        if (pendingImage) {
+            if (internalError) {
+                *internalError = internalFailure;
+            }
+            return false;
+        }
+        if (buffer.size() >= 64 * 1024 && !flush()) {
             return false;
         }
     }
     buffer += "    ],";
     // The metadata object supplies the remaining fields and closing brace.
-    buffer += QJsonDocument(metadata).toJson(QJsonDocument::Indented).sliced(1);
+    const QByteArray metadataJson = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
+    if (metadataJson.isEmpty() || metadataJson.at(0) != '{') {
+        if (internalError) {
+            *internalError = internalFailure;
+        }
+        return false;
+    }
+    buffer += QByteArrayView(metadataJson).sliced(1);
     return flush();
 }
 
@@ -428,10 +459,12 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
-    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells)) {
+    QString internalError;
+    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError)) {
         file.cancelWriting();
         if (errorOut) {
-            *errorOut = QStringLiteral("Failed writing notebook to %1: %2").arg(filePath, file.errorString());
+            const QString detail = internalError.isEmpty() ? file.errorString() : internalError;
+            *errorOut = QStringLiteral("Failed writing notebook to %1: %2").arg(filePath, detail);
         }
         return false;
     }

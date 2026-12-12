@@ -89,7 +89,8 @@ SMaxPlus/
 ├── docs/
 │   └── developer/
 │       ├── ARCHITECTURE.md              # This architecture document
-│       └── BUILDING.md                  # Dependencies, build/test commands, and advanced installer options
+│       ├── BUILDING.md                  # Dependencies, build/test commands, and advanced installer options
+│       └── PERFORMANCE.md               # Linux performance and memory audit, methodology, and results
 ├── .github/
 │   ├── actions/
 │   │   ├── setup-linux/action.yml       # Shared Ubuntu 26.04 Azure APT mirror, APT/ccache caches, Qt6/KF6 setup
@@ -147,7 +148,7 @@ SMaxPlus/
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
 │       └── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
 └── tests/
-    ├── CMakeLists.txt                   # QtTest target definitions
+    ├── CMakeLists.txt                   # QtTest target definitions and optional Linux benchmark target
     ├── tst_latexparser.cpp              # LaTeX AST & Maxima matrix parsing tests
     ├── tst_latexengine.cpp              # LaTeX document generation, fallback, errors, and live SVG conversion
     ├── tst_maximasymbolformatter.cpp    # Unicode Maxima symbols in text and Gnuplot labels
@@ -158,7 +159,10 @@ SMaxPlus/
     ├── tst_undo.cpp                     # Per-notebook undo/redo, text coalescing, plot/binding & clean-state tests
     ├── tst_mcpprotocol.cpp              # JSON-RPC protocol and tool guards
     ├── tst_mcptools.cpp                 # Workspace, cell, Maxima, plotting, and settings tools
-    └── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
+    ├── bench_performance.cpp            # Opt-in Linux C++ core benchmark runner
+    └── measure_performance.py           # Opt-in Linux core + UI RSS benchmark harness
 ```
 
 ---
