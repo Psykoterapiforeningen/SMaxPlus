@@ -7,6 +7,7 @@
 #include <KLocalizedQmlContext>
 
 #include <QEventLoop>
+#include <QKeyEvent>
 #include <QPointF>
 #include <QQuickWindow>
 #include <QQmlComponent>
@@ -312,7 +313,10 @@ private Q_SLOTS:
         xMinField->forceActiveFocus();
         QTRY_VERIFY(xMinField->hasActiveFocus());
         xMinField->setProperty("text", QStringLiteral("-5"));
-        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QKeyEvent xMinPress(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMinField, &xMinPress);
+        QKeyEvent xMinRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMinField, &xMinRelease);
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMin, -5.0);
         QCOMPARE(xMinField->property("text").toString(), QStringLiteral("-5.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:")));
@@ -321,7 +325,10 @@ private Q_SLOTS:
         xMaxField->forceActiveFocus();
         QTRY_VERIFY(xMaxField->hasActiveFocus());
         xMaxField->setProperty("text", QStringLiteral("12"));
-        QTest::keyClick(&window, Qt::Key_Enter, Qt::ShiftModifier);
+        QKeyEvent xMaxPress(QEvent::KeyPress, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMaxField, &xMaxPress);
+        QKeyEvent xMaxRelease(QEvent::KeyRelease, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(xMaxField, &xMaxRelease);
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.xMax, 12.0);
         QCOMPARE(xMaxField->property("text").toString(), QStringLiteral("12.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set xrange [-5:12]")));
@@ -330,7 +337,10 @@ private Q_SLOTS:
         yMinField->forceActiveFocus();
         QTRY_VERIFY(yMinField->hasActiveFocus());
         yMinField->setProperty("text", QStringLiteral("-3"));
-        QTest::keyClick(&window, Qt::Key_Return, Qt::ShiftModifier);
+        QKeyEvent yMinPress(QEvent::KeyPress, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMinField, &yMinPress);
+        QKeyEvent yMinRelease(QEvent::KeyRelease, Qt::Key_Return, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMinField, &yMinRelease);
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.yMin, -3.0);
         QCOMPARE(yMinField->property("text").toString(), QStringLiteral("-3.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set yrange [-3:")));
@@ -339,7 +349,10 @@ private Q_SLOTS:
         yMaxField->forceActiveFocus();
         QTRY_VERIFY(yMaxField->hasActiveFocus());
         yMaxField->setProperty("text", QStringLiteral("7"));
-        QTest::keyClick(&window, Qt::Key_Enter, Qt::ShiftModifier);
+        QKeyEvent yMaxPress(QEvent::KeyPress, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMaxField, &yMaxPress);
+        QKeyEvent yMaxRelease(QEvent::KeyRelease, Qt::Key_Enter, Qt::ShiftModifier);
+        QCoreApplication::sendEvent(yMaxField, &yMaxRelease);
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.yMax, 7.0);
         QCOMPARE(yMaxField->property("text").toString(), QStringLiteral("7.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set yrange [-3:7]")));
