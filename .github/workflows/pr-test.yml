@@ -98,4 +98,4 @@ jobs:
           ccache -s
 
       - name: Run CTest unit suites
-        run: QT_QPA_PLATFORM=offscreen ./build/tests/tst_plottoolbar.exe -v1 2>&1 | tee tst_plottoolbar.log
+        run: ctest --test-dir build --output-on-failure
