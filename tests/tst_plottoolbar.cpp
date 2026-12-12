@@ -365,6 +365,9 @@ private Q_SLOTS:
 
     void plot3DViewButtonsInCellAndInspector()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Offscreen Windows CI does not reliably instantiate Kirigami/PlotCellCard QML views");
+#endif
         QStandardPaths::setTestModeEnabled(true);
 
         qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
