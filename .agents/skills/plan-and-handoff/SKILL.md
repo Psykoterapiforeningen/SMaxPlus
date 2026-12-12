@@ -15,10 +15,5 @@ Follow this exact two-phase sequence whenever invoked:
    - Edge cases and constraints
 
 ### Phase 2: Open Interactive OpenCode Window (DeepSeek)
-1. Immediately after saving `.ai/plan.md`, launch a new terminal window running the interactive OpenCode TUI pre-loaded with the plan prompt:
-
-```bash
-nohup ghostty opencode -m deepseek/deepseek-flash --prompt "Read .ai/plan.md and implement every step completely. Run the build and test commands specified in the plan to verify everything compiles and passes." >/dev/null 2>&1 &
-```
-<!--  -->
-2. Confirm to the user that `.ai/plan.md` is ready and that the interactive OpenCode window has been opened.
+1. Immediately after saving `.ai/plan.md`, tell the user that the plan has been finished and they should now run deepseek, give them this prompt: ``Read .ai/plan.md and implement every step completely. Run the build and test commands specified in the plan to verify everything compiles and passes. The session should be named after the plan content.``.
+2. Review git diff against .ai/plan.md for bugs or missed edge cases.
