@@ -373,6 +373,7 @@ Controls.ScrollView {
         // Image Cell Inspector
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
             visible: root.isImageCell
             spacing: Kirigami.Units.smallSpacing
@@ -721,6 +722,7 @@ Controls.ScrollView {
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
             visible: root.isPlotInspectable
             spacing: Kirigami.Units.smallSpacing
@@ -985,6 +987,7 @@ Controls.ScrollView {
             Flow {
                 objectName: "inspectorPlotNavFlow"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 visible: root.targetCell !== null && !root.isRawScriptMode
                 spacing: Kirigami.Units.smallSpacing
 

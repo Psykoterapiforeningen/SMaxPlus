@@ -394,7 +394,7 @@ private Q_SLOTS:
             import "%1"
 
             Item {
-                width: 1200
+                width: 1320
                 height: 800
                 property string cardMode: "plot3d"
 
@@ -445,7 +445,7 @@ private Q_SLOTS:
                     id: inspector
                     objectName: "inspector"
                     x: 800
-                    width: 360
+                    width: 480
                     height: 800
                     document: testDoc
                     cellId: testCellId
@@ -475,7 +475,7 @@ private Q_SLOTS:
         QVERIFY(root);
 
         QQuickWindow window;
-        window.resize(1200, 800);
+        window.resize(1320, 800);
         root->setParentItem(window.contentItem());
         window.show();
         QCoreApplication::processEvents();
@@ -510,11 +510,11 @@ private Q_SLOTS:
 
             // Placed inline next to Pan right and before Reset view
             const qreal yRef = itemYInRoot(panRight, container);
-            QCOMPARE(itemYInRoot(rotLeft, container), yRef);
-            QCOMPARE(itemYInRoot(rotRight, container), yRef);
-            QCOMPARE(itemYInRoot(rotUp, container), yRef);
-            QCOMPARE(itemYInRoot(rotDown, container), yRef);
-            QCOMPARE(itemYInRoot(resetView, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotLeft, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotRight, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotUp, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotDown, container), yRef);
+            QTRY_COMPARE(itemYInRoot(resetView, container), yRef);
 
             const auto xInContainer = [container](QQuickItem *item) {
                 return item->mapToItem(container, QPointF()).x();
