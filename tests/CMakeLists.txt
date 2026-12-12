@@ -17,14 +17,18 @@ smax_add_test(tst_mcptools tst_mcptools.cpp)
 smax_add_test(tst_mcpbridge tst_mcpbridge.cpp)
 
 smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
-target_compile_definitions(tst_plottoolbar PRIVATE
-    SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
+# Use the same resource URLs as the generated qmldir, even when the build
+# directory is on the QML import path and Qt prefers qrc over local files.
+set(toolbar_qml_prefix "/qt/qml/dk/insanitysmp/smaxplus")
+list(TRANSFORM SMAX_QML_FILES PREPEND "${PROJECT_SOURCE_DIR}/" OUTPUT_VARIABLE toolbar_qml_files)
+qt_add_resources(tst_plottoolbar "toolbar_qml"
+    PREFIX "${toolbar_qml_prefix}"
+    BASE "${PROJECT_SOURCE_DIR}/src/qml"
+    FILES ${toolbar_qml_files}
 )
+target_compile_definitions(tst_plottoolbar PRIVATE SMAXPLUS_QML_URL="qrc:${toolbar_qml_prefix}")
 if(WIN32)
-    # The test creates its own QML engine and bypasses the app's style selection.
-    set_tests_properties(tst_plottoolbar PROPERTIES
-        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1"
-    )
+    set_tests_properties(tst_plottoolbar PROPERTIES ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 endif()
 
 # Opt-in Linux measurements use getrusage and /proc. No time limits in CI.

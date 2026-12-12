@@ -29,7 +29,7 @@ class TestPlotToolbar : public QObject
 private:
     QQuickItem *createToolbar(QQmlEngine &engine) const
     {
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"(
             import QtQuick
             import "%1"
@@ -213,7 +213,7 @@ private Q_SLOTS:
         KLocalization::setupLocalizedContext(&engine);
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &ref);
-        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR "/MathCellCard.qml")));
+        QQmlComponent component(&engine, QUrl(QStringLiteral(SMAXPLUS_QML_URL "/MathCellCard.qml")));
         QTRY_VERIFY(!component.isLoading());
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
 
@@ -263,9 +263,6 @@ private Q_SLOTS:
 
     void rangeFieldShiftEnterRendersPlot()
     {
-#ifdef Q_OS_WIN
-        QSKIP("Offscreen Windows CI does not provide reliable QML range-field key-event dispatch");
-#endif
         QStandardPaths::setTestModeEnabled(true);
 
         qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
@@ -286,7 +283,7 @@ private Q_SLOTS:
         engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cell->id);
 
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"QML(
             import QtQuick
             import "%1"
@@ -428,9 +425,6 @@ private Q_SLOTS:
 
     void plot3DViewButtonsInCellAndInspector()
     {
-#ifdef Q_OS_WIN
-        QSKIP("Offscreen Windows CI does not reliably instantiate Kirigami/PlotCellCard QML views");
-#endif
         QStandardPaths::setTestModeEnabled(true);
 
         qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
@@ -454,7 +448,7 @@ private Q_SLOTS:
         engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cellId);
 
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"QML(
             import QtQuick
             import "%1"
