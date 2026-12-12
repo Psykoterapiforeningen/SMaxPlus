@@ -76,7 +76,7 @@ Kirigami.ScrollablePage {
                     "- **Ctrl+Tab** moves focus out of a cell editor. **Shift+Tab** moves focus backward. In Notebook Settings, **Tab** leaves the LaTeX preamble editor.\n" +
                     "- **Alt** and the underlined menu letter open a menu. Press an underlined letter in the open menu to run its action.\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
-                    "- `Shift+Enter` — Evaluate active cell\n" +
+                    "- `Shift+Enter` — Evaluate active cell; in a Plot X/t or Y range field, commit the value and render the plot\n" +
                     "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
                     "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` / `Ctrl+Shift+I` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell / Image cell\n" +
                     "- `Ctrl+Shift+,` — Notebook Settings (title, PDF/TeX export options, and custom LaTeX preamble)\n" +

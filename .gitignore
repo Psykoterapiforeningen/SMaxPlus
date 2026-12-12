@@ -1,6 +1,8 @@
 build/
+.qttest/
 build-*/
 dist/
+.maxima/
 artifacts/
 .ccache/
 CMakeUserPresets.json
@@ -9,3 +11,5 @@ CMakeUserPresets.json
 *~
 .vscode/
 .idea/
+.cache/
+.ai/
