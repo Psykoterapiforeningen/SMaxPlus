@@ -3,6 +3,7 @@
 #include "app/AppSettings.h"
 #include "app/CellModel.h"
 #include "app/NotebookDocument.h"
+#include "app/WorkspaceManager.h"
 
 #include <KLocalizedQmlContext>
 
@@ -13,6 +14,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QStandardPaths>
 
@@ -359,6 +361,228 @@ private Q_SLOTS:
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->plot.yMax, 7.0);
         QCOMPARE(yMaxField->property("text").toString(), QStringLiteral("7.00"));
         QVERIFY(doc.cellModel()->cellAt(row)->plotGeneratedScript.contains(QStringLiteral("set yrange [-3:7]")));
+    }
+
+    void plot3DViewButtonsInCellAndInspector()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Offscreen Windows CI does not reliably instantiate Kirigami/PlotCellCard QML views");
+#endif
+        QStandardPaths::setTestModeEnabled(true);
+
+        qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
+        qmlRegisterUncreatableType<NotebookDocument>("dk.insanitysmp.smaxplus", 1, 0, "NotebookDocument", QStringLiteral("Owned by WorkspaceManager"));
+
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        const QString cellId = doc->cellModel()->addCell(CellType::Plot);
+        const int row = doc->cellModel()->indexOfId(cellId);
+        QVERIFY(row >= 0);
+        doc->cellModel()->updatePlotField(row, QStringLiteral("mode"), QStringLiteral("plot3d"));
+        workspace.setInspectorCellId(cellId);
+
+        QQmlEngine engine;
+        KLocalization::setupLocalizedContext(&engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
+        engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
+        engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), doc);
+        engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
+        engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cellId);
+
+        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString qml = QStringLiteral(R"QML(
+            import QtQuick
+            import "%1"
+
+            Item {
+                width: 1320
+                height: 800
+                property string cardMode: "plot3d"
+
+                PlotCellCard {
+                    id: card
+                    objectName: "plotCard"
+                    width: 800
+                    document: testDoc
+                    cellRow: testCellRow
+                    cellId: testCellId
+                    plotMode: parent.cardMode
+                    plotExpressions: "sin(x)*cos(y)"
+                    plotTitle: ""
+                    plotXLabel: "x"
+                    plotYLabel: "y"
+                    plotZLabel: "z"
+                    plotXMin: -10
+                    plotXMax: 10
+                    plotYMin: -10
+                    plotYMax: 10
+                    plotTMin: 0
+                    plotTMax: 6.28
+                    plotAutoX: false
+                    plotAutoY: false
+                    plotShowGrid: true
+                    plotShowLegend: true
+                    plotSamples: 200
+                    plotViewRotX: 60
+                    plotViewRotZ: 30
+                    plotWidth: 0
+                    plotHeight: 0
+                    plotStyle: "auto"
+                    plotRawScript: ""
+                    plotSvgPath: ""
+                    plotGeneratedScript: ""
+                    plotError: ""
+                    plotBusy: false
+                    plotRevision: 0
+                    plotCollapsed: false
+                    cellCollapsed: false
+                    cellSummary: ""
+                    boundMathCellId: ""
+                    boundAutoUpdate: false
+                    boundPlotScript: ""
+                }
+
+                InspectorView {
+                    id: inspector
+                    objectName: "inspector"
+                    x: 800
+                    width: 480
+                    height: 800
+                    document: testDoc
+                    cellId: testCellId
+                }
+            }
+        )QML").arg(importUrl);
+
+        QQmlComponent component(&engine);
+        component.setData(qml.toUtf8(), QUrl(QStringLiteral("inmemory:/Plot3DButtonsTest.qml")));
+        if (component.isLoading()) {
+            QEventLoop loop;
+            QObject::connect(&component, &QQmlComponent::statusChanged, &loop, [&loop](QQmlComponent::Status status) {
+                if (status != QQmlComponent::Loading) {
+                    loop.quit();
+                }
+            });
+            if (component.isLoading()) {
+                loop.exec();
+            }
+        }
+        if (component.isError()) {
+            qWarning().noquote() << component.errors();
+        }
+        QVERIFY(!component.isError());
+
+        QQuickWindow window;
+        window.resize(1320, 800);
+
+        std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY(root);
+
+        root->setParentItem(window.contentItem());
+        window.show();
+        QCoreApplication::processEvents();
+
+        auto checkButtons = [&](const QString &prefix, QQuickItem *container) {
+            auto *panRight = container->findChild<QQuickItem *>(prefix + QStringLiteral("PanRightButton"));
+            auto *rotLeft = container->findChild<QQuickItem *>(prefix + QStringLiteral("RotateLeftButton"));
+            auto *rotRight = container->findChild<QQuickItem *>(prefix + QStringLiteral("RotateRightButton"));
+            auto *rotUp = container->findChild<QQuickItem *>(prefix + QStringLiteral("RotateUpButton"));
+            auto *rotDown = container->findChild<QQuickItem *>(prefix + QStringLiteral("RotateDownButton"));
+            auto *resetView = container->findChild<QQuickItem *>(prefix + QStringLiteral("ResetViewButton"));
+            QVERIFY(panRight);
+            QVERIFY(rotLeft);
+            QVERIFY(rotRight);
+            QVERIFY(rotUp);
+            QVERIFY(rotDown);
+            QVERIFY(resetView);
+
+            QTRY_VERIFY(rotLeft->isVisible());
+            QTRY_VERIFY(rotRight->isVisible());
+            QTRY_VERIFY(rotUp->isVisible());
+            QTRY_VERIFY(rotDown->isVisible());
+
+            QCOMPARE(QQmlProperty::read(rotLeft, QStringLiteral("icon.name")).toString(), QStringLiteral("object-rotate-left"));
+            QCOMPARE(QQmlProperty::read(rotRight, QStringLiteral("icon.name")).toString(), QStringLiteral("object-rotate-right"));
+            QCOMPARE(QQmlProperty::read(rotUp, QStringLiteral("icon.name")).toString(), QStringLiteral("go-up"));
+            QCOMPARE(QQmlProperty::read(rotDown, QStringLiteral("icon.name")).toString(), QStringLiteral("go-down"));
+            QCOMPARE(rotLeft->property("text").toString(), QString());
+            QCOMPARE(rotRight->property("text").toString(), QString());
+            QCOMPARE(rotUp->property("text").toString(), QString());
+            QCOMPARE(rotDown->property("text").toString(), QString());
+
+            // Placed inline next to Pan right and before Reset view
+            const qreal yRef = itemYInRoot(panRight, container);
+            QTRY_COMPARE(itemYInRoot(rotLeft, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotRight, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotUp, container), yRef);
+            QTRY_COMPARE(itemYInRoot(rotDown, container), yRef);
+            QTRY_COMPARE(itemYInRoot(resetView, container), yRef);
+
+            const auto xInContainer = [container](QQuickItem *item) {
+                return item->mapToItem(container, QPointF()).x();
+            };
+            QVERIFY(xInContainer(panRight) < xInContainer(rotLeft));
+            QVERIFY(xInContainer(rotLeft) < xInContainer(rotRight));
+            QVERIFY(xInContainer(rotRight) < xInContainer(rotUp));
+            QVERIFY(xInContainer(rotUp) < xInContainer(rotDown));
+            QVERIFY(xInContainer(rotDown) < xInContainer(resetView));
+
+            const double initialX = doc->cellModel()->cellAt(row)->plot.viewRotX;
+            const double initialZ = doc->cellModel()->cellAt(row)->plot.viewRotZ;
+
+            QVERIFY(QMetaObject::invokeMethod(rotLeft, "click"));
+            QCOMPARE(doc->cellModel()->cellAt(row)->plot.viewRotZ, std::fmod(initialZ - 15.0 + 360.0, 360.0));
+            QVERIFY(QMetaObject::invokeMethod(rotRight, "click"));
+            QCOMPARE(doc->cellModel()->cellAt(row)->plot.viewRotZ, initialZ);
+
+            QVERIFY(QMetaObject::invokeMethod(rotUp, "click"));
+            QCOMPARE(doc->cellModel()->cellAt(row)->plot.viewRotX, initialX - 10.0);
+            QVERIFY(QMetaObject::invokeMethod(rotDown, "click"));
+            QCOMPARE(doc->cellModel()->cellAt(row)->plot.viewRotX, initialX);
+        };
+
+        auto *plotCard = root->findChild<QQuickItem *>(QStringLiteral("plotCard"));
+        auto *inspector = root->findChild<QQuickItem *>(QStringLiteral("inspector"));
+        QVERIFY(plotCard);
+        QVERIFY(inspector);
+
+        // Inspector uses a single Flow container for zoom/pan/3D rotate/reset
+        auto *inspectorNavFlow = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorPlotNavFlow"));
+        auto *inspectorRotLeft = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateLeftButton"));
+        auto *inspectorPanRight = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorPanRightButton"));
+        auto *inspectorResetView = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorResetViewButton"));
+        QVERIFY(inspectorNavFlow);
+        QVERIFY(inspectorRotLeft);
+        QVERIFY(inspectorPanRight);
+        QVERIFY(inspectorResetView);
+        QCOMPARE(inspectorRotLeft->parentItem(), inspectorNavFlow);
+        QCOMPARE(inspectorPanRight->parentItem(), inspectorNavFlow);
+        QCOMPARE(inspectorResetView->parentItem(), inspectorNavFlow);
+
+        checkButtons(QStringLiteral("cell"), plotCard);
+        checkButtons(QStringLiteral("inspector"), inspector);
+
+        // Narrow Inspector wraps buttons within the Flow instead of clipping
+        auto *zoomInBtn = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorZoomInButton"));
+        QVERIFY(zoomInBtn);
+        const qreal wideFlowHeight = inspectorNavFlow->height();
+        const qreal narrowWidth = qMax<qreal>(80.0, zoomInBtn->width() * 4.0);
+        inspector->setWidth(narrowWidth);
+        QTRY_VERIFY(inspectorNavFlow->height() > wideFlowHeight);
+
+        // Hidden for 2D plots in both cell and inspector
+        root->setProperty("cardMode", QStringLiteral("plot2d"));
+        doc->cellModel()->updatePlotField(row, QStringLiteral("mode"), QStringLiteral("plot2d"));
+        QTRY_VERIFY(!plotCard->findChild<QQuickItem *>(QStringLiteral("cellRotateLeftButton"))->isVisible());
+        QVERIFY(!plotCard->findChild<QQuickItem *>(QStringLiteral("cellRotateRightButton"))->isVisible());
+        QVERIFY(!plotCard->findChild<QQuickItem *>(QStringLiteral("cellRotateUpButton"))->isVisible());
+        QVERIFY(!plotCard->findChild<QQuickItem *>(QStringLiteral("cellRotateDownButton"))->isVisible());
+        QTRY_VERIFY(!inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateLeftButton"))->isVisible());
+        QVERIFY(!inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateRightButton"))->isVisible());
+        QVERIFY(!inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateUpButton"))->isVisible());
+        QVERIFY(!inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateDownButton"))->isVisible());
     }
 };
 
