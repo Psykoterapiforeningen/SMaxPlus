@@ -20,6 +20,12 @@ smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
 target_compile_definitions(tst_plottoolbar PRIVATE
     SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
 )
+if(WIN32)
+    # The test creates its own QML engine and bypasses the app's style selection.
+    set_tests_properties(tst_plottoolbar PROPERTIES
+        ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=Fusion;QT_FORCE_STDERR_LOGGING=1"
+    )
+endif()
 
 # Opt-in Linux measurements use getrusage and /proc. No time limits in CI.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
