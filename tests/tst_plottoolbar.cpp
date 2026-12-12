@@ -471,11 +471,12 @@ private Q_SLOTS:
         }
         QVERIFY(!component.isError());
 
+        QQuickWindow window;
+        window.resize(1320, 800);
+
         std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(component.create()));
         QVERIFY(root);
 
-        QQuickWindow window;
-        window.resize(1320, 800);
         root->setParentItem(window.contentItem());
         window.show();
         QCoreApplication::processEvents();
@@ -546,17 +547,26 @@ private Q_SLOTS:
 
         // Inspector uses a single Flow container for zoom/pan/3D rotate/reset
         auto *inspectorNavFlow = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorPlotNavFlow"));
+        auto *inspectorRotLeft = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateLeftButton"));
+        auto *inspectorPanRight = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorPanRightButton"));
+        auto *inspectorResetView = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorResetViewButton"));
         QVERIFY(inspectorNavFlow);
-        QCOMPARE(inspector->findChild<QQuickItem *>(QStringLiteral("inspectorRotateLeftButton"))->parentItem(), inspectorNavFlow);
-        QCOMPARE(inspector->findChild<QQuickItem *>(QStringLiteral("inspectorPanRightButton"))->parentItem(), inspectorNavFlow);
-        QCOMPARE(inspector->findChild<QQuickItem *>(QStringLiteral("inspectorResetViewButton"))->parentItem(), inspectorNavFlow);
+        QVERIFY(inspectorRotLeft);
+        QVERIFY(inspectorPanRight);
+        QVERIFY(inspectorResetView);
+        QCOMPARE(inspectorRotLeft->parentItem(), inspectorNavFlow);
+        QCOMPARE(inspectorPanRight->parentItem(), inspectorNavFlow);
+        QCOMPARE(inspectorResetView->parentItem(), inspectorNavFlow);
 
         checkButtons(QStringLiteral("cell"), plotCard);
         checkButtons(QStringLiteral("inspector"), inspector);
 
         // Narrow Inspector wraps buttons within the Flow instead of clipping
+        auto *zoomInBtn = inspector->findChild<QQuickItem *>(QStringLiteral("inspectorZoomInButton"));
+        QVERIFY(zoomInBtn);
         const qreal wideFlowHeight = inspectorNavFlow->height();
-        inspector->setWidth(180);
+        const qreal narrowWidth = qMax<qreal>(80.0, zoomInBtn->width() * 4.0);
+        inspector->setWidth(narrowWidth);
         QTRY_VERIFY(inspectorNavFlow->height() > wideFlowHeight);
 
         // Hidden for 2D plots in both cell and inspector

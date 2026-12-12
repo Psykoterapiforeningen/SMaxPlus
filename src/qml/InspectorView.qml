@@ -988,6 +988,7 @@ Controls.ScrollView {
                 objectName: "inspectorPlotNavFlow"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                Layout.maximumWidth: Math.max(0, root.availableWidth - Kirigami.Units.smallSpacing * 2)
                 visible: root.targetCell !== null && !root.isRawScriptMode
                 spacing: Kirigami.Units.smallSpacing
 
