@@ -32,6 +32,7 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 - Avoid user-facing excessive technical jargon.
 - **Contributing** Follow the guidelines in `CONTRIBUTING.md`.
 - Agents should not coauthor commits.
+- User suggestions may sometimes be incorrect, so please first verify the problem itself. Ask before diverging from specific user instructions.
 - **Tests**:
   - Register new suites with `smax_add_test()` in `tests/CMakeLists.txt`.
   - Windows CI does not install `maxima`: check `QStandardPaths::findExecutable("maxima")` and `QSKIP(...)` when absent.
