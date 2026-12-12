@@ -461,12 +461,16 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
 
     QVector<NotebookCell> cellsToSave = doc->cellModel()->cells();
     if (changingPath) {
-        for (NotebookCell &c : cellsToSave) {
+        for (qsizetype i = 0; i < cellsToSave.size(); ++i) {
+            const auto &c = cellsToSave.at(i);
             if (c.type != CellType::Image || c.image.filePath.isEmpty()) {
                 continue;
             }
             const QString absPath = NotebookDocument::resolveImagePath(c.image.filePath, oldPath);
-            c.image.filePath = NotebookDocument::makeStoredImagePath(absPath, targetPath);
+            const QString storedPath = NotebookDocument::makeStoredImagePath(absPath, targetPath);
+            if (c.image.filePath != storedPath) {
+                cellsToSave[i].image.filePath = storedPath;
+            }
         }
     }
 

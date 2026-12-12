@@ -917,7 +917,7 @@ Kirigami.AbstractCard {
 
                 MathFormulaItem {
                     id: formulaItem
-                    latex: card.outputLatex
+                    latex: visible ? card.outputLatex : ""
                     textColor: Kirigami.Theme.textColor
                     accentColor: Kirigami.Theme.highlightColor
                     fontSize: Math.max(15, AppSettings.editorFontSize * 1.65)
@@ -952,7 +952,7 @@ Kirigami.AbstractCard {
                     id: unicodeLabel
                     readOnly: true
                     selectByMouse: true
-                    text: card.output2D.length > 0 ? card.output2D : card.outputLinear
+                    text: visible ? (card.output2D.length > 0 ? card.output2D : card.outputLinear) : ""
                     font.family: Kirigami.Theme.fixedWidthFont.family
                     font.pointSize: AppSettings.editorFontSize
                     color: Kirigami.Theme.textColor
@@ -972,9 +972,11 @@ Kirigami.AbstractCard {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
-                text: card.outputViewMode === "maxima"
-                      ? card.cellInput
-                      : (card.outputViewMode === "linear" ? card.outputLinear : card.outputLatex)
+                text: {
+                    if (!visible) return ""
+                    if (card.outputViewMode === "maxima") return card.cellInput
+                    return card.outputViewMode === "linear" ? card.outputLinear : card.outputLatex
+                }
                 font.family: Kirigami.Theme.fixedWidthFont.family
                 font.pointSize: AppSettings.editorFontSize
                 color: Kirigami.Theme.textColor
@@ -1174,7 +1176,7 @@ Kirigami.AbstractCard {
                         onTriggered: capturedPlotImage.debouncedSourceWidth = capturedPlotImage.desiredSourceWidth
                     }
                     sourceSize.width: debouncedSourceWidth
-                    source: card.capturedPlotSvgPath.length > 0
+                    source: visible && card.capturedPlotSvgPath.length > 0
                             ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)
                             : ""
                 }

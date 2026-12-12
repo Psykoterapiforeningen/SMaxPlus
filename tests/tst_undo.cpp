@@ -226,6 +226,63 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->data(doc.cellModel()->index(0), CellModel::LinkedPlotCellIdRole).toString(), plotId);
     }
 
+    void testCellIndicesAcrossEdits()
+    {
+        CellModel model;
+        const QString source = model.addCell(CellType::Math);
+        auto first = CellModel::createDefaultCell(CellType::Plot);
+        first.boundMathCellId = source;
+        model.insertCell(first);
+        auto second = CellModel::createDefaultCell(CellType::Plot);
+        second.boundMathCellId = source;
+        model.insertCell(second);
+        QCOMPARE(model.indexOfId(second.id), 2);
+        QCOMPARE(model.findBoundPlotRow(source), 1);
+
+        model.insertCell(CellModel::createDefaultCell(CellType::Markdown), 1);
+        QCOMPARE(model.findBoundPlotRow(source), 2);
+        QVERIFY(model.moveCell(3, 1));
+        QCOMPARE(model.indexOfId(first.id), 3);
+        QCOMPARE(model.findBoundPlotRow(source), 1);
+        QVERIFY(model.removeCell(0));
+        QCOMPARE(model.findBoundPlotRow(source), -1);
+        QVERIFY(model.cellAt(model.indexOfId(first.id))->boundMathCellId.isEmpty());
+        QVERIFY(model.cellAt(model.indexOfId(second.id))->boundMathCellId.isEmpty());
+    }
+
+    void testClearOutputsBatchesNotifications()
+    {
+        NotebookDocument doc(nullptr);
+        auto *model = doc.cellModel();
+        const QString math = model->addCell(CellType::Math);
+        model->addCell(CellType::Markdown);
+        auto plot = CellModel::createDefaultCell(CellType::Plot);
+        plot.boundMathCellId = math;
+        plot.plotSvgPath = QStringLiteral("test.svg");
+        model->insertCell(plot);
+        model->mutableCellAt(0)->outputLinear = QStringLiteral("42");
+        model->mutableCellAt(0)->capturedPlotScript = QStringLiteral("plot x");
+        QSignalSpy changes(model, &CellModel::dataChanged);
+        doc.clearOutputs();
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.at(0).at(0).toModelIndex().row(), 0);
+        QCOMPARE(changes.at(0).at(1).toModelIndex().row(), 2);
+        const auto roles = changes.at(0).at(2).value<QList<int>>();
+        QVERIFY(roles.contains(CellModel::OutputLinearRole));
+        QVERIFY(roles.contains(CellModel::CapturedPlotScriptRole));
+        QVERIFY(roles.contains(CellModel::PlotSvgPathRole));
+        QVERIFY(!roles.contains(CellModel::InputRole));
+        QVERIFY(model->cellAt(2)->plotSvgPath.isEmpty());
+        doc.undo();
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(model->cellAt(0)->outputLinear, QStringLiteral("42"));
+        QCOMPARE(model->cellAt(2)->plotSvgPath, plot.plotSvgPath);
+        QCOMPARE(model->findBoundPlotRow(math), 2);
+        doc.redo();
+        QCOMPARE(changes.size(), 3);
+        QVERIFY(model->cellAt(0)->capturedPlotScript.isEmpty());
+    }
+
     void testClearOutputsUndoRedo()
     {
         AppSettings settings;

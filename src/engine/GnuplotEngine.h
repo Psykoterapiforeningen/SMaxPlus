@@ -5,6 +5,7 @@
 #include <QColor>
 #include <QHash>
 #include <QObject>
+#include <QQueue>
 #include <QString>
 
 class QProcess;
@@ -105,7 +106,18 @@ private:
                                        int width,
                                        int height);
 
+    struct PendingRender {
+        QString script;
+        QString outputPath;
+        QString executable;
+        int timeoutMs;
+    };
+    void startNextRender();
+    void releaseRender(const QString &requestId);
+
     QString m_executable;
     int m_renderTimeoutMs = 15000;
     QHash<QString, QProcess *> m_activeProcesses;
+    QQueue<QString> m_renderQueue;
+    QHash<QString, PendingRender> m_pendingRenders;
 };

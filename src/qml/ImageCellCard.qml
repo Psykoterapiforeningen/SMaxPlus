@@ -438,7 +438,7 @@ Kirigami.AbstractCard {
                                         : ((card.imageNaturalWidth > 2048 || card.imageNaturalHeight > 2048)
                                            ? Qt.size(2048, 2048)
                                            : Qt.size(0, 0))
-                            source: card.imagePreviewPath.length > 0
+                            source: visible && card.imagePreviewPath.length > 0
                                     ? ((card.imagePreviewPath.startsWith("/") ? "file://" : "file:///")
                                        + card.imagePreviewPath + "?v=" + card.imageRevision)
                                     : ""

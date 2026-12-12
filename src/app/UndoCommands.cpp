@@ -93,20 +93,6 @@ RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
     if (const NotebookCell *cell = model->cellAt(row)) {
         m_removedCell = *cell;
         resetRuntimeBusyFlags(m_removedCell);
-        if (m_removedCell.type == CellType::Math) {
-            const auto &allCells = model->cells();
-            for (const NotebookCell &other : allCells) {
-                if (other.type == CellType::Plot && other.boundMathCellId == m_removedCell.id) {
-                    DetachedPlotState state;
-                    state.plotCellId = other.id;
-                    state.boundMathCellId = other.boundMathCellId;
-                    state.boundPlotScript = other.boundPlotScript;
-                    state.plotMode = other.plot.mode;
-                    state.plotRawScript = other.plot.rawScript;
-                    m_detachedPlots.append(std::move(state));
-                }
-            }
-        }
     }
 }
 
@@ -151,7 +137,7 @@ void RemoveCellCommand::redo()
     if (const NotebookCell *current = model->cellAt(row)) {
         m_removedCell = *current;
         m_detachedPlots.clear();
-        if (m_removedCell.type == CellType::Math) {
+        if (m_removedCell.type == CellType::Math && model->findBoundPlotRow(m_removedCell.id) >= 0) {
             const auto &allCells = model->cells();
             for (const NotebookCell &other : allCells) {
                 if (other.type == CellType::Plot && other.boundMathCellId == m_removedCell.id) {
@@ -457,48 +443,41 @@ ClearOutputsCommand::ClearOutputsCommand(NotebookDocument *doc,
 
 void ClearOutputsCommand::undo()
 {
-    if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
-    for (const CellOutputSnapshot &snap : std::as_const(m_snapshots)) {
-        const int row = model->indexOfId(snap.cellId);
-        NotebookCell *c = model->mutableCellAt(row);
-        if (!c) continue;
-        c->executionCount = snap.executionCount;
-        c->outputLatex = snap.outputLatex;
-        c->outputLinear = snap.outputLinear;
-        c->output2D = snap.output2D;
-        c->errorMessage = snap.errorMessage;
-        c->capturedPlotScript = snap.capturedPlotScript;
-        c->capturedPlotGeneratedScript = snap.capturedPlotGeneratedScript;
-        c->capturedPlotSvgPath = snap.capturedPlotSvgPath;
-        c->capturedPlotError = snap.capturedPlotError;
-        c->plotSvgPath = snap.plotSvgPath;
-        c->plotError = snap.plotError;
-        model->notifyCellChanged(row);
-    }
+    apply(true);
 }
 
 void ClearOutputsCommand::redo()
 {
+    apply(false);
+}
+
+void ClearOutputsCommand::apply(bool restore)
+{
     if (!m_doc) return;
     CellModel *model = m_doc->cellModel();
+    const CellOutputSnapshot empty;
+    int first = model->rowCount();
+    int last = -1;
     for (const CellOutputSnapshot &snap : std::as_const(m_snapshots)) {
         const int row = model->indexOfId(snap.cellId);
         NotebookCell *c = model->mutableCellAt(row);
         if (!c) continue;
-        c->executionCount = 0;
-        c->outputLatex.clear();
-        c->outputLinear.clear();
-        c->output2D.clear();
-        c->errorMessage.clear();
-        c->capturedPlotScript.clear();
-        c->capturedPlotGeneratedScript.clear();
-        c->capturedPlotSvgPath.clear();
-        c->capturedPlotError.clear();
-        c->plotSvgPath.clear();
-        c->plotError.clear();
-        model->notifyCellChanged(row);
+        const auto &state = restore ? snap : empty;
+        c->executionCount = state.executionCount;
+        c->outputLatex = state.outputLatex;
+        c->outputLinear = state.outputLinear;
+        c->output2D = state.output2D;
+        c->errorMessage = state.errorMessage;
+        c->capturedPlotScript = state.capturedPlotScript;
+        c->capturedPlotGeneratedScript = state.capturedPlotGeneratedScript;
+        c->capturedPlotSvgPath = state.capturedPlotSvgPath;
+        c->capturedPlotError = state.capturedPlotError;
+        c->plotSvgPath = state.plotSvgPath;
+        c->plotError = state.plotError;
+        first = std::min(first, row);
+        last = std::max(last, row);
     }
+    model->notifyOutputsChanged(first, last);
 }
 
 // ---------------------------------------------------------------------------

@@ -104,7 +104,7 @@ PlotSpec plotSpecFromJson(const QJsonObject &p)
     return plot;
 }
 
-QJsonObject imageSpecToJson(const ImageSpec &img)
+QJsonObject imageSpecToJson(const ImageSpec &img, bool streamImage)
 {
     QJsonObject o;
     o.insert(QStringLiteral("embedded"), img.embedded);
@@ -112,7 +112,8 @@ QJsonObject imageSpecToJson(const ImageSpec &img)
         o.insert(QStringLiteral("mimeType"), img.mimeType);
     }
     if (img.embedded && !img.data.isEmpty()) {
-        o.insert(QStringLiteral("dataBase64"), QString::fromLatin1(img.data.toBase64()));
+        o.insert(QStringLiteral("dataBase64"), streamImage ? QJsonValue(QJsonValue::Null)
+                                                          : QJsonValue(QLatin1StringView(img.data.toBase64())));
     }
     if (!img.filePath.isEmpty()) {
         o.insert(QStringLiteral("filePath"), img.filePath);
@@ -171,12 +172,8 @@ QStringList stringListFromJson(const QJsonArray &arr)
     return out;
 }
 
-} // namespace
-
-QByteArray NotebookSerializer::toJson(const QString &title,
-                                      const QVector<NotebookCell> &cells,
-                                      const QString &latexPreamble,
-                                      const NotebookExportOptions &exportOptions)
+QJsonObject notebookMetadata(const QString &title, const QString &latexPreamble,
+                             const NotebookExportOptions &exportOptions)
 {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
@@ -192,53 +189,135 @@ QByteArray NotebookSerializer::toJson(const QString &title,
         expObj.insert(QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings);
         root.insert(QStringLiteral("exportOptions"), expObj);
     }
+    return root;
+}
 
-    QJsonArray arr;
-    for (const NotebookCell &c : cells) {
-        QJsonObject obj;
-        obj.insert(QStringLiteral("id"), c.id);
-        obj.insert(QStringLiteral("type"), typeToJsonString(c.type));
-        obj.insert(QStringLiteral("input"), c.input);
-        if (c.collapsed) {
-            obj.insert(QStringLiteral("collapsed"), true);
-        }
+QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
+{
+    QJsonObject obj;
+    obj.insert(QStringLiteral("id"), c.id);
+    obj.insert(QStringLiteral("type"), typeToJsonString(c.type));
+    obj.insert(QStringLiteral("input"), c.input);
+    if (c.collapsed) {
+        obj.insert(QStringLiteral("collapsed"), true);
+    }
 
-        if (c.type == CellType::Math) {
-            obj.insert(QStringLiteral("executionCount"), c.executionCount);
-            obj.insert(QStringLiteral("outputLatex"), c.outputLatex);
-            obj.insert(QStringLiteral("outputLinear"), c.outputLinear);
-            obj.insert(QStringLiteral("output2D"), c.output2D);
-            obj.insert(QStringLiteral("errorMessage"), c.errorMessage);
-            obj.insert(QStringLiteral("outputViewMode"), c.outputViewMode);
-            if (!c.capturedPlotScript.isEmpty()) {
-                obj.insert(QStringLiteral("capturedPlotScript"), c.capturedPlotScript);
-                obj.insert(QStringLiteral("capturedPlotConfig"), plotSpecToJson(c.plot));
-                if (c.plotCollapsed) {
-                    obj.insert(QStringLiteral("plotCollapsed"), true);
-                }
-                if (!c.plotCustomFields.isEmpty()) {
-                    obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
-                }
-            }
-        } else if (c.type == CellType::Plot) {
-            obj.insert(QStringLiteral("plot"), plotSpecToJson(c.plot));
+    if (c.type == CellType::Math) {
+        obj.insert(QStringLiteral("executionCount"), c.executionCount);
+        obj.insert(QStringLiteral("outputLatex"), c.outputLatex);
+        obj.insert(QStringLiteral("outputLinear"), c.outputLinear);
+        obj.insert(QStringLiteral("output2D"), c.output2D);
+        obj.insert(QStringLiteral("errorMessage"), c.errorMessage);
+        obj.insert(QStringLiteral("outputViewMode"), c.outputViewMode);
+        if (!c.capturedPlotScript.isEmpty()) {
+            obj.insert(QStringLiteral("capturedPlotScript"), c.capturedPlotScript);
+            obj.insert(QStringLiteral("capturedPlotConfig"), plotSpecToJson(c.plot));
             if (c.plotCollapsed) {
                 obj.insert(QStringLiteral("plotCollapsed"), true);
             }
-            if (!c.boundMathCellId.isEmpty()) {
-                obj.insert(QStringLiteral("boundMathCellId"), c.boundMathCellId);
-                obj.insert(QStringLiteral("boundAutoUpdate"), c.boundAutoUpdate);
-                if (!c.boundPlotScript.isEmpty()) {
-                    obj.insert(QStringLiteral("boundPlotScript"), c.boundPlotScript);
-                }
-                if (!c.plotCustomFields.isEmpty()) {
-                    obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
-                }
+            if (!c.plotCustomFields.isEmpty()) {
+                obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
             }
-        } else if (c.type == CellType::Image) {
-            obj.insert(QStringLiteral("image"), imageSpecToJson(c.image));
         }
-        arr.append(obj);
+    } else if (c.type == CellType::Plot) {
+        obj.insert(QStringLiteral("plot"), plotSpecToJson(c.plot));
+        if (c.plotCollapsed) {
+            obj.insert(QStringLiteral("plotCollapsed"), true);
+        }
+        if (!c.boundMathCellId.isEmpty()) {
+            obj.insert(QStringLiteral("boundMathCellId"), c.boundMathCellId);
+            obj.insert(QStringLiteral("boundAutoUpdate"), c.boundAutoUpdate);
+            if (!c.boundPlotScript.isEmpty()) {
+                obj.insert(QStringLiteral("boundPlotScript"), c.boundPlotScript);
+            }
+            if (!c.plotCustomFields.isEmpty()) {
+                obj.insert(QStringLiteral("plotCustomFields"), stringListToJson(c.plotCustomFields));
+            }
+        }
+    } else if (c.type == CellType::Image) {
+        obj.insert(QStringLiteral("image"), imageSpecToJson(c.image, streamImage));
+    }
+    return obj;
+}
+
+bool writeBase64(QIODevice &file, const QByteArray &data)
+{
+    // A multiple of three ensures that only the last block can have padding.
+    constexpr qsizetype blockSize = 48 * 1024;
+    for (qsizetype offset = 0; offset < data.size(); offset += blockSize) {
+        const qsizetype size = std::min(blockSize, data.size() - offset);
+        const auto encoded = QByteArray::fromRawData(data.constData() + offset, size).toBase64();
+        if (file.write(encoded) != encoded.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Stream the cells in Qt's indented format. Encode binary data in blocks to
+// avoid keeping the entire base64 string, JSON tree and encoded file in memory.
+bool writeNotebook(QIODevice &file, const QJsonObject &metadata, const QVector<NotebookCell> &cells)
+{
+    QByteArray buffer = "{\n    \"cells\": [\n";
+    auto flush = [&] {
+        if (file.write(buffer) != buffer.size()) {
+            return false;
+        }
+        buffer.resize(0);
+        return true;
+    };
+    for (qsizetype i = 0; i < cells.size(); ++i) {
+        const auto &c = cells.at(i);
+        const QByteArray cell = QJsonDocument(cellToJson(c, true)).toJson(QJsonDocument::Indented);
+        bool pendingImage = c.type == CellType::Image && c.image.embedded && !c.image.data.isEmpty();
+        for (qsizetype pos = 0; pos < cell.size();) {
+            const qsizetype end = cell.indexOf('\n', pos);
+            if (end < 0) {
+                return false;
+            }
+            const auto line = QByteArrayView(cell).sliced(pos, end - pos);
+            buffer += "        ";
+            if (pendingImage && line.trimmed().startsWith("\"dataBase64\": null")) {
+                // A literal null is unique to this field. User strings are JSON-escaped.
+                const qsizetype marker = line.indexOf("null");
+                buffer += line.first(marker);
+                buffer += '"';
+                if (!flush() || !writeBase64(file, c.image.data)) {
+                    return false;
+                }
+                buffer += '"';
+                buffer += line.sliced(marker + 4);
+                pendingImage = false;
+            } else {
+                buffer += line;
+            }
+            pos = end + 1;
+            if (pos == cell.size() && i + 1 < cells.size()) {
+                buffer += ',';
+            }
+            buffer += '\n';
+        }
+        if (pendingImage || (buffer.size() >= 64 * 1024 && !flush())) {
+            return false;
+        }
+    }
+    buffer += "    ],";
+    // The metadata object supplies the remaining fields and closing brace.
+    buffer += QJsonDocument(metadata).toJson(QJsonDocument::Indented).sliced(1);
+    return flush();
+}
+
+} // namespace
+
+QByteArray NotebookSerializer::toJson(const QString &title,
+                                      const QVector<NotebookCell> &cells,
+                                      const QString &latexPreamble,
+                                      const NotebookExportOptions &exportOptions)
+{
+    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions);
+    QJsonArray arr;
+    for (const NotebookCell &c : cells) {
+        arr.append(cellToJson(c));
     }
     root.insert(QStringLiteral("cells"), arr);
 
@@ -286,12 +365,14 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     out->cells.clear();
 
     const QJsonArray arr = cellsVal.toArray();
-    for (const QJsonValue &val : arr) {
+    // Reserve only for valid entries, then construct the large cells in place.
+    out->cells.reserve(std::count_if(arr.cbegin(), arr.cend(), [](const auto &v) { return v.isObject(); }));
+    for (const auto &val : arr) {
         if (!val.isObject()) {
             continue;
         }
         const QJsonObject obj = val.toObject();
-        NotebookCell c;
+        NotebookCell &c = out->cells.emplaceBack();
         c.id = obj.value(QStringLiteral("id")).toString();
         if (c.id.isEmpty()) {
             c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -329,7 +410,6 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
         } else if (c.type == CellType::Image) {
             c.image = imageSpecFromJson(obj.value(QStringLiteral("image")).toObject());
         }
-        out->cells.append(std::move(c));
     }
     return true;
 }
@@ -348,8 +428,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
-    const QByteArray payload = toJson(title, cells, latexPreamble, exportOptions);
-    if (file.write(payload) != payload.size()) {
+    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells)) {
         file.cancelWriting();
         if (errorOut) {
             *errorOut = QStringLiteral("Failed writing notebook to %1: %2").arg(filePath, file.errorString());

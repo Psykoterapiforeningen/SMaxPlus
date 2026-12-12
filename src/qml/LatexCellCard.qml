@@ -277,7 +277,7 @@ Kirigami.AbstractCard {
                     smooth: true
                     mipmap: true
                     fillMode: Image.Pad
-                    source: card.latexSvgPath.length > 0
+                    source: visible && card.latexSvgPath.length > 0
                             ? ((card.latexSvgPath.startsWith("/") ? "file://" : "file:///") + card.latexSvgPath + "?v=" + card.latexRevision)
                             : ""
                 }
@@ -304,7 +304,7 @@ Kirigami.AbstractCard {
                     id: fallbackFormula
                     anchors.verticalCenter: parent.verticalCenter
                     x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
-                    latex: card.document ? card.document.latexFallbackText(card.cellInput) : card.cellInput
+                    latex: visible ? (card.document ? card.document.latexFallbackText(card.cellInput) : card.cellInput) : ""
                     textColor: Kirigami.Theme.textColor
                     fontSize: AppSettings.editorFontSize + 5
                 }

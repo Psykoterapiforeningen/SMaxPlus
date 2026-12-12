@@ -20,3 +20,9 @@ smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
 target_compile_definitions(tst_plottoolbar PRIVATE
     SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
 )
+
+# Opt-in Linux measurements use getrusage and /proc. No time limits in CI.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(bench_performance EXCLUDE_FROM_ALL bench_performance.cpp)
+    target_link_libraries(bench_performance PRIVATE smaxplus_core)
+endif()

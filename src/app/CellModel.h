@@ -224,6 +224,8 @@ public:
     bool removeCell(int row);
     bool moveCell(int fromRow, int toRow);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
+    void notifyOutputsChanged(int firstRow, int lastRow);
+    void notifyPlotMetadataChanged(int row, QVector<int> extraRoles = {});
 
     using InputEditHandler = std::function<void(int row, const QString &oldText, const QString &newText)>;
     using PlotFieldEditHandler = std::function<void(int row, const QString &field, const QVariant &value)>;
@@ -255,6 +257,7 @@ Q_SIGNALS:
 
 private:
     static QString cellTypeToString(CellType type);
+    void indexCell(int row);
     void rebuildIndices();
     QVector<NotebookCell> m_cells;
     QHash<QString, int> m_idToRow;

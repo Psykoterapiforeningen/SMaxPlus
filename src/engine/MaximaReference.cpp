@@ -6,8 +6,26 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
+#include <utility>
 
 namespace {
+
+// Keep the weakest retained match at the front once the caller's limit is
+// reached. A common prefix can match thousands of symbols on every keystroke.
+template<typename T, typename Less>
+void appendRanked(QVector<T> &entries, T entry, int limit, Less better)
+{
+    if (limit <= 0 || entries.size() < limit) {
+        entries.append(std::move(entry));
+        if (entries.size() == limit) {
+            std::make_heap(entries.begin(), entries.end(), better);
+        }
+    } else if (better(entry, entries.constFirst())) {
+        std::pop_heap(entries.begin(), entries.end(), better);
+        entries.last() = std::move(entry);
+        std::push_heap(entries.begin(), entries.end(), better);
+    }
+}
 
 void reapProcessAsync(QProcess *proc)
 {
@@ -667,6 +685,16 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
     int maxResults) const
 {
     QVector<CompletionCandidate> results;
+    const auto better = [](const CompletionCandidate &a, const CompletionCandidate &b) {
+        if (a.priority != b.priority) {
+            return a.priority > b.priority;
+        }
+        if (a.name.size() != b.name.size()) {
+            return a.name.size() < b.name.size();
+        }
+        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.name < b.name;
+    };
     QSet<QString> seen;
 
     auto matchScore = [&](const QString &name) -> int {
@@ -712,7 +740,7 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         c.summary = map.value(QStringLiteral("definition")).toString();
         c.source = QStringLiteral("session");
         c.priority = 300 + m * 10;
-        results.append(c);
+        appendRanked(results, std::move(c), maxResults, better);
     }
 
     // 2. User-defined session variables
@@ -739,7 +767,7 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         c.summary = QStringLiteral("%1 : %2").arg(name, map.value(QStringLiteral("value")).toString());
         c.source = QStringLiteral("session");
         c.priority = 290 + m * 10;
-        results.append(c);
+        appendRanked(results, std::move(c), maxResults, better);
     }
 
     // 3. Curated Maxima catalog
@@ -762,11 +790,15 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
         c.summary = entry.summary;
         c.source = QStringLiteral("builtin");
         c.priority = 200 + m * 10;
-        results.append(c);
+        appendRanked(results, std::move(c), maxResults, better);
     }
 
     // 4. Per-session discovered symbols (e.g. after load()) & global Maxima apropos index
     auto addIndexedList = [&](const QStringList &list, int basePriority, const QString &sourceTag) {
+        // Each subsequent source ranks below every match from earlier sources.
+        if (maxResults > 0 && results.size() >= maxResults) {
+            return;
+        }
         for (const QString &sym : list) {
             const int m = matchScore(sym);
             if (m < 0) {
@@ -785,27 +817,14 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
             c.summary = QStringLiteral("Maxima built-in / loaded symbol (press F1 for manual)");
             c.source = sourceTag;
             c.priority = basePriority + m * 10;
-            results.append(c);
+            appendRanked(results, std::move(c), maxResults, better);
         }
     };
 
     addIndexedList(sessionSymbols, 140, QStringLiteral("session"));
     addIndexedList(m_indexedSymbols, 100, QStringLiteral("indexed"));
 
-    std::sort(results.begin(), results.end(), [](const CompletionCandidate &a, const CompletionCandidate &b) {
-        if (a.priority != b.priority) {
-            return a.priority > b.priority;
-        }
-        if (a.name.size() != b.name.size()) {
-            return a.name.size() < b.name.size();
-        }
-        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
-        return cmp != 0 ? cmp < 0 : a.name < b.name;
-    });
-
-    if (maxResults > 0 && results.size() > maxResults) {
-        results.resize(maxResults);
-    }
+    std::sort(results.begin(), results.end(), better);
     return results;
 }
 
@@ -1066,8 +1085,16 @@ QVariantList MaximaReference::searchReference(const QString &query,
         QVariantMap data;
         int score = 0;
         QString name;
+        QString indexedSource;
     };
     QVector<ScoredEntry> scored;
+    const auto better = [](const ScoredEntry &a, const ScoredEntry &b) {
+        if (a.score != b.score) {
+            return a.score > b.score;
+        }
+        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.name < b.name;
+    };
     QSet<QString> seen;
 
     auto scoreMatch = [&](const QString &name, const QString &summary, const QString &cat) -> int {
@@ -1103,7 +1130,7 @@ QVariantList MaximaReference::searchReference(const QString &query,
             item.insert(QStringLiteral("signature"), map.value(QStringLiteral("name")).toString());
             item.insert(QStringLiteral("summary"), def);
             item.insert(QStringLiteral("source"), QStringLiteral("session"));
-            scored.append({item, sc + 50, baseName});
+            appendRanked(scored, {std::move(item), sc + 50, baseName, {}}, maxResults, better);
         }
         for (const QVariant &v : userVariables) {
             const QVariantMap map = v.toMap();
@@ -1121,7 +1148,7 @@ QVariantList MaximaReference::searchReference(const QString &query,
             item.insert(QStringLiteral("signature"), name);
             item.insert(QStringLiteral("summary"), QStringLiteral("%1 : %2").arg(name, val));
             item.insert(QStringLiteral("source"), QStringLiteral("session"));
-            scored.append({item, sc + 40, name});
+            appendRanked(scored, {std::move(item), sc + 40, name, {}}, maxResults, better);
         }
     }
 
@@ -1146,7 +1173,7 @@ QVariantList MaximaReference::searchReference(const QString &query,
         item.insert(QStringLiteral("signature"), entry.signatures.isEmpty() ? entry.name : entry.signatures.first());
         item.insert(QStringLiteral("summary"), entry.summary);
         item.insert(QStringLiteral("source"), QStringLiteral("builtin"));
-        scored.append({item, sc + 20, entry.name});
+        appendRanked(scored, {std::move(item), sc + 20, entry.name, {}}, maxResults, better);
     }
 
     // Indexed / loaded Maxima symbols (shown when searching or under All/Session)
@@ -1162,14 +1189,8 @@ QVariantList MaximaReference::searchReference(const QString &query,
                 if (sc < 0) continue;
                 seen.insert(sym);
 
-                QVariantMap item;
-                item.insert(QStringLiteral("name"), sym);
-                item.insert(QStringLiteral("kind"), QStringLiteral("symbol"));
-                item.insert(QStringLiteral("category"), QStringLiteral("Maxima Manual"));
-                item.insert(QStringLiteral("signature"), sym);
-                item.insert(QStringLiteral("summary"), QStringLiteral("Official Maxima manual topic"));
-                item.insert(QStringLiteral("source"), srcTag);
-                scored.append({item, sc + bonus, sym});
+                // Materialize the QML map only for symbols in the final result.
+                appendRanked(scored, {{}, sc + bonus, sym, srcTag}, maxResults, better);
             }
         };
         addIndexed(sessionSymbols, QStringLiteral("session"), 10);
@@ -1178,19 +1199,22 @@ QVariantList MaximaReference::searchReference(const QString &query,
         }
     }
 
-    std::sort(scored.begin(), scored.end(), [](const ScoredEntry &a, const ScoredEntry &b) {
-        if (a.score != b.score) {
-            return a.score > b.score;
-        }
-        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
-        return cmp != 0 ? cmp < 0 : a.name < b.name;
-    });
-
+    std::sort(scored.begin(), scored.end(), better);
     QVariantList out;
-    const int limit = maxResults > 0 ? std::min<int>(maxResults, scored.size()) : scored.size();
-    out.reserve(limit);
-    for (int i = 0; i < limit; ++i) {
-        out.append(scored.at(i).data);
+    out.reserve(scored.size());
+    for (const auto &entry : std::as_const(scored)) {
+        if (entry.indexedSource.isEmpty()) {
+            out.append(entry.data);
+            continue;
+        }
+        QVariantMap item;
+        item.insert(QStringLiteral("name"), entry.name);
+        item.insert(QStringLiteral("kind"), QStringLiteral("symbol"));
+        item.insert(QStringLiteral("category"), QStringLiteral("Maxima Manual"));
+        item.insert(QStringLiteral("signature"), entry.name);
+        item.insert(QStringLiteral("summary"), QStringLiteral("Official Maxima manual topic"));
+        item.insert(QStringLiteral("source"), entry.indexedSource);
+        out.append(item);
     }
     return out;
 }
@@ -1300,9 +1324,9 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     }
 
     const QString cacheKey = trimmed;
-    if (m_manualCache.contains(cacheKey)) {
+    if (const QString *cached = m_manualCache.object(cacheKey)) {
         m_manualLoading = false;
-        m_currentManualText = m_manualCache.value(cacheKey);
+        m_currentManualText = *cached;
         m_currentManualBlocks = parseManualBlocks(m_currentManualText);
         if (m_currentManualText.isEmpty()) {
             m_currentManualError = QStringLiteral("No exact Maxima manual entry found for \"%1\".").arg(trimmed);
@@ -1363,7 +1387,8 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         const bool ok = (exitStatus == QProcess::NormalExit && exitCode == 0);
         const QString cleaned = ok ? cleanDescribeOutput(stdoutText, trimmed) : QString();
         if (ok) {
-            m_manualCache.insert(cacheKey, cleaned);
+            const qsizetype cost = (cacheKey.size() + cleaned.size()) * sizeof(QChar) + sizeof(QString) * 2;
+            m_manualCache.insert(cacheKey, new QString(cleaned), cost);
         }
 
         m_manualProcess = nullptr;

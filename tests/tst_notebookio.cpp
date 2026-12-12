@@ -121,6 +121,50 @@ private Q_SLOTS:
         QVERIFY(reopened->cellModel()->cellAt(row)->latexFallback);
     }
 
+    void testStreamedSaveMatchesJson()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("stream.smax"));
+        const QString title = QStringLiteral("Δ\n\"cells\": [");
+        const QString preamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
+        NotebookExportOptions options;
+        options.pdfCellFrames = true;
+
+        QVector<NotebookCell> cells;
+        auto checkSave = [&] {
+            QString error;
+            QVERIFY2(NotebookSerializer::saveToFile(path, title, cells, &error, preamble, options), qPrintable(error));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), NotebookSerializer::toJson(title, cells, preamble, options));
+        };
+        checkSave();
+        auto math = CellModel::createDefaultCell(CellType::Math);
+        math.input = QStringLiteral("x: 2;\nplot2d(x, [x,0,1]);");
+        math.capturedPlotScript = QStringLiteral("plot '-'\n") + QStringLiteral("1 2\n").repeated(20000);
+        cells.append(math);
+        auto plot = CellModel::createDefaultCell(CellType::Plot);
+        plot.boundMathCellId = math.id;
+        plot.plotCustomFields = {QStringLiteral("title"), QStringLiteral("size")};
+        cells.append(plot);
+        for (const int size : {0, 1, 2, 49152, 49153, 98306}) {
+            auto image = CellModel::createDefaultCell(CellType::Image);
+            image.image.caption = QStringLiteral("æøå\n\"dataBase64\": null,");
+            image.image.data = QByteArray(size, char(0xff));
+            cells.append(image);
+        }
+        cells.append(CellModel::createDefaultCell(CellType::Markdown));
+        checkSave();
+
+        SerializedNotebook loaded;
+        QVERIFY(NotebookSerializer::loadFromFile(path, &loaded));
+        QCOMPARE(loaded.cells.size(), cells.size());
+        for (qsizetype i = 0; i < cells.size(); ++i) {
+            QCOMPARE(loaded.cells.at(i).image.data, cells.at(i).image.data);
+        }
+    }
+
     void testJsonRoundTrip()
     {
         QVector<NotebookCell> cells;

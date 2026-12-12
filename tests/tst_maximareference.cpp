@@ -12,6 +12,33 @@ class TestMaximaReference : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void testLimitedResultsMatchFullRanking()
+    {
+        MaximaReference ref;
+        const QVariantList vars = {QVariantMap{{QStringLiteral("name"), QStringLiteral("sin_var")}}};
+        const QVariantList funcs = {QVariantMap{{QStringLiteral("name"), QStringLiteral("sin_fn(t)")}}};
+        QStringList symbols = {QStringLiteral("sin"), QStringLiteral("sin_var"), QStringLiteral("Sin"),
+                               QStringLiteral("sin_fn"), QStringLiteral("asin"), QStringLiteral("asin")};
+        for (int i = 200; i >= 0; --i) {
+            symbols.append(QStringLiteral("sin_%1").arg(i));
+            symbols.append(QStringLiteral("z_sin_%1").arg(i));
+        }
+        for (const auto &query : {QStringLiteral("sin"), QStringLiteral("si"), QString()}) {
+            auto complete = [&](int limit) {
+                return ref.completions(query, query.size(), vars, funcs, symbols, QStringLiteral("parens"), limit);
+            };
+            auto search = [&](int limit) {
+                return ref.searchReference(query, QStringLiteral("All"), vars, funcs, symbols, limit);
+            };
+            const auto allCompletions = complete(0);
+            const auto allEntries = search(0);
+            for (const int limit : {1, 2, 8, 30, 100, 1000}) {
+                QCOMPARE(complete(limit), allCompletions.mid(0, limit));
+                QCOMPARE(search(limit), allEntries.mid(0, limit));
+            }
+        }
+    }
+
     void testTokenExtraction()
     {
         const MaximaToken t1 = MaximaReference::extractTokenAtCursor(QStringLiteral("diff(integ"), 10);
