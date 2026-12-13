@@ -334,6 +334,63 @@ private Q_SLOTS:
         QVERIFY(result.stagedSymbols.isEmpty());
     }
 
+    void testFormatLuaErrorAndNumberExport()
+    {
+        QCOMPARE(LuaSession::formatLuaError(QStringLiteral("cell:3: attempt to index a nil value")),
+                 QStringLiteral("line 3: attempt to index a nil value"));
+        QCOMPARE(LuaSession::formatLuaError(QStringLiteral("[string \"cell\"]:12: boom")),
+                 QStringLiteral("line 12: boom"));
+        const QString multiline = LuaSession::formatLuaError(
+            QStringLiteral("cell:2: bad\nstack traceback:\n\t[C]: in function 'error'"));
+        QVERIFY(multiline.startsWith(QStringLiteral("line 2: bad\nstack traceback:")));
+        QCOMPARE(LuaSession::formatLuaError(QStringLiteral("plain error")),
+                 QStringLiteral("plain error"));
+        QVERIFY(LuaSession::isExportableNumber(3.5));
+        QVERIFY(LuaSession::isExportableNumber(-1e9));
+        QVERIFY(!LuaSession::isExportableNumber(qQNaN()));
+        QVERIFY(!LuaSession::isExportableNumber(qInf()));
+    }
+
+    void testCancelQueuedEvaluation()
+    {
+        LuaSession session;
+        QSignalSpy spy(&session, &LuaSession::evaluationFinished);
+        session.evaluate(QStringLiteral("cell-1"), QStringLiteral("while true do end"), {},
+                         QStringLiteral("req-1"));
+        QTRY_VERIFY_WITH_TIMEOUT(session.isBusy(), 5000);
+        session.evaluate(QStringLiteral("cell-2"), QStringLiteral("2 + 2"), {},
+                         QStringLiteral("req-2"));
+        session.cancelQueued(QStringLiteral("cell-2"));
+        session.interrupt();
+        if (spy.isEmpty()) {
+            spy.wait(5000);
+        }
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).value<LuaEvalResult>().cellId, QStringLiteral("cell-1"));
+        QVERIFY(spy.first().at(0).value<LuaEvalResult>().interrupted);
+
+        const LuaEvalResult next = evaluateSync(session, QStringLiteral("3 + 4"));
+        QVERIFY2(next.success, qPrintable(next.errorMessage));
+        QCOMPARE(next.output, QStringLiteral("7"));
+    }
+
+    void testRestartResetsExecutionCount()
+    {
+        LuaSession session;
+        QVERIFY(evaluateSync(session, QStringLiteral("1")).success);
+        QCOMPARE(evaluateSync(session, QStringLiteral("2")).executionCount, 2);
+        QVERIFY(session.isRunning());
+
+        session.restart();
+        QVERIFY(!session.isRunning());
+        QVERIFY(!session.isBusy());
+        QCOMPARE(session.statusText(), QStringLiteral("Lua not started"));
+
+        const LuaEvalResult afterRestart = evaluateSync(session, QStringLiteral("3"));
+        QVERIFY(afterRestart.success);
+        QCOMPARE(afterRestart.executionCount, 1);
+    }
+
     void testInterruptAndReuse()
     {
         LuaSession session;

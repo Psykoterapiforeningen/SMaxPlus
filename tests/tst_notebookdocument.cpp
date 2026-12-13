@@ -251,6 +251,59 @@ private Q_SLOTS:
         QVERIFY(!doc.maximaRunning());
     }
 
+    void testSequentialEvaluateAllLuaMathPlot()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()
+            || QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            QSKIP("gnuplot or maxima is not installed");
+        }
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(luaRow, QStringLiteral("k = 7"));
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("${k} + 1"));
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${k} * x"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.evaluateAllForRequest(QStringLiteral("all-request"));
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 2, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
+        QCOMPARE(doc.cellModel()->cellAt(mathRow)->outputLinear, QStringLiteral("8"));
+        QCOMPARE(doc.cellModel()->cellAt(plotRow)->plotResolvedPlaceholders.value(QStringLiteral("k")),
+                 QStringLiteral("7"));
+        QVERIFY(doc.symbolsForCell(luaId).size() == 1);
+        QVERIFY(doc.symbolsForCell(mathId).isEmpty());
+    }
+
+    void testPlotPlaceholderFallsBackToMaxima()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()
+            || QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            QSKIP("gnuplot or maxima is not installed");
+        }
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${2 + 3} * x"));
+
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
+        QCOMPARE(doc.cellModel()->cellAt(plotRow)->plotResolvedPlaceholders.value(QStringLiteral("2 + 3")),
+                 QStringLiteral("5"));
+    }
+
     void testClearOutputsPreservesLuaSymbolsAndRestartMaximaKeepsThem()
     {
         AppSettings settings;

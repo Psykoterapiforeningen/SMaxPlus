@@ -259,6 +259,52 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->cellAt(row)->collapsed, true);
     }
 
+    void testPlotPlaceholderChips()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->updateInput(luaRow, QStringLiteral("k = 7"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${k} * x"));
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto props = baseProps(doc, plotRow);
+        props.insert(QStringLiteral("plotExpressions"), QStringLiteral("${k} * x"));
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("PlotCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 800, 600);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        QQuickItem *chipLabel = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((chipLabel = QmlTestHelper::findItemByText(
+                                      card.get(), QStringLiteral("${k}"), true)) != nullptr, 3000);
+        QQuickItem *originBadge = QmlTestHelper::findItemByText(card.get(), QStringLiteral("lua"), true);
+        QVERIFY(originBadge);
+
+        QQuickItem *chip = chipLabel;
+        while (chip && chip->metaObject()->indexOfProperty("modelData") < 0) {
+            chip = chip->parentItem();
+        }
+        QVERIFY(chip);
+
+        QSignalSpy jumpSpy(card.get(), SIGNAL(jumpToCell(QString)));
+        const QPointF center = chip->mapToScene(QPointF(chip->width() / 2.0, chip->height() / 2.0));
+        QTest::mouseClick(host.window.get(), Qt::LeftButton, Qt::NoModifier, center.toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(jumpSpy.count(), 1, 3000);
+        QCOMPARE(jumpSpy.first().at(0).toString(), luaId);
+    }
+
     void testLatexCellCard()
     {
         AppSettings settings;
