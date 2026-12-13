@@ -741,6 +741,74 @@ private Q_SLOTS:
             spec, GnuplotTheme{}, QStringLiteral("/tmp/s4.svg"), QStringLiteral("svg"));
         QVERIFY(clampedLow.contains(QStringLiteral("set samples 30")));
     }
+
+    void testParametricPolarAndScriptModes()
+    {
+        GnuplotTheme theme;
+        theme.useBreezeStyle = true;
+
+        PlotSpec parametric;
+        parametric.mode = QStringLiteral("parametric");
+        parametric.expressions = QStringLiteral("cos(t), sin(t)");
+        parametric.tMin = 0.0;
+        parametric.tMax = 6.28;
+        const QString paramScript = GnuplotEngine::buildScript(
+            parametric, theme, QStringLiteral("/tmp/param.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(paramScript.contains(QStringLiteral("set parametric")));
+        QVERIFY(paramScript.contains(QStringLiteral("set trange [0:6.28]")));
+        QVERIFY(paramScript.contains(QStringLiteral("cos(t), sin(t) with lines")));
+
+        PlotSpec polar;
+        polar.mode = QStringLiteral("polar");
+        polar.expressions = QStringLiteral("cos(3*t)");
+        polar.showGrid = true;
+        const QString polarScript = GnuplotEngine::buildScript(
+            polar, theme, QStringLiteral("/tmp/polar.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(polarScript.contains(QStringLiteral("set polar")));
+        QVERIFY(polarScript.contains(QStringLiteral("set grid polar")));
+        QVERIFY(polarScript.contains(QStringLiteral("cos(3*t) with lines")));
+
+        PlotSpec script;
+        script.mode = QStringLiteral("script");
+        script.rawScript = QStringLiteral("set title \"Raw\"\nplot sin(x) with lines\n");
+        const QString scriptOut = GnuplotEngine::buildScript(
+            script, GnuplotTheme{}, QStringLiteral("/tmp/raw.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(scriptOut.contains(QStringLiteral("set terminal svg size 800,480")));
+        QVERIFY(scriptOut.contains(QStringLiteral("set title \"Raw\"")));
+        QVERIFY(scriptOut.contains(QStringLiteral("plot sin(x) with lines")));
+        QVERIFY(scriptOut.contains(QStringLiteral("unset output")));
+        QVERIFY(scriptOut.indexOf(QStringLiteral("set terminal")) < scriptOut.indexOf(QStringLiteral("plot sin(x)")));
+    }
+
+    void testEscapeCleanAndCancelHelpers()
+    {
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("a\"b")), QStringLiteral("a\\\"b"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("a\\b")), QStringLiteral("a\\\\b"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("line1\nline2")), QStringLiteral("line1\\nline2"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QString()), QString());
+
+        const QString raw = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set output \"/tmp/out.svg\"\n"
+            "set title \"Kept\"\n"
+            "plot sin(x) title \"sine\"\n"
+            "0 0\n"
+            "e\n"
+            "unset output\n");
+        const QString cleaned = GnuplotEngine::cleanMaximaRawScript(raw);
+        QVERIFY(!cleaned.contains(QStringLiteral("set term")));
+        QVERIFY(!cleaned.contains(QStringLiteral("unset output")));
+        QVERIFY(!cleaned.startsWith(QStringLiteral("reset")));
+        QVERIFY(cleaned.contains(QStringLiteral("set title \"Kept\"")));
+        QVERIFY(cleaned.contains(QStringLiteral("plot sin(x) title \"sine\"")));
+        QVERIFY(cleaned.contains(QStringLiteral("0 0")));
+
+        GnuplotEngine engine;
+        QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+        engine.cancelRender(QStringLiteral("does-not-exist"));
+        QCOMPARE(spy.count(), 0);
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

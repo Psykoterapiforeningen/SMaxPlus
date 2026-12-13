@@ -1,0 +1,414 @@
+#include "QmlTestHelper.h"
+
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QtTest>
+
+class TestQmlDockViews : public QObject
+{
+    Q_OBJECT
+
+private:
+    static QObject *findLoader(QObject *root)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (QString::fromLatin1(obj->metaObject()->className()) == QStringLiteral("QQuickLoader")) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickItem *findByPlaceholder(QObject *root, const QString &placeholder)
+    {
+        for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (item->property("placeholderText").toString() == placeholder) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickItem *findFieldWithText(QObject *root, const QString &text)
+    {
+        for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (item->property("text").toString() == text
+                && QString::fromLatin1(item->metaObject()->className()).contains(QStringLiteral("TextField"))) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    static QVariant invokeArg(QObject *obj, const char *method, const QVariant &arg)
+    {
+        QVariant result;
+        QMetaObject::invokeMethod(obj, method, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, arg));
+        return result;
+    }
+
+    static QVariant invoke0(QObject *obj, const char *method)
+    {
+        QVariant result;
+        QMetaObject::invokeMethod(obj, method, Q_RETURN_ARG(QVariant, result));
+        return result;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QmlTestHelper::registerTypes();
+    }
+
+    void testDockPanel()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        NotebookDocument *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        QVariantMap props;
+        props.insert(QStringLiteral("panelSide"), QStringLiteral("left"));
+        props.insert(QStringLiteral("viewIds"), QVariantList{QStringLiteral("palette"), QStringLiteral("outline"),
+                                                             QStringLiteral("inspector"), QStringLiteral("symbols"),
+                                                             QStringLiteral("reference")});
+        props.insert(QStringLiteral("activeViewId"), QStringLiteral("palette"));
+        props.insert(QStringLiteral("document"), QVariant::fromValue(doc));
+        auto panelObject = QmlTestHelper::createFromFile(engine, QStringLiteral("DockPanel.qml"), props);
+        QVERIFY(panelObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(panelObject), 900, 700);
+        QVERIFY(host);
+        auto &panel = host.root;
+
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("palette")).toString(), QStringLiteral("Palette"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("outline")).toString(), QStringLiteral("Outline"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("inspector")).toString(), QStringLiteral("Inspector"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("symbols")).toString(), QStringLiteral("Symbols"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("reference")).toString(), QStringLiteral("Reference"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("custom")).toString(), QStringLiteral("custom"));
+        QCOMPARE(invokeArg(panel.get(), "viewIcon", QStringLiteral("palette")).toString(),
+                 QStringLiteral("accessories-calculator"));
+        QCOMPARE(invokeArg(panel.get(), "viewIcon", QStringLiteral("custom")).toString(),
+                 QStringLiteral("view-list-details"));
+        QCOMPARE(panel->property("oppositeSide").toString(), QStringLiteral("right"));
+        panel->setProperty("panelSide", QStringLiteral("right"));
+        QCOMPARE(panel->property("oppositeSide").toString(), QStringLiteral("left"));
+
+        QObject *loader = findLoader(panel.get());
+        QVERIFY(loader);
+        for (const QString &viewId : {QStringLiteral("palette"), QStringLiteral("outline"),
+                                      QStringLiteral("inspector"), QStringLiteral("symbols"),
+                                      QStringLiteral("reference")}) {
+            panel->setProperty("activeViewId", viewId);
+            QTRY_VERIFY(loader->property("item").value<QObject *>() != nullptr);
+        }
+
+        QSignalSpy activatedSpy(panel.get(), SIGNAL(viewActivated(QString)));
+        QQuickItem *outlineTab = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((outlineTab = QmlTestHelper::findItemByText(panel.get(), QStringLiteral("Outline"))) != nullptr, 3000);
+        QVERIFY(QMetaObject::invokeMethod(outlineTab, "click"));
+        QCOMPARE(activatedSpy.count(), 1);
+        QCOMPARE(activatedSpy.first().at(0).toString(), QStringLiteral("outline"));
+
+        QSignalSpy hideSpy(panel.get(), SIGNAL(hidePanelRequested()));
+        QQuickItem *hide = QmlTestHelper::findItemByAccessibleName(panel.get(), QStringLiteral("Hide Right Panel"));
+        QVERIFY(hide);
+        QVERIFY(QMetaObject::invokeMethod(hide, "click"));
+        QCOMPARE(hideSpy.count(), 1);
+
+    }
+
+    void testPaletteView()
+    {
+        AppSettings settings;
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("PaletteView.qml"));
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        QSignalSpy snippetSpy(view.get(), SIGNAL(insertSnippet(QString)));
+        QQuickItem *piButton = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((piButton = QmlTestHelper::findItemByText(view.get(), QStringLiteral("π"))) != nullptr, 3000);
+        QVERIFY(QMetaObject::invokeMethod(piButton, "click"));
+        QCOMPARE(snippetSpy.count(), 1);
+        QCOMPARE(snippetSpy.first().at(0).toString(), QStringLiteral("%pi"));
+
+        QQuickItem *solve = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((solve = QmlTestHelper::findItemByText(view.get(), QStringLiteral("solve(eq, x)"))) != nullptr, 3000);
+        QVERIFY(QMetaObject::invokeMethod(solve, "click"));
+        QCOMPARE(snippetSpy.count(), 2);
+        QCOMPARE(snippetSpy.at(1).at(0).toString(), QStringLiteral("solve(x^2 - 5*x + 6 = 0, x)"));
+
+    }
+
+    void testOutlineView()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("OutlineView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(&doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        QCOMPARE(view->property("count").toInt(), 0);
+        QQuickItem *placeholder = QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cells"));
+        QVERIFY(placeholder);
+        QTRY_VERIFY(placeholder->isVisible());
+
+        doc.addMathCell();
+        doc.addPlotCell();
+        doc.addMarkdownCell();
+        doc.addLatexCell();
+        doc.addImageCell();
+        QCOMPARE(view->property("count").toInt(), 5);
+        QTRY_VERIFY(!placeholder->isVisible());
+
+        QSignalSpy selectSpy(view.get(), SIGNAL(selectCell(int)));
+        QQuickItem *third = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((third = QmlTestHelper::findItemByText(view.get(), QStringLiteral("3. Section Notes"))) != nullptr, 3000);
+        QVERIFY(QMetaObject::invokeMethod(third, "click"));
+        QCOMPARE(selectSpy.count(), 1);
+        QCOMPARE(selectSpy.first().at(0).toInt(), 2);
+
+    }
+
+    void testSymbolsViewEmptyState()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("SymbolsView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        int zeroCounters = 0;
+        for (QQuickItem *item : view->findChildren<QQuickItem *>()) {
+            if (item->isVisible() && item->property("text").toString() == QStringLiteral("0")) {
+                ++zeroCounters;
+            }
+        }
+        QVERIFY2(zeroCounters >= 2,
+                 qPrintable(QStringLiteral("Expected visible 0 counters for both sections, saw %1").arg(zeroCounters)));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(),
+                                              QStringLiteral("No variables defined in this Maxima session yet. Try x : 42."),
+                                              true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(),
+                                              QStringLiteral("No user functions defined yet. Try f(x) := x^2 + 1."),
+                                              true));
+    }
+
+    void testSymbolsViewLiveMaxima()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+
+        AppSettings settings;
+        settings.setMaximaPath(QString());
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("SymbolsView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        doc->cellModel()->updateInput(0, QStringLiteral("x : 42"));
+        doc->evaluateCell(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!doc->variables().isEmpty(), 20000);
+        doc->cellModel()->updateInput(0, QStringLiteral("f(t) := t^2"));
+        doc->evaluateCell(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!doc->functions().isEmpty(), 20000);
+
+        QQuickItem *xLabel = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((xLabel = QmlTestHelper::findItemByText(view.get(), QStringLiteral("x"), true)) != nullptr, 5000);
+        QQuickItem *clickable = xLabel;
+        while (clickable && clickable->metaObject()->indexOfMethod("click()") < 0) {
+            clickable = clickable->parentItem();
+        }
+        QVERIFY2(clickable, "Could not find the clickable ItemDelegate enclosing the variable label");
+
+        QSignalSpy insertSpy(view.get(), SIGNAL(insertSymbol(QString)));
+        QVERIFY(QMetaObject::invokeMethod(clickable, "click"));
+        QCOMPARE(insertSpy.count(), 1);
+        QCOMPARE(insertSpy.first().at(0).toString(), QStringLiteral("x"));
+
+        QQuickItem *inspect = QmlTestHelper::findItemByAccessibleName(view.get(), QStringLiteral("Inspect in Reference panel"));
+        QVERIFY(inspect);
+        QVERIFY(QMetaObject::invokeMethod(inspect, "click"));
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("x"));
+        QCOMPARE(workspace.referenceExact(), true);
+
+        // Stop the live session deterministically so teardown never destroys a running QProcess.
+        settings.setMaximaPath(QStringLiteral("/nonexistent/smax-ui-test-maxima"));
+        doc->restartMaxima();
+        QTRY_VERIFY(!doc->maximaRunning());
+        settings.setMaximaPath(QString());
+        doc->syncToolPaths();
+    }
+
+    void testReferenceView()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        NotebookDocument *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("ReferenceView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 500, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+        QTRY_VERIFY(view->property("searchResults").toList().size() > 0);
+
+        QQuickItem *search = findByPlaceholder(view.get(), QStringLiteral("Search Maxima reference (e.g. integrate, solve)…"));
+        QVERIFY(search);
+        search->setProperty("text", QStringLiteral("integrate"));
+        QTRY_VERIFY(!view->property("searchResults").toList().isEmpty());
+        QCOMPARE(view->property("searchResults").toList().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("integrate"));
+
+        QQuickItem *matrices = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((matrices = QmlTestHelper::findItemByText(view.get(), QStringLiteral("Matrices"))) != nullptr, 3000);
+        QVERIFY(QMetaObject::invokeMethod(matrices, "click"));
+        QTRY_COMPARE(view->property("selectedCategory").toString(), QStringLiteral("Matrices"));
+
+        QMetaObject::invokeMethod(view.get(), "openTopic", Q_ARG(QVariant, QVariant(QStringLiteral("integrate"))));
+        QTRY_COMPARE(view->property("selectedTopic").toString(), QStringLiteral("integrate"));
+        const QVariantMap entry = view->property("detailEntry").toMap();
+        QVERIFY(!entry.isEmpty());
+        QCOMPARE(entry.value(QStringLiteral("name")).toString(), QStringLiteral("integrate"));
+        QVERIFY(!entry.value(QStringLiteral("signatures")).toStringList().isEmpty());
+        QVERIFY(!entry.value(QStringLiteral("summary")).toString().isEmpty());
+        QVERIFY(!entry.value(QStringLiteral("examples")).toStringList().isEmpty());
+
+        settings.setCompletionInsertMode(QStringLiteral("name"));
+        QCOMPARE(invokeArg(view.get(), "insertTextForEntry", entry).toString(), QStringLiteral("integrate"));
+        settings.setCompletionInsertMode(QStringLiteral("parens"));
+        QCOMPARE(invokeArg(view.get(), "insertTextForEntry", entry).toString(), QStringLiteral("integrate()"));
+        settings.setCompletionInsertMode(QStringLiteral("params"));
+        const QString paramsText = invokeArg(view.get(), "insertTextForEntry", entry).toString();
+        QVERIFY(paramsText.startsWith(QStringLiteral("integrate(")));
+        QVERIFY(paramsText.endsWith(QLatin1Char(')')));
+        settings.setCompletionInsertMode(QStringLiteral("parens"));
+
+        QCOMPARE(invokeArg(view.get(), "kindLabel", QStringLiteral("function")).toString(), QStringLiteral("Function"));
+        QCOMPARE(invokeArg(view.get(), "kindLabel", QStringLiteral("constant")).toString(), QStringLiteral("Constant"));
+        QCOMPARE(invokeArg(view.get(), "kindLabel", QStringLiteral("variable")).toString(), QStringLiteral("Variable"));
+        QCOMPARE(invokeArg(view.get(), "kindLabel", QStringLiteral("keyword")).toString(), QStringLiteral("Keyword"));
+        QCOMPARE(invokeArg(view.get(), "kindLabel", QStringLiteral("other")).toString(), QStringLiteral("Symbol"));
+
+        QSignalSpy snippetSpy(view.get(), SIGNAL(insertSnippet(QString)));
+        QQuickItem *insert = QmlTestHelper::findItemByText(view.get(), QStringLiteral("Insert"));
+        QVERIFY(insert);
+        QVERIFY(QMetaObject::invokeMethod(insert, "click"));
+        QCOMPARE(snippetSpy.count(), 1);
+
+        QQuickItem *back = QmlTestHelper::findItemByAccessibleName(view.get(), QStringLiteral("Back to reference list"));
+        QVERIFY(back);
+        QVERIFY(QMetaObject::invokeMethod(back, "click"));
+        QTRY_COMPARE(view->property("selectedTopic").toString(), QString());
+
+        workspace.openReference(QStringLiteral("solve"), true);
+        QTRY_COMPARE(view->property("selectedTopic").toString(), QStringLiteral("solve"));
+
+        workspace.openReference(QStringLiteral("diff"), false);
+        QTRY_COMPARE(search->property("text").toString(), QStringLiteral("diff"));
+        QTRY_COMPARE(view->property("selectedTopic").toString(), QString());
+
+    }
+
+    void testInspectorView()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("InspectorView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 500, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        QCOMPARE(view->property("targetRow").toInt(), -1);
+        QVERIFY(!view->property("targetCell").isValid() || view->property("targetCell").isNull());
+
+        const QString plotId = doc->addPlotCell();
+        const int plotRow = doc->cellModel()->indexOfId(plotId);
+        view->setProperty("cellId", plotId);
+        workspace.setInspectorCellId(plotId);
+        QTRY_COMPARE(view->property("targetRow").toInt(), plotRow);
+        QTRY_VERIFY(view->property("isPlotCell").toBool());
+        QVERIFY(view->property("isPlotInspectable").toBool());
+        QVERIFY(!view->property("isImageCell").toBool());
+
+        QCOMPARE(invokeArg(view.get(), "plotStyleDisplayName", QStringLiteral("breeze")).toString(),
+                 QStringLiteral("System Theme"));
+        QCOMPARE(invokeArg(view.get(), "plotStyleDisplayName", QStringLiteral("breeze_light")).toString(),
+                 QStringLiteral("Light"));
+        QCOMPARE(invokeArg(view.get(), "plotStyleDisplayName", QStringLiteral("breeze_dark")).toString(),
+                 QStringLiteral("Dark"));
+        QCOMPARE(invokeArg(view.get(), "plotStyleDisplayName", QStringLiteral("gnuplot")).toString(),
+                 QStringLiteral("Classic Gnuplot"));
+        QCOMPARE(invokeArg(view.get(), "formatRangeNumber", 1.234567).toString(), QStringLiteral("1.2346"));
+        QCOMPARE(invokeArg(view.get(), "formatRangeNumber", QVariant()).toString(), QStringLiteral("0"));
+        QCOMPARE(invokeArg(view.get(), "formatRangeNumber", qQNaN()).toString(), QStringLiteral("0"));
+        QCOMPARE(invokeArg(view.get(), "formatByteSize", 512).toString(), QStringLiteral("512 B"));
+        QCOMPARE(invokeArg(view.get(), "formatByteSize", 2048).toString(), QStringLiteral("2.0 KB"));
+        QCOMPARE(invokeArg(view.get(), "formatByteSize", 2 * 1024 * 1024).toString(), QStringLiteral("2.0 MB"));
+
+        QVariant relevant;
+        QMetaObject::invokeMethod(view.get(), "hasInspectorRelevantRole", Q_RETURN_ARG(QVariant, relevant),
+                                  Q_ARG(QVariant, QVariantList{int(CellModel::PlotTitleRole)}));
+        QVERIFY(relevant.toBool());
+        QMetaObject::invokeMethod(view.get(), "hasInspectorRelevantRole", Q_RETURN_ARG(QVariant, relevant),
+                                  Q_ARG(QVariant, QVariantList{int(CellModel::InputRole)}));
+        QVERIFY(!relevant.toBool());
+        QMetaObject::invokeMethod(view.get(), "hasTargetSelectionRole", Q_RETURN_ARG(QVariant, relevant),
+                                  Q_ARG(QVariant, QVariantList{int(CellModel::TypeRole)}));
+        QVERIFY(relevant.toBool());
+        QMetaObject::invokeMethod(view.get(), "hasTargetSelectionRole", Q_RETURN_ARG(QVariant, relevant),
+                                  Q_ARG(QVariant, QVariantList{int(CellModel::InputRole)}));
+        QVERIFY(!relevant.toBool());
+
+        const QString originalTitle = doc->cellModel()->cellAt(plotRow)->plot.title;
+        QQuickItem *titleField = findFieldWithText(view.get(), originalTitle);
+        QVERIFY(titleField);
+        titleField->setProperty("text", QStringLiteral("My Plot"));
+        QMetaObject::invokeMethod(view.get(), "applyAndRender");
+        QTRY_COMPARE(doc->cellModel()->cellAt(plotRow)->plot.title, QStringLiteral("My Plot"));
+
+        const QString imageId = doc->addImageCell();
+        view->setProperty("cellId", imageId);
+        workspace.setInspectorCellId(imageId);
+        QTRY_VERIFY(view->property("isImageCell").toBool());
+        QVERIFY(!view->property("isPlotInspectable").toBool());
+        QCOMPARE(invoke0(view.get(), "imageDefaultSuffix").toString(), QStringLiteral("png"));
+        QCOMPARE(invokeArg(view.get(), "imageFormatLabel", QStringLiteral("image/png")).toString(), QStringLiteral("PNG"));
+
+    }
+};
+
+QTEST_MAIN(TestQmlDockViews)
+#include "tst_qml_dockviews.moc"

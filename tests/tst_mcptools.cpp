@@ -5,6 +5,7 @@
 #include "mcp/McpTools.h"
 
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -602,6 +603,318 @@ private Q_SLOTS:
         QCOMPARE(evalImgPayload.value(QStringLiteral("image")).toObject().value(QStringLiteral("naturalWidth")).toInt(), 40);
         QCOMPARE(evalImgPayload.value(QStringLiteral("image")).toObject().value(QStringLiteral("naturalHeight")).toInt(), 30);
         QVERIFY(!workspace.currentDocument()->isDirty());
+    }
+
+    void testToolRegistryAndHelpers()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        McpTools tools(&workspace, &settings, &ref);
+
+        settings.setMcpAllowSettingsChanges(false);
+        const QStringList readOnlyTools = tools.toolNames();
+        QVERIFY(readOnlyTools.contains(QStringLiteral("list_notebooks")));
+        QVERIFY(readOnlyTools.contains(QStringLiteral("export_plot")));
+        QVERIFY(!readOnlyTools.contains(QStringLiteral("update_settings")));
+        QCOMPARE(readOnlyTools.size(), 34);
+        QVERIFY(tools.hasTool(QStringLiteral("zoom_plot")));
+        QVERIFY(!tools.hasTool(QStringLiteral("definitely_not_a_tool")));
+
+        settings.setMcpAllowSettingsChanges(true);
+        const QStringList allTools = tools.toolNames();
+        QVERIFY(allTools.contains(QStringLiteral("update_settings")));
+        QCOMPARE(allTools.size(), 35);
+        QCOMPARE(tools.listTools().size(), 35);
+
+        const QJsonObject ok = McpTools::jsonResult(QJsonObject{{QStringLiteral("a"), 1}});
+        QCOMPARE(ok.value(QStringLiteral("isError")).toBool(), false);
+        QCOMPARE(ok.value(QStringLiteral("structuredContent")).toObject().value(QStringLiteral("a")).toInt(), 1);
+        QVERIFY(!ok.value(QStringLiteral("content")).toArray().isEmpty());
+
+        const QJsonObject err = McpTools::errorResult(QStringLiteral("boom"));
+        QCOMPARE(err.value(QStringLiteral("isError")).toBool(), true);
+        QCOMPARE(err.value(QStringLiteral("content")).toArray().first().toObject().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("boom"));
+    }
+
+    void testWorkspaceListGetDeleteAndClearOutputs()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        McpTools tools(&workspace, &settings, &ref);
+
+        QCOMPARE(payloadOf(callSync(tools, QStringLiteral("new_notebook"),
+                                    QJsonObject{{QStringLiteral("title"), QStringLiteral("Audit")}}))
+                     .value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Audit"));
+        NotebookDocument *doc = workspace.currentDocument();
+        QVERIFY(doc);
+        const QString nbId = doc->id();
+        const QString mathId = doc->addMathCell();
+        doc->cellModel()->updateInput(doc->cellModel()->indexOfId(mathId), QStringLiteral("x^2"));
+        const QString plotId = doc->addPlotCell();
+        Q_UNUSED(plotId);
+
+        const QJsonObject list = payloadOf(callSync(tools, QStringLiteral("list_notebooks")));
+        QVERIFY(!list.value(QStringLiteral("notebooks")).toArray().isEmpty());
+        QCOMPARE(list.value(QStringLiteral("active_notebook_id")).toString(), nbId);
+
+        const QJsonObject notebook = payloadOf(callSync(tools, QStringLiteral("get_notebook"),
+                                                        QJsonObject{{QStringLiteral("notebook_id"), nbId}}));
+        QCOMPARE(notebook.value(QStringLiteral("notebook_id")).toString(), nbId);
+        QCOMPARE(notebook.value(QStringLiteral("cells")).toArray().size(), 3);
+
+        const QJsonObject cellsNoOut = payloadOf(callSync(tools, QStringLiteral("list_cells"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("include_outputs"), false},
+        }));
+        QJsonObject firstCell = cellsNoOut.value(QStringLiteral("cells")).toArray().first().toObject();
+        QVERIFY(!firstCell.contains(QStringLiteral("output_linear")));
+
+        const QJsonObject cellsOut = payloadOf(callSync(tools, QStringLiteral("list_cells"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+        }));
+        firstCell = cellsOut.value(QStringLiteral("cells")).toArray().first().toObject();
+        QVERIFY(firstCell.contains(QStringLiteral("output_linear")));
+
+        const QJsonObject cell = payloadOf(callSync(tools, QStringLiteral("get_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), mathId},
+        }));
+        QCOMPARE(cell.value(QStringLiteral("cell_id")).toString(), mathId);
+        QCOMPARE(cell.value(QStringLiteral("type")).toString(), QStringLiteral("math"));
+
+        const QJsonObject session = payloadOf(callSync(tools, QStringLiteral("get_session_state"),
+                                                       QJsonObject{{QStringLiteral("notebook_id"), nbId}}));
+        QVERIFY(session.contains(QStringLiteral("maxima_running")));
+        QVERIFY(session.contains(QStringLiteral("session_status")));
+        QCOMPARE(session.value(QStringLiteral("notebook_id")).toString(), nbId);
+
+        const QJsonObject symbols = payloadOf(callSync(tools, QStringLiteral("get_symbols"),
+                                                       QJsonObject{{QStringLiteral("notebook_id"), nbId}}));
+        QVERIFY(symbols.value(QStringLiteral("variables")).isArray());
+        QVERIFY(symbols.value(QStringLiteral("functions")).isArray());
+        QVERIFY(symbols.value(QStringLiteral("session_symbols")).isArray());
+
+        const QJsonObject appSettings = payloadOf(callSync(tools, QStringLiteral("get_settings")));
+        QVERIFY(appSettings.contains(QStringLiteral("numeric_precision")));
+        QVERIFY(appSettings.contains(QStringLiteral("use_pdflatex")));
+
+        const QJsonObject deleted = callSync(tools, QStringLiteral("delete_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), mathId},
+        });
+        QVERIFY(!deleted.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->cellModel()->rowCount(), 2);
+        QCOMPARE(doc->cellModel()->indexOfId(mathId), -1);
+
+        const QJsonObject cleared = payloadOf(callSync(tools, QStringLiteral("clear_outputs"),
+                                                       QJsonObject{{QStringLiteral("notebook_id"), nbId}}));
+        QCOMPARE(cleared.value(QStringLiteral("cleared")).toBool(), true);
+    }
+
+    void testPlotViewToolsAndExportPlot()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        const QString nbId = doc->id();
+        const QString plotId = doc->addPlotCell();
+        const int plotRow = doc->cellModel()->indexOfId(plotId);
+        doc->cellModel()->updatePlotField(plotRow, QStringLiteral("autoY"), false);
+        const double xSpanBefore = doc->cellModel()->cellAt(plotRow)->plot.xMax
+            - doc->cellModel()->cellAt(plotRow)->plot.xMin;
+
+        const QJsonObject zoom = callSync(tools, QStringLiteral("zoom_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("factor"), 0.5},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!zoom.value(QStringLiteral("isError")).toBool());
+        const QJsonObject zoomPayload = payloadOf(zoom);
+        const QJsonObject zoomPlot = zoomPayload.value(QStringLiteral("plot")).toObject();
+        const double zoomedSpan = zoomPlot.value(QStringLiteral("xMax")).toDouble()
+            - zoomPlot.value(QStringLiteral("xMin")).toDouble();
+        QVERIFY(zoomedSpan < xSpanBefore);
+        QVERIFY(zoomPayload.contains(QStringLiteral("timed_out")));
+
+        const QJsonObject pan = callSync(tools, QStringLiteral("pan_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("dx_fraction"), 0.1},
+            {QStringLiteral("dy_fraction"), 0.1},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!pan.value(QStringLiteral("isError")).toBool());
+        QVERIFY(pan.value(QStringLiteral("structuredContent")).isUndefined()
+                || !pan.value(QStringLiteral("structuredContent")).toObject().isEmpty());
+
+        doc->cellModel()->updatePlotField(plotRow, QStringLiteral("mode"), QStringLiteral("plot3d"));
+        const QJsonObject rotate = callSync(tools, QStringLiteral("rotate_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("d_rot_x"), 5.0},
+            {QStringLiteral("d_rot_z"), 15.0},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!rotate.value(QStringLiteral("isError")).toBool());
+
+        const QJsonObject reset = callSync(tools, QStringLiteral("reset_plot_view"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("timeout_ms"), 5000},
+        });
+        QVERIFY(!reset.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->cellModel()->cellAt(plotRow)->plot.xMin, -10.0);
+
+        // Invalid zoom factor and non-plot cell errors.
+        QVERIFY(callSync(tools, QStringLiteral("zoom_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("factor"), 0.0},
+        }).value(QStringLiteral("isError")).toBool());
+        const QString mathId = doc->addMathCell();
+        QVERIFY(callSync(tools, QStringLiteral("zoom_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), mathId},
+            {QStringLiteral("factor"), 0.5},
+        }).value(QStringLiteral("isError")).toBool());
+
+        // Invalid export format always fails quickly.
+        QVERIFY(callSync(tools, QStringLiteral("export_plot"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("path"), QStringLiteral("/tmp/smax-plot-export")},
+            {QStringLiteral("format"), QStringLiteral("bmp")},
+        }).value(QStringLiteral("isError")).toBool());
+
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) {
+            return;
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const QString &format : {QStringLiteral("svg"), QStringLiteral("png")}) {
+            const QString path = dir.filePath(QStringLiteral("plot-") + format);
+            const QJsonObject exp = callSync(tools, QStringLiteral("export_plot"), QJsonObject{
+                {QStringLiteral("notebook_id"), nbId},
+                {QStringLiteral("cell_id"), plotId},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("format"), format},
+                {QStringLiteral("timeout_ms"), 15000},
+            });
+            QVERIFY2(!exp.value(QStringLiteral("isError")).toBool(),
+                     qPrintable(payloadOf(exp).value(QStringLiteral("error")).toString()));
+            QVERIFY(QFileInfo::exists(path + QLatin1Char('.') + format));
+        }
+    }
+
+    void testExportNotebookTool()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->setTitle(QStringLiteral("Exported"));
+        const QString nbId = doc->id();
+        const QString mathId = doc->addMathCell();
+        doc->cellModel()->updateInput(doc->cellModel()->indexOfId(mathId), QStringLiteral("x^2"));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const QString &format : {QStringLiteral("md"), QStringLiteral("tex"), QStringLiteral("mac")}) {
+            const QString path = dir.filePath(QStringLiteral("notebook-") + format);
+            const QJsonObject res = callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+                {QStringLiteral("notebook_id"), nbId},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("format"), format},
+            });
+            QVERIFY2(!res.value(QStringLiteral("isError")).toBool(),
+                     qPrintable(payloadOf(res).value(QStringLiteral("error")).toString()));
+            const QString finalPath = WorkspaceManager::pathWithExtension(path, format);
+            QVERIFY(QFileInfo::exists(finalPath));
+            QVERIFY(QFileInfo(finalPath).size() > 0);
+        }
+
+        const QString existing = dir.filePath(QStringLiteral("existing.md"));
+        {
+            QFile f(existing);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("keep me");
+        }
+        QVERIFY(callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("path"), existing},
+            {QStringLiteral("format"), QStringLiteral("md")},
+        }).value(QStringLiteral("isError")).toBool());
+        const QJsonObject overwrite = callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("path"), existing},
+            {QStringLiteral("format"), QStringLiteral("md")},
+            {QStringLiteral("overwrite"), true},
+        });
+        QVERIFY(!overwrite.value(QStringLiteral("isError")).toBool());
+
+        QVERIFY(callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("path"), dir.filePath(QStringLiteral("bad.out"))},
+            {QStringLiteral("format"), QStringLiteral("docx")},
+        }).value(QStringLiteral("isError")).toBool());
+
+        const QString pdfPath = dir.filePath(QStringLiteral("notebook-pdf"));
+        const QJsonObject pdf = callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("path"), pdfPath},
+            {QStringLiteral("format"), QStringLiteral("pdf")},
+        });
+        QVERIFY2(!pdf.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(pdf).value(QStringLiteral("error")).toString()));
+        const QString finalPdfPath = pdfPath + QStringLiteral(".pdf");
+        QVERIFY(QFileInfo::exists(finalPdfPath));
+        QVERIFY(QFileInfo(finalPdfPath).size() > 0);
+        QFile pdfFile(finalPdfPath);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        QCOMPARE(pdfFile.read(4), QByteArrayLiteral("%PDF"));
+    }
+
+    void testEvaluateAllTool()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        const QString nbId = doc->id();
+        const QString aId = doc->addMathCell();
+        doc->cellModel()->updateInput(doc->cellModel()->indexOfId(aId), QStringLiteral("a : 5"));
+        const QString bId = doc->addMathCell();
+        doc->cellModel()->updateInput(doc->cellModel()->indexOfId(bId), QStringLiteral("a + 7"));
+
+        const QJsonObject res = callSync(tools, QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("timeout_ms"), 30000},
+        });
+        QVERIFY(!res.value(QStringLiteral("isError")).toBool());
+        const QJsonObject payload = payloadOf(res);
+        QCOMPARE(payload.value(QStringLiteral("timed_out")).toBool(), false);
+        const QJsonArray cells = payload.value(QStringLiteral("cells")).toArray();
+        QCOMPARE(cells.size(), 3);
+        QVERIFY2(cells.at(1).toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("5")),
+                 qPrintable(cells.at(1).toObject().value(QStringLiteral("output_linear")).toString()));
+        QVERIFY2(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("12")),
+                 qPrintable(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString()));
     }
 };
 

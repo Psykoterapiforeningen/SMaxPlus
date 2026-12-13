@@ -276,6 +276,77 @@ private Q_SLOTS:
         });
         QVERIFY(res.value(QStringLiteral("isError")).toBool());
     }
+
+    void testSessionResetAndNotificationEdgeCases()
+    {
+        AppSettings settings;
+        settings.setMcpAllowSettingsChanges(false);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+        McpProtocol proto(&tools);
+
+        QVector<QByteArray> sent;
+        connect(&proto, &McpProtocol::sendMessage, &proto, [&sent](const QByteArray &msg) {
+            sent.append(msg);
+        });
+
+        QVERIFY(!proto.isInitialized());
+        QVERIFY(proto.clientName().isEmpty());
+
+        proto.handleMessage(req(1, QStringLiteral("initialize"), QJsonObject{
+            {QStringLiteral("protocolVersion"), QStringLiteral("2025-03-26")},
+            {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Resetter")}}},
+        }));
+        QCOMPARE(sent.size(), 1);
+        QVERIFY(!proto.isInitialized());
+        proto.handleMessage(QByteArrayLiteral(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
+        QVERIFY(proto.isInitialized());
+        QCOMPARE(proto.clientName(), QStringLiteral("Resetter"));
+
+        proto.resetSession();
+        QVERIFY(!proto.isInitialized());
+        QVERIFY(proto.clientName().isEmpty());
+
+        // Unknown notification without id produces no reply.
+        sent.clear();
+        proto.handleMessage(QByteArrayLiteral(R"({"jsonrpc":"2.0","method":"notifications/unknown"})"));
+        QVERIFY(sent.isEmpty());
+
+        // A JSON array and a bare primitive are invalid requests.
+        sent.clear();
+        proto.handleMessage(QByteArrayLiteral(R"([1,2,3])"));
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(parseOne(sent).value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+                 McpProtocol::ErrorInvalidRequest);
+
+        sent.clear();
+        proto.handleMessage(QByteArrayLiteral(R"("just a string")"));
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(parseOne(sent).value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+                 McpProtocol::ErrorInvalidRequest);
+
+        // makeErrorFrame builds a well-formed JSON-RPC error object.
+        const QJsonObject frame = QJsonDocument::fromJson(
+            McpProtocol::makeErrorFrame(QJsonValue(42), McpProtocol::ErrorInternal, QStringLiteral("boom"))).object();
+        QCOMPARE(frame.value(QStringLiteral("jsonrpc")).toString(), QStringLiteral("2.0"));
+        QCOMPARE(frame.value(QStringLiteral("id")).toInt(), 42);
+        const QJsonObject error = frame.value(QStringLiteral("error")).toObject();
+        QCOMPARE(error.value(QStringLiteral("code")).toInt(), McpProtocol::ErrorInternal);
+        QCOMPARE(error.value(QStringLiteral("message")).toString(), QStringLiteral("boom"));
+
+        // Re-initialize after reset works again.
+        sent.clear();
+        proto.handleMessage(req(2, QStringLiteral("initialize"), QJsonObject{
+            {QStringLiteral("protocolVersion"), QStringLiteral("2025-03-26")},
+            {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Again")}}},
+        }));
+        QCOMPARE(sent.size(), 1);
+        QVERIFY(!proto.isInitialized());
+        proto.handleMessage(QByteArrayLiteral(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
+        QVERIFY(proto.isInitialized());
+        QCOMPARE(proto.clientName(), QStringLiteral("Again"));
+    }
 };
 
 QTEST_MAIN(TestMcpProtocol)
