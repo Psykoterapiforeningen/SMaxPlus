@@ -940,7 +940,9 @@ menu (rename, duplicate, move up/down, delete). Cells are indented and show `"<n
 when cleared); clicking one emits `selectPageCell(pageId, row)` and, when it belongs to the active
 page, also `selectCell(row)`. Page headers declare a `smax-outline-cell` drop target; the current UI
 moves cells between pages with the cell-header **Move cell to another page** button or the cell
-context menu. A full-width **New Page** button is pinned below the list.
+context menu. The cell context menu is offered only when the notebook has more than one page,
+and its **Move to Page** submenu lists every page except the cell's own page. A full-width
+**New Page** button is pinned below the list.
 
 ### 8.3 `PagesView.qml`
 
@@ -950,8 +952,9 @@ context menu. A full-width **New Page** button is pinned below the list.
 backed by `document.pages` (`PageModel`). Each delegate shows a drag grip (calling
 `document.movePage(from, to)` with a drop-line indicator), an active-page accent bar, a page
 icon, an elided title (double-click to rename inline), a cell-count badge, and an overflow menu
-with rename/duplicate/move up/down/delete. The delete action is disabled for the last page. A
-full-width **New Page** button is pinned below the list.
+with rename/duplicate/move up/down/delete. The delete action is disabled for the last page.
+Starting a rename resets the inline field to the current page title, including after a
+cancelled rename. A full-width **New Page** button is pinned below the list.
 
 ### 8.4 `SymbolsView.qml`
 

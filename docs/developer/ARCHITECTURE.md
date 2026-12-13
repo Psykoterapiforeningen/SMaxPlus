@@ -353,7 +353,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 | `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, clear outputs, macros, and clean/dirty state sync |
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
-| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, and live Gnuplot PNG image rendering |
+| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, undo delegation |
@@ -361,8 +361,8 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
 | `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
 | `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, cell title editor, drag handle |
-| `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel, page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
-| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages and the collapsible Outline |
+| `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel (including multi-row `dataChanged` fan-out), page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
+| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages, the collapsible Outline, its Move to Page filtering/one-page guard, and inline-rename reset |
 | `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |
 
 ---

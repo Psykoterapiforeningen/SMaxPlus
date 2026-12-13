@@ -196,15 +196,15 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 7 | `tst_maximareference` | [`tests/tst_maximareference.cpp`](../../tests/tst_maximareference.cpp) | `TestMaximaReference` | 16 | `maxima` (1 live slot); `maxima-doc` for manual assertions | `engine/MaximaReference.h` |
 | 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 17 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
 | 9 | `tst_mcpprotocol` | [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) | `TestMcpProtocol` | 4 | — | `mcp/McpProtocol.h`, `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference` |
-| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 17 | `maxima` (3 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
+| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 20 | `maxima` (7 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
 | 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 4 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
 | 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_URL` |
 | 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 9 | — | `app/CellModel.h` |
 | 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 8 | — | `app/AppSettings.h` (uses KConfig test mode) |
 | 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
-| 16 | `tst_pages` | [`tests/tst_pages.cpp`](../../tests/tst_pages.cpp) | `TestPages` | 22 | `maxima` (shared-session slot) | `app/NotebookDocument.h`, `app/PageModel.h`, `app/OutlineModel.h`, `app/UndoCommands.h` |
+| 16 | `tst_pages` | [`tests/tst_pages.cpp`](../../tests/tst_pages.cpp) | `TestPages` | 23 | `maxima` (shared-session slot) | `app/NotebookDocument.h`, `app/PageModel.h`, `app/OutlineModel.h`, `app/UndoCommands.h` |
 | 17 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 8 | — | `EditorFocus.js`, `CellDragHandle.qml`, `CellTitleEditor.qml`, cell cards; `SMAXPLUS_QML_URL` |
-| 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 8 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
+| 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 9 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
 | 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 7 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 20 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
 | 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 9 | — | `ToolInstaller`, `AppSettings` |
@@ -412,6 +412,10 @@ Covers the MCP tool registry against live workspace objects
 - `testGnuplotRender` — render returns a base64 PNG `image` content block (skips without `gnuplot`).
 - `testLatexCellAndNotebookConfig` — notebook title/preamble, LaTeX cell add/evaluate with native fallback, `use_pdflatex` toggle, path rejection.
 - `testImageCellTools` — embedded image metadata, convert to linked, invalid alignment/input rejection, refresh without dirty.
+- `testEvaluateAllTool` — evaluates every nonempty Math cell in order and returns the evaluated cells (skips without `maxima`).
+- `testEvaluateAllPageIdStableAcrossReorder` — a `page_id`-scoped evaluation keeps returning the original page and its cells after pages move during the run (skips without `maxima`).
+- `testEvaluateAllPageIdSurvivesCellRemoval` — removing one cell from the target page is not mistaken for page removal (skips without `maxima`).
+- `testEvaluateAllPageIdRemovedDuringRun` — deleting the target page during the run returns `Page was removed during evaluate_all.` (skips without `maxima`).
 
 #### 3.2.11 `tst_mcpbridge` — `TestMcpBridge`
 
@@ -447,7 +451,7 @@ Plot zoom/pan/rotate/reset with undo, image MIME/path static helpers, image erro
 
 #### 3.2.15a `tst_pages` — `TestPages`
 
-Default-page invariant and last-page guard, page add/rename/duplicate/move/remove/select, `PageModel` roles and signals, `OutlineModel` flattening and live updates, page undo/redo (including restored cells, outputs, cross-page plot detachments, and busy-flag reset), cross-page cell moves and linked-plot resolution, `findCellById`/`snapshotPages`/`loadPages`, `activePageTitleChanged`, clear-outputs across pages, and a guarded live Maxima slot proving the shared session plus `Evaluate Page`/`Evaluate All` ordering.
+Default-page invariant and last-page guard, page add/rename/duplicate/move/remove/select, `PageModel` roles and signals, `OutlineModel` flattening and live updates (including multi-row `dataChanged` fan-out to every outline row), page undo/redo (including restored cells, outputs, cross-page plot detachments, and busy-flag reset), cross-page cell moves and linked-plot resolution, `findCellById`/`snapshotPages`/`loadPages`, `activePageTitleChanged`, clear-outputs across pages, and a guarded live Maxima slot proving the shared session plus `Evaluate Page`/`Evaluate All` ordering.
 
 #### 3.2.16 `tst_qml_cells` — `TestQmlCells`
 
@@ -455,7 +459,7 @@ Default-page invariant and last-page guard, page add/rename/duplicate/move/remov
 
 #### 3.2.17 `tst_qml_dockviews` — `TestQmlDockViews`
 
-`DockPanel` titles/icons/opposite side/loader tabs/hide signal, `PaletteView` snippet insertion, `OutlineView` empty and populated navigation including custom cell titles and expression/plot-title fallback when a title is cleared, `SymbolsView` empty-state counters/hints (`testSymbolsViewEmptyState`) and live variables/functions with delegate click and Reference-panel inspection (`testSymbolsViewLiveMaxima`, requires `maxima`), `ReferenceView` search/categories/topics/insertion/workspace requests, and `InspectorView` target selection, formatting helpers, role filters, and apply/render.
+`DockPanel` titles/icons/opposite side/loader tabs/hide signal, `PaletteView` snippet insertion, `OutlineView` empty and populated navigation including custom cell titles and expression/plot-title fallback when a title is cleared, plus the cell **Move to Page** menu (filtered by the cell's own page, hidden for one-page notebooks) and inline-rename cancel/reopen reset, `SymbolsView` empty-state counters/hints (`testSymbolsViewEmptyState`) and live variables/functions with delegate click and Reference-panel inspection (`testSymbolsViewLiveMaxima`, requires `maxima`), `ReferenceView` search/categories/topics/insertion/workspace requests, and `InspectorView` target selection, formatting helpers, role filters, and apply/render.
 
 #### 3.2.18 `tst_qml_app` — `TestQmlApp`
 
@@ -662,7 +666,7 @@ if (pdflatex.isEmpty() || dvisvgm.isEmpty()) {
 | --- | --- | --- | --- | --- |
 | `maxima` | `tst_maximasession` | `testLiveMaximaEvaluationAndRecovery`, `testUnexpectedExitReleasesQueuedCells`, `testTimeoutReleasesQueuedCellsAndDistinguishesFromInterrupt`, `testManualInterruptReleasesQueuedCells`, `testWideRangePlotSamplingQuality` | `maxima binary not found in PATH` | Linux setup installs `maxima`, `maxima-share`, `maxima-doc`; Windows setup does **not** install `maxima`. |
 | `maxima` | `tst_maximareference` | `testLiveMaximaDescribeAndIndex` | `maxima binary not found in PATH; skipping live manual lookup test` | Same as above; `maxima-doc` is installed on Linux. |
-| `maxima` | `tst_mcptools` | `testMaximaEvaluation`, `testConcurrentEvaluationsAndDeletion`, `testRestartAndInterruptCompleteQueuedExpressions` | `maxima binary not found in PATH` | Same as above. |
+| `maxima` | `tst_mcptools` | `testMaximaEvaluation`, `testConcurrentEvaluationsAndDeletion`, `testRestartAndInterruptCompleteQueuedExpressions`, `testEvaluateAllTool`, `testEvaluateAllPageIdStableAcrossReorder`, `testEvaluateAllPageIdSurvivesCellRemoval`, `testEvaluateAllPageIdRemovedDuringRun` | `maxima binary not found in PATH` | Same as above. |
 | `maxima` | `tst_notebookio` | `testEvaluateImageCellPreservesMaximaSymbols` | `maxima binary not found in PATH` | Same as above. |
 | `gnuplot` | `tst_gnuplotengine` | `testRenderDoesNotReusePreviousOutput`, `testLiveGnuplotRenderStylesAndOverrides`, `testLiveRenderMaximaSurface` | `gnuplot binary not found in PATH` | Linux and Windows setups install Gnuplot. |
 | `gnuplot` | `tst_notebookio` | `testBackgroundPdfWithRenderedPlot`, `testExportPlotUsesExportStyle`, `testWorkspaceExportsCapturedPlotAsPng`, `testCopyCellPlot` | `gnuplot not installed` (or `gnuplot binary not found in PATH` for the export-style slot) | Same as above. |
