@@ -532,7 +532,7 @@ Kirigami.ScrollablePage {
             required property int imageNaturalWidth
             required property int imageNaturalHeight
             required property real imageByteSize
-            required property string imageHasContent
+            required property bool imageHasContent
             required property bool cellCollapsed
             required property string cellSummary
             required property string cellTitle
@@ -731,6 +731,11 @@ Kirigami.ScrollablePage {
                         if (!cellCollapsed) {
                             page.activeCellId = cellWrapper.cellId
                             page.activeEditorItem = editorItem
+                        }
+                    }
+                    onCellCollapsedChanged: {
+                        if (cellCollapsed && isActive) {
+                            page.activeEditorItem = null
                         }
                     }
                     onActivated: {
