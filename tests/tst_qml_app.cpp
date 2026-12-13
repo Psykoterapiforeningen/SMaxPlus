@@ -1,0 +1,498 @@
+#include "QmlTestHelper.h"
+
+#include <QClipboard>
+#include <QDir>
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QSignalSpy>
+#include <QtTest>
+
+class TestQmlApp : public QObject
+{
+    Q_OBJECT
+
+private:
+    static QQuickItem *findFieldByPlaceholder(QObject *root, const QString &placeholder)
+    {
+        for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (item->property("placeholderText").toString() == placeholder) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickItem *findCheckBox(QObject *root, const QString &text, bool checked)
+    {
+        for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (item->property("text").toString() == text && item->property("checked").isValid()) {
+                item->setProperty("checked", checked);
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    static QVariant invokeWithBool(QObject *obj, const char *method, bool value = false)
+    {
+        QVariant result;
+        QMetaObject::invokeMethod(obj, method, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QVariant(value)));
+        return result;
+    }
+
+    static QVariant invoke0(QObject *obj, const char *method)
+    {
+        QVariant result;
+        QMetaObject::invokeMethod(obj, method, Q_RETURN_ARG(QVariant, result));
+        return result;
+    }
+
+    static QObject *findObjectWithProperty(QObject *root, const QString &property, const QString &value)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (obj->property(property.toLatin1().constData()).toString() == value) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static QChar extractMnemonic(const QString &label)
+    {
+        for (int i = 0; i < label.size(); ++i) {
+            if (label.at(i) != QLatin1Char('&')) {
+                continue;
+            }
+            if (i + 1 < label.size() && label.at(i + 1) == QLatin1Char('&')) {
+                ++i; // Escaped literal ampersand: not a mnemonic.
+                continue;
+            }
+            if (i + 1 < label.size()) {
+                return label.at(i + 1).toLower();
+            }
+        }
+        return QChar();
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QmlTestHelper::registerTypes();
+    }
+
+    void testNotebookConfigDialog()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.setTitle(QStringLiteral("Physics"));
+        doc.setLatexPreamble(QStringLiteral("\\usepackage{siunitx}"));
+        doc.setExportMath2dAsLatex(false);
+        doc.setExportPdfCellFrames(true);
+        doc.setExportTexNumberedHeadings(false);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto dialog = QmlTestHelper::createFromFile(engine, QStringLiteral("NotebookConfigDialog.qml"),
+                                                    {{QStringLiteral("document"), QVariant::fromValue(&doc)}});
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog.get(), "open");
+        QMetaObject::invokeMethod(dialog.get(), "aboutToShow");
+        QCoreApplication::processEvents();
+
+        QQuickItem *titleField = findFieldByPlaceholder(dialog.get(), QStringLiteral("Untitled Notebook"));
+        QVERIFY(titleField);
+        QTRY_COMPARE(titleField->property("text").toString(), QStringLiteral("Physics"));
+        QQuickItem *preamble = nullptr;
+        for (QQuickItem *item : dialog->findChildren<QQuickItem *>()) {
+            if (item->property("placeholderText").toString().startsWith(QStringLiteral("% Example:"))) {
+                preamble = item;
+                break;
+            }
+        }
+        QVERIFY(preamble);
+        QCOMPARE(preamble->property("text").toString(), QStringLiteral("\\usepackage{siunitx}"));
+
+        titleField->setProperty("text", QStringLiteral("Calculus"));
+        preamble->setProperty("text", QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}"));
+        QVERIFY(findCheckBox(dialog.get(), QStringLiteral("Export 2D Math results as LaTeX instead of graphics"), true));
+        QVERIFY(findCheckBox(dialog.get(), QStringLiteral("Include notebook cell frames and execution badges in PDF"), false));
+        QVERIFY(findCheckBox(dialog.get(), QStringLiteral("Use numbered section headings when converting notes to TeX"), true));
+        QMetaObject::invokeMethod(dialog.get(), "accept");
+        QTRY_COMPARE(doc.title(), QStringLiteral("Calculus"));
+        QCOMPARE(doc.latexPreamble(), QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}"));
+        QCOMPARE(doc.exportMath2dAsLatex(), true);
+        QCOMPARE(doc.exportPdfCellFrames(), false);
+        QCOMPARE(doc.exportTexNumberedHeadings(), true);
+
+        QMetaObject::invokeMethod(dialog.get(), "open");
+        QMetaObject::invokeMethod(dialog.get(), "aboutToShow");
+        QCoreApplication::processEvents();
+        titleField->setProperty("text", QStringLiteral("   "));
+        QMetaObject::invokeMethod(dialog.get(), "accept");
+        QCoreApplication::processEvents();
+        QCOMPARE(doc.title(), QStringLiteral("Calculus"));
+
+        QMetaObject::invokeMethod(dialog.get(), "open");
+        QMetaObject::invokeMethod(dialog.get(), "aboutToShow");
+        QCoreApplication::processEvents();
+        titleField->setProperty("text", QStringLiteral("Discarded"));
+        QMetaObject::invokeMethod(dialog.get(), "reject");
+        QCoreApplication::processEvents();
+        QCOMPARE(doc.title(), QStringLiteral("Calculus"));
+    }
+
+    void testSettingsDialog()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpServer mcp(&workspace, &settings);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, nullptr, &mcp);
+        auto dialog = QmlTestHelper::createFromFile(engine, QStringLiteral("SettingsDialog.qml"));
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog.get(), "open");
+        QCoreApplication::processEvents();
+
+        settings.setUiStyle(QStringLiteral("fusion"));
+        settings.setActiveUiStyle(QStringLiteral("breeze"));
+        const QString hint = QStringLiteral("Restart SMaxPlus to apply the new interface style.");
+        QQuickItem *hintItem = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((hintItem = QmlTestHelper::findItemByText(dialog.get(), hint)) != nullptr, 3000);
+        QCOMPARE(hintItem->property("text").toString(), hint);
+        settings.setUiStyle(QStringLiteral("breeze"));
+        QTRY_VERIFY(QmlTestHelper::findItemByText(dialog.get(), hint) == nullptr);
+
+        QQuickItem *copyButton = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((copyButton = QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Copy Client Config"))) != nullptr, 3000);
+        QVERIFY(copyButton);
+        QVERIFY(QMetaObject::invokeMethod(copyButton, "click"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), mcp.clientConfigSnippet());
+
+        QObject *resetAction = findObjectWithProperty(dialog.get(), QStringLiteral("text"), QStringLiteral("Reset Defaults"));
+        QVERIFY(resetAction);
+        settings.setNumericPrecision(40);
+        QMetaObject::invokeMethod(resetAction, "trigger");
+        QTRY_COMPARE(settings.numericPrecision(), 16);
+    }
+
+    void testGuidePage()
+    {
+        AppSettings settings;
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        const QString qml = QStringLiteral(R"(
+            import QtQuick
+            import org.kde.kirigami as Kirigami
+            import "%1"
+
+            Kirigami.ApplicationWindow {
+                id: win
+                width: 1000
+                height: 700
+                pageStack.initialPage: Item { objectName: "home" }
+                Component {
+                    id: guideComponent
+                    GuidePage { objectName: "guide"; initialTab: 1 }
+                }
+                Component.onCompleted: pageStack.layers.push(guideComponent)
+            }
+        )").arg(QStringLiteral(SMAXPLUS_QML_URL));
+        auto window = QmlTestHelper::createFromQml(engine, qml);
+        QVERIFY(window);
+        auto *quickWindow = qobject_cast<QQuickWindow *>(window.get());
+        QVERIFY(quickWindow);
+        quickWindow->show();
+        QCoreApplication::processEvents();
+
+        QObject *guide = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((guide = quickWindow->findChild<QObject *>(QStringLiteral("guide"))) != nullptr, 3000);
+        QCOMPARE(guide->property("initialTab").toInt(), 1);
+        QQuickItem *tryButton = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((tryButton = QmlTestHelper::findItemByText(guide, QStringLiteral("Try in Notebook"))) != nullptr, 3000);
+        QSignalSpy exampleSpy(guide, SIGNAL(tryExample(QString)));
+        QVERIFY(QMetaObject::invokeMethod(tryButton, "click"));
+        QCOMPARE(exampleSpy.count(), 1);
+        QVERIFY(!exampleSpy.first().at(0).toString().isEmpty());
+
+        // Push again and exercise the Gnuplot presets.
+        QMetaObject::invokeMethod(quickWindow, "close");
+        auto window2 = QmlTestHelper::createFromQml(engine, qml);
+        auto *quickWindow2 = qobject_cast<QQuickWindow *>(window2.get());
+        QVERIFY(quickWindow2);
+        quickWindow2->show();
+        QCoreApplication::processEvents();
+        QObject *guide2 = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((guide2 = quickWindow2->findChild<QObject *>(QStringLiteral("guide"))) != nullptr, 3000);
+        guide2->setProperty("initialTab", 2);
+        QCoreApplication::processEvents();
+        QQuickItem *addPlot = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((addPlot = QmlTestHelper::findItemByText(guide2, QStringLiteral("Add Plot Cell"))) != nullptr, 3000);
+        QSignalSpy plotSpy(guide2, SIGNAL(tryPlotExample(QString, QString, QString)));
+        QVERIFY(QMetaObject::invokeMethod(addPlot, "click"));
+        QCOMPARE(plotSpy.count(), 1);
+        QVERIFY(!plotSpy.first().at(0).toString().isEmpty());
+        QVERIFY(!plotSpy.first().at(1).toString().isEmpty());
+        QVERIFY(!plotSpy.first().at(2).toString().isEmpty());
+        quickWindow2->close();
+    }
+
+    void testNotebookPage()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->setCells({});
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        auto pageObject = QmlTestHelper::createFromFile(engine, QStringLiteral("NotebookPage.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(pageObject);
+        pageObject->setProperty("document", QVariant::fromValue(doc));
+        auto host = QmlTestHelper::hostInWindow(std::move(pageObject), 900, 800);
+        QVERIFY(host);
+        auto &page = host.root;
+
+        QQuickItem *placeholder = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((placeholder = QmlTestHelper::findItemByText(page.get(), QStringLiteral("Empty Notebook"))) != nullptr, 3000);
+        QTRY_VERIFY(placeholder->isVisible());
+
+        QVariant mathId = invokeWithBool(page.get(), "insertMathCell");
+        QVariant plotId = invokeWithBool(page.get(), "insertPlotCell");
+        QVariant mdId = invokeWithBool(page.get(), "insertMarkdownCell");
+        QVariant latexId = invokeWithBool(page.get(), "insertLatexCell");
+        QVariant imageId = invokeWithBool(page.get(), "insertImageCell");
+        QCOMPARE(doc->cellModel()->rowCount(), 5);
+        QCOMPARE(doc->cellModel()->cellAt(0)->id, mathId.toString());
+        QCOMPARE(doc->cellModel()->cellAt(1)->id, plotId.toString());
+        QCOMPARE(doc->cellModel()->cellAt(2)->id, mdId.toString());
+        QCOMPARE(doc->cellModel()->cellAt(3)->id, latexId.toString());
+        QCOMPARE(doc->cellModel()->cellAt(4)->id, imageId.toString());
+        QCOMPARE(page->property("activeCellId").toString(), imageId.toString());
+        QCOMPARE(workspace.inspectorCellId(), imageId.toString());
+
+        // insertIntoActiveCell appends to an expanded Math cell
+        page->setProperty("activeCellId", mathId.toString());
+        QMetaObject::invokeMethod(page.get(), "insertIntoActiveCell", Q_ARG(QVariant, QVariant(QStringLiteral("sin(x)"))));
+        QCOMPARE(doc->cellModel()->cellAt(0)->input, QStringLiteral("sin(x)"));
+
+        // Collapsed Math cell creates a new Math cell inside one undo macro
+        doc->cellModel()->setCollapsed(0, true);
+        const int before = doc->cellModel()->rowCount();
+        QMetaObject::invokeMethod(page.get(), "insertIntoActiveCell", Q_ARG(QVariant, QVariant(QStringLiteral("cos(x)"))));
+        QCOMPARE(doc->cellModel()->rowCount(), before + 1);
+        QCOMPARE(doc->cellModel()->cellAt(before)->input, QStringLiteral("cos(x)"));
+        doc->undo();
+        QCOMPARE(doc->cellModel()->rowCount(), before);
+        doc->cellModel()->setCollapsed(0, false);
+
+        // Markdown active cell also creates a new Math cell
+        page->setProperty("activeCellId", mdId.toString());
+        QMetaObject::invokeMethod(page.get(), "insertIntoActiveCell", Q_ARG(QVariant, QVariant(QStringLiteral("tan(x)"))));
+        QCOMPARE(doc->cellModel()->rowCount(), before + 1);
+        doc->undo();
+        QCOMPARE(doc->cellModel()->rowCount(), before);
+
+        QMetaObject::invokeMethod(page.get(), "scrollToCell", Q_ARG(QVariant, QVariant(0)));
+        QCOMPARE(page->property("activeCellId").toString(), mathId.toString());
+
+        doc->removeCell(0);
+        QMetaObject::invokeMethod(page.get(), "clearMissingActiveCell");
+        QCOMPARE(page->property("activeCellId").toString(), QString());
+
+        // Error banner visibility
+        doc->clearLastError();
+        QVERIFY(!doc->exportImageCell(doc->cellModel()->rowOfId(imageId.toString()),
+                                      QDir::temp().filePath(QStringLiteral("none.png"))));
+        QVERIFY(!doc->lastError().isEmpty());
+        QQuickItem *banner = QmlTestHelper::findItemByText(page.get(), doc->lastError(), true);
+        QVERIFY(banner);
+        QTRY_VERIFY(banner->isVisible());
+        doc->clearLastError();
+        QTRY_VERIFY(!banner->isVisible());
+
+    }
+
+    void testMainWindowIntegration()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        settings.resetPanelLayout();
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        McpServer mcp(&workspace, &settings);
+        KAboutData about(QStringLiteral("smaxplus"), QStringLiteral("SMaxPlus"), QStringLiteral("1.0"));
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref, &mcp, &about);
+        auto windowObject = QmlTestHelper::createFromFile(engine, QStringLiteral("Main.qml"));
+        QVERIFY(windowObject);
+        auto *window = qobject_cast<QQuickWindow *>(windowObject.get());
+        QVERIFY(window);
+        window->show();
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(window->contentItem() && !window->contentItem()->childItems().isEmpty());
+
+        const QString title = window->property("title").toString();
+        QVERIFY(title.contains(doc->title()));
+        doc->setDirty(true);
+        QTRY_VERIFY(window->property("title").toString().startsWith(QStringLiteral("• ")));
+        doc->setDirty(false);
+
+        QVariant shown;
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("palette"))));
+        QVERIFY(shown.toBool());
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("reference"))));
+        QVERIFY(!shown.toBool());
+        settings.showAndFocusView(QStringLiteral("reference"));
+        QTRY_VERIFY(windowObject->property("rightPanelShown").toBool());
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("reference"))));
+        QVERIFY(shown.toBool());
+
+        // Point the tool paths at nonexistent binaries so example evaluation fails
+        // deterministically instead of spawning background processes that outlive the
+        // test window.
+        settings.setMaximaPath(QStringLiteral("/nonexistent/smax-ui-test-maxima"));
+        settings.setGnuplotPath(QStringLiteral("/nonexistent/smax-ui-test-gnuplot"));
+        doc->syncToolPaths();
+
+        const int cellsBefore = doc->cellModel()->rowCount();
+        QMetaObject::invokeMethod(windowObject.get(), "runExampleInNotebook",
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("2+2"))));
+        QCOMPARE(doc->cellModel()->rowCount(), cellsBefore + 1);
+        QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->rowCount() - 1)->input, QStringLiteral("2+2"));
+        QTRY_VERIFY(!doc->maximaBusy());
+        QVERIFY(doc->canUndo());
+        QVERIFY(doc->undoText().contains(QStringLiteral("Insert Example")));
+        doc->undo();
+        QCOMPARE(doc->cellModel()->rowCount(), cellsBefore);
+        doc->redo();
+        QCOMPARE(doc->cellModel()->rowCount(), cellsBefore + 1);
+        QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->rowCount() - 1)->input, QStringLiteral("2+2"));
+
+        QMetaObject::invokeMethod(windowObject.get(), "runPlotExampleInNotebook",
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("plot2d"))),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("Sine"))),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("sin(x)"))));
+        const int plotRow = doc->cellModel()->rowCount() - 1;
+        QCOMPARE(static_cast<int>(doc->cellModel()->cellAt(plotRow)->type), static_cast<int>(CellType::Plot));
+        const QString plotId = doc->cellModel()->cellAt(plotRow)->id;
+        QCOMPARE(workspace.inspectorCellId(), plotId);
+        QVERIFY(doc->canUndo());
+        QVERIFY(doc->undoText().contains(QStringLiteral("Insert Plot Example")));
+        QTRY_VERIFY(!doc->cellModel()->cellAt(plotRow)->plotBusy);
+        doc->undo();
+        QCOMPARE(doc->cellModel()->rowCount(), cellsBefore + 1);
+        doc->redo();
+        QCOMPARE(doc->cellModel()->rowCount(), cellsBefore + 2);
+        QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->rowCount() - 1)->plot.title, QStringLiteral("Sine"));
+
+        settings.setMaximaPath(QString());
+        settings.setGnuplotPath(QString());
+        doc->syncToolPaths();
+
+        workspace.openCellInInspector(plotId);
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("inspector"))));
+        QVERIFY(shown.toBool());
+
+        workspace.openReference(QStringLiteral("sin"), true);
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("reference"))));
+        QVERIFY(shown.toBool());
+
+        // Menu mnemonic audit: top-level menu bar titles plus every menu's direct
+        // actions and nested submenu titles.
+        QObject *menuBar = nullptr;
+        for (QObject *obj : window->findChildren<QObject *>()) {
+            if (obj->inherits("QQuickMenuBar")) {
+                menuBar = obj;
+                break;
+            }
+        }
+        QVERIFY(menuBar);
+
+        const auto checkLabel = [](QHash<QChar, QString> &mnemonics, const QString &label, const QString &context) {
+            const QChar mnemonic = extractMnemonic(label);
+            if (mnemonic.isNull()) {
+                return;
+            }
+            QVERIFY2(!mnemonics.contains(mnemonic),
+                     qPrintable(QStringLiteral("Duplicate mnemonic '%1' in %2: %3 / %4")
+                                    .arg(mnemonic, context, mnemonics.value(mnemonic), label)));
+            mnemonics.insert(mnemonic, label);
+        };
+
+        int topMenuCount = 0;
+        int menuCount = 0;
+        QHash<QChar, QString> topMnemonics;
+        const auto objects = window->findChildren<QObject *>();
+        for (QObject *obj : objects) {
+            if (!obj->inherits("QQuickMenu")) {
+                continue;
+            }
+            ++menuCount;
+            QHash<QChar, QString> mnemonics;
+            for (QObject *child : obj->children()) {
+                if (child->inherits("QQuickMenu")) {
+                    checkLabel(mnemonics, child->property("title").toString(), QStringLiteral("menu"));
+                } else if (child->inherits("QQuickAction")) {
+                    checkLabel(mnemonics, child->property("text").toString(), QStringLiteral("menu"));
+                }
+            }
+
+            if (obj->parent() == menuBar) {
+                ++topMenuCount;
+                const QString title = obj->property("title").toString();
+                QVERIFY2(!extractMnemonic(title).isNull(),
+                         qPrintable(QStringLiteral("Top-level menu has no mnemonic: %1").arg(title)));
+                checkLabel(topMnemonics, title, QStringLiteral("menu bar"));
+            }
+        }
+        QVERIFY2(topMenuCount >= 7, qPrintable(QStringLiteral("Expected at least 7 top-level menus, saw %1").arg(topMenuCount)));
+        QVERIFY(menuCount >= topMenuCount);
+
+        // Clean tab close of one of two tabs.
+        NotebookDocument *spare = workspace.createNotebook();
+        QVERIFY(spare);
+        doc->setDirty(false);
+        QMetaObject::invokeMethod(windowObject.get(), "requestCloseNotebook", Q_ARG(QVariant, QVariant(0)));
+        QTRY_COMPARE(workspace.documents().size(), 1);
+        QCOMPARE(workspace.documents().first(), spare);
+
+        // Dirty tab close: cancel keeps the tab, discard closes it.
+        NotebookDocument *dirtyDoc = workspace.createNotebook();
+        QVERIFY(dirtyDoc);
+        dirtyDoc->setDirty(true);
+        const int dirtyIndex = workspace.indexOfDocument(dirtyDoc);
+        QMetaObject::invokeMethod(windowObject.get(), "requestCloseNotebook", Q_ARG(QVariant, QVariant(dirtyIndex)));
+        QTRY_COMPARE(windowObject->property("pendingCloseMode").toString(), QStringLiteral("tab"));
+        QMetaObject::invokeMethod(windowObject.get(), "handleUnsavedPromptCancel");
+        QCOMPARE(windowObject->property("pendingCloseMode").toString(), QString());
+        QCOMPARE(workspace.documents().size(), 2);
+
+        QMetaObject::invokeMethod(windowObject.get(), "requestCloseNotebook", Q_ARG(QVariant, QVariant(dirtyIndex)));
+        QTRY_COMPARE(windowObject->property("pendingCloseMode").toString(), QStringLiteral("tab"));
+        QMetaObject::invokeMethod(windowObject.get(), "handleUnsavedPromptDiscard");
+        QTRY_COMPARE(workspace.documents().size(), 1);
+        QCOMPARE(windowObject->property("pendingCloseMode").toString(), QString());
+
+        windowObject->setProperty("allowWindowClose", true);
+        window->close();
+        QCoreApplication::processEvents();
+    }
+};
+
+QTEST_MAIN(TestQmlApp)
+#include "tst_qml_app.moc"

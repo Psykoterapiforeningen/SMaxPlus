@@ -161,6 +161,13 @@ SMaxPlus/
     ├── tst_mcptools.cpp                 # Workspace, cell, Maxima, plotting, and settings tools
     ├── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
     ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
+    ├── tst_cellmodel.cpp                # CellModel roles, CRUD, plot fields, summaries
+    ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
+    ├── tst_notebookdocument.cpp         # Plot view transforms, images, LaTeX, help queries
+    ├── QmlTestHelper.h                  # Shared QML test harness helpers
+    ├── tst_qml_cells.cpp                # Cell cards, EditorFocus.js, CellDragHandle
+    ├── tst_qml_dockviews.cpp            # DockPanel and dock tool views
+    ├── tst_qml_app.cpp                  # Dialogs, GuidePage, NotebookPage, Main.qml
     ├── bench_performance.cpp            # Opt-in Linux C++ core benchmark runner
     └── measure_performance.py           # Opt-in Linux core + UI RSS benchmark harness
 ```
@@ -330,6 +337,12 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
+| `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, undo delegation |
+| `tst_appsettings` | `tests/tst_appsettings.cpp` | Defaults/reset, clamping, KConfig round-trip, tool resolution, color schemes, panel layout |
+| `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
+| `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, drag handle |
+| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the five dock tool views |
+| `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |
 
 ---
 

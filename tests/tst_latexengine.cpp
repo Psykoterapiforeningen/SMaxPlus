@@ -428,6 +428,40 @@ private Q_SLOTS:
         }
 #endif
     }
+
+    void testAvailabilityTimeoutsAndMissingToolErrors()
+    {
+        LatexEngine engine;
+        QVERIFY(!engine.isAvailable());
+        engine.setPdflatexExecutable(QStringLiteral("/nonexistent/pdflatex"));
+        QVERIFY(!engine.isAvailable());
+        engine.setDvisvgmExecutable(QStringLiteral("/nonexistent/dvisvgm"));
+        QVERIFY(engine.isAvailable());
+        engine.setTimeouts(1000, 1000);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString error;
+        QVERIFY(!engine.renderSync(QStringLiteral("\\documentclass{article}\\begin{document}x\\end{document}"),
+                                   dir.path(), dir.filePath(QStringLiteral("out.svg")), &error));
+        QVERIFY(!error.isEmpty());
+
+        QSignalSpy finished(&engine, &LatexEngine::renderFinished);
+        engine.renderAsync(QStringLiteral("missing-tool"),
+                           QStringLiteral("x"),
+                           dir.path(),
+                           dir.filePath(QStringLiteral("missing.svg")));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished.first().at(0).toString(), QStringLiteral("missing-tool"));
+        QCOMPARE(finished.first().at(1).toString(), QString());
+        QVERIFY(!finished.first().at(2).toString().isEmpty());
+
+        // extractLatexError falls back to stderr and then to a generic message.
+        const QString stderrOnly = LatexEngine::extractLatexError(
+            QString(), QStringLiteral("some stderr detail\nsecond line"));
+        QVERIFY(stderrOnly.contains(QStringLiteral("some stderr detail")));
+        QVERIFY(LatexEngine::extractLatexError(QString(), QString()).contains(QStringLiteral("failed")));
+    }
 };
 
 QTEST_MAIN(TestLatexEngine)

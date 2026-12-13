@@ -2,7 +2,12 @@
 #include "math/MathFormulaItem.h"
 #include "math/MathFormulaRenderer.h"
 
+#include <QBuffer>
+#include <QFile>
+#include <QImage>
 #include <QPainter>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include <QtTest>
 
@@ -368,6 +373,180 @@ private Q_SLOTS:
         QCOMPARE(rAlpha.root->kind, MathAst::NodeKind::Text);
         QCOMPARE(rAlpha.root->text, QStringLiteral("α"));
         QCOMPARE(rAlpha.root->italic, true);
+    }
+
+    void testMathFormulaRendererStaticApis()
+    {
+        const QFont font = MathFormulaRenderer::makeFont(18.0, true, true);
+        QVERIFY(font.pixelSize() > 0 || font.pointSizeF() > 0);
+        QVERIFY(font.bold());
+        QVERIFY(font.italic());
+
+        QSizeF logicalSize;
+        const QImage image = MathFormulaRenderer::renderToImage(
+            QStringLiteral("\\frac{x^2 + 1}{2}"), 18.0, QColor(QStringLiteral("#000000")), 3.0, &logicalSize);
+        QVERIFY(!image.isNull());
+        QVERIFY(logicalSize.width() > 0);
+        QVERIFY(logicalSize.height() > 0);
+        bool hasInk = false;
+        for (int y = 0; y < image.height() && !hasInk; ++y) {
+            const QRgb *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x) {
+                if (qAlpha(row[x]) > 0) {
+                    hasInk = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY(hasInk);
+
+        const QImage scaled = MathFormulaRenderer::renderToImage(QStringLiteral("x"), 18.0, Qt::black, 1.0);
+        const QImage large = MathFormulaRenderer::renderToImage(QStringLiteral("x"), 18.0, Qt::black, 4.0);
+        QVERIFY(large.width() > scaled.width());
+
+        QSizeF emptyLogical;
+        QVERIFY(MathFormulaRenderer::renderToImage(QString(), 18.0, Qt::black, 3.0, &emptyLogical).isNull());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pngPath = dir.filePath(QStringLiteral("formula.png"));
+        QVERIFY(MathFormulaRenderer::renderToPngFile(QStringLiteral("x^2"), pngPath));
+        QFile png(pngPath);
+        QVERIFY(png.open(QIODevice::ReadOnly));
+        QCOMPARE(png.read(8), QByteArray("\x89PNG\r\n\x1a\n", 8));
+        QVERIFY(!MathFormulaRenderer::renderToPngFile(QStringLiteral("x^2"),
+                                                      QStringLiteral("/nonexistent-dir-xyz/formula.png")));
+
+        // Both paint() overloads produce ink.
+        const auto parsed = LatexParser::parse(QStringLiteral("a+b"));
+        QImage canvas(240, 120, QImage::Format_ARGB32_Premultiplied);
+        canvas.fill(Qt::transparent);
+        {
+            QPainter painter(&canvas);
+            const auto metrics = MathFormulaRenderer::measure(parsed.root, 18.0);
+            MathFormulaRenderer::paint(&painter, parsed, metrics, 18.0, Qt::black);
+        }
+        bool parsedInk = false;
+        for (int y = 0; y < canvas.height() && !parsedInk; ++y) {
+            const QRgb *row = reinterpret_cast<const QRgb *>(canvas.constScanLine(y));
+            for (int x = 0; x < canvas.width(); ++x) {
+                if (qAlpha(row[x]) > 0) {
+                    parsedInk = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY(parsedInk);
+
+        canvas.fill(Qt::transparent);
+        {
+            QPainter painter(&canvas);
+            MathFormulaRenderer::paint(&painter, MathFormulaRenderer::prepareLayout(parsed, 18.0), Qt::black);
+        }
+        bool layoutInk = false;
+        for (int y = 0; y < canvas.height() && !layoutInk; ++y) {
+            const QRgb *row = reinterpret_cast<const QRgb *>(canvas.constScanLine(y));
+            for (int x = 0; x < canvas.width(); ++x) {
+                if (qAlpha(row[x]) > 0) {
+                    layoutInk = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY(layoutInk);
+    }
+
+    void testMathFormulaItemProperties()
+    {
+        MathFormulaItem item;
+        QSignalSpy textSpy(&item, &MathFormulaItem::textColorChanged);
+        QSignalSpy accentSpy(&item, &MathFormulaItem::accentColorChanged);
+        QSignalSpy fontSpy(&item, &MathFormulaItem::fontSizeChanged);
+
+        item.setTextColor(QColor(QStringLiteral("#ff0000")));
+        QCOMPARE(textSpy.count(), 1);
+        item.setTextColor(QColor(QStringLiteral("#ff0000")));
+        QCOMPARE(textSpy.count(), 1);
+
+        item.setAccentColor(QColor(QStringLiteral("#00ff00")));
+        QCOMPARE(accentSpy.count(), 1);
+        item.setAccentColor(QColor(QStringLiteral("#00ff00")));
+        QCOMPARE(accentSpy.count(), 1);
+
+        item.setFontSize(24.0);
+        QCOMPARE(fontSpy.count(), 1);
+        QCOMPARE(item.fontSize(), 24.0);
+        item.setFontSize(24.0);
+        QCOMPARE(fontSpy.count(), 1);
+        item.setFontSize(999.0);
+        QCOMPARE(item.fontSize(), 42.0);
+        item.setFontSize(1.0);
+        QCOMPARE(item.fontSize(), 10.0);
+
+        item.setLatex(QStringLiteral("x^2 + y^2"));
+        QVERIFY(item.implicitWidth() > 0);
+        QVERIFY(item.implicitHeight() > 0);
+        const qreal fullWidth = item.implicitWidth();
+        QVERIFY(!item.fallbackRecommended());
+
+        item.setLatex(QString());
+        QCOMPARE(item.latex(), QString());
+        QVERIFY(item.implicitWidth() < fullWidth);
+        QVERIFY(item.implicitHeight() >= 0);
+
+        item.setLatex(QStringLiteral("\\unknowncommand{x}"));
+        QVERIFY(item.fallbackRecommended());
+
+        item.setLatex(QStringLiteral("a+b"));
+        QImage canvas(240, 120, QImage::Format_ARGB32_Premultiplied);
+        canvas.fill(Qt::transparent);
+        {
+            QPainter painter(&canvas);
+            item.paint(&painter);
+        }
+    }
+
+    void testAdditionalLatexConstructs()
+    {
+        const QStringList constructs = {
+            QStringLiteral("\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}"),
+            QStringLiteral("\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}"),
+            QStringLiteral("\\begin{matrix}1&2\\\\3&4\\end{matrix}"),
+            QStringLiteral("\\begin{array}{lcr}a&b&c\\end{array}"),
+            QStringLiteral("\\sqrt[3]{x+1}"),
+            QStringLiteral("\\sum_{k=1}^{n} k"),
+            QStringLiteral("\\prod_{i=1}^{m} a_i"),
+            QStringLiteral("\\lim_{x \\to 0^+} f(x)"),
+            QStringLiteral("\\left| x \\right|"),
+            QStringLiteral("\\left\\| v \\right\\|"),
+            QStringLiteral("\\left. \\frac{df}{dx} \\right|_{x=0}"),
+            QStringLiteral("\\mathrm{d}x"),
+            QStringLiteral("\\it x"),
+            QStringLiteral("\\rm x"),
+            QStringLiteral("\\quad"),
+            QStringLiteral("\\qquad"),
+            QStringLiteral("\\,"),
+            QStringLiteral("\\;"),
+            QStringLiteral("\\!"),
+        };
+        for (const QString &latex : constructs) {
+            const auto parsed = LatexParser::parse(latex);
+            QVERIFY2(parsed.root != nullptr, qPrintable(latex));
+            QVERIFY2(parsed.ok, qPrintable(latex));
+            QCOMPARE(parsed.unknownCommandCount, 0);
+            const QSizeF size = MathFormulaRenderer::layoutSize(parsed, 18.0);
+            QVERIFY2(size.width() >= 0, qPrintable(latex));
+            QVERIFY2(size.height() >= 0, qPrintable(latex));
+        }
+
+        const auto matrix = LatexParser::parse(QStringLiteral("\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}"));
+        QCOMPARE(matrix.root->kind, MathAst::NodeKind::Matrix);
+        QCOMPARE(matrix.root->matrixRows.size(), 2);
+        QCOMPARE(matrix.root->matrixRows.at(0).size(), 2);
+
+        const auto root3 = LatexParser::parse(QStringLiteral("\\sqrt[3]{x+1}"));
+        QCOMPARE(root3.root->kind, MathAst::NodeKind::Sqrt);
+        QVERIFY(root3.root->secondary != nullptr);
     }
 };
 

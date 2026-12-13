@@ -15,6 +15,7 @@
 #include <QImage>
 #include <QMimeData>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -1756,6 +1757,87 @@ private Q_SLOTS:
         QVERIFY(!doc.isDirty());
         QCOMPARE(doc.variables(), savedVars);
         QCOMPARE(doc.functions(), savedFuncs);
+    }
+
+    void testWorkspaceHelpersNotificationsAndImageActions()
+    {
+        for (const QString &format : {QStringLiteral("smax"), QStringLiteral("pdf"), QStringLiteral("tex"),
+                                      QStringLiteral("md"), QStringLiteral("mac"), QStringLiteral("svg"),
+                                      QStringLiteral("png")}) {
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report"), format),
+                     QStringLiteral("/tmp/report.") + format);
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report.") + format, format),
+                     QStringLiteral("/tmp/report.") + format);
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report.") + format.toUpper(), format),
+                     QStringLiteral("/tmp/report.") + format.toUpper());
+        }
+        QCOMPARE(WorkspaceManager::pathWithExtension(QString(), QStringLiteral("md")), QString());
+        QCOMPARE(WorkspaceManager::notebookExportFormats(),
+                 QStringList({QStringLiteral("pdf"), QStringLiteral("tex"), QStringLiteral("md"), QStringLiteral("mac")}));
+
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        const int beforeWelcome = workspace.documents().size();
+        workspace.createWelcomeNotebook();
+        QCOMPARE(workspace.documents().size(), beforeWelcome + 1);
+        NotebookDocument *welcome = workspace.currentDocument();
+        QVERIFY(welcome);
+        QVERIFY(welcome->cellModel()->rowCount() > 0);
+        QVERIFY(!welcome->isDirty());
+
+        const int beforeNew = workspace.documents().size();
+        workspace.newNotebook();
+        QCOMPARE(workspace.documents().size(), beforeNew + 1);
+        QVERIFY(workspace.currentDocument());
+        QCOMPARE(workspace.indexOfDocument(workspace.currentDocument()), workspace.documents().size() - 1);
+
+        // Failed open sets an error notification that can be cleared.
+        QVERIFY(!workspace.openNotebookUrl(QUrl::fromLocalFile(QStringLiteral("/nonexistent/notebook.smax"))));
+        QCOMPARE(workspace.notificationType(), 3);
+        QVERIFY(!workspace.notificationText().isEmpty());
+        workspace.clearNotification();
+        QVERIFY(workspace.notificationText().isEmpty());
+
+        workspace.copyToClipboard(QStringLiteral("hello"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hello"));
+
+        // Inspector and reference request plumbing.
+        QSignalSpy inspectorSpy(&workspace, &WorkspaceManager::inspectorRequested);
+        NotebookDocument *doc = workspace.currentDocument();
+        const QString mathId = doc->addMathCell();
+        workspace.openCellInInspector(mathId);
+        QCOMPARE(workspace.inspectorCellId(), mathId);
+        QCOMPARE(inspectorSpy.count(), 1);
+        workspace.openPlotInInspector(mathId);
+        QCOMPARE(workspace.inspectorCellId(), mathId);
+        QCOMPARE(inspectorSpy.count(), 2);
+
+        QSignalSpy referenceSpy(&workspace, &WorkspaceManager::referenceRequested);
+        const int revisionBefore = workspace.referenceRequestRevision();
+        workspace.openReference(QStringLiteral("solve"), false);
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QCOMPARE(workspace.referenceExact(), false);
+        QVERIFY(workspace.referenceRequestRevision() > revisionBefore);
+        QCOMPARE(referenceSpy.count(), 1);
+
+        workspace.updateBreezeTheme(QColor(QStringLiteral("#202020")), QColor(QStringLiteral("#f0f0f0")),
+                                    QColor(QStringLiteral("#808080")), QColor(QStringLiteral("#3daee9")));
+
+        // Image copy/export helpers on a real PNG.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage image(3, 4, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        const QString pngPath = dir.filePath(QStringLiteral("cell.png"));
+        QVERIFY(image.save(pngPath, "PNG"));
+        const QString imageId = doc->addImageCell();
+        const int imageRow = doc->cellModel()->indexOfId(imageId);
+        QVERIFY(doc->setImageFromFile(imageRow, pngPath, true));
+        QVERIFY(workspace.copyCellImage(imageRow));
+        QVERIFY(QGuiApplication::clipboard()->mimeData()->hasImage());
+        const QString exportPath = dir.filePath(QStringLiteral("exported"));
+        QVERIFY(workspace.exportCellImageUrl(imageRow, QUrl::fromLocalFile(exportPath)));
+        QVERIFY(QFileInfo::exists(exportPath + QStringLiteral(".png")));
     }
 };
 

@@ -8,6 +8,7 @@
 #include "math/MathFormulaItem.h"
 
 #include <KLocalizedQmlContext>
+#include <KLocalizedString>
 
 #include <QEventLoop>
 #include <QKeyEvent>
@@ -210,7 +211,8 @@ private Q_SLOTS:
         NotebookDocument doc(&settings);
         MaximaReference ref;
         QQmlEngine engine;
-        KLocalization::setupLocalizedContext(&engine);
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &ref);
         QQmlComponent component(&engine, QUrl(QStringLiteral(SMAXPLUS_QML_URL "/MathCellCard.qml")));
@@ -277,7 +279,8 @@ private Q_SLOTS:
         QVERIFY(cell);
 
         QQmlEngine engine;
-        KLocalization::setupLocalizedContext(&engine);
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), &doc);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
@@ -441,7 +444,8 @@ private Q_SLOTS:
         workspace.setInspectorCellId(cellId);
 
         QQmlEngine engine;
-        KLocalization::setupLocalizedContext(&engine);
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
         engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), doc);

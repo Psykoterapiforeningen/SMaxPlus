@@ -646,6 +646,68 @@ private Q_SLOTS:
 
         session.stop();
     }
+
+    void testSessionPropertiesCancelQueuedAndStringViewMarker()
+    {
+        MaximaSession session;
+        session.setFormatSymbols(false);
+        QVERIFY(!session.formatSymbols());
+        session.setFormatSymbols(true);
+        QVERIFY(session.formatSymbols());
+        session.setTimeoutMs(1234);
+        QCOMPARE(session.timeoutMs(), 1234);
+
+        // stop() when idle is a safe no-op
+        QVERIFY(!session.isRunning());
+        session.stop();
+        QVERIFY(!session.isRunning());
+
+        const QString text = QStringLiteral("before\nTOKEN\r\nafter");
+        qsizetype contentStart = -1;
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QStringView(text), QStringView(u"TOKEN"), 0, &contentStart),
+                 qsizetype(7));
+        QCOMPARE(contentStart, qsizetype(14));
+
+        const QString endsWithoutNewline = QStringLiteral("TOKEN");
+        qsizetype endStart = -1;
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QStringView(endsWithoutNewline), QStringView(u"TOKEN"), 0, &endStart),
+                 qsizetype(0));
+        QCOMPARE(endStart, qsizetype(5));
+
+        // Inline occurrences are not line anchors.
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QStringView(QStringLiteral("beforeTOKEN\nafter")),
+                                                       QStringView(u"TOKEN")),
+                 qsizetype(-1));
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QStringView(QStringLiteral("TOKEN trailing text")),
+                                                       QStringView(u"TOKEN")),
+                 qsizetype(-1));
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QStringView(QStringLiteral("a\nTOKEN\nb")),
+                                                       QStringView(u"")),
+                 qsizetype(-1));
+
+        const QByteArray bytes = "abc\nTOKEN\r\nnext";
+        qsizetype lineEnd = -1;
+        QCOMPARE(MaximaSession::findLineAnchoredMarker(QByteArrayView(bytes), QByteArrayView("TOKEN"), 0, &lineEnd),
+                 qsizetype(4));
+        QCOMPARE(lineEnd, qsizetype(11));
+
+        // cancelQueuedCellEvaluations on an idle session is safe.
+        session.cancelQueuedCellEvaluations(QStringLiteral("cell-1"));
+
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            return;
+        }
+        session.setMaximaExecutable(maxima);
+        QVERIFY(session.start());
+        QTRY_VERIFY_WITH_TIMEOUT(session.isRunning(), 10000);
+        QSignalSpy finished(&session, &MaximaSession::evaluationFinished);
+        session.evaluate(QStringLiteral("cell-a"), QStringLiteral("1+1"));
+        session.evaluate(QStringLiteral("cell-b"), QStringLiteral("2+2"));
+        session.cancelQueuedCellEvaluations(QStringLiteral("cell-b"));
+        QTRY_VERIFY_WITH_TIMEOUT(finished.size() >= 1, 15000);
+        session.stop();
+    }
 };
 
 QTEST_MAIN(TestMaximaSession)

@@ -533,6 +533,77 @@ private Q_SLOTS:
         }
 #endif
     }
+
+    void testAproposUserFuncCategoriesAndSearchLookup()
+    {
+        QCOMPARE(MaximaReference::parseAproposOutput(QStringLiteral("[alpha, beta, __smax_x, ?foo, invalid_name!]")),
+                 QStringList({QStringLiteral("alpha"), QStringLiteral("beta")}));
+        QCOMPARE(MaximaReference::parseAproposOutput(QStringLiteral("prefix\n[gamma,\n delta]\nsuffix")),
+                 QStringList({QStringLiteral("delta"), QStringLiteral("gamma")}));
+        QCOMPARE(MaximaReference::parseAproposOutput(QStringLiteral("no brackets here")), QStringList());
+
+        QString base;
+        QStringList params;
+        MaximaReference::parseUserFunctionSpec(QStringLiteral("f(x, y)"), &base, &params);
+        QCOMPARE(base, QStringLiteral("f"));
+        QCOMPARE(params, QStringList({QStringLiteral("x"), QStringLiteral("y")}));
+        MaximaReference::parseUserFunctionSpec(QStringLiteral("g()"), &base, &params);
+        QCOMPARE(base, QStringLiteral("g"));
+        QVERIFY(params.isEmpty());
+        MaximaReference::parseUserFunctionSpec(QStringLiteral("h"), &base, &params);
+        QCOMPARE(base, QStringLiteral("h"));
+        QVERIFY(params.isEmpty());
+
+        MaximaReference ref;
+        const QStringList cats = ref.categories();
+        QVERIFY(!cats.isEmpty());
+        QCOMPARE(cats.first(), QStringLiteral("All"));
+        QVERIFY(cats.contains(QStringLiteral("Calculus")));
+        QVERIFY(cats.contains(QStringLiteral("Algebra")));
+        QVERIFY(cats.contains(QStringLiteral("Matrices")));
+
+        const QVariantList vars = {QVariantMap{{QStringLiteral("name"), QStringLiteral("mymat")},
+                                               {QStringLiteral("value"), QStringLiteral("matrix([1,2],[3,4])")}}};
+        const QVariantList funcs = {QVariantMap{{QStringLiteral("name"), QStringLiteral("f(x, y)")},
+                                                {QStringLiteral("definition"), QStringLiteral("x^2 + y")}}};
+        const QStringList symbols = {QStringLiteral("integrate"), QStringLiteral("solve"), QStringLiteral("matrix")};
+
+        const auto all = ref.searchReference(QString(), QStringLiteral("All"), vars, funcs, symbols);
+        QVERIFY(all.size() > 3);
+        const auto matrixOnly = ref.searchReference(QString(), QStringLiteral("Matrices"), vars, funcs, symbols);
+        QVERIFY(!matrixOnly.isEmpty());
+        for (const QVariant &v : matrixOnly) {
+            QCOMPARE(v.toMap().value(QStringLiteral("category")).toString(), QStringLiteral("Matrices"));
+        }
+
+        const auto integrate = ref.searchReference(QStringLiteral("integrate"), QStringLiteral("All"), vars, funcs, symbols);
+        QVERIFY(!integrate.isEmpty());
+        QCOMPARE(integrate.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("integrate"));
+
+        const auto substring = ref.searchReference(QStringLiteral("mymat"), QStringLiteral("All"), vars, funcs, symbols);
+        QVERIFY(!substring.isEmpty());
+        QCOMPARE(substring.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("mymat"));
+
+        const auto builtin = ref.lookupEntry(QStringLiteral("integrate"), vars, funcs);
+        QVERIFY(builtin.value(QStringLiteral("found")).toBool());
+        QVERIFY(builtin.value(QStringLiteral("curated")).toBool());
+        QCOMPARE(builtin.value(QStringLiteral("name")).toString(), QStringLiteral("integrate"));
+
+        const auto variable = ref.lookupEntry(QStringLiteral("mymat"), vars, funcs);
+        QVERIFY(variable.value(QStringLiteral("found")).toBool());
+        QCOMPARE(variable.value(QStringLiteral("kind")).toString(), QStringLiteral("variable"));
+        QCOMPARE(variable.value(QStringLiteral("category")).toString(), QStringLiteral("Session"));
+
+        const auto function = ref.lookupEntry(QStringLiteral("f"), vars, funcs);
+        QVERIFY(function.value(QStringLiteral("found")).toBool());
+        QCOMPARE(function.value(QStringLiteral("kind")).toString(), QStringLiteral("function"));
+        QCOMPARE(function.value(QStringLiteral("params")).toStringList(), QStringList({QStringLiteral("x"), QStringLiteral("y")}));
+
+        const auto unknown = ref.lookupEntry(QStringLiteral("definitely-unknown-symbol"), vars, funcs);
+        QVERIFY(unknown.value(QStringLiteral("found")).toBool());
+        QCOMPARE(unknown.value(QStringLiteral("curated")).toBool(), false);
+        QCOMPARE(unknown.value(QStringLiteral("kind")).toString(), QStringLiteral("symbol"));
+    }
 };
 
 QTEST_MAIN(TestMaximaReference)
