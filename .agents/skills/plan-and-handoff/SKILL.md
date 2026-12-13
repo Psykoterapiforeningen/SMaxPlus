@@ -15,5 +15,5 @@ Follow this exact two-phase sequence whenever invoked:
    - Edge cases and constraints
 
 ### Phase 2: Open Interactive OpenCode Window (DeepSeek)
-1. Immediately after saving `.ai/plan.md`, tell the user that the plan has been finished and they should now run deepseek, give them this prompt: ``Read .ai/plan.md and implement every step completely. Run the build and test commands specified in the plan to verify everything compiles and passes. Name the session after the implementation described in the plan, rather than using the generic name `implement plan.md`. When finished, create a file called `response.md` (or a similarly named file) containing what you would tell the plan creator/reviewer, including a concise summary of the implementation, verification results, and any unresolved issues.``.
-2. Read `response.md` (or the similarly named file DeepSeek created), then review the git diff against `.ai/plan.md` for bugs or missed edge cases.
+1. Immediately after saving `.ai/plan.md`, tell the user that the plan has been finished and they should now run deepseek, give them this prompt: ``Read .ai/plan.md and implement every step completely. Run the build and test commands specified in the plan to verify everything compiles and passes. Name the session after the plan's implementation topic. When finished, write a concise summary of the implementation, verification results, and unresolved issues to .ai/response.md.``.
+2. Read `.ai/response.md`, then review the git diff against `.ai/plan.md` for bugs or missed edge cases.
