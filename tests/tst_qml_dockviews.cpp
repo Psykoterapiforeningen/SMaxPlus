@@ -396,7 +396,7 @@ private Q_SLOTS:
         QQuickItem *titleField = findFieldWithText(view.get(), originalTitle);
         QVERIFY(titleField);
         titleField->setProperty("text", QStringLiteral("My Plot"));
-        QMetaObject::invokeMethod(view.get(), "applyAndRender");
+        QMetaObject::invokeMethod(view.get(), "applyAndRender", Q_ARG(QVariant, QVariant(false)));
         QTRY_COMPARE(doc->cellModel()->cellAt(plotRow)->plot.title, QStringLiteral("My Plot"));
 
         const QString imageId = doc->addImageCell();

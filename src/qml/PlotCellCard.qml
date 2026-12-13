@@ -24,6 +24,12 @@ Kirigami.AbstractCard {
     required property real plotYMax
     required property real plotTMin
     required property real plotTMax
+    required property string plotXMinExpr
+    required property string plotXMaxExpr
+    required property string plotYMinExpr
+    required property string plotYMaxExpr
+    required property string plotTMinExpr
+    required property string plotTMaxExpr
     required property bool plotAutoX
     required property bool plotAutoY
     required property bool plotShowGrid
@@ -104,46 +110,70 @@ Kirigami.AbstractCard {
         return false
     }
 
-    function syncRangeFields() {
-        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
-        const minText = (isParam ? card.plotTMin : card.plotXMin).toFixed(2)
-        const maxText = (isParam ? card.plotTMax : card.plotXMax).toFixed(2)
-        if (xOrTMinField.text !== minText) xOrTMinField.text = minText
-        if (xOrTMaxField.text !== maxText) xOrTMaxField.text = maxText
-        const yMinText = card.plotYMin.toFixed(2)
-        const yMaxText = card.plotYMax.toFixed(2)
-        if (yMinField.text !== yMinText) yMinField.text = yMinText
-        if (yMaxField.text !== yMaxText) yMaxField.text = yMaxText
+    function rangeDisplayText(expr, numVal) {
+        return (expr && expr.length > 0) ? expr : numVal.toFixed(2)
     }
 
-    function commitRangeField(fieldItem, fieldName, currentVal) {
-        const v = parseFloat(fieldItem.text)
-        if (!isNaN(v)) {
-            if (Math.abs(v - currentVal) > 1e-9) {
-                card.document.cells.updatePlotField(card.cellRow, fieldName, v)
-            }
-            fieldItem.text = v.toFixed(2)
-        } else {
-            fieldItem.text = currentVal.toFixed(2)
+    function commitRangeField(fieldControl, numFieldName, currentExpr, currentNum) {
+        const trimmed = fieldControl.text.trim()
+        if (trimmed.length === 0 || trimmed === rangeDisplayText(currentExpr, currentNum)) {
+            fieldControl.text = rangeDisplayText(currentExpr, currentNum)
+            return
         }
+        if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+            const v = parseFloat(trimmed)
+            if (!isNaN(v) && isFinite(v)) {
+                if ((currentExpr && currentExpr.length > 0) || v !== currentNum) {
+                    card.document.cells.updatePlotField(card.cellRow, numFieldName, v)
+                }
+                fieldControl.text = v.toFixed(2)
+                return
+            }
+        }
+        if (card.isBoundToMaxima) {
+            fieldControl.text = rangeDisplayText(currentExpr, currentNum)
+            return
+        }
+        card.document.cells.updatePlotField(card.cellRow, numFieldName + "Expr", trimmed)
+        fieldControl.text = trimmed
+    }
+
+    function syncRangeFields() {
+        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
+        const minText = isParam
+                        ? rangeDisplayText(card.plotTMinExpr, card.plotTMin)
+                        : rangeDisplayText(card.plotXMinExpr, card.plotXMin)
+        const maxText = isParam
+                        ? rangeDisplayText(card.plotTMaxExpr, card.plotTMax)
+                        : rangeDisplayText(card.plotXMaxExpr, card.plotXMax)
+        if (!xOrTMinField.activeFocus && xOrTMinField.text !== minText) xOrTMinField.text = minText
+        if (!xOrTMaxField.activeFocus && xOrTMaxField.text !== maxText) xOrTMaxField.text = maxText
+        const yMinText = rangeDisplayText(card.plotYMinExpr, card.plotYMin)
+        const yMaxText = rangeDisplayText(card.plotYMaxExpr, card.plotYMax)
+        if (!yMinField.activeFocus && yMinField.text !== yMinText) yMinField.text = yMinText
+        if (!yMaxField.activeFocus && yMaxField.text !== yMaxText) yMaxField.text = yMaxText
     }
 
     function commitXOrTMin() {
-        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
-        commitRangeField(xOrTMinField, isParam ? "tMin" : "xMin", isParam ? card.plotTMin : card.plotXMin)
+        const isParam = card.plotMode === "parametric" || card.plotMode === "polar"
+        commitRangeField(xOrTMinField, isParam ? "tMin" : "xMin",
+                         isParam ? card.plotTMinExpr : card.plotXMinExpr,
+                         isParam ? card.plotTMin : card.plotXMin)
     }
 
     function commitXOrTMax() {
-        const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
-        commitRangeField(xOrTMaxField, isParam ? "tMax" : "xMax", isParam ? card.plotTMax : card.plotXMax)
+        const isParam = card.plotMode === "parametric" || card.plotMode === "polar"
+        commitRangeField(xOrTMaxField, isParam ? "tMax" : "xMax",
+                         isParam ? card.plotTMaxExpr : card.plotXMaxExpr,
+                         isParam ? card.plotTMax : card.plotXMax)
     }
 
     function commitYMin() {
-        commitRangeField(yMinField, "yMin", card.plotYMin)
+        commitRangeField(yMinField, "yMin", card.plotYMinExpr, card.plotYMin)
     }
 
     function commitYMax() {
-        commitRangeField(yMaxField, "yMax", card.plotYMax)
+        commitRangeField(yMaxField, "yMax", card.plotYMaxExpr, card.plotYMax)
     }
 
     function handleRangeFieldKey(event, commitFn) {
@@ -186,6 +216,12 @@ Kirigami.AbstractCard {
         function onPlotTMaxChanged() { card.syncRangeFields() }
         function onPlotYMinChanged() { card.syncRangeFields() }
         function onPlotYMaxChanged() { card.syncRangeFields() }
+        function onPlotXMinExprChanged() { card.syncRangeFields() }
+        function onPlotXMaxExprChanged() { card.syncRangeFields() }
+        function onPlotTMinExprChanged() { card.syncRangeFields() }
+        function onPlotTMaxExprChanged() { card.syncRangeFields() }
+        function onPlotYMinExprChanged() { card.syncRangeFields() }
+        function onPlotYMaxExprChanged() { card.syncRangeFields() }
     }
 
     Connections {
@@ -439,6 +475,8 @@ Kirigami.AbstractCard {
                                  : (card.plotMode === "plot3d"
                                     ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
                                     : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)"))
+                Controls.ToolTip.visible: hovered && !card.isBoundToMaxima
+                Controls.ToolTip.text: i18n("Use ${expr} to insert Maxima variables, functions, or expressions (for example: ${a}*sin(x) or ${f(x)})")
                 onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
@@ -464,10 +502,10 @@ Kirigami.AbstractCard {
                 Controls.TextField {
                     id: xOrTMinField
                     objectName: "xOrTMinField"
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 5
                     text: (card.plotMode === "parametric" || card.plotMode === "polar")
-                          ? card.plotTMin.toFixed(2)
-                          : card.plotXMin.toFixed(2)
+                          ? card.rangeDisplayText(card.plotTMinExpr, card.plotTMin)
+                          : card.rangeDisplayText(card.plotXMinExpr, card.plotXMin)
                     onActiveFocusChanged: if (activeFocus) card.activated()
                     onEditingFinished: card.commitXOrTMin()
                     Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitXOrTMin)
@@ -476,10 +514,10 @@ Kirigami.AbstractCard {
                 Controls.TextField {
                     id: xOrTMaxField
                     objectName: "xOrTMaxField"
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 5
                     text: (card.plotMode === "parametric" || card.plotMode === "polar")
-                          ? card.plotTMax.toFixed(2)
-                          : card.plotXMax.toFixed(2)
+                          ? card.rangeDisplayText(card.plotTMaxExpr, card.plotTMax)
+                          : card.rangeDisplayText(card.plotXMaxExpr, card.plotXMax)
                     onActiveFocusChanged: if (activeFocus) card.activated()
                     onEditingFinished: card.commitXOrTMax()
                     Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitXOrTMax)
@@ -491,7 +529,7 @@ Kirigami.AbstractCard {
                 checked: card.plotShowGrid
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "showGrid", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 
@@ -500,7 +538,7 @@ Kirigami.AbstractCard {
                 checked: card.plotShowLegend
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "showLegend", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 
@@ -509,7 +547,7 @@ Kirigami.AbstractCard {
                 checked: card.plotAutoY
                 onToggled: {
                     card.document.cells.updatePlotField(card.cellRow, "autoY", checked)
-                    card.document.renderPlotCell(card.cellRow)
+                    card.document.redrawPlotCell(card.cellRow)
                 }
             }
 
@@ -519,8 +557,8 @@ Kirigami.AbstractCard {
                 Controls.TextField {
                     id: yMinField
                     objectName: "yMinField"
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    text: card.plotYMin.toFixed(2)
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    text: card.rangeDisplayText(card.plotYMinExpr, card.plotYMin)
                     onActiveFocusChanged: if (activeFocus) card.activated()
                     onEditingFinished: card.commitYMin()
                     Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitYMin)
@@ -529,8 +567,8 @@ Kirigami.AbstractCard {
                 Controls.TextField {
                     id: yMaxField
                     objectName: "yMaxField"
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    text: card.plotYMax.toFixed(2)
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4.5
+                    text: card.rangeDisplayText(card.plotYMaxExpr, card.plotYMax)
                     onActiveFocusChanged: if (activeFocus) card.activated()
                     onEditingFinished: card.commitYMax()
                     Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitYMax)

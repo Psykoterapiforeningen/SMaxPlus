@@ -445,7 +445,9 @@ void NotebookDocument::removeCellDirect(int row)
         cancelLatexRender(cellId);
     }
     m_pendingCellEvaluations.remove(cellId);
+    m_pendingPlotPlaceholders.remove(cellId);
     m_maxima.cancelQueuedCellEvaluations(cellId);
+    m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
     m_latex.cancelJob(cellId);
@@ -697,14 +699,23 @@ bool NotebookDocument::isExpressionRequestId(const QString &id)
 
 void NotebookDocument::renderPlotCell(int row)
 {
+    renderPlot(row, true);
+}
+
+void NotebookDocument::redrawPlotCell(int row)
+{
+    renderPlot(row, false);
+}
+
+void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
+{
     NotebookCell *cell = m_cells.mutableCellAt(row);
     if (!cell) return;
 
     syncToolPaths();
-    const QSize sz = resolvedSizeForPlot(cell->plot);
-    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
-
     if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
+        const QSize sz = resolvedSizeForPlot(cell->plot);
+        const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
         const QString outPath = m_plotTempDir->filePath(QStringLiteral("cap_%1.svg").arg(cell->id));
         const QString script = GnuplotEngine::restyleMaximaPlotScript(
             cell->capturedPlotScript, effectiveTheme, outPath, QStringLiteral("svg"),
@@ -723,6 +734,19 @@ void NotebookDocument::renderPlotCell(int row)
         return;
     }
 
+    const QString plotPhCellId = QStringLiteral("plotph:%1").arg(cell->id);
+    const QString requestId = QStringLiteral("plot:%1").arg(cell->id);
+    if (m_pendingPlotPlaceholders.contains(cell->id)) {
+        // A pending explicit evaluation will already use the latest appearance.
+        if (!evaluatePlaceholders && cell->boundMathCellId.isEmpty()
+            && m_pendingPlotPlaceholders.value(cell->id).placeholders == GnuplotEngine::extractPlotSpecPlaceholders(cell->plot)) {
+            return;
+        }
+        m_pendingPlotPlaceholders.remove(cell->id);
+        m_maxima.cancelQueuedCellEvaluations(plotPhCellId);
+    }
+    m_gnuplot.cancelRender(requestId);
+
     // If bound to a Maxima Math cell, pull the latest captured script on manual Plot/render
     if (!cell->boundMathCellId.isEmpty()) {
         const int srcRow = m_cells.indexOfId(cell->boundMathCellId);
@@ -735,19 +759,89 @@ void NotebookDocument::renderPlotCell(int row)
         }
     }
 
-    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
-    QString script;
-    if (!cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty()) {
+    if (!cell->boundMathCellId.isEmpty()) {
+        if (cell->boundPlotScript.isEmpty()) {
+            handleGnuplotFinished(requestId, {}, {}, i18n("Run the linked Math cell before plotting."));
+            return;
+        }
+        const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
         const QSize updatedSz = resolvedSizeForPlot(cell->plot);
         const GnuplotTheme updatedTheme = resolvedThemeForPlot(cell->plot);
-        script = GnuplotEngine::restyleMaximaPlotScript(
+        const QString script = GnuplotEngine::restyleMaximaPlotScript(
             cell->boundPlotScript, updatedTheme, outPath, QStringLiteral("svg"),
             updatedSz.width(), updatedSz.height(), &cell->plot);
-    } else {
-        script = GnuplotEngine::buildScript(
-            cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), sz.width(), sz.height());
+        cell->plotGeneratedScript = script;
+        cell->plotBusy = true;
+        cell->plotError.clear();
+        m_cells.notifyCellChanged(row, {
+            CellModel::PlotGeneratedScriptRole,
+            CellModel::PlotBusyRole,
+            CellModel::PlotErrorRole,
+        });
+        m_gnuplot.renderScriptAsync(requestId, script, outPath);
+        return;
     }
 
+    if (!evaluatePlaceholders) {
+        startGnuplotPlotRender(row);
+        return;
+    }
+    cell->plotResolvedPlaceholders.clear();
+    const QStringList placeholders = GnuplotEngine::extractPlotSpecPlaceholders(cell->plot);
+    if (!placeholders.isEmpty()) {
+        const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
+        const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
+        const QString separator = QStringLiteral("@@SMAX_PH_%1@@").arg(MaximaSession::generateRequestToken());
+
+        PendingPlotPlaceholderEval pending;
+        pending.requestId = reqId;
+        pending.placeholders = placeholders;
+        pending.separator = separator;
+        m_pendingPlotPlaceholders.insert(cell->id, pending);
+
+        cell->plotBusy = true;
+        cell->plotError.clear();
+        m_cells.notifyCellChanged(row, {
+            CellModel::PlotBusyRole,
+            CellModel::PlotErrorRole,
+        });
+
+        const QString batchExpr = MaximaSession::buildBatchEvalExpression(placeholders, separator);
+        const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
+        const int precision = m_settings ? m_settings->numericPrecision() : 16;
+        m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
+        m_maxima.evaluate(plotPhCellId, batchExpr, preferFloat, precision, reqId, true);
+        return;
+    }
+
+    startGnuplotPlotRender(row);
+}
+
+void NotebookDocument::startGnuplotPlotRender(int row)
+{
+    NotebookCell *cell = m_cells.mutableCellAt(row);
+    if (!cell || cell->type != CellType::Plot) {
+        return;
+    }
+
+    const QSize sz = resolvedSizeForPlot(cell->plot);
+    const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
+    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
+    const QString requestId = QStringLiteral("plot:%1").arg(cell->id);
+    QString error;
+    const QString script = GnuplotEngine::buildScript(
+        cell->plot, effectiveTheme, outPath, QStringLiteral("svg"), sz.width(), sz.height(),
+        cell->plotResolvedPlaceholders, &error);
+    if (script.isEmpty()) {
+        handleGnuplotFinished(requestId, {}, {}, error);
+        return;
+    }
+
+    const PlotSpec &spec = cell->plot;
+    const bool captureBounds = spec.mode != QStringLiteral("script") && spec.mode != QStringLiteral("polar")
+        && (spec.mode != QStringLiteral("parametric") || !spec.autoY)
+        && (!spec.xMinExpr.isEmpty() || !spec.xMaxExpr.isEmpty()
+            || (!spec.autoY && (!spec.yMinExpr.isEmpty() || !spec.yMaxExpr.isEmpty())));
     cell->plotGeneratedScript = script;
     cell->plotBusy = true;
     cell->plotError.clear();
@@ -756,7 +850,7 @@ void NotebookDocument::renderPlotCell(int row)
         CellModel::PlotBusyRole,
         CellModel::PlotErrorRole,
     });
-    m_gnuplot.renderScriptAsync(QStringLiteral("plot:%1").arg(cell->id), script, outPath);
+    m_gnuplot.renderScriptAsync(requestId, script, outPath, captureBounds);
 }
 
 void NotebookDocument::renderPlotCellById(const QString &cellId)
@@ -765,6 +859,27 @@ void NotebookDocument::renderPlotCellById(const QString &cellId)
     if (row >= 0) {
         renderPlotCell(row);
     }
+}
+
+// Use Gnuplot's actual coordinates for bounds such as -${p}, pi/2 or sqrt(2).
+// An unrendered expression must never jump to the numeric fallback on navigation.
+static bool useRenderedBounds(PlotSpec &spec, const QRectF &bounds)
+{
+    if (!spec.xMinExpr.isEmpty() || !spec.xMaxExpr.isEmpty()) {
+        if (bounds.isNull()) return false;
+        spec.xMin = bounds.left();
+        spec.xMax = bounds.right();
+        spec.xMinExpr.clear();
+        spec.xMaxExpr.clear();
+    }
+    if (!spec.autoY && (!spec.yMinExpr.isEmpty() || !spec.yMaxExpr.isEmpty())) {
+        if (bounds.isNull()) return false;
+        spec.yMin = bounds.top();
+        spec.yMax = bounds.bottom();
+        spec.yMinExpr.clear();
+        spec.yMaxExpr.clear();
+    }
+    return true;
 }
 
 void NotebookDocument::zoomPlotCell(int row, double factor)
@@ -777,6 +892,11 @@ void NotebookDocument::zoomPlotCell(int row, double factor)
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
 
+    if (!useRenderedBounds(afterPlot, cell->plotRenderedBounds)) {
+        handleGnuplotFinished(QStringLiteral("plot:%1").arg(cell->id), {}, {},
+                              i18n("Click Plot to evaluate the range before zooming or panning."));
+        return;
+    }
     const double cx = 0.5 * (afterPlot.xMin + afterPlot.xMax);
     const double halfX = 0.5 * (afterPlot.xMax - afterPlot.xMin) * factor;
     afterPlot.xMin = cx - halfX;
@@ -820,9 +940,14 @@ void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
 
+    if (!useRenderedBounds(afterPlot, cell->plotRenderedBounds)) {
+        handleGnuplotFinished(QStringLiteral("plot:%1").arg(cell->id), {}, {},
+                              i18n("Click Plot to evaluate the range before zooming or panning."));
+        return;
+    }
     const double spanX = afterPlot.xMax - afterPlot.xMin;
-    afterPlot.xMin += spanX * dxFraction;
-    afterPlot.xMax += spanX * dxFraction;
+    afterPlot.xMin = afterPlot.xMin + spanX * dxFraction;
+    afterPlot.xMax = afterPlot.xMax + spanX * dxFraction;
     afterPlot.autoX = false;
     if (!afterCustom.contains(QStringLiteral("xRange"))) {
         afterCustom.append(QStringLiteral("xRange"));
@@ -830,8 +955,8 @@ void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction
 
     if (!afterPlot.autoY) {
         const double spanY = afterPlot.yMax - afterPlot.yMin;
-        afterPlot.yMin += spanY * dyFraction;
-        afterPlot.yMax += spanY * dyFraction;
+        afterPlot.yMin = afterPlot.yMin + spanY * dyFraction;
+        afterPlot.yMax = afterPlot.yMax + spanY * dyFraction;
         if (!afterCustom.contains(QStringLiteral("yRange"))) {
             afterCustom.append(QStringLiteral("yRange"));
         }
@@ -876,6 +1001,10 @@ void NotebookDocument::resetPlotView(int row)
         preview.plot.xMax = 10.0;
         preview.plot.yMin = -2.0;
         preview.plot.yMax = 2.0;
+        preview.plot.xMinExpr.clear();
+        preview.plot.xMaxExpr.clear();
+        preview.plot.yMinExpr.clear();
+        preview.plot.yMaxExpr.clear();
         preview.plot.autoX = false;
         preview.plot.autoY = true;
         preview.plot.viewRotX = 60.0;
@@ -977,8 +1106,9 @@ bool PlotExport::render(GnuplotEngine &engine, const QString &path, const QStrin
     const int width = baseSize.width() * scale;
     const int height = baseSize.height() * scale;
     const QString script = maximaScript.isEmpty()
-        ? GnuplotEngine::buildScript(spec, theme, path, format, width, height)
+        ? GnuplotEngine::buildScript(spec, theme, path, format, width, height, resolvedPlaceholders, errorOut)
         : GnuplotEngine::restyleMaximaPlotScript(maximaScript, theme, path, format, width, height, &spec);
+    if (script.isEmpty() && maximaScript.isEmpty()) return false;
     return engine.renderScriptSync(script, path, errorOut);
 }
 
@@ -990,10 +1120,20 @@ std::optional<PlotExport> NotebookDocument::plotExport(int row) const
     }
 
     QString maximaScript = cell->capturedPlotScript;
+    QHash<QString, QString> resolvedPlaceholders;
     if (cell->type == CellType::Plot) {
         maximaScript = cell->boundMathCellId.isEmpty() ? QString() : cell->boundPlotScript;
+        if (cell->boundMathCellId.isEmpty()) {
+            resolvedPlaceholders = cell->plotResolvedPlaceholders;
+        }
     }
-    return PlotExport{cell->plot, maximaScript, resolvedThemeForPlotExport(cell->plot), resolvedSizeForPlot(cell->plot)};
+    return PlotExport{
+        cell->plot,
+        maximaScript,
+        resolvedThemeForPlotExport(cell->plot),
+        resolvedSizeForPlot(cell->plot),
+        std::move(resolvedPlaceholders),
+    };
 }
 
 std::shared_ptr<const QTemporaryDir> NotebookDocument::temporaryAssets() const
@@ -1026,6 +1166,8 @@ void NotebookDocument::interruptMaxima()
 void NotebookDocument::restartMaxima()
 {
     syncToolPaths();
+    // MaximaSession reports cancellation for each pending evaluation. Leave
+    // unrelated Gnuplot jobs and the last successful export snapshots intact.
     m_maxima.restart();
     m_variables.clear();
     m_functions.clear();
@@ -1048,6 +1190,7 @@ void NotebookDocument::clearOutputs()
             || !c->capturedPlotGeneratedScript.isEmpty()
             || !c->capturedPlotSvgPath.isEmpty()
             || !c->capturedPlotError.isEmpty()
+            || !c->plotGeneratedScript.isEmpty()
             || !c->plotSvgPath.isEmpty()
             || !c->plotError.isEmpty();
         if (!hasOutput) continue;
@@ -1063,6 +1206,9 @@ void NotebookDocument::clearOutputs()
         snap.capturedPlotGeneratedScript = c->capturedPlotGeneratedScript;
         snap.capturedPlotSvgPath = c->capturedPlotSvgPath;
         snap.capturedPlotError = c->capturedPlotError;
+        snap.plotGeneratedScript = c->plotGeneratedScript;
+        snap.plotResolvedPlaceholders = c->plotResolvedPlaceholders;
+        snap.plotRenderedBounds = c->plotRenderedBounds;
         snap.plotSvgPath = c->plotSvgPath;
         snap.plotError = c->plotError;
         snapshots.append(std::move(snap));
@@ -1073,6 +1219,36 @@ void NotebookDocument::clearOutputs()
 
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 {
+    static const QString plotPhPrefix = QStringLiteral("plotph:");
+    if (result.cellId.startsWith(plotPhPrefix) && result.requestId.startsWith(QStringLiteral("plotph-req-"))) {
+        const QString plotCellId = result.cellId.mid(plotPhPrefix.size());
+        const auto pendingIt = m_pendingPlotPlaceholders.find(plotCellId);
+        if (pendingIt == m_pendingPlotPlaceholders.end() || pendingIt->requestId != result.requestId) {
+            return;
+        }
+        const PendingPlotPlaceholderEval pending = *pendingIt;
+        m_pendingPlotPlaceholders.erase(pendingIt);
+
+        const int row = m_cells.indexOfId(plotCellId);
+        NotebookCell *cell = m_cells.mutableCellAt(row);
+        if (!cell || cell->type != CellType::Plot) {
+            return;
+        }
+
+        QHash<QString, QString> resolved;
+        QString error = result.errorMessage;
+        if (!result.success || !MaximaSession::parseBatchEvalResult(
+                result.linear, pending.placeholders, pending.separator, &resolved, &error)) {
+            handleGnuplotFinished(QStringLiteral("plot:%1").arg(plotCellId), {}, {},
+                                  error.isEmpty() ? i18n("Could not evaluate Maxima expressions for this plot.") : error);
+            return;
+        }
+
+        cell->plotResolvedPlaceholders = std::move(resolved);
+        startGnuplotPlotRender(row);
+        return;
+    }
+
     if (isExpressionRequestId(result.cellId)) {
         Q_EMIT expressionEvaluated(result);
     }
@@ -1153,7 +1329,8 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 void NotebookDocument::handleGnuplotFinished(const QString &requestId,
                                              const QString &outputPath,
                                              const QString &script,
-                                             const QString &errorMessage)
+                                             const QString &errorMessage,
+                                             const QRectF &bounds)
 {
     const bool isCaptured = requestId.startsWith(QStringLiteral("cap:"));
     const QString cellId = requestId.mid(isCaptured ? 4 : 5);
@@ -1176,6 +1353,8 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         });
     } else {
         cell->plotBusy = false;
+        cell->plotRenderedBounds = bounds;
+        if (!errorMessage.isEmpty()) cell->plotResolvedPlaceholders.clear();
         cell->plotGeneratedScript = script;
         cell->plotSvgPath = outputPath;
         cell->plotError = errorMessage;

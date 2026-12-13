@@ -264,6 +264,7 @@ struct PlotExport {
     QString maximaScript;
     GnuplotTheme theme;
     QSize baseSize;
+    QHash<QString, QString> resolvedPlaceholders;
 
     bool render(GnuplotEngine &engine, const QString &path, const QString &format,
                 QString *errorOut) const;
@@ -488,8 +489,10 @@ The LaTeX exporter itself does **not** compile the document.
   - `script`: no output at all (the branch requires `mode != "script"`).
 - Image cells: `/* Image: <caption-or-filename> */` when a label is available.
 
-Runnable output is governed by the expressions/ranges, not by the rendered plot image or
-export style.
+For 2D and 3D calls the exporter removes `${...}` delimiters from expressions and bounds,
+grouping compound expressions to preserve precedence. The script uses the original
+Maxima source. Image exports use the values cached by the last plot evaluation and
+report missing values before running Gnuplot.
 
 ### 4.5 PDF (`.pdf`)
 

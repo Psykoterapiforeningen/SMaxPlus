@@ -198,6 +198,18 @@ Insert a Plot cell (**Cell → Insert Gnuplot Cell**, `Ctrl+Shift+G`) and choose
 
 Structured modes accept `^` or `**` for exponents. Raw scripts must use `**` for powers, and SMaxPlus controls the output format and theme colors. A new Plot cell shows **Click Plot to render this Gnuplot chart** until you render it.
 
+### Reuse a Maxima result in a plot
+
+1. In a Math cell, evaluate `a: 3` followed by `f(x) := a*sin(x)`.
+2. Add a standalone 2D Plot cell. Enter `${f(x)}, ${diff(f(x), x)}` in **Expressions** and `Amplitude = ${a}` in **Title**.
+3. Enter `-${a}` and `${a}` in the two **X Range** fields. Press `Shift+Enter` in the last field to plot the function and its derivative.
+
+Use `${...}` in standalone 2D, 3D, parametric and polar plots, including axis labels and active range fields. A backslash before the opening dollar sign displays literal text such as `\${a}` in a label. Raw Gnuplot scripts and plots linked to Math cells keep their existing syntax.
+
+**Plot** and **Run All** evaluate these expressions in the notebook's Maxima session. Review expressions in shared notebooks before running them. After changing a Math cell, plot again to pick up the new values. Changes to appearance and image exports reuse the last evaluated values. After reopening a notebook, evaluate the definitions and plot again before exporting an image.
+
+Zoom and pan replace expression bounds on the affected axes with numbers. **Undo** restores the expressions.
+
 ### Cell controls
 
 Below the header you can edit **Expressions**, **Title**, **X Range** (or **t Range** for parametric/polar), and toggle **Grid**, **Legend**, and **Auto Y** (with **Y** min/max fields when Auto Y is off). `Shift+Enter` in a range field commits the value and renders the plot.

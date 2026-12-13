@@ -178,6 +178,9 @@ public:
         QString capturedPlotGeneratedScript;
         QString capturedPlotSvgPath;
         QString capturedPlotError;
+        QString plotGeneratedScript;
+        QHash<QString, QString> plotResolvedPlaceholders;
+        QRectF plotRenderedBounds;
         QString plotSvgPath;
         QString plotError;
     };

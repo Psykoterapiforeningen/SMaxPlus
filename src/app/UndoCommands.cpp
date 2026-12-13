@@ -70,7 +70,7 @@ void InsertCellCommand::redo()
     m_row = insertAt;
 
     if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
-        m_doc->renderPlotCell(insertAt);
+        m_doc->redrawPlotCell(insertAt);
     } else if (m_cell.type == CellType::Image) {
         m_doc->refreshImageCell(insertAt);
     }
@@ -314,7 +314,7 @@ void EditPlotStateCommand::applyState(const PlotSpec &spec,
         if (const NotebookCell *cell = model->cellAt(row)) {
             const bool hasRenderedPlot = !cell->plotSvgPath.isEmpty() || !cell->capturedPlotSvgPath.isEmpty();
             if (m_renderOnInitialRedo || hasRenderedPlot) {
-                m_doc->renderPlotCell(row);
+                m_doc->redrawPlotCell(row);
             }
         }
     }
@@ -390,7 +390,7 @@ void UnbindPlotCellCommand::undo()
         model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
     }
     if (!cell->plotSvgPath.isEmpty()) {
-        m_doc->renderPlotCell(row);
+        m_doc->redrawPlotCell(row);
     }
 }
 
@@ -420,11 +420,11 @@ void UnbindPlotCellCommand::redo()
         model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
         if (const NotebookCell *mathCell = model->cellAt(mathRow)) {
             if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
-                m_doc->renderPlotCell(mathRow);
+                m_doc->redrawPlotCell(mathRow);
             }
         }
     }
-    m_doc->renderPlotCell(row);
+    m_doc->redrawPlotCell(row);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,6 +472,9 @@ void ClearOutputsCommand::apply(bool restore)
         c->capturedPlotGeneratedScript = state.capturedPlotGeneratedScript;
         c->capturedPlotSvgPath = state.capturedPlotSvgPath;
         c->capturedPlotError = state.capturedPlotError;
+        c->plotGeneratedScript = state.plotGeneratedScript;
+        c->plotResolvedPlaceholders = state.plotResolvedPlaceholders;
+        c->plotRenderedBounds = state.plotRenderedBounds;
         c->plotSvgPath = state.plotSvgPath;
         c->plotError = state.plotError;
         first = std::min(first, row);

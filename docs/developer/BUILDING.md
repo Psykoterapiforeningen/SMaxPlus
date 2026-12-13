@@ -47,6 +47,8 @@ QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$PWD/build" ctest --test-dir build -R
 
 For repeatable Linux timing and memory measurements, see the [performance audit](PERFORMANCE.md). The optional benchmark target is excluded from normal builds and CTest.
 
+To test Maxima expressions in Plot cells, put both `maxima` and `gnuplot` on `PATH`. Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R 'tst_(gnuplotengine|maximasession|notebookio|plottoolbar)' --output-on-failure`. The live cases cover notebook order, preservation of `%`, and navigation from expression bounds. The toolbar test checks `Shift+Enter` with numeric and expression input. Live cases skip when their executables are unavailable.
+
 To check the first-save filename suggestion manually, create an unsaved notebook, set its title in **Notebook → Notebook Settings…**, and use **Save** (or close the unsaved notebook and choose **Save**). The save dialog should suggest `<title>.smax` in its current folder; the filename remains editable. **Save As** on an already saved notebook should continue to start with that notebook's current filename.
 
 To run just the built-in 2D math renderer regressions, add `-R tst_latexparser` to the test command. These tests cover Maxima-style notation and expression nesting limits without launching Maxima.

@@ -64,6 +64,16 @@ public:
     static GnuplotTheme breezeDarkTheme(const QColor &accentColor = QColor(QStringLiteral("#3daee9")));
     static GnuplotTheme resolveThemeForStyle(const QString &effectiveStyle, const GnuplotTheme &desktopBreezeTheme);
     static QString convertPowersToGnuplot(const QString &expr);
+    static QString maximaExprToGnuplot(const QString &maximaExpr);
+    static QStringList extractMaximaPlaceholders(const QString &text);
+    static QStringList extractPlotSpecPlaceholders(const PlotSpec &spec);
+    static bool hasMaximaPlaceholders(const PlotSpec &spec);
+    static QString stripPlaceholderDelimiters(const QString &text, bool groupExpressions = false);
+    static QString substituteMaximaPlaceholders(const QString &text,
+                                                const QHash<QString, QString> &resolvedValues,
+                                                bool forExpression);
+    static QString validatePlotExpression(const QString &expr);
+    static QString validatePlotRangeBound(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);
     static QString escapeGnuplotString(const QString &text);
     static MaximaPlotMetadata parseMaximaPlot(const QString &maximaInput, const QString &rawMaximaGp);
@@ -74,7 +84,9 @@ public:
                                const QString &outputPath,
                                const QString &format = QStringLiteral("svg"),
                                int width = 760,
-                               int height = 440);
+                               int height = 440,
+                               const QHash<QString, QString> &resolvedPlaceholders = {},
+                               QString *errorOut = nullptr);
 
     static QString restyleMaximaPlotScript(const QString &rawMaximaGp,
                                            const GnuplotTheme &theme,
@@ -87,7 +99,8 @@ public:
     void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
-                           const QString &outputPath);
+                           const QString &outputPath,
+                           bool captureBounds = false);
 
     bool renderScriptSync(const QString &script,
                           const QString &outputPath,
@@ -97,7 +110,8 @@ Q_SIGNALS:
     void renderFinished(const QString &requestId,
                         const QString &outputPath,
                         const QString &script,
-                        const QString &errorMessage);
+                        const QString &errorMessage,
+                        const QRectF &bounds = {});
 
 private:
     static QString buildTerminalHeader(const GnuplotTheme &theme,
@@ -111,6 +125,7 @@ private:
         QString outputPath;
         QString executable;
         int timeoutMs;
+        bool captureBounds = false;
     };
     void startNextRender();
     void releaseRender(const QString &requestId);

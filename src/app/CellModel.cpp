@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QUuid>
 #include <algorithm>
+#include <cmath>
 
 CellModel::CellModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -70,6 +71,12 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case PlotYMaxRole: return c.plot.yMax;
     case PlotTMinRole: return c.plot.tMin;
     case PlotTMaxRole: return c.plot.tMax;
+    case PlotXMinExprRole: return c.plot.xMinExpr;
+    case PlotXMaxExprRole: return c.plot.xMaxExpr;
+    case PlotYMinExprRole: return c.plot.yMinExpr;
+    case PlotYMaxExprRole: return c.plot.yMaxExpr;
+    case PlotTMinExprRole: return c.plot.tMinExpr;
+    case PlotTMaxExprRole: return c.plot.tMaxExpr;
     case PlotAutoXRole: return c.plot.autoX;
     case PlotAutoYRole: return c.plot.autoY;
     case PlotShowGridRole: return c.plot.showGrid;
@@ -229,6 +236,12 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {PlotYMaxRole, "plotYMax"},
         {PlotTMinRole, "plotTMin"},
         {PlotTMaxRole, "plotTMax"},
+        {PlotXMinExprRole, "plotXMinExpr"},
+        {PlotXMaxExprRole, "plotXMaxExpr"},
+        {PlotYMinExprRole, "plotYMinExpr"},
+        {PlotYMaxExprRole, "plotYMaxExpr"},
+        {PlotTMinExprRole, "plotTMinExpr"},
+        {PlotTMaxExprRole, "plotTMaxExpr"},
         {PlotAutoXRole, "plotAutoX"},
         {PlotAutoYRole, "plotAutoY"},
         {PlotShowGridRole, "plotShowGrid"},
@@ -510,7 +523,7 @@ void CellModel::notifyOutputsChanged(int firstRow, int lastRow)
     static const QVector<int> roles = {
         ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
         CapturedPlotScriptRole, CapturedPlotGeneratedScriptRole, CapturedPlotSvgPathRole,
-        CapturedPlotErrorRole, PlotSvgPathRole, PlotErrorRole,
+        CapturedPlotErrorRole, PlotSvgPathRole, PlotGeneratedScriptRole, PlotErrorRole,
     };
     Q_EMIT dataChanged(index(firstRow), index(lastRow), roles);
 }
@@ -589,7 +602,10 @@ void CellModel::notifyPlotMetadataChanged(int row, QVector<int> extraRoles)
         PlotModeRole, PlotExpressionsRole, PlotTitleRole,
         PlotXLabelRole, PlotYLabelRole, PlotZLabelRole,
         PlotXMinRole, PlotXMaxRole, PlotYMinRole, PlotYMaxRole,
-        PlotTMinRole, PlotTMaxRole, PlotAutoXRole, PlotAutoYRole,
+        PlotTMinRole, PlotTMaxRole,
+        PlotXMinExprRole, PlotXMaxExprRole, PlotYMinExprRole, PlotYMaxExprRole,
+        PlotTMinExprRole, PlotTMaxExprRole,
+        PlotAutoXRole, PlotAutoYRole,
         PlotShowGridRole, PlotShowLegendRole, PlotSamplesRole,
         PlotViewRotXRole, PlotViewRotZRole, PlotWidthRole, PlotHeightRole,
         PlotStyleRole, PlotExportStyleRole, PlotRawScriptRole,
@@ -659,6 +675,26 @@ bool CellModel::applyPlotFieldToCell(NotebookCell &c,
             c.plotCustomFields.append(name);
         }
     };
+    auto setRangeBound = [&](double &number, QString &expression, int numberRole, int expressionRole) {
+        const bool expressionField = field.endsWith(QStringLiteral("Expr"));
+        const QString text = expressionField ? value.toString().trimmed() : QString();
+        bool ok = false;
+        const double parsed = expressionField ? text.toDouble(&ok) : value.toDouble(&ok);
+        if (ok && std::isfinite(parsed)) {
+            number = parsed;
+            expression.clear();
+        } else if (expressionField && c.type == CellType::Plot && c.boundMathCellId.isEmpty()) {
+            expression = text;
+        } else {
+            return;
+        }
+        roles << numberRole << expressionRole;
+        if (field.startsWith(QLatin1Char('x'))) {
+            c.plot.autoX = false;
+            roles << PlotAutoXRole;
+        }
+        markCustom(field.left(1) + QStringLiteral("Range"));
+    };
     if (field == QStringLiteral("mode")) {
         c.plot.mode = value.toString();
         roles << PlotModeRole << SummaryRole;
@@ -683,32 +719,18 @@ bool CellModel::applyPlotFieldToCell(NotebookCell &c,
         c.plot.zLabel = value.toString();
         roles << PlotZLabelRole;
         markCustom(field);
-    } else if (field == QStringLiteral("xMin")) {
-        c.plot.xMin = value.toDouble();
-        c.plot.autoX = false;
-        roles << PlotXMinRole << PlotAutoXRole;
-        markCustom(QStringLiteral("xRange"));
-    } else if (field == QStringLiteral("xMax")) {
-        c.plot.xMax = value.toDouble();
-        c.plot.autoX = false;
-        roles << PlotXMaxRole << PlotAutoXRole;
-        markCustom(QStringLiteral("xRange"));
-    } else if (field == QStringLiteral("yMin")) {
-        c.plot.yMin = value.toDouble();
-        roles << PlotYMinRole;
-        markCustom(QStringLiteral("yRange"));
-    } else if (field == QStringLiteral("yMax")) {
-        c.plot.yMax = value.toDouble();
-        roles << PlotYMaxRole;
-        markCustom(QStringLiteral("yRange"));
-    } else if (field == QStringLiteral("tMin")) {
-        c.plot.tMin = value.toDouble();
-        roles << PlotTMinRole;
-        markCustom(QStringLiteral("tRange"));
-    } else if (field == QStringLiteral("tMax")) {
-        c.plot.tMax = value.toDouble();
-        roles << PlotTMaxRole;
-        markCustom(QStringLiteral("tRange"));
+    } else if (field == QStringLiteral("xMin") || field == QStringLiteral("xMinExpr")) {
+        setRangeBound(c.plot.xMin, c.plot.xMinExpr, PlotXMinRole, PlotXMinExprRole);
+    } else if (field == QStringLiteral("xMax") || field == QStringLiteral("xMaxExpr")) {
+        setRangeBound(c.plot.xMax, c.plot.xMaxExpr, PlotXMaxRole, PlotXMaxExprRole);
+    } else if (field == QStringLiteral("yMin") || field == QStringLiteral("yMinExpr")) {
+        setRangeBound(c.plot.yMin, c.plot.yMinExpr, PlotYMinRole, PlotYMinExprRole);
+    } else if (field == QStringLiteral("yMax") || field == QStringLiteral("yMaxExpr")) {
+        setRangeBound(c.plot.yMax, c.plot.yMaxExpr, PlotYMaxRole, PlotYMaxExprRole);
+    } else if (field == QStringLiteral("tMin") || field == QStringLiteral("tMinExpr")) {
+        setRangeBound(c.plot.tMin, c.plot.tMinExpr, PlotTMinRole, PlotTMinExprRole);
+    } else if (field == QStringLiteral("tMax") || field == QStringLiteral("tMaxExpr")) {
+        setRangeBound(c.plot.tMax, c.plot.tMaxExpr, PlotTMaxRole, PlotTMaxExprRole);
     } else if (field == QStringLiteral("autoX")) {
         c.plot.autoX = value.toBool();
         roles << PlotAutoXRole;

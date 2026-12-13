@@ -421,6 +421,12 @@ Kirigami.ScrollablePage {
             required property real plotYMax
             required property real plotTMin
             required property real plotTMax
+            required property string plotXMinExpr
+            required property string plotXMaxExpr
+            required property string plotYMinExpr
+            required property string plotYMaxExpr
+            required property string plotTMinExpr
+            required property string plotTMaxExpr
             required property bool plotAutoX
             required property bool plotAutoY
             required property bool plotShowGrid
@@ -559,6 +565,12 @@ Kirigami.ScrollablePage {
                     plotYMax: cellWrapper.plotYMax
                     plotTMin: cellWrapper.plotTMin
                     plotTMax: cellWrapper.plotTMax
+                    plotXMinExpr: cellWrapper.plotXMinExpr
+                    plotXMaxExpr: cellWrapper.plotXMaxExpr
+                    plotYMinExpr: cellWrapper.plotYMinExpr
+                    plotYMaxExpr: cellWrapper.plotYMaxExpr
+                    plotTMinExpr: cellWrapper.plotTMinExpr
+                    plotTMaxExpr: cellWrapper.plotTMaxExpr
                     plotAutoX: cellWrapper.plotAutoX
                     plotAutoY: cellWrapper.plotAutoY
                     plotShowGrid: cellWrapper.plotShowGrid

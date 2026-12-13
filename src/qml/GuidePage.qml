@@ -231,6 +231,9 @@ Kirigami.ScrollablePage {
                     "- **Polar `r = f(t)`**: Enter polar radius expressions `r(t)` over `[tMin, tMax]`.\n" +
                     "- **Raw Gnuplot Script**: Use one supported plot or styling command per line, with numeric expressions or inline data. SMaxPlus controls the output format and theme colors. Use `**` for powers in scripts.\n\n" +
                     "Structured expression fields accept a single line of comma-separated math expressions.\n\n" +
+                    "### Using Maxima Variables & Functions in Plots\n" +
+                    "In a Math cell, evaluate `a: 3`. In a standalone 2D Plot cell, enter `${a}*sin(x)` in **Expressions**, `Amplitude = ${a}` in **Title**, and `-${a}` and `${a}` in **X Range**. Press **Shift+Enter** in a range field to plot. You can also use `${f(x)}` or `${diff(f(x), x)}` after defining `f`.\n\n" +
+                    "The same syntax works in 3D, parametric and polar plots, including axis labels and active range fields. **Plot** and **Run All** evaluate the expressions in Maxima. Appearance changes and image exports reuse the last values. After reopening a notebook, run the definitions and plot again before exporting.\n\n" +
                     "### Built-in Gnuplot Math Functions\n" +
                     "`sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `sinh(x)`, `cosh(x)`, `tanh(x)`, `exp(x)`, `log(x)`, `log10(x)`, `sqrt(x)`, `abs(x)`, `besj0(x)`, `erf(x)`, `gamma(x)`, `pi`")
             }
