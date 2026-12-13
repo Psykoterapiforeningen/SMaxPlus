@@ -58,6 +58,8 @@ private Q_SLOTS:
         QVERIFY(roles.contains(CellModel::SummaryRole));
         QVERIFY(roles.contains(CellModel::ImageHasContentRole));
         QVERIFY(roles.contains(CellModel::LinkedPlotCellIdRole));
+        QVERIFY(roles.contains(CellModel::TitleRole));
+        QCOMPARE(roles.value(CellModel::TitleRole), QByteArrayLiteral("cellTitle"));
 
         QCOMPARE(model.rowCount(QModelIndex()), 0);
         QVERIFY(!model.data(QModelIndex()).isValid());
@@ -104,6 +106,12 @@ private Q_SLOTS:
         QVERIFY(model.setData(model.index(mathRow), true, CellModel::CollapsedRole));
         QVERIFY(dataSpy.count() >= 4);
         QVERIFY(nonUndoableSpy.count() >= 2);
+
+        // Cell title is exposed through TitleRole and settable through the model.
+        QVERIFY(model.setData(model.index(mathRow), QStringLiteral("My Title"), CellModel::TitleRole));
+        QCOMPARE(model.cellAt(mathRow)->title, QStringLiteral("My Title"));
+        QCOMPARE(model.data(model.index(mathRow), CellModel::TitleRole).toString(), QStringLiteral("My Title"));
+        QVERIFY(!model.setData(model.index(mathRow), QStringLiteral("My Title"), CellModel::TitleRole));
 
         // Idempotent / unsupported roles
         QVERIFY(!model.setData(model.index(mathRow), QStringLiteral("linear"), CellModel::OutputViewModeRole));
@@ -334,6 +342,88 @@ private Q_SLOTS:
         QCOMPARE(model.data(model.index(imageRow), CellModel::SummaryRole).toString(), QStringLiteral("photo.png"));
     }
 
+    void testCellTitleSummaryAndFallback()
+    {
+        CellModel model;
+        const int mathRow = model.indexOfId(model.addCell(CellType::Math));
+        const int plotRow = model.indexOfId(model.addCell(CellType::Plot));
+        const int mdRow = model.indexOfId(model.addCell(CellType::Markdown));
+        const int latexRow = model.indexOfId(model.addCell(CellType::Latex));
+        const int imageRow = model.indexOfId(model.addCell(CellType::Image));
+
+        // Titles start empty and are exposed through TitleRole.
+        for (const int row : {mathRow, plotRow, mdRow, latexRow, imageRow}) {
+            QVERIFY(model.cellAt(row)->title.isEmpty());
+            QCOMPARE(model.data(model.index(row), CellModel::TitleRole).toString(), QString());
+        }
+
+        model.applyInputDirect(mathRow, QStringLiteral("integrate(x^2, x)"));
+        model.applyInputDirect(mdRow, QStringLiteral("# Heading\ntext"));
+        model.applyInputDirect(latexRow, QStringLiteral("x^2"));
+        model.restoreImageMetadata(imageRow, QStringLiteral("My caption"), 50, QStringLiteral("left"));
+
+        // A custom title overrides the type-specific summary for every cell type.
+        const QVector<QPair<int, QString>> titled = {
+            {mathRow, QStringLiteral("Integral")},
+            {plotRow, QStringLiteral("Wave")},
+            {mdRow, QStringLiteral("Notes")},
+            {latexRow, QStringLiteral("Formula")},
+            {imageRow, QStringLiteral("Picture")},
+        };
+        for (const auto &[row, title] : titled) {
+            model.applyTitleDirect(row, title);
+            QCOMPARE(model.data(model.index(row), CellModel::SummaryRole).toString(), title);
+        }
+
+        // Whitespace-only and empty titles fall back to the type-specific summary.
+        const QVector<QPair<int, QString>> fallbacks = {
+            {mathRow, QStringLiteral("integrate(x^2, x)")},
+            {plotRow, QStringLiteral("Trigonometric Waves")},
+            {mdRow, QStringLiteral("Heading")},
+            {latexRow, QStringLiteral("x^2")},
+            {imageRow, QStringLiteral("My caption")},
+        };
+        for (const auto &[row, fallback] : fallbacks) {
+            model.applyTitleDirect(row, QStringLiteral("   \n\t "));
+            QCOMPARE(model.data(model.index(row), CellModel::SummaryRole).toString(), fallback);
+            model.applyTitleDirect(row, QString());
+            QCOMPARE(model.data(model.index(row), CellModel::SummaryRole).toString(), fallback);
+        }
+
+        // Multiline titles collapse to their first line, long titles truncate to 42 chars.
+        model.applyTitleDirect(mathRow, QStringLiteral("First line\nSecond line"));
+        QCOMPARE(model.data(model.index(mathRow), CellModel::SummaryRole).toString(), QStringLiteral("First line"));
+        const QString longTitle(60, QLatin1Char('a'));
+        model.applyTitleDirect(mathRow, longTitle);
+        QCOMPARE(model.data(model.index(mathRow), CellModel::SummaryRole).toString(), longTitle.left(42));
+
+        // A plot cell's notebook title is independent of its Gnuplot canvas title.
+        model.applyTitleDirect(plotRow, QStringLiteral("Notebook title"));
+        QCOMPARE(model.cellAt(plotRow)->plot.title, QStringLiteral("Trigonometric Waves"));
+        model.applyPlotFieldDirect(plotRow, QStringLiteral("title"), QStringLiteral("Canvas title"));
+        QCOMPARE(model.data(model.index(plotRow), CellModel::SummaryRole).toString(), QStringLiteral("Notebook title"));
+        model.applyTitleDirect(plotRow, QString());
+        QCOMPARE(model.data(model.index(plotRow), CellModel::SummaryRole).toString(), QStringLiteral("Canvas title"));
+
+        // applyTitleDirect emits TitleRole + SummaryRole and cellsModified.
+        QSignalSpy dataSpy(&model, &QAbstractItemModel::dataChanged);
+        QSignalSpy modifiedSpy(&model, &CellModel::cellsModified);
+        model.applyTitleDirect(mathRow, QStringLiteral("Changed"));
+        QCOMPARE(dataSpy.count(), 1);
+        const QList<int> roles = dataSpy.first().at(2).value<QList<int>>();
+        QVERIFY(roles.contains(CellModel::TitleRole));
+        QVERIFY(roles.contains(CellModel::SummaryRole));
+        QCOMPARE(modifiedSpy.count(), 1);
+
+        // Applying the same title is a no-op.
+        model.applyTitleDirect(mathRow, QStringLiteral("Changed"));
+        QCOMPARE(dataSpy.count(), 1);
+        QCOMPARE(modifiedSpy.count(), 1);
+
+        // getCellMap exposes the title.
+        QCOMPARE(model.getCellMap(mathRow).value(QStringLiteral("cellTitle")).toString(), QStringLiteral("Changed"));
+    }
+
     void testGetCellMapAndRestoreHelpers()
     {
         CellModel model;
@@ -386,6 +476,7 @@ private Q_SLOTS:
 
         int inputCalls = 0;
         int plotCalls = 0;
+        int titleCalls = 0;
         model.setUndoHandlers(
             [&](int row, const QString &oldText, const QString &newText) {
                 ++inputCalls;
@@ -395,6 +486,11 @@ private Q_SLOTS:
             [&](int row, const QString &field, const QVariant &value) {
                 ++plotCalls;
                 model.applyPlotFieldDirect(row, field, value);
+            },
+            [&](int row, const QString &oldTitle, const QString &newTitle) {
+                ++titleCalls;
+                model.applyTitleDirect(row, newTitle);
+                Q_UNUSED(oldTitle);
             });
 
         model.updateInput(0, QStringLiteral("1+1"));
@@ -405,12 +501,19 @@ private Q_SLOTS:
         QCOMPARE(plotCalls, 1);
         QCOMPARE(model.cellAt(1)->plot.title, QStringLiteral("T"));
 
+        model.updateTitle(1, QStringLiteral("Title"));
+        QCOMPARE(titleCalls, 1);
+        QCOMPARE(model.cellAt(1)->title, QStringLiteral("Title"));
+
         // Direct helpers do not invoke handlers
         model.applyInputDirect(0, QStringLiteral("2+2"));
         QCOMPARE(inputCalls, 1);
         model.applyPlotFieldDirect(1, QStringLiteral("title"), QStringLiteral("U"));
         QCOMPARE(plotCalls, 1);
         QCOMPARE(model.cellAt(1)->plot.title, QStringLiteral("U"));
+        model.applyTitleDirect(1, QStringLiteral("Direct"));
+        QCOMPARE(titleCalls, 1);
+        QCOMPARE(model.cellAt(1)->title, QStringLiteral("Direct"));
 
         // "collapsed" is a non-undoable field and bypasses the plot handler
         QSignalSpy nonUndoable(&model, &CellModel::nonUndoableStateChanged);
@@ -420,6 +523,8 @@ private Q_SLOTS:
         model.setUndoHandlers({}, {});
         model.updateInput(0, QStringLiteral("3+3"));
         QCOMPARE(model.cellAt(0)->input, QStringLiteral("3+3"));
+        model.updateTitle(0, QStringLiteral("After reset"));
+        QCOMPARE(model.cellAt(0)->title, QStringLiteral("After reset"));
         model.updateOutputViewMode(0, QStringLiteral("latex"));
         model.setEditing(0, true);
         model.setCollapsed(0, true);

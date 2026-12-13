@@ -130,6 +130,91 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->cellAt(0)->input, QStringLiteral("x^2"));
     }
 
+    void testCellTitleUndoRedoAndCoalescing()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addMathCell();
+        doc.addPlotCell();
+        doc.clearUndoStack();
+        QVERIFY(!doc.canUndo());
+
+        CellModel *model = doc.cellModel();
+
+        // A title edit is one undoable step with a user-facing label.
+        model->updateTitle(0, QStringLiteral("Integral Example"));
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example"));
+        QCOMPARE(model->data(model->index(0), CellModel::SummaryRole).toString(), QStringLiteral("Integral Example"));
+        QVERIFY(doc.canUndo());
+        QCOMPARE(doc.undoText(), QStringLiteral("Edit Cell Title"));
+
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->title, QString());
+        QCOMPARE(model->data(model->index(0), CellModel::SummaryRole).toString(), QStringLiteral("Empty Math Cell"));
+        doc.redo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example"));
+
+        // Single-character edits coalesce into one undo step.
+        doc.clearUndoStack();
+        model->updateTitle(0, QStringLiteral("Integral Example!"));
+        model->updateTitle(0, QStringLiteral("Integral Example!!"));
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example!!"));
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example"));
+        QVERIFY(!doc.canUndo());
+
+        // Typing back to the original title restores the clean state.
+        doc.clearUndoStack();
+        model->updateTitle(0, QStringLiteral("Integral Example!"));
+        model->updateTitle(0, QStringLiteral("Integral Example"));
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example"));
+        QVERIFY(!doc.canUndo());
+
+        // Clearing a title is undoable and redoable.
+        model->updateTitle(0, QStringLiteral("To Clear"));
+        model->updateTitle(0, QString());
+        QCOMPARE(model->cellAt(0)->title, QString());
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("To Clear"));
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Integral Example"));
+        doc.redo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("To Clear"));
+        doc.redo();
+        QCOMPARE(model->cellAt(0)->title, QString());
+
+        // Deleting a titled cell and undoing restores its title.
+        const QString mathId = model->cellAt(0)->id;
+        model->updateTitle(0, QStringLiteral("Keep Me"));
+        doc.removeCell(0);
+        QCOMPARE(model->indexOfId(mathId), -1);
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->id, mathId);
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Keep Me"));
+
+        // Moving a titled cell preserves its title through undo and redo.
+        doc.moveCellDown(0);
+        QCOMPARE(model->cellAt(1)->id, mathId);
+        QCOMPARE(model->cellAt(1)->title, QStringLiteral("Keep Me"));
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Keep Me"));
+        doc.redo();
+        QCOMPARE(model->cellAt(1)->title, QStringLiteral("Keep Me"));
+
+        // clearOutputs() never touches cell titles.
+        model->updateTitle(0, QStringLiteral("Plot Title Cell"));
+        NotebookCell *plotCell = model->mutableCellAt(0);
+        QVERIFY(plotCell);
+        plotCell->executionCount = 1;
+        plotCell->outputLatex = QStringLiteral("x^2");
+        doc.clearOutputs();
+        QCOMPARE(plotCell->executionCount, 0);
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Plot Title Cell"));
+        doc.undo();
+        QCOMPARE(model->cellAt(0)->executionCount, 1);
+        QCOMPARE(model->cellAt(0)->title, QStringLiteral("Plot Title Cell"));
+    }
+
     void testPlotFieldAndViewUndoRedo()
     {
         AppSettings settings;

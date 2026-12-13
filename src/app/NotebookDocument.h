@@ -230,6 +230,7 @@ private:
     void setLastError(const QString &err);
     void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
+    void handleCellTitleEdit(int row, const QString &oldTitle, const QString &newTitle);
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 

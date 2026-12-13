@@ -90,7 +90,7 @@ If you already installed a tool elsewhere, enter its path in **Settings**. **Use
 
 New notebooks are called **Notebook 1**, **Notebook 2**, and so on, and start with one empty Math cell. Each notebook is a tab in the second header row; the tab shows the notebook title and a **•** marker while it has unsaved changes. The window title shows the same marker.
 
-**Saving.** A `.smax` file stores the notebook title, cell order and contents, cached results, per-cell view and collapse settings, plot configurations, image data or links, custom LaTeX preamble, and the PDF/TeX export options. On the first save, the file dialog suggests a `.smax` filename derived from the notebook title; you can edit it. **Save As** on an already saved notebook starts with its current filename.
+**Saving.** A `.smax` file stores the notebook title, cell order and contents, custom cell titles, cached results, per-cell view and collapse settings, plot configurations, image data or links, custom LaTeX preamble, and the PDF/TeX export options. On the first save, the file dialog suggests a `.smax` filename derived from the notebook title; you can edit it. **Save As** on an already saved notebook starts with its current filename.
 
 **Closing with unsaved changes.** SMaxPlus asks **Save changes to "<title>" before closing?** with **Save**, **Discard**, and **Cancel**. The same prompt appears when quitting with several modified tabs; each is handled in turn.
 
@@ -114,12 +114,13 @@ Every cell has a header with:
 
 - a chevron on the left to **collapse** the whole cell down to its one-line summary (hover shows **Collapse cell** / **Expand cell**);
 - a type label (**Maxima**, **Gnuplot**, **Note**, **LaTeX**, or **Image**);
+- a rename button to give the cell a **custom title** (press `Enter` to save, `Escape` to cancel, or clear the field to restore the automatic summary); the title also appears in the **Outline** dock;
 - the main action for that type (**Evaluate**, **Plot**, or **Render**, plus **Edit**/**Done** for notes);
 - a drag grip to reorder the cell, plus **Move cell up** and **Move cell down** buttons;
 - **Delete cell**;
 - for Math cells, an extra **Insert Math cell below** button.
 
-Plot cells and inline Maxima plots have a *second* chevron that collapses only the rendered image (**Collapse plot** / **Expand plot**) while leaving the inputs and controls visible. A collapsed cell still shows its summary — for example a plot title or the first line of input.
+Plot cells and inline Maxima plots have a *second* chevron that collapses only the rendered image (**Collapse plot** / **Expand plot**) while leaving the inputs and controls visible. A collapsed cell still shows its title or summary — for example a custom title, a plot title, or the first line of input. Clearing a custom title makes the header and the **Outline** fall back to that summary automatically.
 
 Reordering by drag or by the arrow buttons can be undone, like most edits.
 
@@ -303,7 +304,7 @@ The window has two symmetric side panels — **Left** and **Right** — around t
 | View | What it is for |
 | --- | --- |
 | **Palette** | Quick-insert **Constants & Greek**, **Calculus**, and **Algebra & Matrices** snippets into the active Math cell |
-| **Outline** | Numbered list of every cell with its summary; click to jump |
+| **Outline** | Numbered list of every cell with its custom title or summary; click to jump |
 | **Inspector** | Plot and image configuration, preview, and export |
 | **Symbols** | **Variables** and **Functions** defined in the current Maxima session; click to insert a name, or use the help button to inspect it |
 | **Reference** | Searchable Maxima reference with categories, signatures, examples, **See Also**, and the live **Maxima Manual**; **Insert** and **Try** |

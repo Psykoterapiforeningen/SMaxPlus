@@ -111,10 +111,10 @@ Kirigami.ApplicationWindow                Main.qml (id: root)
 ```
 
 Cell-card internal shape (all five): `Kirigami.AbstractCard` → `contentItem: ColumnLayout` with a
-**header `RowLayout`** (collapse chevron, type label / execution count, per-type actions,
-`CellDragHandle`, move up/down, insert, delete) and a **body** that hides when `cellCollapsed`.
-`PlotCellCard` and `MathCellCard` add a *second*, independent plot-image collapse driven by
-`plotCollapsed`.
+**header `RowLayout`** (collapse chevron, type label / execution count, `CellTitleEditor`,
+per-type actions, `CellDragHandle`, move up/down, insert, delete) and a **body** that hides
+when `cellCollapsed`. `PlotCellCard` and `MathCellCard` add a *second*, independent
+plot-image collapse driven by `plotCollapsed`.
 
 ### 2.4 Component inventory
 
@@ -129,6 +129,7 @@ Cell-card internal shape (all five): `Kirigami.AbstractCard` → `contentItem: C
 | [`LatexCellCard.qml`](../../src/qml/LatexCellCard.qml) | `Kirigami.AbstractCard` | LaTeX editor, SVG preview, native-renderer fallback note | `NotebookPage.qml` `latexCellComponent` |
 | [`ImageCellCard.qml`](../../src/qml/ImageCellCard.qml) | `Kirigami.AbstractCard` | Drop / paste / choose image, aligned preview, caption | `NotebookPage.qml` `imageCellComponent` |
 | [`CellDragHandle.qml`](../../src/qml/CellDragHandle.qml) | `Item` | Drag grip for cell reordering with drop-line indicator and edge auto-scroll | Every cell-card header |
+| [`CellTitleEditor.qml`](../../src/qml/CellTitleEditor.qml) | `RowLayout` | Inline cell-title display, add/edit button, and TextField editor with Enter commit / Escape cancel | Every cell-card header |
 | [`DockPanel.qml`](../../src/qml/DockPanel.qml) | `Rectangle` | Left/right panel chrome, scrollable tab strip, tab drag/drop, view loader | `Main.qml` ×2 |
 | [`PaletteView.qml`](../../src/qml/PaletteView.qml) | `Controls.ScrollView` | Quick-insert Greek/constants, calculus, algebra/matrix snippets | `DockPanel.qml` `paletteComp` |
 | [`OutlineView.qml`](../../src/qml/OutlineView.qml) | `ListView` | Live cell navigation list | `DockPanel.qml` `outlineComp` |
@@ -563,8 +564,9 @@ All five cards derive from `Kirigami.AbstractCard` with `showClickFeedback: fals
   busy → neutral, active/focused → highlight, otherwise transparent; Plot uses positive by
   default, Image transparent).
 - **Header row** — chevron (`go-next` collapsed / `go-down` expanded) calling
-  `cells.setCollapsed(row, !cellCollapsed)`, type label, collapsed summary (elided
-  `cellSummary`), optional busy indicator, then per-type actions, `CellDragHandle`, `go-up`,
+  `cells.setCollapsed(row, !cellCollapsed)`, type label, `CellTitleEditor` (shows the custom
+  cell title, or the elided `cellSummary` when collapsed and untitled), optional busy
+  indicator, then per-type actions, `CellDragHandle`, `go-up`,
   `go-down` (disabled at the ends), and `edit-delete` (`removeCell`). Icon-only buttons set
   `Accessible.name: Controls.ToolTip.text` and show the tooltip on hover/focus.
 - **Editors** — `Controls.TextArea`, `Kirigami.Theme.fixedWidthFont`, `font.pointSize:
@@ -582,7 +584,7 @@ All five cards derive from `Kirigami.AbstractCard` with `showClickFeedback: fals
 
 | Group | Members |
 | --- | --- |
-| Required properties | `document`, `cellRow`, `cellId`, `cellInput`, `executionCount`, `cellBusy`, `outputLatex`, `outputLinear`, `output2D`, `errorMessage`, `outputViewMode`, `capturedPlotScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision`, `linkedPlotCellId`, `plotWidth`, `plotHeight`, `plotStyle`, `plotCollapsed`, `cellCollapsed`, `cellSummary` |
+| Required properties | `document`, `cellRow`, `cellId`, `cellInput`, `executionCount`, `cellBusy`, `outputLatex`, `outputLinear`, `output2D`, `errorMessage`, `outputViewMode`, `capturedPlotScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision`, `linkedPlotCellId`, `plotWidth`, `plotHeight`, `plotStyle`, `plotCollapsed`, `cellCollapsed`, `cellSummary`, `cellTitle` |
 | Optional properties | `isActive` (`false`), `stableCardWidth` (`0`), `ghostData` (`{ available: false }`), `ghostDismissed` (`false`), `completionItems` (`[]`), `calltipData` (`{ active: false }`) |
 | Read-only | `effectivePlotStyle` (`auto`/empty → `AppSettings.defaultPlotStyle`), `plotCanvasColor` (`#fcfcfc` light, `#232629` dark, `Kirigami.Theme.backgroundColor` for `breeze`, `#ffffff` otherwise), `effectivePlotWidth`/`Height` (`0` → `AppSettings.plotWidth`/`plotHeight`) |
 | Signals | `focusedEditorChanged(var editorItem)`, `requestExportPlot(int row, string format)`, `jumpToCell(string targetCellId)` |
@@ -649,7 +651,7 @@ Popup and calltip details:
 
 | Group | Members |
 | --- | --- |
-| Required properties | `document`, `cellRow`, `cellId`, `plotMode`, `plotExpressions`, `plotTitle`, `plotXLabel`, `plotYLabel`, `plotZLabel`, `plotXMin`, `plotXMax`, `plotYMin`, `plotYMax`, `plotTMin`, `plotTMax`, `plotAutoX`, `plotAutoY`, `plotShowGrid`, `plotShowLegend`, `plotSamples`, `plotViewRotX`, `plotViewRotZ`, `plotWidth`, `plotHeight`, `plotStyle`, `plotRawScript`, `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision`, `plotCollapsed`, `cellCollapsed`, `cellSummary`, `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript` |
+| Required properties | `document`, `cellRow`, `cellId`, `plotMode`, `plotExpressions`, `plotTitle`, `plotXLabel`, `plotYLabel`, `plotZLabel`, `plotXMin`, `plotXMax`, `plotYMin`, `plotYMax`, `plotTMin`, `plotTMax`, `plotAutoX`, `plotAutoY`, `plotShowGrid`, `plotShowLegend`, `plotSamples`, `plotViewRotX`, `plotViewRotZ`, `plotWidth`, `plotHeight`, `plotStyle`, `plotRawScript`, `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision`, `plotCollapsed`, `cellCollapsed`, `cellSummary`, `cellTitle`, `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript` |
 | Optional | `isActive` (`false`), `showGeneratedScript` (`false`), `stableCardWidth` (`0`) |
 | Read-only | `isBoundToMaxima` (`boundMathCellId.length > 0`), `effectivePlotStyle`, `plotCanvasColor`, `effectivePlotWidth`/`Height`, `modeIds` = `["plot2d","plot3d","parametric","polar","script"]`, `modeLabels` (translated: **2D Function y = f(x)**, **3D Surface z = f(x, y)**, **Parametric (x(t), y(t))**, **Polar r = f(t)**, **Raw Gnuplot Script**) |
 | Signals | `activated()`, `requestExportPlot(int row, string format)`, `jumpToCell(string targetCellId)` |
@@ -712,7 +714,7 @@ shared height, spacing, and wrap/return behavior at 600, 300, 330, and 150 px wi
 
 | Group | Members |
 | --- | --- |
-| Required | `document`, `cellRow`, `cellInput`, `cellEditing`, `cellCollapsed`, `cellSummary` |
+| Required | `document`, `cellRow`, `cellInput`, `cellEditing`, `cellCollapsed`, `cellSummary`, `cellTitle` |
 | Optional | `isActive` (`false`) |
 | Signal | `activated()` |
 | Functions | `focusPrimaryEditor()` (only when `cellEditing`) |
@@ -727,7 +729,7 @@ undo/redo; **Edit**/**Done** toggles editing. `onCellEditingChanged` schedules
 
 | Group | Members |
 | --- | --- |
-| Required | `document`, `cellRow`, `cellInput`, `cellEditing`, `cellCollapsed`, `cellSummary`, `latexSvgPath`, `latexError`, `latexBusy`, `latexRevision`, `latexFallback` |
+| Required | `document`, `cellRow`, `cellInput`, `cellEditing`, `cellCollapsed`, `cellSummary`, `cellTitle`, `latexSvgPath`, `latexError`, `latexBusy`, `latexRevision`, `latexFallback` |
 | Optional | `isActive` (`false`) |
 | Signals | `activated()`, `requestOpenNotebookConfig()` |
 | Functions | `focusPrimaryEditor()` (unless collapsed), `renderCell()` → `activated()` + `renderLatexCell(row, false)` |
@@ -745,7 +747,7 @@ Settings)"**; otherwise → **"Built-in math renderer (pdflatex or dvisvgm not f
 
 | Group | Members |
 | --- | --- |
-| Required | `document`, `cellRow`, `cellId`, `imageEmbedded`, `imageMimeType`, `imageFilePath`, `imageCaption`, `imageWidthPercent`, `imageAlignment`, `imagePreviewPath`, `imageError`, `imageRevision`, `imageNaturalWidth`, `imageNaturalHeight`, `imageByteSize`, `imageHasContent`, `cellCollapsed`, `cellSummary`, `stableCardWidth` |
+| Required | `document`, `cellRow`, `cellId`, `imageEmbedded`, `imageMimeType`, `imageFilePath`, `imageCaption`, `imageWidthPercent`, `imageAlignment`, `imagePreviewPath`, `imageError`, `imageRevision`, `imageNaturalWidth`, `imageNaturalHeight`, `imageByteSize`, `imageHasContent`, `cellCollapsed`, `cellSummary`, `cellTitle`, `stableCardWidth` |
 | Optional | `isActive` (`false`), `pendingLinkMode` (`false`) |
 | Read-only | `kLargeEmbeddedBytes` (`10 * 1024 * 1024`), `isLargeEmbedded` (`imageEmbedded && imageByteSize > 10 MiB`) |
 | Signals | `activated()`, `requestOpenImage(int cellRow, bool linkOnly)`, `requestLinkSave(int cellRow, string defaultSuffix)`, `requestExportImage(int cellRow, string defaultSuffix)` |
@@ -767,7 +769,32 @@ cannot resize the image. Alignment maps to `x` (`left`, `center`, `right`) and c
 SVG sources request a 2× `sourceSize` with a 120 ms debounce; very large raster images are capped
 at 2048×2048.
 
-### 6.8 `CellDragHandle.qml`
+### 6.8 `CellTitleEditor.qml`
+
+A compact header slot shared by all five cell cards. It displays the custom cell title, or
+falls back to the elided cell summary when the cell is collapsed; when expanded and untitled
+it shows an "Add title…" hint on hover.
+
+| Member | Type / default | Purpose |
+| --- | --- | --- |
+| `document` | `required NotebookDocument` | Used to call `cells.updateTitle(row, title)` |
+| `cellRow` | `required int` | Row passed to `updateTitle()` |
+| `cellTitle` | `required string` | Custom title from `TitleRole`; empty means untitled |
+| `cellSummary` | `required string` | Fallback text from `SummaryRole` |
+| `cellCollapsed` | `required bool` | Whether the card body is collapsed |
+| `monospaceFallback` | `bool`, `false` | Renders the collapsed summary in the fixed-width font (Math cells) |
+| `editing` | `bool`, `false` | Whether the inline `TextField` is visible |
+| `hasCustomTitle` | `readonly bool` | `cellTitle.trim().length > 0` |
+| `startEditing()` / `commitEdit()` / `cancelEdit()` | functions | Open, trim-and-commit, or discard the inline editor |
+| `activated()` | signal | Emitted when editing starts; cards use it to clear the active editor or select the cell |
+
+`commitEdit()` trims whitespace and calls `updateTitle()`, so an empty result clears the
+custom title and the summary fallback takes over. Enter commits; Escape cancels without an
+undo step (the `TextField` accepts `Qt.Key_Escape` in `onShortcutOverride` so it does not
+trigger the window-level interrupt action). In display mode the row has
+`Layout.minimumWidth: 0` and elides right, so narrow headers do not clip.
+
+### 6.9 `CellDragHandle.qml`
 
 | Member | Type / default | Purpose |
 | --- | --- | --- |
@@ -894,7 +921,10 @@ Buttons carry tooltips `"Insert %1"`. Insertions go to `NotebookPage.insertIntoA
 `ListView` over `document.cells` with `property NotebookDocument document` and
 `signal selectCell(int row)`. Each `Controls.ItemDelegate` shows `"<n>. <cellSummary>"` and a
 type icon (calculator / chart / LaTeX / image / note) and emits `selectCell(index)`; `Main`
-routes that to `NotebookPage.scrollToCell(row)`. Empty state: **No Cells**.
+routes that to `NotebookPage.scrollToCell(row)`. Because `SummaryRole` already prefers a
+custom cell title, the Outline automatically shows `"<n>. <custom title>"` and falls back to
+the expression / plot title / caption / filename when the title is cleared. Empty state:
+**No Cells**.
 
 ### 8.3 `SymbolsView.qml`
 
@@ -1413,6 +1443,7 @@ The test does not go through `NotebookPage`; it supplies the same required prope
 | [`src/qml/LatexCellCard.qml`](../../src/qml/LatexCellCard.qml) | `renderCell()`, SVG and fallback Flickables, fallback note |
 | [`src/qml/ImageCellCard.qml`](../../src/qml/ImageCellCard.qml) | image picker signals, `DropArea`, `imageContainer` sizing, `isLargeEmbedded` |
 | [`src/qml/CellDragHandle.qml`](../../src/qml/CellDragHandle.qml) | `findList()`, `updateTarget()`, auto-scroll `Timer` |
+| [`src/qml/CellTitleEditor.qml`](../../src/qml/CellTitleEditor.qml) | `startEditing()`, `commitEdit()`, `cancelEdit()`, `activated()` |
 | [`src/qml/DockPanel.qml`](../../src/qml/DockPanel.qml) | `viewTitle()`, `viewIcon()`, `tabFlick`, `tabStripDropArea`, `panelDropArea`, `dragChipComponent`, `viewLoader` |
 | [`src/qml/PaletteView.qml`](../../src/qml/PaletteView.qml) | `insertSnippet` and the three `Repeater` models |
 | [`src/qml/OutlineView.qml`](../../src/qml/OutlineView.qml) | delegate `cellSummary` and `selectCell` |

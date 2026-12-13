@@ -183,6 +183,117 @@ private Q_SLOTS:
         QCOMPARE(settings.preferFloatOutput(), true);
     }
 
+    void testCellTitleMcpTools()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        McpTools tools(&workspace, &settings, &ref);
+
+        const QJsonObject nbRes = callSync(tools, QStringLiteral("new_notebook"), QJsonObject{
+            {QStringLiteral("title"), QStringLiteral("Titles")},
+        });
+        QVERIFY(!nbRes.value(QStringLiteral("isError")).toBool());
+        const QString nbId = payloadOf(nbRes).value(QStringLiteral("notebook_id")).toString();
+        QVERIFY(!nbId.isEmpty());
+        NotebookDocument *doc = workspace.documentById(nbId);
+        QVERIFY(doc);
+
+        // add_cell accepts and returns a title.
+        const QJsonObject mathRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("type"), QStringLiteral("math")},
+            {QStringLiteral("title"), QStringLiteral("Integral")},
+        });
+        QVERIFY(!mathRes.value(QStringLiteral("isError")).toBool());
+        const QString mathId = payloadOf(mathRes).value(QStringLiteral("cell_id")).toString();
+        QCOMPARE(payloadOf(mathRes).value(QStringLiteral("title")).toString(), QStringLiteral("Integral"));
+        const int mathRow = doc->cellModel()->indexOfId(mathId);
+        QCOMPARE(doc->cellModel()->cellAt(mathRow)->title, QStringLiteral("Integral"));
+
+        // A non-string title is rejected before any cell is inserted.
+        const int rowsBefore = doc->cellModel()->rowCount();
+        const QJsonObject badAdd = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("type"), QStringLiteral("math")},
+            {QStringLiteral("title"), 42},
+        });
+        QVERIFY(badAdd.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->cellModel()->rowCount(), rowsBefore);
+
+        // update_cell sets titles across cell types.
+        const QJsonObject plotRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("type"), QStringLiteral("plot")},
+        });
+        const QString plotId = payloadOf(plotRes).value(QStringLiteral("cell_id")).toString();
+        const QJsonObject imageRes = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("type"), QStringLiteral("image")},
+        });
+        const QString imageId = payloadOf(imageRes).value(QStringLiteral("cell_id")).toString();
+        QVERIFY(!plotId.isEmpty() && !imageId.isEmpty());
+
+        struct UpdateCase {
+            QString cellId;
+            QString title;
+        };
+        const QVector<UpdateCase> updates = {
+            {mathId, QStringLiteral("Renamed Math")},
+            {plotId, QStringLiteral("Renamed Plot")},
+            {imageId, QStringLiteral("Renamed Image")},
+        };
+        for (const UpdateCase &c : updates) {
+            const QJsonObject res = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+                {QStringLiteral("notebook_id"), nbId},
+                {QStringLiteral("cell_id"), c.cellId},
+                {QStringLiteral("title"), c.title},
+            });
+            QVERIFY(!res.value(QStringLiteral("isError")).toBool());
+            QCOMPARE(payloadOf(res).value(QStringLiteral("title")).toString(), c.title);
+            QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->indexOfId(c.cellId))->title, c.title);
+        }
+
+        // get_cell and list_cells expose the title.
+        const QJsonObject getRes = callSync(tools, QStringLiteral("get_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+        });
+        QCOMPARE(payloadOf(getRes).value(QStringLiteral("title")).toString(), QStringLiteral("Renamed Plot"));
+        const QJsonObject listRes = callSync(tools, QStringLiteral("list_cells"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+        });
+        const QJsonArray listed = payloadOf(listRes).value(QStringLiteral("cells")).toArray();
+        QVERIFY(listed.size() >= 3);
+        QString listedMathTitle;
+        for (const QJsonValue &value : listed) {
+            const QJsonObject cell = value.toObject();
+            if (cell.value(QStringLiteral("cell_id")).toString() == mathId) {
+                listedMathTitle = cell.value(QStringLiteral("title")).toString();
+            }
+        }
+        QCOMPARE(listedMathTitle, QStringLiteral("Renamed Math"));
+
+        // Clearing the title falls back to the summary.
+        const QJsonObject clearRes = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), mathId},
+            {QStringLiteral("title"), QString()},
+        });
+        QVERIFY(!clearRes.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(clearRes).value(QStringLiteral("title")).toString(), QString());
+        QCOMPARE(doc->cellModel()->cellAt(mathRow)->title, QString());
+
+        // A non-string title is rejected without mutating the cell.
+        const QJsonObject badUpdate = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("notebook_id"), nbId},
+            {QStringLiteral("cell_id"), plotId},
+            {QStringLiteral("title"), true},
+        });
+        QVERIFY(badUpdate.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->indexOfId(plotId))->title, QStringLiteral("Renamed Plot"));
+    }
+
     void testUndoCellMoves()
     {
         AppSettings settings;

@@ -74,6 +74,7 @@ struct NotebookExportOptions {
 struct NotebookCell {
     QString id;
     CellType type = CellType::Math;
+    QString title;
     QString input;
 
     // Math cell state
@@ -214,6 +215,7 @@ public:
         ImageByteSizeRole,
         ImageHasContentRole,
         CollapsedRole,
+        TitleRole,
         SummaryRole,
     };
     Q_ENUM(Roles)
@@ -244,9 +246,13 @@ public:
 
     using InputEditHandler = std::function<void(int row, const QString &oldText, const QString &newText)>;
     using PlotFieldEditHandler = std::function<void(int row, const QString &field, const QVariant &value)>;
-    void setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit);
+    using TitleEditHandler = std::function<void(int row, const QString &oldTitle, const QString &newTitle)>;
+    void setUndoHandlers(InputEditHandler onInputEdit,
+                         PlotFieldEditHandler onPlotFieldEdit,
+                         TitleEditHandler onTitleEdit = {});
 
     void applyInputDirect(int row, const QString &text);
+    void applyTitleDirect(int row, const QString &title);
     bool applyPlotFieldDirect(int row, const QString &field, const QVariant &value);
     static bool applyPlotFieldToCell(NotebookCell &cell,
                                      const QString &field,
@@ -260,6 +266,7 @@ public:
     Q_INVOKABLE int rowOfId(const QString &id) const;
     Q_INVOKABLE int findInspectableRow(int preferredRow) const;
     Q_INVOKABLE void updateInput(int row, const QString &text);
+    Q_INVOKABLE void updateTitle(int row, const QString &title);
     Q_INVOKABLE void updateOutputViewMode(int row, const QString &mode);
     Q_INVOKABLE void setEditing(int row, bool editing);
     Q_INVOKABLE void setCollapsed(int row, bool collapsed);
@@ -279,4 +286,5 @@ private:
     QHash<QString, int> m_boundMathIdToPlotRow;
     InputEditHandler m_inputEditHandler;
     PlotFieldEditHandler m_plotFieldEditHandler;
+    TitleEditHandler m_titleEditHandler;
 };

@@ -497,8 +497,8 @@ The catalog is exactly the 35 tools registered by `registerTools()` in
 | --- | --- | --- | --- |
 | `list_cells` | `T/F` | `notebook_id`?, `include_outputs`? (default `true`) | Returns `notebook_id` + ordered `cells[]`. |
 | `get_cell` | `T/F` | **`cell_id`**, `notebook_id`? | One cell with outputs and `notebook_id`. |
-| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`image`), `notebook_id`?, `input`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert. `after_cell_id` wins over `position`; `position` must be `0..rowCount`. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. Plot/Image objects are validated before insertion. Returns the new cell. |
-| `update_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `input`, `plot`, `image`, `output_view`, `editing` | Undoable. `input` is rejected for Plot/Image cells; `plot` only for Plot cells; `image` only for Image cells; `editing` applies only to Markdown/LaTeX (silently ignored elsewhere). All validation happens first. Returns the updated cell. |
+| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`image`), `notebook_id`?, `input`, `title`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert. `after_cell_id` wins over `position`; `position` must be `0..rowCount`. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. `title` sets the optional cell title and must be a string. Plot/Image objects are validated before insertion. Returns the new cell. |
+| `update_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `input`, `title`, `plot`, `image`, `output_view`, `editing` | Undoable. `input` is rejected for Plot/Image cells; `title` must be a string (empty clears it and falls back to the summary); `plot` only for Plot cells; `image` only for Image cells; `editing` applies only to Markdown/LaTeX (silently ignored elsewhere). All validation happens first. Returns the updated cell. |
 | `delete_cell` | `F/T` | **`cell_id`**, `notebook_id`? | Undoable removal; bound Plot cells are detached and restored on undo. Returns `deleted_cell_id` and `cell_count`. |
 | `move_cell` | `F/F` | **`cell_id`**, **`position`** | Undoable move; `position` must be `0..rowCount-1`. A same-row move is accepted but is a no-op (`NotebookDocument::moveCell` rejects it). Returns the cell **without** output fields. |
 | `undo` | `F/F` | `notebook_id`? | Errors with `Nothing to undo.` when unavailable; adds `undone_action`. |
@@ -608,7 +608,7 @@ PNG. It returns an empty byte array if the SVG is missing/invalid.
 
 Cell JSON (`cellToJson`) fields:
 
-- Common: `cell_id`, `row`, `type`.
+- Common: `cell_id`, `row`, `type`, `title` (empty string when untitled).
 - Math: `input`, `output_view`, `execution_count`, `busy`; with outputs also
   `output_linear`, `output_latex`, `output_2d`, `error`, `has_captured_plot`, and
   `captured_plot_error` when non-empty.
@@ -924,7 +924,7 @@ Create a Math cell (`testWorkspaceAndCellCrud` / `testMaximaEvaluation` exercise
     "content": [
       {
         "type": "text",
-        "text": "{\"busy\":false,\"cell_id\":\"<cell-uuid>\",\"error\":\"\",\"execution_count\":0,\"has_captured_plot\":false,\"input\":\"a: 6 * 7\",\"notebook_id\":\"<notebook-uuid>\",\"output_2d\":\"\",\"output_latex\":\"\",\"output_linear\":\"\",\"output_view\":\"math2d\",\"row\":0,\"type\":\"math\"}"
+        "text": "{\"busy\":false,\"cell_id\":\"<cell-uuid>\",\"error\":\"\",\"execution_count\":0,\"has_captured_plot\":false,\"input\":\"a: 6 * 7\",\"notebook_id\":\"<notebook-uuid>\",\"output_2d\":\"\",\"output_latex\":\"\",\"output_linear\":\"\",\"output_view\":\"math2d\",\"row\":0,\"title\":\"\",\"type\":\"math\"}"
       }
     ],
     "structuredContent": {
@@ -932,6 +932,7 @@ Create a Math cell (`testWorkspaceAndCellCrud` / `testMaximaEvaluation` exercise
       "cell_id": "<cell-uuid>",
       "row": 0,
       "type": "math",
+      "title": "",
       "input": "a: 6 * 7",
       "output_view": "math2d",
       "execution_count": 0,

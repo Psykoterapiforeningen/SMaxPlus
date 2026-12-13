@@ -45,6 +45,9 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         },
         [this](int row, const QString &field, const QVariant &value) {
             handlePlotFieldEdit(row, field, value);
+        },
+        [this](int row, const QString &oldTitle, const QString &newTitle) {
+            handleCellTitleEdit(row, oldTitle, newTitle);
         });
 
     connect(&m_cells, &CellModel::cellsModified, this, [this]() { setDirty(true); });
@@ -318,6 +321,13 @@ void NotebookDocument::handleCellInputEdit(int row, const QString &oldText, cons
         ? i18n("Edit Note")
         : (cell->type == CellType::Latex ? i18n("Edit LaTeX Cell") : i18n("Edit Math Cell"));
     m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
+}
+
+void NotebookDocument::handleCellTitleEdit(int row, const QString &oldTitle, const QString &newTitle)
+{
+    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!cell || oldTitle == newTitle) return;
+    m_undoStack.push(new EditCellTitleCommand(this, cell->id, oldTitle, newTitle, i18n("Edit Cell Title")));
 }
 
 void NotebookDocument::handlePlotFieldEdit(int row, const QString &field, const QVariant &value)

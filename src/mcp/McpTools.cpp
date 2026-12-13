@@ -463,6 +463,7 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int row, bool includeOut
         {QStringLiteral("cell_id"), c->id},
         {QStringLiteral("row"), row},
         {QStringLiteral("type"), cellTypeString(c->type)},
+        {QStringLiteral("title"), c->title},
     };
     if (c->type == CellType::Math) {
         obj.insert(QStringLiteral("input"), c->input);
@@ -1111,6 +1112,7 @@ void McpTools::registerCellTools()
             {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex"), QStringLiteral("image")},
                                                 QStringLiteral("Cell type to add."))},
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, or latex cells)."))},
+            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional cell title shown in the header and outline."))},
             {QStringLiteral("position"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based insertion index. Omit to append at the end."))},
             {QStringLiteral("after_cell_id"), schemaProp(QStringLiteral("string"), QStringLiteral("Insert immediately after this cell ID (alternative to position)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
@@ -1150,6 +1152,12 @@ void McpTools::registerCellTools()
             const QJsonValue input = args.value(QStringLiteral("input"));
             if (!input.isUndefined() && !input.isString()) {
                 done(errorResult(i18n("input must be a string.")));
+                return;
+            }
+
+            const QJsonValue title = args.value(QStringLiteral("title"));
+            if (!title.isUndefined() && !title.isString()) {
+                done(errorResult(i18n("title must be a string.")));
                 return;
             }
 
@@ -1225,6 +1233,9 @@ void McpTools::registerCellTools()
             if (args.contains(QStringLiteral("output_view")) && typeStr == QStringLiteral("math")) {
                 doc->cellModel()->updateOutputViewMode(row, args.value(QStringLiteral("output_view")).toString());
             }
+            if (!title.isUndefined()) {
+                doc->cellModel()->updateTitle(row, title.toString());
+            }
             if (typeStr == QStringLiteral("plot")) {
                 applyPlotFields(doc, row, plot.toObject());
             }
@@ -1238,11 +1249,12 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("update_cell"),
         QStringLiteral("Update Cell"),
-        QStringLiteral("Update a cell's input text, plot or image fields, output view mode, or markdown/latex editing state."),
+        QStringLiteral("Update a cell's input text, title, plot or image fields, output view mode, or markdown/latex editing state."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, markdown, or latex cells)."))},
+            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("New cell title (pass an empty string to clear and fall back to the expression/summary)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
             {QStringLiteral("image"), imageSpecSchema()},
             {QStringLiteral("output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
@@ -1292,6 +1304,12 @@ void McpTools::registerCellTools()
                 return;
             }
 
+            const QJsonValue title = args.value(QStringLiteral("title"));
+            if (!title.isUndefined() && !title.isString()) {
+                done(errorResult(i18n("title must be a string.")));
+                return;
+            }
+
             const QJsonValue plot = args.value(QStringLiteral("plot"));
             static const QJsonObject plotSchema = plotSpecSchema();
             if (!plot.isUndefined()) {
@@ -1322,6 +1340,9 @@ void McpTools::registerCellTools()
             }
             if (!input.isUndefined()) {
                 doc->cellModel()->updateInput(row, input.toString());
+            }
+            if (!title.isUndefined()) {
+                doc->cellModel()->updateTitle(row, title.toString());
             }
             if (!editing.isUndefined() && (type == CellType::Markdown || type == CellType::Latex)) {
                 doc->cellModel()->setEditing(row, editing.toBool());
