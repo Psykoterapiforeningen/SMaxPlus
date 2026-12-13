@@ -55,6 +55,7 @@ public:
     QVector<SymbolEntry> snapshotForCell(const QString &cellId) const;
     bool restoreForCell(const QString &cellId, const QVector<SymbolEntry> &entries);
     bool clearOrigin(SymbolOrigin origin);
+    bool removeSymbol(const QString &name, SymbolOrigin origin);
     void clear();
 
     std::optional<SymbolEntry> lookup(const QString &name) const;

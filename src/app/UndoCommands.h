@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CellModel.h"
+#include "SymbolRegistry.h"
 
 #include <QString>
 #include <QStringList>
@@ -36,6 +37,7 @@ private:
     int m_row = 0;
     bool m_renderPlotAfterInsert = false;
     QString m_pageId;
+    QVector<SymbolEntry> m_removedSymbols;
     bool m_firstRedo = true;
 };
 
@@ -64,6 +66,7 @@ private:
     int m_row = 0;
     QString m_pageId;
     QVector<DetachedPlotState> m_detachedPlots;
+    QVector<SymbolEntry> m_removedSymbols;
 };
 
 class MoveCellCommand : public QUndoCommand
@@ -218,6 +221,8 @@ public:
         bool outdated = false;
         QString plotSvgPath;
         QString plotError;
+        QString luaOutput;
+        bool luaHasValue = false;
     };
 
     ClearOutputsCommand(NotebookDocument *doc,
@@ -326,6 +331,8 @@ private:
     bool m_outlineCollapsed = false;
     bool m_switchToNew = true;
     QString m_previousActivePageId;
+    QHash<QString, QVector<SymbolEntry>> m_removedSymbols;
+    bool m_firstRedo = true;
 };
 
 class RemovePageCommand : public QUndoCommand
@@ -348,6 +355,7 @@ private:
     QVector<NotebookCell> m_removedCells;
     QString m_previousActivePageId;
     QVector<RemoveCellCommand::DetachedPlotState> m_detachedPlots;
+    QHash<QString, QVector<SymbolEntry>> m_removedSymbols;
 };
 
 class RenamePageCommand : public QUndoCommand

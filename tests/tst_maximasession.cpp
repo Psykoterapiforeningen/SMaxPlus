@@ -55,6 +55,26 @@ private Q_SLOTS:
                  QStringLiteral("(a: 1, /* x, y */ b: 2)"));
     }
 
+    void testExtractAssignedVariableNames()
+    {
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("x : 5; y: 6")),
+                 QStringList({QStringLiteral("x"), QStringLiteral("y")}));
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("f(x) := x^2")),
+                 QStringList());
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("/* x : 1 */ y : 2")),
+                 QStringList({QStringLiteral("y")}));
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("s: \"a : b\"; z : 3")),
+                 QStringList({QStringLiteral("s"), QStringLiteral("z")}));
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("a[1] : 5")),
+                 QStringList());
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("x : y : 5")),
+                 QStringList({QStringLiteral("x"), QStringLiteral("y")}));
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("x = 5")),
+                 QStringList());
+        QCOMPARE(MaximaSession::extractAssignedVariableNames(QStringLiteral("  alpha_1:2 + beta:3")),
+                 QStringList({QStringLiteral("alpha_1"), QStringLiteral("beta")}));
+    }
+
     void testEscapeForMaximaString()
     {
         QCOMPARE(MaximaSession::escapeForMaximaString(QStringLiteral("s: \"line1\nline2\"")),

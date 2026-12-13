@@ -69,6 +69,7 @@ public:
     static constexpr qsizetype kMaxStderrBytes = 1 * 1024 * 1024;
 
     static QString normalizeExpression(const QString &expr);
+    static QStringList extractAssignedVariableNames(const QString &input);
     static QString escapeForMaximaString(const QString &str);
     static QString formatInteractivePromptError(const QString &question);
     static QString generateRequestToken();

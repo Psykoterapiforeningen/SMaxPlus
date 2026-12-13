@@ -202,6 +202,12 @@ private Q_SLOTS:
         QCOMPARE(firstMap.value(QStringLiteral("isString")).toBool(), false);
         QCOMPARE(registry.toVariantListForCell(QStringLiteral("cell-a")).size(), 3);
         QCOMPARE(registry.toVariantListForCell(QStringLiteral("missing")).size(), 0);
+
+        // Removing a single symbol by origin is used when Maxima kill() removes a variable.
+        QVERIFY(registry.removeSymbol(QStringLiteral("beta"), SymbolOrigin::Maxima));
+        QVERIFY(!registry.contains(QStringLiteral("beta")));
+        QVERIFY(!registry.removeSymbol(QStringLiteral("beta"), SymbolOrigin::Maxima));
+        QVERIFY(registry.contains(QStringLiteral("Alpha")));
     }
 
     void testFormatForMaxima()

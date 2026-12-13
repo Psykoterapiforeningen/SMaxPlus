@@ -41,6 +41,242 @@ private Q_SLOTS:
         settings.resetToDefaults();
     }
 
+    void testMathPlaceholderSubstitutionAndVariableSync()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            QSKIP("maxima is not installed");
+        }
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(luaRow, QStringLiteral("a = 4"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("x : ${a} + 1"));
+        evalSpy.clear();
+        doc.evaluateCell(mathRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+        QCOMPARE(doc.symbolsForCell(mathId).size(), 1);
+        const QVariantMap xSymbol = doc.symbolsForCell(mathId).first().toMap();
+        QCOMPARE(xSymbol.value(QStringLiteral("name")).toString(), QStringLiteral("x"));
+        QCOMPARE(xSymbol.value(QStringLiteral("value")).toString(), QStringLiteral("5"));
+        QCOMPARE(xSymbol.value(QStringLiteral("origin")).toString(), QStringLiteral("maxima"));
+
+        // Multiple assignments in one cell are all staged.
+        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("x : 10; y : 20"));
+        evalSpy.clear();
+        doc.evaluateCell(mathRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
+        QCOMPARE(doc.symbolsForCell(mathId).size(), 2);
+
+        // kill(x) removes the symbol again.
+        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("kill(x)"));
+        evalSpy.clear();
+        doc.evaluateCell(mathRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
+        bool hasX = false;
+        for (const QVariant &entry : doc.symbolsForCell(mathId)) {
+            if (entry.toMap().value(QStringLiteral("name")).toString() == QStringLiteral("x")) {
+                hasX = true;
+            }
+        }
+        QVERIFY(!hasX);
+
+        // Restarting Maxima clears Maxima-origin symbols but keeps Lua symbols.
+        doc.restartMaxima();
+        QCOMPARE(doc.sharedSymbols().size(), 1);
+        QCOMPARE(doc.sharedSymbols().first().toMap().value(QStringLiteral("origin")).toString(),
+                 QStringLiteral("lua"));
+    }
+
+    void testLuaCellEvaluationAndSymbols()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(
+            row, QStringLiteral("radius = 2.5\nsmax.set(\"label\", \"circle\")\nprint(\"done\")"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+
+        const NotebookCell *cell = doc.cellModel()->cellAt(row);
+        QVERIFY(cell);
+        QCOMPARE(cell->executionCount, 1);
+        QCOMPARE(cell->luaOutput, QStringLiteral("done\n"));
+        QVERIFY(cell->luaHasValue);
+        QVERIFY(cell->errorMessage.isEmpty());
+        QVERIFY(!cell->busy);
+        QVERIFY(doc.luaRunning());
+        QVERIFY(!doc.luaBusy());
+
+        const QVariantList shared = doc.sharedSymbols();
+        auto findSymbol = [&shared](const QString &name) -> QVariantMap {
+            for (const QVariant &entry : shared) {
+                const QVariantMap map = entry.toMap();
+                if (map.value(QStringLiteral("name")).toString() == name) {
+                    return map;
+                }
+            }
+            return {};
+        };
+        QCOMPARE(findSymbol(QStringLiteral("radius")).value(QStringLiteral("value")).toString(),
+                 QStringLiteral("2.5"));
+        QCOMPARE(findSymbol(QStringLiteral("label")).value(QStringLiteral("origin")).toString(),
+                 QStringLiteral("lua"));
+        QCOMPARE(doc.symbolsForCell(luaId).size(), 2);
+
+        // Re-evaluating with no symbols drops the cell's owned entries.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local only = 1"));
+        spy.clear();
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+    }
+
+    void testLuaInterruptAndRecovery()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("while true do end"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(doc.luaBusy(), 5000);
+        doc.interruptEvaluation();
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), false);
+        QVERIFY(!doc.cellModel()->cellAt(row)->busy);
+        QVERIFY(!doc.cellModel()->cellAt(row)->errorMessage.isEmpty());
+
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("1 + 1"));
+        spy.clear();
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaOutput, QStringLiteral("2"));
+    }
+
+    void testMathUnknownPlaceholderFailsFast()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString mathId = doc.addMathCell();
+        const int row = doc.cellModel()->indexOfId(mathId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("x + ${missing}"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 5000);
+        QCOMPARE(spy.last().at(2).toBool(), false);
+        const NotebookCell *cell = doc.cellModel()->cellAt(row);
+        QVERIFY2(cell->errorMessage.contains(QStringLiteral("Unknown symbol")),
+                 qPrintable(cell->errorMessage));
+        QVERIFY(!cell->busy);
+        QVERIFY(!doc.maximaRunning());
+    }
+
+    void testPlotPlaceholderInfoAndRegistryResolution()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot is not installed");
+        }
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(luaRow, QStringLiteral("k = 7"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${k} * x"));
+
+        const QVariantList info = doc.plotPlaceholderInfo(plotRow);
+        QCOMPARE(info.size(), 1);
+        const QVariantMap chip = info.first().toMap();
+        QCOMPARE(chip.value(QStringLiteral("name")).toString(), QStringLiteral("k"));
+        QCOMPARE(chip.value(QStringLiteral("found")).toBool(), true);
+        QCOMPARE(chip.value(QStringLiteral("origin")).toString(), QStringLiteral("lua"));
+        QCOMPARE(chip.value(QStringLiteral("value")).toString(), QStringLiteral("7"));
+        QCOMPARE(chip.value(QStringLiteral("ownerCellId")).toString(), luaId);
+        QVERIFY(chip.value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("Lua")));
+
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 20000);
+        QCOMPARE(doc.cellModel()->cellAt(plotRow)->plotResolvedPlaceholders.value(QStringLiteral("k")),
+                 QStringLiteral("7"));
+        QVERIFY(!doc.maximaRunning());
+    }
+
+    void testSequentialEvaluatePageLuaThenPlot()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            QSKIP("gnuplot is not installed");
+        }
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(luaRow, QStringLiteral("k = 7"));
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${k} * x"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.evaluatePageForRequest(0, QStringLiteral("page-request"));
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 20000);
+        QCOMPARE(doc.cellModel()->cellAt(plotRow)->plotResolvedPlaceholders.value(QStringLiteral("k")),
+                 QStringLiteral("7"));
+        QVERIFY(!doc.maximaRunning());
+    }
+
+    void testClearOutputsPreservesLuaSymbolsAndRestartMaximaKeepsThem()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1\nprint(\"out\")"));
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(doc.sharedSymbols().size(), 1);
+
+        doc.clearOutputs();
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaOutput, QString());
+        QVERIFY(!doc.cellModel()->cellAt(row)->luaHasValue);
+        QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 0);
+        QCOMPARE(doc.sharedSymbols().size(), 1);
+
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaOutput, QStringLiteral("out\n"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 1);
+
+        doc.restartMaxima();
+        QCOMPARE(doc.sharedSymbols().size(), 1);
+    }
+
     void testPlotViewTransformations()
     {
         AppSettings settings;

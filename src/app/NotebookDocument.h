@@ -6,6 +6,8 @@
 #include "OutlineModel.h"
 #include "PageModel.h"
 #include "SliderSettings.h"
+#include "SymbolRegistry.h"
+#include "engine/LuaSession.h"
 #include "engine/PlotTrace.h"
 #include "engine/GnuplotEngine.h"
 #include "engine/LatexEngine.h"
@@ -13,6 +15,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QQueue>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -76,6 +79,10 @@ class NotebookDocument : public QObject
     Q_PROPERTY(QString activePageTitle READ activePageTitle NOTIFY activePageTitleChanged)
     Q_PROPERTY(bool maximaRunning READ maximaRunning NOTIFY sessionStateChanged)
     Q_PROPERTY(bool maximaBusy READ maximaBusy NOTIFY sessionStateChanged)
+    Q_PROPERTY(bool luaRunning READ luaRunning NOTIFY sessionStateChanged)
+    Q_PROPERTY(bool luaBusy READ luaBusy NOTIFY sessionStateChanged)
+    Q_PROPERTY(bool anyBusy READ anyBusy NOTIFY sessionStateChanged)
+    Q_PROPERTY(QVariantList sharedSymbols READ sharedSymbols NOTIFY symbolsChanged)
     Q_PROPERTY(QString sessionStatus READ sessionStatus NOTIFY sessionStateChanged)
     Q_PROPERTY(QVariantList variables READ variables NOTIFY symbolsChanged)
     Q_PROPERTY(QVariantList functions READ functions NOTIFY symbolsChanged)
@@ -195,6 +202,16 @@ public:
 
     bool maximaRunning() const;
     bool maximaBusy() const;
+    bool luaRunning() const;
+    bool luaBusy() const;
+    bool anyBusy() const;
+    QVariantList sharedSymbols() const;
+    Q_INVOKABLE QVariantList symbolsForCell(const QString &cellId) const;
+    Q_INVOKABLE QVariantList plotPlaceholderInfo(int row) const;
+    Q_INVOKABLE QVariantList plotPlaceholderInfoForCell(const QString &cellId) const;
+    QVector<SymbolEntry> snapshotSymbolsForCell(const QString &cellId) const;
+    void restoreSymbolsForCell(const QString &cellId, const QVector<SymbolEntry> &entries);
+    const SymbolRegistry &symbolRegistry() const;
     QString sessionStatus() const;
     QVariantList variables() const;
     QVariantList functions() const;
@@ -221,6 +238,7 @@ public:
     Q_INVOKABLE QString addPlotCell(int insertRow = -1);
     Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
     Q_INVOKABLE QString addLatexCell(int insertRow = -1);
+    Q_INVOKABLE QString addLuaCell(int insertRow = -1);
     Q_INVOKABLE QString addImageCell(int insertRow = -1);
     Q_INVOKABLE void removeCell(int row);
     Q_INVOKABLE void moveCellUp(int row);
@@ -276,7 +294,9 @@ public:
     Q_INVOKABLE void refreshAllImageCells();
 
     Q_INVOKABLE void interruptMaxima();
+    Q_INVOKABLE void interruptEvaluation();
     Q_INVOKABLE void restartMaxima();
+    Q_INVOKABLE void restartLua();
     Q_INVOKABLE void clearOutputs();
     Q_INVOKABLE void clearLastError();
 
@@ -334,6 +354,10 @@ private:
     void removeCellInPageDirect(int pageIndex, int row);
 
     void handleMaximaFinished(const MaximaEvalResult &result);
+    void handleLuaFinished(const LuaEvalResult &result);
+    void cancelEvalQueue();
+    void advanceEvalQueue();
+    void onQueuedCellFinished(const QString &cellId, const QString &requestId);
     void handleGnuplotFinished(const QString &requestId,
                                const QString &outputPath,
                                const QString &script,
@@ -383,6 +407,8 @@ private:
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;
     LatexEngine m_latex;
+    LuaSession m_lua;
+    SymbolRegistry m_symbolRegistry;
     struct PendingLatexRender {
         QString requestId;
         bool closeEditorOnSuccess = false;
@@ -393,9 +419,21 @@ private:
         QString requestId;
         QStringList placeholders;
         QString separator;
+        QHash<QString, QString> preResolved;
     };
     QHash<QString, PendingPlotPlaceholderEval> m_pendingPlotPlaceholders;
     quint64 m_nextPlotPlaceholderToken = 0;
+    QHash<QString, QSet<QString>> m_pendingLuaEvaluations;
+    struct QueuedEvalItem {
+        QString cellId;
+        QString requestId;
+    };
+    QQueue<QueuedEvalItem> m_evalQueue;
+    bool m_evalQueueRunning = false;
+    QString m_activeQueuedCellId;
+    QString m_activeQueuedRequestId;
+    bool m_advancingEvalQueue = false;
+    bool m_evalQueueNeedsAdvance = false;
     GnuplotTheme m_theme;
     std::shared_ptr<QTemporaryDir> m_plotTempDir = std::make_shared<QTemporaryDir>();
     QVariantList m_variables;

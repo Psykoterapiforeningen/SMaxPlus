@@ -28,6 +28,7 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     , m_maxima(this)
     , m_gnuplot(this)
     , m_latex(this)
+    , m_lua(this)
 {
     NotebookPage firstPage;
     firstPage.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -59,6 +60,11 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     connect(&m_maxima, &MaximaSession::evaluationFinished, this, &NotebookDocument::handleMaximaFinished);
     connect(&m_maxima, &MaximaSession::sessionError, this, &NotebookDocument::setLastError);
 
+    connect(&m_lua, &LuaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
+    connect(&m_lua, &LuaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
+    connect(&m_lua, &LuaSession::statusTextChanged, this, &NotebookDocument::sessionStateChanged);
+    connect(&m_lua, &LuaSession::evaluationFinished, this, &NotebookDocument::handleLuaFinished);
+
     connect(&m_gnuplot, &GnuplotEngine::renderFinished, this, &NotebookDocument::handleGnuplotFinished);
     connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
 
@@ -72,8 +78,10 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 
 NotebookDocument::~NotebookDocument()
 {
+    cancelEvalQueue();
     m_pendingLatexRenders.clear();
     m_latex.cancelAll();
+    m_lua.stop();
     m_maxima.stop();
 }
 
@@ -371,7 +379,8 @@ void NotebookDocument::handleCellInputEdit(CellModel *model, int row, const QStr
     if (!cell || oldText == newText) return;
     const QString label = (cell->type == CellType::Markdown)
         ? i18n("Edit Note")
-        : (cell->type == CellType::Latex ? i18n("Edit LaTeX Cell") : i18n("Edit Math Cell"));
+        : (cell->type == CellType::Latex ? i18n("Edit LaTeX Cell")
+        : (cell->type == CellType::Lua ? i18n("Edit Lua Cell") : i18n("Edit Math Cell")));
     m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
 }
 
@@ -901,12 +910,32 @@ void NotebookDocument::cancelPendingJobsForCell(const QString &cellId)
     }
     m_pendingCellEvaluations.remove(cellId);
     m_pendingPlotPlaceholders.remove(cellId);
+    m_pendingLuaEvaluations.remove(cellId);
     m_maxima.cancelQueuedCellEvaluations(cellId);
     m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
+    m_lua.cancelQueued(cellId);
     m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
     m_latex.cancelJob(cellId);
     cancelLatexRender(cellId);
+
+    if (!m_evalQueue.isEmpty()) {
+        QQueue<QueuedEvalItem> remaining;
+        while (!m_evalQueue.isEmpty()) {
+            QueuedEvalItem item = m_evalQueue.dequeue();
+            if (item.cellId != cellId) {
+                remaining.enqueue(std::move(item));
+            }
+        }
+        m_evalQueue = std::move(remaining);
+    }
+    if (m_activeQueuedCellId == cellId) {
+        m_activeQueuedCellId.clear();
+        m_activeQueuedRequestId.clear();
+        if (m_evalQueueRunning) {
+            QMetaObject::invokeMethod(this, [this]() { advanceEvalQueue(); }, Qt::QueuedConnection);
+        }
+    }
 }
 
 void NotebookDocument::removePageDirect(int index)
@@ -918,6 +947,7 @@ void NotebookDocument::removePageDirect(int index)
     const QString oldActiveId = activePageId();
     NotebookPage &page = m_pages[index];
     QVector<QString> boundMathIds;
+    bool symbolsRemoved = false;
     if (page.cells) {
         for (int row = 0; row < page.cells->rowCount(); ++row) {
             const NotebookCell *cell = page.cells->cellAt(row);
@@ -926,6 +956,9 @@ void NotebookDocument::removePageDirect(int index)
             m_pendingUpdates.remove(cell->id);
             m_evaluatedSources.remove(cell->id);
             m_plotTraces.remove(cell->id);
+            if (m_symbolRegistry.removeSymbolsForCell(cell->id)) {
+                symbolsRemoved = true;
+            }
             if (cell->type == CellType::Math) {
                 detachCrossPagePlotsForMathCell(cell->id, pageId);
             } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
@@ -933,6 +966,9 @@ void NotebookDocument::removePageDirect(int index)
             }
             Q_EMIT cellRemoved(cell->id);
         }
+    }
+    if (symbolsRemoved) {
+        Q_EMIT symbolsChanged();
     }
 
     m_pageModel.beginRemovePage(index);
@@ -1089,6 +1125,10 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
     m_pendingUpdates.clear();
     m_evaluatedSources.clear();
     m_plotTraces.clear();
+    cancelEvalQueue();
+    m_lua.stop();
+    m_symbolRegistry.clear();
+    Q_EMIT symbolsChanged();
 
     m_pageModel.notifyReset([&] {
         m_pages.clear();
@@ -1142,6 +1182,102 @@ QVector<SerializedPage> NotebookDocument::snapshotPages() const
 
 bool NotebookDocument::maximaRunning() const { return m_maxima.isRunning(); }
 bool NotebookDocument::maximaBusy() const { return m_maxima.isBusy(); }
+bool NotebookDocument::luaRunning() const { return m_lua.isRunning(); }
+bool NotebookDocument::luaBusy() const { return m_lua.isBusy(); }
+bool NotebookDocument::anyBusy() const { return m_maxima.isBusy() || m_lua.isBusy(); }
+QVariantList NotebookDocument::sharedSymbols() const { return m_symbolRegistry.toVariantList(); }
+
+QVariantList NotebookDocument::symbolsForCell(const QString &cellId) const
+{
+    return m_symbolRegistry.toVariantListForCell(cellId);
+}
+
+QVector<SymbolEntry> NotebookDocument::snapshotSymbolsForCell(const QString &cellId) const
+{
+    return m_symbolRegistry.snapshotForCell(cellId);
+}
+
+void NotebookDocument::restoreSymbolsForCell(const QString &cellId, const QVector<SymbolEntry> &entries)
+{
+    if (m_symbolRegistry.restoreForCell(cellId, entries)) {
+        Q_EMIT symbolsChanged();
+    }
+}
+
+const SymbolRegistry &NotebookDocument::symbolRegistry() const
+{
+    return m_symbolRegistry;
+}
+
+QVariantList NotebookDocument::plotPlaceholderInfo(int row) const
+{
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
+    return cell ? plotPlaceholderInfoForCell(cell->id) : QVariantList{};
+}
+
+QVariantList NotebookDocument::plotPlaceholderInfoForCell(const QString &cellId) const
+{
+    QVariantList result;
+    int pageIndex = -1;
+    const NotebookCell *cell = findCellConstById(cellId, &pageIndex, nullptr);
+    if (!cell || cell->type != CellType::Plot || !cell->boundMathCellId.isEmpty()) {
+        return result;
+    }
+
+    const QStringList placeholders = GnuplotEngine::extractPlotSpecPlaceholders(cell->plot);
+    result.reserve(placeholders.size());
+    for (const QString &placeholder : placeholders) {
+        const QString name = placeholder.trimmed();
+        const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(name);
+
+        QVariantMap info;
+        info.insert(QStringLiteral("placeholder"), QStringLiteral("${%1}").arg(name));
+        info.insert(QStringLiteral("name"), name);
+        info.insert(QStringLiteral("found"), entry.has_value());
+        info.insert(QStringLiteral("origin"), QString());
+        info.insert(QStringLiteral("value"), QString());
+        info.insert(QStringLiteral("ownerCellId"), QString());
+        info.insert(QStringLiteral("ownerCellRow"), -1);
+        info.insert(QStringLiteral("ownerPageIndex"), -1);
+        info.insert(QStringLiteral("ownerPageTitle"), QString());
+
+        if (entry) {
+            info.insert(QStringLiteral("origin"), SymbolRegistry::originToString(entry->origin));
+            info.insert(QStringLiteral("value"), entry->value);
+            info.insert(QStringLiteral("ownerCellId"), entry->ownerCellId);
+
+            const bool isLua = entry->origin == SymbolOrigin::Lua;
+            const QString cellKind = isLua ? i18n("Lua") : i18n("Math");
+            int ownerPage = -1;
+            int ownerRow = -1;
+            if (findCellConstById(entry->ownerCellId, &ownerPage, &ownerRow)) {
+                info.insert(QStringLiteral("ownerCellRow"), ownerRow);
+                info.insert(QStringLiteral("ownerPageIndex"), ownerPage);
+                if (const NotebookPage *ownerPageData = pageAt(ownerPage)) {
+                    info.insert(QStringLiteral("ownerPageTitle"), ownerPageData->title);
+                }
+                if (ownerPage == pageIndex) {
+                    info.insert(QStringLiteral("tooltip"),
+                                i18n("Defined by %1 cell #%2 — click to jump", cellKind, ownerRow + 1));
+                } else {
+                    info.insert(QStringLiteral("tooltip"),
+                                i18n("Defined by %1 cell on Page %2 — click to jump", cellKind, ownerPage + 1));
+                }
+            } else {
+                info.insert(QStringLiteral("tooltip"),
+                            isLua ? i18n("Defined by a Lua cell")
+                                  : i18n("Evaluated by Maxima"));
+            }
+        } else {
+            info.insert(QStringLiteral("tooltip"),
+                        i18n("Not defined yet — evaluate a Math or Lua cell that defines this symbol."));
+        }
+        result.append(info);
+    }
+    return result;
+}
+
 QString NotebookDocument::sessionStatus() const { return m_maxima.statusText(); }
 QVariantList NotebookDocument::variables() const { return m_variables; }
 QVariantList NotebookDocument::functions() const { return m_functions; }
@@ -1223,6 +1359,17 @@ QString NotebookDocument::addLatexCell(int insertRow)
     return newId;
 }
 
+QString NotebookDocument::addLuaCell(int insertRow)
+{
+    CellModel *model = cellModel();
+    if (!model) return {};
+    NotebookCell cell = CellModel::createDefaultCell(CellType::Lua);
+    const QString newId = cell.id;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Lua Cell")));
+    return newId;
+}
+
 QString NotebookDocument::addImageCell(int insertRow)
 {
     return addImageCell(insertRow, {});
@@ -1259,6 +1406,9 @@ void NotebookDocument::removeCellInPageDirect(int pageIndex, int row)
     m_evaluatedSources.remove(cellId);
     m_plotTraces.remove(cellId);
     model->removeCell(row);
+    if (m_symbolRegistry.removeSymbolsForCell(cellId)) {
+        Q_EMIT symbolsChanged();
+    }
     Q_EMIT cellRemoved(cellId);
     if (!linkedMathId.isEmpty()) {
         const CellLocation math = findCellById(linkedMathId);
@@ -1295,6 +1445,8 @@ void NotebookDocument::removeCell(int row)
         label = i18n("Delete LaTeX Cell");
     } else if (c->type == CellType::Image) {
         label = i18n("Delete Image Cell");
+    } else if (c->type == CellType::Lua) {
+        label = i18n("Delete Lua Cell");
     }
     m_undoStack.push(new RemoveCellCommand(this, row, label));
 }
@@ -1366,6 +1518,42 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
         refreshImageInPage(pageIndex, row);
         return;
     }
+    if (cell->type == CellType::Lua) {
+        const QString cellId = cell->id;
+        if (cell->input.trimmed().isEmpty()) {
+            cell->luaOutput.clear();
+            cell->luaHasValue = false;
+            cell->errorMessage.clear();
+            cell->busy = false;
+            model->notifyCellChanged(row, {
+                CellModel::BusyRole,
+                CellModel::ErrorMessageRole,
+                CellModel::LuaOutputRole,
+                CellModel::LuaHasValueRole,
+            });
+            if (m_symbolRegistry.removeSymbolsForCell(cellId)) {
+                Q_EMIT symbolsChanged();
+            }
+            Q_EMIT cellEvaluationFinished(cellId, requestId, true);
+            onQueuedCellFinished(cellId, requestId);
+            return;
+        }
+
+        clearLastError();
+        m_pendingLuaEvaluations[cellId].insert(requestId);
+        cell->busy = true;
+        cell->errorMessage.clear();
+        model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+
+        QHash<QString, SymbolEntry> snapshot;
+        const QVector<SymbolEntry> active = m_symbolRegistry.entries();
+        snapshot.reserve(active.size());
+        for (const SymbolEntry &entry : active) {
+            snapshot.insert(entry.name, entry);
+        }
+        m_lua.evaluate(cellId, cell->input, snapshot, requestId);
+        return;
+    }
     if (cell->type != CellType::Math) {
         return;
     }
@@ -1380,6 +1568,20 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
         model->notifyCellChanged(row, {CellModel::ErrorMessageRole});
         Q_EMIT helpLookupRequested(helpQuery.topic, helpQuery.exact);
         Q_EMIT cellEvaluationFinished(cellId, requestId, true);
+        onQueuedCellFinished(cellId, requestId);
+        return;
+    }
+
+    // Resolve ${symbol} placeholders from the shared registry before Maxima sees
+    // the expression. Unknown or malformed placeholders fail fast.
+    const SymbolRegistry::SubstitutionResult substitution =
+        m_symbolRegistry.substituteMathPlaceholders(input);
+    if (!substitution.ok) {
+        cell->busy = false;
+        cell->errorMessage = substitution.error;
+        model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+        Q_EMIT cellEvaluationFinished(cellId, requestId, false);
+        onQueuedCellFinished(cellId, requestId);
         return;
     }
 
@@ -1396,7 +1598,7 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     if (m_pendingCellEvaluations.value(cellId).contains(requestId)) {
-        m_maxima.evaluate(cellId, m_sliders.bind(input), preferFloat, precision, requestId);
+        m_maxima.evaluate(cellId, m_sliders.bind(substitution.output), preferFloat, precision, requestId);
     }
 }
 
@@ -1409,23 +1611,34 @@ void NotebookDocument::evaluateAllForRequest(const QString &requestId)
 {
     syncToolPaths();
     clearLastError();
+    cancelEvalQueue();
+
+    m_evalQueueRunning = true;
     for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
         CellModel *model = cellModelForPage(pageIndex);
         if (!model) continue;
         for (int row = 0; row < model->rowCount(); ++row) {
             const NotebookCell *cell = model->cellAt(row);
             if (!cell) continue;
-            if (cell->type == CellType::Math && !cell->input.trimmed().isEmpty()) {
-                evaluateCellInPageForRequest(pageIndex, row, requestId);
+            if (cell->type == CellType::Math || cell->type == CellType::Lua) {
+                if (!cell->input.trimmed().isEmpty()) {
+                    m_evalQueue.enqueue({cell->id, requestId});
+                }
             } else if (cell->type == CellType::Plot) {
-                renderPlotInPage(pageIndex, row, true);
+                m_evalQueue.enqueue({cell->id, requestId});
             } else if (cell->type == CellType::Markdown) {
                 model->setEditing(row, false);
             } else if (cell->type == CellType::Latex) {
-                renderLatexInPage(pageIndex, row, true);
+                m_evalQueue.enqueue({cell->id, requestId});
             }
         }
     }
+
+    if (m_evalQueue.isEmpty()) {
+        m_evalQueueRunning = false;
+        return;
+    }
+    advanceEvalQueue();
 }
 
 void NotebookDocument::evaluatePage(int pageIndex)
@@ -1442,19 +1655,98 @@ void NotebookDocument::evaluatePageForRequest(int pageIndex, const QString &requ
     }
     syncToolPaths();
     clearLastError();
+    cancelEvalQueue();
+
+    m_evalQueueRunning = true;
     for (int row = 0; row < model->rowCount(); ++row) {
         const NotebookCell *cell = model->cellAt(row);
         if (!cell) continue;
-        if (cell->type == CellType::Math && !cell->input.trimmed().isEmpty()) {
-            evaluateCellInPageForRequest(pageIndex, row, requestId);
+        if (cell->type == CellType::Math || cell->type == CellType::Lua) {
+            if (!cell->input.trimmed().isEmpty()) {
+                m_evalQueue.enqueue({cell->id, requestId});
+            }
         } else if (cell->type == CellType::Plot) {
-            renderPlotInPage(pageIndex, row, true);
+            m_evalQueue.enqueue({cell->id, requestId});
         } else if (cell->type == CellType::Markdown) {
             model->setEditing(row, false);
         } else if (cell->type == CellType::Latex) {
-            renderLatexInPage(pageIndex, row, true);
+            m_evalQueue.enqueue({cell->id, requestId});
         }
     }
+
+    if (m_evalQueue.isEmpty()) {
+        m_evalQueueRunning = false;
+        return;
+    }
+    advanceEvalQueue();
+}
+
+void NotebookDocument::cancelEvalQueue()
+{
+    m_evalQueue.clear();
+    m_evalQueueRunning = false;
+    m_activeQueuedCellId.clear();
+    m_activeQueuedRequestId.clear();
+    m_evalQueueNeedsAdvance = false;
+    m_advancingEvalQueue = false;
+}
+
+void NotebookDocument::advanceEvalQueue()
+{
+    if (m_advancingEvalQueue) {
+        m_evalQueueNeedsAdvance = true;
+        return;
+    }
+    m_advancingEvalQueue = true;
+    do {
+        m_evalQueueNeedsAdvance = false;
+        if (!m_evalQueueRunning || m_evalQueue.isEmpty()) {
+            m_evalQueueRunning = false;
+            m_activeQueuedCellId.clear();
+            m_activeQueuedRequestId.clear();
+            break;
+        }
+        const QueuedEvalItem item = m_evalQueue.dequeue();
+        const CellLocation loc = findCellById(item.cellId);
+        if (!loc) {
+            m_evalQueueNeedsAdvance = true;
+            continue;
+        }
+        m_activeQueuedCellId = item.cellId;
+        m_activeQueuedRequestId = item.requestId;
+        switch (loc.cell->type) {
+        case CellType::Math:
+        case CellType::Lua:
+            evaluateCellInPageForRequest(loc.pageIndex, loc.row, item.requestId);
+            break;
+        case CellType::Plot:
+            renderPlotInPage(loc.pageIndex, loc.row, true);
+            break;
+        case CellType::Latex:
+            renderLatexInPage(loc.pageIndex, loc.row, true);
+            break;
+        default:
+            m_activeQueuedCellId.clear();
+            m_activeQueuedRequestId.clear();
+            m_evalQueueNeedsAdvance = true;
+            break;
+        }
+    } while (m_evalQueueNeedsAdvance);
+    m_advancingEvalQueue = false;
+}
+
+void NotebookDocument::onQueuedCellFinished(const QString &cellId, const QString &requestId)
+{
+    if (!m_evalQueueRunning || cellId.isEmpty() || cellId != m_activeQueuedCellId) {
+        return;
+    }
+    if (!requestId.isEmpty() && !m_activeQueuedRequestId.isEmpty()
+        && requestId != m_activeQueuedRequestId) {
+        return;
+    }
+    m_activeQueuedCellId.clear();
+    m_activeQueuedRequestId.clear();
+    advanceEvalQueue();
 }
 
 GnuplotTheme NotebookDocument::resolvedThemeForPlot(const PlotSpec &spec) const
@@ -1669,14 +1961,36 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
     m_evaluatedSources.insert(cell->id, placeholders);
     m_pendingUpdates.remove(cell->id);
     if (!placeholders.isEmpty()) {
+        QHash<QString, QString> preResolved;
+        QStringList maximaMisses;
+        for (const QString &placeholder : placeholders) {
+            const QString trimmed = placeholder.trimmed();
+            const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(trimmed);
+            // Maxima-origin slider variables keep using the live Maxima batch
+            // path so dragging a slider still updates the plot.
+            if (entry && !(entry->origin == SymbolOrigin::Maxima
+                           && m_sliders.indexOf(trimmed) >= 0)) {
+                preResolved.insert(placeholder, SymbolRegistry::formatForGnuplot(*entry));
+            } else {
+                maximaMisses.append(placeholder);
+            }
+        }
+
+        if (maximaMisses.isEmpty()) {
+            cell->plotResolvedPlaceholders = std::move(preResolved);
+            startGnuplotPlotRenderInPage(pageIndex, row);
+            return;
+        }
+
         const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
         const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
         const QString separator = QStringLiteral("@@SMAX_PH_%1@@").arg(MaximaSession::generateRequestToken());
 
         PendingPlotPlaceholderEval pending;
         pending.requestId = reqId;
-        pending.placeholders = placeholders;
+        pending.placeholders = maximaMisses;
         pending.separator = separator;
+        pending.preResolved = std::move(preResolved);
         m_pendingPlotPlaceholders.insert(cell->id, pending);
 
         cell->plotBusy = true;
@@ -1686,7 +2000,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             CellModel::PlotErrorRole,
         });
 
-        const QString batchExpr = MaximaSession::buildBatchEvalExpression(placeholders, separator);
+        const QString batchExpr = MaximaSession::buildBatchEvalExpression(maximaMisses, separator);
         const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
         const int precision = m_settings ? m_settings->numericPrecision() : 16;
         m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
@@ -2080,6 +2394,18 @@ void NotebookDocument::interruptMaxima()
     m_maxima.interrupt();
 }
 
+void NotebookDocument::interruptEvaluation()
+{
+    m_sliderTimer.stop();
+    cancelEvalQueue();
+    if (m_maxima.isBusy()) {
+        m_maxima.interrupt();
+    }
+    if (m_lua.isBusy()) {
+        m_lua.interrupt();
+    }
+}
+
 void NotebookDocument::restartMaxima()
 {
     syncToolPaths();
@@ -2091,6 +2417,16 @@ void NotebookDocument::restartMaxima()
     m_variables.clear();
     m_functions.clear();
     m_sessionSymbols.clear();
+    m_symbolRegistry.clearOrigin(SymbolOrigin::Maxima);
+    Q_EMIT symbolsChanged();
+}
+
+void NotebookDocument::restartLua()
+{
+    cancelEvalQueue();
+    m_pendingLuaEvaluations.clear();
+    m_symbolRegistry.clearOrigin(SymbolOrigin::Lua);
+    m_lua.restart();
     Q_EMIT symbolsChanged();
 }
 
@@ -2114,7 +2450,9 @@ void NotebookDocument::clearOutputs()
                 || !c->capturedPlotError.isEmpty()
                 || !c->plotGeneratedScript.isEmpty()
                 || !c->plotSvgPath.isEmpty()
-                || !c->plotError.isEmpty();
+                || !c->plotError.isEmpty()
+                || c->luaHasValue
+                || !c->luaOutput.isEmpty();
             if (!hasOutput) continue;
 
             ClearOutputsCommand::CellOutputSnapshot snap;
@@ -2134,6 +2472,8 @@ void NotebookDocument::clearOutputs()
             snap.outdated = c->outdated;
             snap.plotSvgPath = c->plotSvgPath;
             snap.plotError = c->plotError;
+            snap.luaOutput = c->luaOutput;
+            snap.luaHasValue = c->luaHasValue;
             snapshots.append(std::move(snap));
         }
     }
@@ -2163,6 +2503,9 @@ void NotebookDocument::abortPendingCells(const QString &reason)
     m_pendingCellEvaluations.clear();
     m_pendingPlotPlaceholders.clear();
     m_pendingLatexRenders.clear();
+    m_pendingLuaEvaluations.clear();
+    cancelEvalQueue();
+    m_lua.interrupt();
 }
 
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
@@ -2191,7 +2534,11 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             return;
         }
 
-        loc.cell->plotResolvedPlaceholders = std::move(resolved);
+        QHash<QString, QString> merged = pending.preResolved;
+        for (auto it = resolved.cbegin(); it != resolved.cend(); ++it) {
+            merged.insert(it.key(), it.value());
+        }
+        loc.cell->plotResolvedPlaceholders = std::move(merged);
         startGnuplotPlotRenderInPage(loc.pageIndex, loc.row);
         return;
     }
@@ -2241,6 +2588,45 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             } else {
                 cell->errorMessage = result.errorMessage;
             }
+
+            if (result.success && cell->type == CellType::Math) {
+                QHash<QString, QString> previousVariables;
+                for (const QVariant &value : std::as_const(m_variables)) {
+                    const QVariantMap map = value.toMap();
+                    previousVariables.insert(map.value(QStringLiteral("name")).toString(),
+                                             map.value(QStringLiteral("value")).toString());
+                }
+                QHash<QString, QString> currentVariables;
+                for (const QVariant &value : result.variables) {
+                    const QVariantMap map = value.toMap();
+                    currentVariables.insert(map.value(QStringLiteral("name")).toString(),
+                                            map.value(QStringLiteral("value")).toString());
+                }
+                const QStringList assigned =
+                    MaximaSession::extractAssignedVariableNames(cell->input);
+                QVector<SymbolStagedWrite> staged;
+                for (auto it = currentVariables.cbegin(); it != currentVariables.cend(); ++it) {
+                    const auto previous = previousVariables.constFind(it.key());
+                    const bool explicitlyAssigned = assigned.contains(it.key());
+                    const bool changed = previous == previousVariables.cend()
+                        || previous.value() != it.value();
+                    if (explicitlyAssigned || changed) {
+                        staged.append({it.key(), it.value(), false});
+                    }
+                }
+                bool symbolsChangedNow =
+                    m_symbolRegistry.replaceSymbolsForCell(cell->id, SymbolOrigin::Maxima, staged);
+                for (auto it = previousVariables.cbegin(); it != previousVariables.cend(); ++it) {
+                    if (!currentVariables.contains(it.key())) {
+                        symbolsChangedNow = m_symbolRegistry.removeSymbol(it.key(), SymbolOrigin::Maxima)
+                            || symbolsChangedNow;
+                    }
+                }
+                if (symbolsChangedNow) {
+                    Q_EMIT symbolsChanged();
+                }
+            }
+
             if (result.success && !result.capturedPlotScript.isEmpty()) {
                 model->notifyPlotMetadataChanged(loc.row, std::move(roles));
             } else {
@@ -2265,6 +2651,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 }
             }
             Q_EMIT cellEvaluationFinished(result.cellId, result.requestId, result.success);
+            onQueuedCellFinished(result.cellId, result.requestId);
         }
     }
 
@@ -2277,6 +2664,49 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
         }
         Q_EMIT symbolsChanged();
     }
+}
+
+void NotebookDocument::handleLuaFinished(const LuaEvalResult &result)
+{
+    auto pending = m_pendingLuaEvaluations.find(result.cellId);
+    if (pending == m_pendingLuaEvaluations.end() || !pending->remove(result.requestId)) {
+        return;
+    }
+    const bool stillBusy = !pending->isEmpty();
+    if (!stillBusy) {
+        m_pendingLuaEvaluations.erase(pending);
+    }
+
+    const CellLocation loc = findCellById(result.cellId);
+    if (loc) {
+        NotebookCell *cell = loc.cell;
+        CellModel *model = loc.model;
+        const QVector<int> roles = {
+            CellModel::BusyRole,
+            CellModel::ExecutionCountRole,
+            CellModel::LuaOutputRole,
+            CellModel::LuaHasValueRole,
+            CellModel::ErrorMessageRole,
+        };
+        cell->busy = stillBusy;
+        cell->executionCount = result.executionCount;
+        if (result.success) {
+            cell->luaOutput = result.output;
+            cell->luaHasValue = result.hasValue;
+            cell->errorMessage.clear();
+            if (m_symbolRegistry.replaceSymbolsForCell(result.cellId, SymbolOrigin::Lua,
+                                                       result.stagedSymbols)) {
+                Q_EMIT symbolsChanged();
+            }
+        } else {
+            cell->errorMessage = result.errorMessage;
+        }
+        model->notifyCellChanged(loc.row, roles);
+        m_undoStack.resetClean();
+        setDirty(true);
+        Q_EMIT cellEvaluationFinished(result.cellId, result.requestId, result.success);
+    }
+    onQueuedCellFinished(result.cellId, result.requestId);
 }
 
 QVariantList NotebookDocument::plotMarkers(const QString &id) const
@@ -2338,6 +2768,7 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         });
     }
     Q_EMIT plotUpdated(cellId);
+    onQueuedCellFinished(cellId, QString());
 }
 
 QString NotebookDocument::latexFallbackText(const QString &source) const
@@ -2395,6 +2826,7 @@ void NotebookDocument::renderLatexInPage(int pageIndex, int row, bool closeEdito
         });
         removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
+        onQueuedCellFinished(cell->id, QString());
         return;
     }
 
@@ -2418,6 +2850,7 @@ void NotebookDocument::renderLatexInPage(int pageIndex, int row, bool closeEdito
         });
         removeTempFileIfOwned(prevSvgPath);
         Q_EMIT latexUpdated(cell->id, true);
+        onQueuedCellFinished(cell->id, QString());
         return;
     }
 
@@ -2500,6 +2933,7 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
         removeTempFileIfOwned(prevSvgPath);
     }
     Q_EMIT latexUpdated(cellId, ok);
+    onQueuedCellFinished(cellId, QString());
 }
 
 // ---------------------------------------------------------------------------

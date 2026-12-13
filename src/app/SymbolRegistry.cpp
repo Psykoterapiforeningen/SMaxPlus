@@ -265,6 +265,32 @@ bool SymbolRegistry::clearOrigin(SymbolOrigin origin)
     return true;
 }
 
+bool SymbolRegistry::removeSymbol(const QString &name, SymbolOrigin origin)
+{
+    if (!isValidIdentifier(name)) {
+        return false;
+    }
+    bool changed = false;
+    for (auto it = m_cellSymbols.begin(); it != m_cellSymbols.end();) {
+        QHash<QString, SymbolEntry> &symbols = it.value();
+        const auto entryIt = symbols.find(name);
+        if (entryIt != symbols.end() && entryIt->origin == origin) {
+            symbols.erase(entryIt);
+            changed = true;
+        }
+        if (symbols.isEmpty()) {
+            it = m_cellSymbols.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!changed) {
+        return false;
+    }
+    rebuildActive();
+    return true;
+}
+
 void SymbolRegistry::clear()
 {
     m_cellSymbols.clear();
