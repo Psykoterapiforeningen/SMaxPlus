@@ -251,7 +251,8 @@ int l_io_file_write(lua_State *L)
     const int stream = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
     // Called as io.stdout:write(...) the stream table is argument 1; as
     // io.stdout.write(...) it is not. Accept both forms.
-    const int first = (lua_istable(L, 1) || lua_isuserdata(L, 1)) ? 2 : 1;
+    const bool methodCall = lua_istable(L, 1) || lua_isuserdata(L, 1);
+    const int first = methodCall ? 2 : 1;
     const int count = lua_gettop(L);
     for (int i = first; i <= count; ++i) {
         size_t len = 0;
@@ -265,7 +266,18 @@ int l_io_file_write(lua_State *L)
         }
         lua_pop(L, 1);
     }
+    if (methodCall) {
+        // Match Lua's file:write() contract so writes can be chained.
+        lua_pushvalue(L, 1);
+        return 1;
+    }
     return 0;
+}
+
+int l_io_file_flush(lua_State *L)
+{
+    lua_pushboolean(L, 1);
+    return 1;
 }
 
 int l_io_read_stub(lua_State *L)
@@ -518,12 +530,14 @@ void LuaWorker::installOverrides()
         lua_pushinteger(m_L, 1);
         lua_pushcclosure(m_L, l_io_file_write, 1);
         lua_setfield(m_L, -2, "write");
+        setTableFunction(m_L, -1, "flush", l_io_file_flush);
         lua_setfield(m_L, ioIndex, "stdout");
 
         lua_newtable(m_L);
         lua_pushinteger(m_L, 2);
         lua_pushcclosure(m_L, l_io_file_write, 1);
         lua_setfield(m_L, -2, "write");
+        setTableFunction(m_L, -1, "flush", l_io_file_flush);
         lua_setfield(m_L, ioIndex, "stderr");
 
         lua_newtable(m_L);
@@ -653,11 +667,15 @@ QString LuaWorker::formatValue(int index, int depth, QSet<const void *> &visited
         result = QStringLiteral("{}");
     } else if (sequence && total == static_cast<int>(length)) {
         QStringList parts;
-        parts.reserve(static_cast<int>(length));
-        for (size_t i = 1; i <= length; ++i) {
+        const size_t limit = std::min(length, static_cast<size_t>(kMaxTableEntries));
+        parts.reserve(static_cast<int>(limit) + 1);
+        for (size_t i = 1; i <= limit; ++i) {
             lua_rawgeti(m_L, abs, static_cast<lua_Integer>(i));
             parts.append(formatValue(-1, depth + 1, visited, true));
             lua_pop(m_L, 1);
+        }
+        if (length > limit) {
+            parts.append(QStringLiteral("..."));
         }
         result = QLatin1Char('{') + parts.join(QStringLiteral(", ")) + QLatin1Char('}');
     } else {
@@ -924,6 +942,8 @@ void LuaSession::startWorker()
     if (m_thread) {
         return;
     }
+    ++m_workerGeneration;
+    m_inFlight = false;
     m_thread = new QThread;
     m_worker = new LuaWorker(this, &m_interruptRequested);
     m_worker->moveToThread(m_thread);
@@ -935,6 +955,8 @@ void LuaSession::startWorker()
 
 void LuaSession::stopWorker()
 {
+    ++m_workerGeneration;
+    m_inFlight = false;
     m_interruptRequested.store(true, std::memory_order_release);
     m_queue.clear();
     if (m_thread) {
@@ -987,9 +1009,11 @@ void LuaSession::evaluate(const QString &cellId, const QString &source,
     pending.snapshot = registrySnapshot;
     m_queue.enqueue(std::move(pending));
 
-    if (!m_busy) {
-        m_busy = true;
-        Q_EMIT busyChanged();
+    if (!m_inFlight) {
+        if (!m_busy) {
+            m_busy = true;
+            Q_EMIT busyChanged();
+        }
         setStatusText(i18n("Lua evaluating…"));
         dispatchNext();
     } else {
@@ -999,31 +1023,29 @@ void LuaSession::evaluate(const QString &cellId, const QString &source,
 
 void LuaSession::dispatchNext()
 {
-    if (!m_thread || m_queue.isEmpty()) {
-        if (m_busy) {
-            m_busy = false;
-            setStatusText(i18n("Lua ready"));
-            Q_EMIT busyChanged();
-        }
+    if (!m_thread || m_queue.isEmpty() || m_inFlight) {
         return;
     }
     PendingEval pending = m_queue.dequeue();
+    m_inFlight = true;
     m_interruptRequested.store(false, std::memory_order_release);
     LuaWorker *worker = m_worker;
-    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending)]() {
+    const quint64 generation = m_workerGeneration;
+    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation]() {
         const LuaEvalResult result = worker->evaluate(pending.cellId, pending.source,
                                                       pending.snapshot, pending.requestId);
-        QMetaObject::invokeMethod(this, [this, result]() {
-            handleWorkerResult(result);
+        QMetaObject::invokeMethod(this, [this, result, generation]() {
+            handleWorkerResult(result, generation);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 
-void LuaSession::handleWorkerResult(const LuaEvalResult &result)
+void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation)
 {
-    if (!m_thread) {
+    if (!m_thread || generation != m_workerGeneration) {
         return;
     }
+    m_inFlight = false;
     LuaEvalResult delivered = result;
     delivered.executionCount = ++m_executionCount;
 
@@ -1039,7 +1061,7 @@ void LuaSession::handleWorkerResult(const LuaEvalResult &result)
 
     Q_EMIT evaluationFinished(delivered);
 
-    if (!m_queue.isEmpty()) {
+    if (!m_inFlight && !m_queue.isEmpty()) {
         dispatchNext();
     }
 }
@@ -1062,9 +1084,32 @@ void LuaSession::cancelQueued(const QString &cellId)
 void LuaSession::interrupt()
 {
     m_interruptRequested.store(true, std::memory_order_release);
-    m_queue.clear();
-    if (m_running && !m_busy) {
-        setStatusText(i18n("Lua interrupted"));
+
+    QVector<PendingEval> cancelled;
+    cancelled.reserve(m_queue.size());
+    while (!m_queue.isEmpty()) {
+        cancelled.append(m_queue.dequeue());
+    }
+    for (const PendingEval &pending : std::as_const(cancelled)) {
+        LuaEvalResult result;
+        result.cellId = pending.cellId;
+        result.requestId = pending.requestId;
+        result.success = false;
+        result.interrupted = true;
+        result.errorMessage = i18n("Interrupted.");
+        QMetaObject::invokeMethod(this, [this, result]() {
+            Q_EMIT evaluationFinished(result);
+        }, Qt::QueuedConnection);
+    }
+
+    if (!m_inFlight) {
+        if (m_busy) {
+            m_busy = false;
+            Q_EMIT busyChanged();
+        }
+        if (m_running) {
+            setStatusText(i18n("Lua interrupted"));
+        }
     }
 }
 

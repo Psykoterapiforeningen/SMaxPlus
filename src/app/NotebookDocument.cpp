@@ -2424,7 +2424,18 @@ void NotebookDocument::restartMaxima()
 void NotebookDocument::restartLua()
 {
     cancelEvalQueue();
+    const auto pending = m_pendingLuaEvaluations;
     m_pendingLuaEvaluations.clear();
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
+        const CellLocation loc = findCellById(it.key());
+        if (loc && loc.cell->busy) {
+            loc.cell->busy = false;
+            loc.model->notifyCellChanged(loc.row, {CellModel::BusyRole});
+        }
+        for (const QString &requestId : it.value()) {
+            Q_EMIT cellEvaluationFinished(it.key(), requestId, false);
+        }
+    }
     m_symbolRegistry.clearOrigin(SymbolOrigin::Lua);
     m_lua.restart();
     Q_EMIT symbolsChanged();

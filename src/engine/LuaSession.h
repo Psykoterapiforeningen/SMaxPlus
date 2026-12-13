@@ -76,7 +76,7 @@ private:
     void startWorker();
     void stopWorker();
     void dispatchNext();
-    void handleWorkerResult(const LuaEvalResult &result);
+    void handleWorkerResult(const LuaEvalResult &result, quint64 generation);
     void setStatusText(const QString &text);
 
     QThread *m_thread = nullptr;
@@ -85,6 +85,8 @@ private:
     std::atomic<bool> m_interruptRequested{false};
     bool m_running = false;
     bool m_busy = false;
+    bool m_inFlight = false;
+    quint64 m_workerGeneration = 0;
     int m_executionCount = 0;
     QString m_statusText = QStringLiteral("Lua not started");
 };

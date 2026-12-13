@@ -129,11 +129,11 @@ private Q_SLOTS:
         QVERIFY(result.success);
         QCOMPARE(result.output, QStringLiteral("xy"));
 
-        result = evaluateSync(session, QStringLiteral("io.stdout:write(\"out\")"));
+        result = evaluateSync(session, QStringLiteral("do io.stdout:write(\"out\") end"));
         QVERIFY(result.success);
         QCOMPARE(result.output, QStringLiteral("out"));
 
-        result = evaluateSync(session, QStringLiteral("io.stderr:write(\"err\")"));
+        result = evaluateSync(session, QStringLiteral("do io.stderr:write(\"err\") end"));
         QVERIFY(result.success);
         QCOMPARE(result.output, QStringLiteral("err"));
 
@@ -389,6 +389,92 @@ private Q_SLOTS:
         const LuaEvalResult afterRestart = evaluateSync(session, QStringLiteral("3"));
         QVERIFY(afterRestart.success);
         QCOMPARE(afterRestart.executionCount, 1);
+    }
+
+    void testInterruptDrainsQueuedEvaluations()
+    {
+        LuaSession session;
+        QSignalSpy spy(&session, &LuaSession::evaluationFinished);
+        session.evaluate(QStringLiteral("cell-1"), QStringLiteral("while true do end"), {},
+                         QStringLiteral("req-1"));
+        QTRY_VERIFY_WITH_TIMEOUT(session.isBusy(), 5000);
+        session.evaluate(QStringLiteral("cell-2"), QStringLiteral("2 + 2"), {},
+                         QStringLiteral("req-2"));
+
+        session.interrupt();
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 5000);
+        QHash<QString, LuaEvalResult> results;
+        for (const QList<QVariant> &args : std::as_const(spy)) {
+            const LuaEvalResult result = args.at(0).value<LuaEvalResult>();
+            results.insert(result.requestId, result);
+        }
+        QVERIFY(results.contains(QStringLiteral("req-1")));
+        QVERIFY(results.contains(QStringLiteral("req-2")));
+        for (const LuaEvalResult &result : std::as_const(results)) {
+            QVERIFY(!result.success);
+            QVERIFY(result.interrupted);
+            QCOMPARE(result.errorMessage, QStringLiteral("Interrupted."));
+        }
+        QVERIFY(!session.isBusy());
+
+        const LuaEvalResult next = evaluateSync(session, QStringLiteral("3 + 4"));
+        QVERIFY2(next.success, qPrintable(next.errorMessage));
+        QCOMPARE(next.output, QStringLiteral("7"));
+    }
+
+    void testReentrantEnqueueFromFinished()
+    {
+        LuaSession session;
+        QStringList order;
+        bool firstFinished = false;
+        int finishedCount = 0;
+        QObject::connect(&session, &LuaSession::evaluationFinished, &session,
+                         [&](const LuaEvalResult &result) {
+                             order.append(result.cellId);
+                             ++finishedCount;
+                             if (!firstFinished) {
+                                 firstFinished = true;
+                                 session.evaluate(QStringLiteral("cell-2"), QStringLiteral("2 + 2"),
+                                                  {}, QStringLiteral("req-2"));
+                                 session.evaluate(QStringLiteral("cell-3"), QStringLiteral("3 + 3"),
+                                                  {}, QStringLiteral("req-3"));
+                                 QVERIFY(session.isBusy());
+                             }
+                         });
+
+        session.evaluate(QStringLiteral("cell-1"), QStringLiteral("1 + 1"), {},
+                         QStringLiteral("req-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(order.size(), 3, 10000);
+        QCOMPARE(order, QStringList({QStringLiteral("cell-1"), QStringLiteral("cell-2"),
+                                     QStringLiteral("cell-3")}));
+        QCOMPARE(finishedCount, 3);
+        QVERIFY(!session.isBusy());
+    }
+
+    void testSequenceTableFormattingIsCapped()
+    {
+        LuaSession session;
+        const LuaEvalResult result = evaluateSync(
+            session,
+            QStringLiteral("local t = {}; for i = 1, 500 do t[i] = i end; return t"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY2(result.output.endsWith(QStringLiteral("...}")), qPrintable(result.output.right(40)));
+        QVERIFY(result.output.size() < 2000);
+        QVERIFY(result.output.startsWith(QStringLiteral("{1, 2, 3")));
+    }
+
+    void testStdoutWriteChainingAndFlush()
+    {
+        LuaSession session;
+        const LuaEvalResult result = evaluateSync(
+            session, QStringLiteral("do io.stdout:write(\"a\"):write(\"b\"):flush() end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QCOMPARE(result.output, QStringLiteral("ab"));
+
+        const LuaEvalResult stderrResult = evaluateSync(
+            session, QStringLiteral("do io.stderr:write(\"e\"):flush() end"));
+        QVERIFY2(stderrResult.success, qPrintable(stderrResult.errorMessage));
+        QCOMPARE(stderrResult.output, QStringLiteral("e"));
     }
 
     void testInterruptAndReuse()

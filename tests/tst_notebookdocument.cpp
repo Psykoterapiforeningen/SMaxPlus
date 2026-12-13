@@ -179,6 +179,24 @@ private Q_SLOTS:
         QCOMPARE(activeSymbol().value(QStringLiteral("ownerCellId")).toString(), firstId);
     }
 
+    void testRestartLuaClearsBusyAndReportsCancellation()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("while true do end"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(doc.luaBusy(), 5000);
+        doc.restartLua();
+        QTRY_VERIFY(!doc.cellModel()->cellAt(row)->busy);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 5000);
+        QCOMPARE(spy.last().at(2).toBool(), false);
+        QVERIFY(!doc.luaRunning());
+    }
+
     void testLuaInterruptAndRecovery()
     {
         AppSettings settings;
