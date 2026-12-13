@@ -32,6 +32,17 @@ Kirigami.AbstractCard {
 
     showClickFeedback: false
 
+    Connections {
+        target: card
+        function onCellInputChanged() {
+            if (luaEditor.text !== card.cellInput) {
+                const pos = Math.min(luaEditor.cursorPosition, card.cellInput.length)
+                luaEditor.text = card.cellInput
+                luaEditor.cursorPosition = pos
+            }
+        }
+    }
+
     // Subtle Breeze left accent rail
     Rectangle {
         anchors.left: parent.left
@@ -244,16 +255,20 @@ Kirigami.AbstractCard {
             }
 
             Rectangle {
+                id: luaOutputBox
+                objectName: "luaOutputBox"
                 Layout.fillWidth: true
                 visible: card.luaHasValue && card.luaOutput.length > 0
                 implicitHeight: Math.max(Kirigami.Units.gridUnit * 2,
-                                         luaOutputArea.implicitHeight + Kirigami.Units.smallSpacing)
+                                         luaOutputColumn.implicitHeight + Kirigami.Units.smallSpacing * 2)
                 radius: Kirigami.Units.cornerRadius
                 color: Kirigami.Theme.alternateBackgroundColor
                 border.width: 1
                 border.color: Kirigami.Theme.disabledTextColor
 
                 ColumnLayout {
+                    id: luaOutputColumn
+                    objectName: "luaOutputColumn"
                     anchors.fill: parent
                     anchors.margins: Kirigami.Units.smallSpacing
                     spacing: 2

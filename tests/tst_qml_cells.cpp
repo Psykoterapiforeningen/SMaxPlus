@@ -233,6 +233,11 @@ private Q_SLOTS:
         editor->setProperty("text", QStringLiteral("b = 2"));
         QTRY_COMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("b = 2"));
 
+        // External input changes (Undo/Redo, MCP update_cell) must flow back
+        // into the editor without breaking the current cursor position.
+        card->setProperty("cellInput", QStringLiteral("a = 1"));
+        QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("a = 1"));
+
         QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
         QQuickItem *evaluate = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Evaluate"));
         QVERIFY(evaluate);
@@ -240,12 +245,18 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
         QCOMPARE(evalSpy.last().at(2).toBool(), true);
 
-        card->setProperty("luaOutput", QStringLiteral("hello\n"));
+        card->setProperty("luaOutput", QStringLiteral("one\ntwo\nthree\nfour\nfive\n"));
         card->setProperty("luaHasValue", true);
         card->setProperty("executionCount", 2);
-        QQuickItem *output = QmlTestHelper::findItemByText(card.get(), QStringLiteral("hello\n"));
+        QQuickItem *output = QmlTestHelper::findItemByText(card.get(), QStringLiteral("one\ntwo\nthree\nfour\nfive\n"));
         QVERIFY(output);
         QTRY_VERIFY(output->isVisible());
+
+        QQuickItem *outputBox = findVisualItemByName(qobject_cast<QQuickItem *>(card.get()), QStringLiteral("luaOutputBox"));
+        QQuickItem *outputColumn = findVisualItemByName(qobject_cast<QQuickItem *>(card.get()), QStringLiteral("luaOutputColumn"));
+        QVERIFY(outputBox);
+        QVERIFY(outputColumn);
+        QTRY_VERIFY(outputBox->implicitHeight() >= outputColumn->implicitHeight() + 8.0);
 
         card->setProperty("errorMessage", QStringLiteral("line 1: boom"));
         QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("line 1: boom")));
