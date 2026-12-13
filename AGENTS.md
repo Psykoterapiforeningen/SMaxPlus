@@ -10,6 +10,14 @@ See `CONTRIBUTING.md` for contribution guidelines, `docs/developer/BUILDING.md` 
 - **Documentation**: Read relevant documentation (`docs/`, `README.md`, `src/qml/GuidePage.qml`, etc.) before making changes, and update it afterward whenever adding, changing, or removing user-facing features, settings, shortcuts, or architectural subsystems.
 - **User-Facing Copy & i18n**: Wrap all user-facing strings in `i18n()` / `i18nc()`, and avoid excessive technical jargon.
 
+## Project Skills
+
+Repo-local agent skills live in `.agents/skills/` and are only available in this repository. They are vendored from [`theqtcompanyrnd/agent-skills`](https://github.com/theqtcompanyrnd/agent-skills): `qt-qml`, `qt-qml-review`, `qt-qml-test`, `qt-qml-test-run`, `qt-qml-profiler`, `qt-qml-docs`, `qt-cpp-review`, `qt-cpp-docs`, `qt-cmake-project`, and `qt-ui-design`.
+
+- Refresh one with `npx skills add theqtcompanyrnd/agent-skills@<skill> -a opencode` from the repo root.
+- General workflow skills (`code-review`, `to-spec`, `to-tickets`, `implement`, `tdd`, `domain-modeling`, `grilling`, etc.) are installed globally and are deliberately not tracked here.
+- `qt-canvas2d` (Qt 6.12+) and `qt-widgets-to-quick` are excluded because the project targets Qt 6.6 and uses no QtWidgets.
+
 ## Verification
 
 Run tests headless:
