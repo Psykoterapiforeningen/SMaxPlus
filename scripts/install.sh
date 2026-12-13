@@ -729,5 +729,5 @@ command -v maxima >/dev/null 2>&1 || MISSING_DEPS+=("maxima")
 command -v gnuplot >/dev/null 2>&1 || MISSING_DEPS+=("gnuplot")
 if [[ "${#MISSING_DEPS[@]}" -gt 0 ]]; then
     echo "Note: Runtime tool(s) not found in PATH: ${MISSING_DEPS[*]}"
-    echo "Install them with your distro's package manager for full Maxima & Gnuplot support."
+    echo "Open SMaxPlus Settings to install missing tools or set their paths."
 fi

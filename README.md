@@ -25,6 +25,8 @@ SMaxPlus relies on the following tools being installed on your system:
 - **Gnuplot** — for 2D and 3D plotting
 - **LaTeX** (`pdflatex` and `dvisvgm`, *optional*) — for full LaTeX cell rendering; SMaxPlus falls back to its built-in math renderer if not installed
 
+If Maxima or Gnuplot is missing, choose **Install Maxima**, **Install Gnuplot** or **Install Maxima and Gnuplot** in the notebook or **Settings**. SMaxPlus uses WinGet on Windows or your Linux package manager (APT, DNF, Pacman or Zypper) with desktop authorization. If automatic installation is unavailable, the banner links to the downloads. You can also set existing executable paths in **Settings**.
+
 ### Linux (x86_64)
 
 ```bash

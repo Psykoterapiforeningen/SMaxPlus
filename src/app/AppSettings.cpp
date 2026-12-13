@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QSet>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <algorithm>
@@ -44,7 +45,69 @@ QString AppSettings::resolveExecutable(const QString &configuredPath, const QStr
         }
         return QStandardPaths::findExecutable(trimmed);
     }
-    return QStandardPaths::findExecutable(defaultName);
+    const QString path = QStandardPaths::findExecutable(defaultName);
+#ifdef Q_OS_WIN
+    // Installers cannot update the running application's PATH.
+    if (path.isEmpty() && (defaultName == QStringLiteral("maxima") || defaultName == QStringLiteral("gnuplot"))) {
+        for (const auto &root : {QStringLiteral("HKEY_CURRENT_USER"), QStringLiteral("HKEY_LOCAL_MACHINE")}) {
+            for (const auto format : {QSettings::Registry64Format, QSettings::Registry32Format}) {
+                const QSettings registry(root + QStringLiteral("\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"), format);
+                const QString registered = registeredToolPath(registry, defaultName);
+                if (!registered.isEmpty()) {
+                    return registered;
+                }
+            }
+        }
+    }
+#endif
+    return path;
+}
+
+QString AppSettings::registeredToolPath(const QSettings &registry, const QString &name)
+{
+    const bool gnuplot = name == QStringLiteral("gnuplot");
+    if (!gnuplot && name != QStringLiteral("maxima")) {
+        return {};
+    }
+    QString bundled;
+    for (const auto &group : registry.childGroups()) {
+        const bool maxima = group.startsWith(QStringLiteral("maxima-"), Qt::CaseInsensitive);
+        if (!maxima && (!gnuplot || !registry.value(group + QStringLiteral("/DisplayName")).toString()
+                                         .startsWith(QStringLiteral("gnuplot"), Qt::CaseInsensitive))) {
+            continue;
+        }
+        QString location = registry.value(group + QStringLiteral("/InstallLocation")).toString();
+        if (location.isEmpty() && maxima) {
+            // Some NSIS releases only register the path to their uninstaller.
+            const QString command = registry.value(group + QStringLiteral("/UninstallString")).toString();
+            const QString file = command.startsWith(QLatin1Char('"')) ? command.section(QLatin1Char('"'), 1, 1) : command;
+            if (QDir::isAbsolutePath(file)) {
+                location = QFileInfo(file).absolutePath();
+            }
+        }
+        if (!QDir::isAbsolutePath(location)) {
+            continue;
+        }
+        QStringList candidates;
+        if (!gnuplot) {
+            candidates = {QStringLiteral("bin/maxima.bat"), QStringLiteral("bin/maxima.exe")};
+        } else if (maxima) {
+            candidates = {QStringLiteral("gnuplot/bin/gnuplot.exe"), QStringLiteral("gnuplot/gnuplot.exe")};
+        } else {
+            candidates = {QStringLiteral("bin/gnuplot.exe")};
+        }
+        for (const auto &candidate : candidates) {
+            const QFileInfo file(QDir(location), candidate);
+            if (file.isFile() && file.isExecutable()) {
+                if (!gnuplot || !maxima) {
+                    return file.absoluteFilePath();
+                }
+                bundled = file.absoluteFilePath();
+                break;
+            }
+        }
+    }
+    return bundled;
 }
 
 void AppSettings::ensureValidLayout()

@@ -30,8 +30,15 @@ Kirigami.Dialog {
             Kirigami.FormData.label: i18n("Computer Algebra & Plotting Engines")
         }
 
+        ToolInstallMessage {
+            Kirigami.FormData.isSection: true
+            Layout.fillWidth: true
+            showSettingsAction: false
+        }
+
         RowLayout {
             Kirigami.FormData.label: i18n("Maxima executable:")
+            enabled: !ToolInstaller.busy
             Layout.fillWidth: true
             Controls.TextField {
                 Layout.fillWidth: true
@@ -50,6 +57,7 @@ Kirigami.Dialog {
 
         RowLayout {
             Kirigami.FormData.label: i18n("Gnuplot executable:")
+            enabled: !ToolInstaller.busy
             Layout.fillWidth: true
             Controls.TextField {
                 Layout.fillWidth: true

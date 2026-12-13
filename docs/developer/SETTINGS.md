@@ -290,7 +290,7 @@ The `Recovery` group stores `AutosaveSeconds` as an integer from 0 to 3600. The 
 
 | Key | Type | Default | Clamp / validation | Notes |
 | --- | --- | --- | --- | --- |
-| `MaximaPath` | `QString` | `""` | See `resolveExecutable()` (§5.7) | Empty = auto-detect `maxima` on `PATH` |
+| `MaximaPath` | `QString` | `""` | See `resolveExecutable()` (§5.7) | Empty = auto-detect `maxima` |
 | `GnuplotPath` | `QString` | `""` | same | Empty = auto-detect `gnuplot` |
 | `PdflatexPath` | `QString` | `""` | same | Empty = auto-detect `pdflatex` |
 | `DvisvgmPath` | `QString` | `""` | same | Empty = auto-detect `dvisvgm` |
@@ -374,8 +374,17 @@ Algorithm ([`../../src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp)):
    returned (the user's path is used verbatim, symlink-resolved).
 3. If non-empty but not such a file, `QStandardPaths::findExecutable(trimmed)` is returned —
    so a bare command name in the setting still works, and a directory yields an empty string.
-4. If empty, `QStandardPaths::findExecutable(defaultName)` is returned (the default names are
+4. If empty, try `QStandardPaths::findExecutable(defaultName)` (the default names are
    `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`).
+5. On Windows, if Maxima or Gnuplot is still missing, `registeredToolPath()` checks installed
+   programs in the user and machine registry views. It verifies executable files in known
+   subdirectories, including Maxima's bundled Gnuplot, without changing the saved path.
+
+[`ToolInstaller`](../../src/app/ToolInstaller.cpp) calls `refreshToolStatus()` before installation
+and after each package manager exit. A single shared instance prevents overlapping requests.
+WinGet installs Maxima first when both tools are missing and skips a separate Gnuplot install
+if the first package supplies it. The Linux backend passes only fixed package names and
+absolute system program paths to `pkexec`. No settings or notebook text become arguments.
 
 `refreshToolStatus()` runs this for all four tools, compares the results with the cached
 `m_resolved*Path` members, and only then assigns and emits. Derived accessors:
@@ -646,7 +655,7 @@ Two important consequences:
 9. Match Qt Widgets: `QApplication::setStyle("Fusion")` or `"Breeze"`.
 10. `AppSettings::applyColorScheme(settings.colorScheme(), initialSystemPalette);` and a
     `colorSchemeChanged` connection re-applying it.
-11. Expose `AppSettings`, `Workspace`, `MaximaRef`, `McpServer`, and `AboutData` as context
+11. Expose `AppSettings`, `ToolInstaller`, `Workspace`, `MaximaRef`, `McpServer`, and `AboutData` as context
     properties and load the `Main` QML module.
 
 ---

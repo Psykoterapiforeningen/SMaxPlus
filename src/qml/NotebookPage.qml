@@ -314,35 +314,10 @@ Kirigami.ScrollablePage {
     header: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
-        Kirigami.InlineMessage {
+        ToolInstallMessage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            type: Kirigami.MessageType.Error
-            visible: !AppSettings.maximaAvailable
-            text: i18n("Maxima was not found in PATH. Install maxima or set its executable path in Settings to evaluate math cells.")
-            actions: [
-                Kirigami.Action {
-                    text: i18n("Open Settings")
-                    icon.name: "configure"
-                    onTriggered: page.requestOpenSettings()
-                }
-            ]
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
-            type: Kirigami.MessageType.Warning
-            visible: !AppSettings.gnuplotAvailable
-            showCloseButton: true
-            text: i18n("Gnuplot was not found in PATH. Symbolic Maxima math works normally, and Gnuplot scripts are still generated — install gnuplot or set its path in Settings to render plot graphics.")
-            actions: [
-                Kirigami.Action {
-                    text: i18n("Configure Gnuplot")
-                    icon.name: "configure"
-                    onTriggered: page.requestOpenSettings()
-                }
-            ]
+            onOpenSettings: page.requestOpenSettings()
         }
 
         Kirigami.InlineMessage {

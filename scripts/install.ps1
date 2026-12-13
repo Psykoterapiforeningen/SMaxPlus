@@ -557,7 +557,7 @@ try {
     if (-not (Get-Command gnuplot -ErrorAction SilentlyContinue)) { $missing += "gnuplot" }
     if ($missing.Count -gt 0) {
         Write-Host "Note: Runtime tool(s) not found in PATH: $($missing -join ', ')"
-        Write-Host "Install Maxima and Gnuplot (or configure their paths in SMaxPlus Settings) for full functionality."
+        Write-Host "Open SMaxPlus Settings to install missing tools or set their paths."
     }
 } finally {
     if (Test-Path $TempDir) {
