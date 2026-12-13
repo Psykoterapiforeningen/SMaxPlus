@@ -394,9 +394,10 @@ private Q_SLOTS:
         const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Titled"), cells);
         SerializedNotebook loaded;
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
-        QCOMPARE(loaded.cells.size(), cells.size());
+        const QVector<NotebookCell> loadedCells = loaded.allCells();
+        QCOMPARE(loadedCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(loaded.cells.at(i).title, titles.at(i));
+            QCOMPARE(loadedCells.at(i).title, titles.at(i));
         }
 
         QTemporaryDir directory;
@@ -410,29 +411,34 @@ private Q_SLOTS:
 
         SerializedNotebook fromFile;
         QVERIFY2(NotebookSerializer::loadFromFile(path, &fromFile, &err), qPrintable(err));
-        QCOMPARE(fromFile.cells.size(), cells.size());
+        const QVector<NotebookCell> fileCells = fromFile.allCells();
+        QCOMPARE(fileCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(fromFile.cells.at(i).title, titles.at(i));
+            QCOMPARE(fileCells.at(i).title, titles.at(i));
         }
 
         // Recovery copies stream through the same serializer and keep titles.
         const QString recoveryPath = directory.filePath(QStringLiteral("titled.recovery.smax"));
         SerializedNotebook recovery;
         recovery.title = QStringLiteral("Titled");
-        recovery.cells = cells;
+        recovery.activePageId = QStringLiteral("page-1");
+        recovery.pages.append(SerializedPage{QStringLiteral("page-1"), QStringLiteral("Page 1"), cells});
         QVERIFY2(NotebookSerializer::saveRecovery(recoveryPath, recovery, QStringLiteral("original.smax"), &err),
                  qPrintable(err));
         SerializedNotebook fromRecovery;
         QVERIFY2(NotebookSerializer::loadFromFile(recoveryPath, &fromRecovery, &err), qPrintable(err));
-        QCOMPARE(fromRecovery.cells.size(), cells.size());
+        const QVector<NotebookCell> recoveryCells = fromRecovery.allCells();
+        QCOMPARE(recoveryCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(fromRecovery.cells.at(i).title, titles.at(i));
+            QCOMPARE(recoveryCells.at(i).title, titles.at(i));
         }
 
         // Untitled cells omit the "title" key entirely.
         const QVector<NotebookCell> untitled = {CellModel::createDefaultCell(CellType::Math)};
         const QJsonDocument untitledDoc = QJsonDocument::fromJson(NotebookSerializer::toJson(QStringLiteral("Untitled"), untitled));
-        const QJsonArray untitledCells = untitledDoc.object().value(QStringLiteral("cells")).toArray();
+        const QJsonArray untitledPages = untitledDoc.object().value(QStringLiteral("pages")).toArray();
+        QCOMPARE(untitledPages.size(), 1);
+        const QJsonArray untitledCells = untitledPages.first().toObject().value(QStringLiteral("cells")).toArray();
         QCOMPARE(untitledCells.size(), 1);
         QVERIFY(!untitledCells.first().toObject().contains(QStringLiteral("title")));
 
@@ -446,9 +452,10 @@ private Q_SLOTS:
         })";
         SerializedNotebook legacyLoaded;
         QVERIFY2(NotebookSerializer::fromJson(legacy, &legacyLoaded, &err), qPrintable(err));
-        QCOMPARE(legacyLoaded.cells.size(), 2);
-        QVERIFY(legacyLoaded.cells.at(0).title.isEmpty());
-        QVERIFY(legacyLoaded.cells.at(1).title.isEmpty());
+        const QVector<NotebookCell> legacyCells = legacyLoaded.allCells();
+        QCOMPARE(legacyCells.size(), 2);
+        QVERIFY(legacyCells.at(0).title.isEmpty());
+        QVERIFY(legacyCells.at(1).title.isEmpty());
     }
 
     void testMaximaPlotBindingLifecycle()
