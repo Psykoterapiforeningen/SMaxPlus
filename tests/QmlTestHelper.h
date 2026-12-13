@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/AppSettings.h"
+#include "app/ToolInstaller.h"
 #include "app/CellModel.h"
 #include "app/NotebookDocument.h"
 #include "app/WorkspaceManager.h"
@@ -56,6 +57,8 @@ inline void setupContext(QQmlEngine &engine,
     KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
     if (settings) {
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), settings);
+        engine.rootContext()->setContextProperty(QStringLiteral("ToolInstaller"),
+                                                  new ToolInstaller(*settings, ToolInstaller::Backend{}, &engine));
     }
     if (workspace) {
         engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), workspace);

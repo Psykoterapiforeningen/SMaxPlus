@@ -106,6 +106,7 @@ SMaxPlus/
 │   ├── main.cpp                         # Breeze style setup, KAboutData, CLI parsing, QML registration
 │   ├── app/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
+│   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
 │   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
@@ -146,7 +147,8 @@ SMaxPlus/
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
 │       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
-│       └── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
+│       ├── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
+│       └── ToolInstallMessage.qml       # Shared notebook and Settings banner
 └── tests/
     ├── CMakeLists.txt                   # QtTest target definitions and optional Linux benchmark target
     ├── tst_latexparser.cpp              # LaTeX AST & Maxima matrix parsing tests
@@ -163,6 +165,7 @@ SMaxPlus/
     ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
     ├── tst_cellmodel.cpp                # CellModel roles, CRUD, plot fields, summaries
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
+    ├── tst_toolinstaller.cpp            # Package selection, detection, progress and retries
     ├── tst_notebookdocument.cpp         # Plot view transforms, images, LaTeX, help queries
     ├── QmlTestHelper.h                  # Shared QML test harness helpers
     ├── tst_qml_cells.cpp                # Cell cards, EditorFocus.js, CellDragHandle
@@ -181,7 +184,7 @@ SMaxPlus/
 - Applies the configured interface style (`AppSettings::uiStyle`: `breeze` via `org.kde.desktop`, or `fusion`) with automatic fallback to `Fusion` when `org.kde.desktop` is missing (unless `QT_QUICK_CONTROLS_STYLE` is explicitly set), mirrors the choice for Qt Widgets dialogs via `QApplication::setStyle`, and applies the configured `AppSettings::colorScheme` (`system`, `light`, `dark`) live via `AppSettings::applyColorScheme()`. Also adds `<appDir>/qml` to the QML import path when present for bundled builds.
 - Configures `KAboutData` (`dk.insanitysmp.smaxplus`, GPLv3) and `KLocalization::setupLocalizedContext(&engine)` from `KF6::I18nQml`.
 - Parses positional CLI arguments to open `.smax` notebooks on startup; otherwise creates a sample Welcome Notebook via `WorkspaceManager::createWelcomeNotebook()`.
-- Registers `MathFormulaItem` under `dk.insanitysmp.smaxplus 1.0` and exposes `AppSettings`, `Workspace`, `MaximaRef`, `McpServer`, and `AboutData` as QML root context properties.
+- Registers `MathFormulaItem` under `dk.insanitysmp.smaxplus 1.0` and exposes `AppSettings`, `ToolInstaller`, `Workspace`, `MaximaRef`, `McpServer`, and `AboutData` as QML root context properties.
 
 ### 4.2 Settings & Dock Layout Persistence (`AppSettings`)
 Persists all user preferences in `KSharedConfig::openConfig()` across six groups.
@@ -193,6 +196,8 @@ Persists all user preferences in `KSharedConfig::openConfig()` across six groups
 - **`PanelLayout`**: `LeftPanelViews`, `RightPanelViews`, `HiddenViews`, `LeftPanelVisible`, `RightPanelVisible`, `LeftPanelWidth`, `RightPanelWidth`, `ActiveLeftView`, `ActiveRightView`.
 
 Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecutable`, exposing `maximaAvailable` / `gnuplotAvailable` so the UI displays non-blocking `Kirigami.InlineMessage` guidance when a binary is missing. Also centralizes dock-layout transitions (`toggleView`, `showAndFocusView`, `moveViewToPanel`, `resetPanelLayout`) with invariant validation (`ensureValidLayout`) so every known tool view always belongs to exactly one panel.
+
+The notebook and Settings share a `ToolInstaller` that runs the system package manager asynchronously on user request. After each exit, `AppSettings` repeats detection, including registered installations on Windows. The existing `toolStatusChanged` connections propagate new paths to open notebooks and the Maxima reference. See [tool resolution](SETTINGS.md#57-tool-resolution-resolveexecutable-resolved-available).
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
@@ -340,6 +345,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, undo delegation |
 | `tst_appsettings` | `tests/tst_appsettings.cpp` | Defaults/reset, clamping, KConfig round-trip, tool resolution, color schemes, panel layout |
+| `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
 | `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
 | `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, drag handle |
 | `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the five dock tool views |

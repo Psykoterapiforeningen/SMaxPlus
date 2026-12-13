@@ -20,6 +20,8 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 - `gnuplot` — 2D/3D plotting engine
 - `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings). For LaTeX regression tests, install both tools. Opened notebooks use the built-in renderer until the user chooses **Notebook → Trust Notebook LaTeX…**
 
+SMaxPlus can install missing Maxima and Gnuplot packages on request via WinGet or via `pkexec` with APT, DNF, Pacman or Zypper. These are optional runtime tools. The `tst_toolinstaller` suite uses a stand-in process and temporary files, so it requires no package manager, network or administrator access.
+
 ## Build & Run
 
 ```bash

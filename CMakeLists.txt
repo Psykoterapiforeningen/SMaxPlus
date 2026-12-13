@@ -60,6 +60,8 @@ endif()
 add_library(smaxplus_core STATIC
     src/app/AppSettings.h
     src/app/AppSettings.cpp
+    src/app/ToolInstaller.h
+    src/app/ToolInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
     src/app/NotebookDocument.h
@@ -151,6 +153,7 @@ set(SMAX_QML_FILES
     src/qml/ReferenceView.qml
     src/qml/GuidePage.qml
     src/qml/SettingsDialog.qml
+    src/qml/ToolInstallMessage.qml
 )
 foreach(qml_file IN LISTS SMAX_QML_FILES)
     get_filename_component(qml_name "${qml_file}" NAME)

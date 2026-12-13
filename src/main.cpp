@@ -1,6 +1,7 @@
 #include "app/AppSettings.h"
 #include "app/CellModel.h"
 #include "app/NotebookDocument.h"
+#include "app/ToolInstaller.h"
 #include "app/WorkspaceManager.h"
 #include "engine/MaximaReference.h"
 #include "math/MathFormulaItem.h"
@@ -84,6 +85,7 @@ int main(int argc, char *argv[])
     aboutData.processCommandLine(&parser);
 
     AppSettings settings;
+    ToolInstaller toolInstaller(settings);
     MaximaReference maximaRef;
     maximaRef.setMaximaExecutable(settings.resolvedMaximaPath());
     QObject::connect(&settings, &AppSettings::toolStatusChanged, &maximaRef, [&]() {
@@ -154,6 +156,7 @@ int main(int argc, char *argv[])
 
     KLocalization::setupLocalizedContext(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
+    engine.rootContext()->setContextProperty(QStringLiteral("ToolInstaller"), &toolInstaller);
     engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
     engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &maximaRef);
     engine.rootContext()->setContextProperty(QStringLiteral("McpServer"), &mcpServer);

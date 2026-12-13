@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+class QSettings;
+
 class AppSettings : public QObject
 {
     Q_OBJECT
@@ -191,6 +193,7 @@ public:
     Q_INVOKABLE void refreshToolStatus();
     Q_INVOKABLE void resetToDefaults();
 
+    static QString registeredToolPath(const QSettings &registry, const QString &name);
     static bool hasQmlModule(const QString &moduleUri, const QStringList &importPaths);
     static QString resolveQuickControlsStyle(const QStringList &importPaths,
                                              const QString &preferredStyle = QStringLiteral("breeze"),

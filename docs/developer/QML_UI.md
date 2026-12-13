@@ -72,6 +72,7 @@ are opened through `Workspace.openNotebookUrl()` before the engine loads; otherw
 
 | Context property | C++ type | What QML reads / calls | QML-only caveat |
 | --- | --- | --- | --- |
+| `ToolInstaller` | `ToolInstaller` | `supported`, `busy`, `error`, `installMissing()` | Shared by the notebook and Settings. |
 | `AppSettings` | `AppSettings` | Preferences (`defaultPlotStyle`, `plotWidth`, `plotHeight`, `editorFontSize`, `plotConfigAutoUpdate`, `maximaAvailable`, `gnuplotAvailable`, panel lists/visibility/widths, view IDs, MCP toggles) and layout `Q_INVOKABLE`s | Writing a property persists immediately (`save()` in the setter, see [SETTINGS.md](SETTINGS.md)). |
 | `Workspace` | `WorkspaceManager` | `currentDocument`, `documents`, `currentIndex`, `inspectorCellId`, `inspectorCellRow`, `notificationText/Type`, `referenceQuery/Exact`, save/open/export/clipboard/theme methods, `openCellInInspector`, `openReference`, `consumeReferenceRequest` | Also a `Q_SIGNALS` source: `inspectorRequested`, `referenceRequested`. |
 | `MaximaRef` | `MaximaReference` | `categories`, `indexedSymbolCount`, `manualLoading`, `currentManual*`, `ghostCompletion`, `completions`, `calltipContext`, `symbolForHelpLookup`, `searchReference`, `lookupEntry`, `fetchManualEntry`, `refreshSymbolIndex` | `indexedSymbolsChanged` triggers completion/reference refresh. |
@@ -135,6 +136,7 @@ Cell-card internal shape (all five): `Kirigami.AbstractCard` → `contentItem: C
 | [`ReferenceView.qml`](../../src/qml/ReferenceView.qml) | `Item` | Searchable Maxima reference + live manual blocks | `DockPanel.qml` `referenceComp` |
 | [`GuidePage.qml`](../../src/qml/GuidePage.qml) | `Kirigami.ScrollablePage` | Three-tab built-in guides with runnable examples | `Main.qml` `guidePageComponent` |
 | [`SettingsDialog.qml`](../../src/qml/SettingsDialog.qml) | `Kirigami.Dialog` | Global settings, applied immediately | `Main.qml` |
+| [`ToolInstallMessage.qml`](../../src/qml/ToolInstallMessage.qml) | `Kirigami.InlineMessage` | Install missing tools and show progress or errors | `NotebookPage.qml`, `SettingsDialog.qml` |
 | [`NotebookConfigDialog.qml`](../../src/qml/NotebookConfigDialog.qml) | `Kirigami.Dialog` | Per-notebook title, LaTeX preamble, export options | `Main.qml` |
 | [`EditorFocus.js`](../../src/qml/EditorFocus.js) | JS library (`.pragma library`) | Shared Tab / Shift+Tab / Ctrl+Tab focus-move policy | Math, Plot, Markdown, LaTeX cards and `NotebookConfigDialog` |
 
@@ -494,14 +496,13 @@ All, Interrupt (enabled while busy), Restart Kernel, `+ Math`, `+ Plot`, `+ Note
 tooltips with their shortcuts (e.g. `"Evaluate all Math and Plot cells (Ctrl+Shift+Enter)"`).
 Clear Outputs uses `displayHint: Kirigami.DisplayHint.AlwaysHide`.
 
-Above the list, four `Kirigami.InlineMessage` banners stack in the page header:
+Above the list, three `Kirigami.InlineMessage` banners stack in the page header.
 
-1. **Error** — `!AppSettings.maximaAvailable`, with an **Open Settings** action.
-2. **Warning** — `!AppSettings.gnuplotAvailable`, closable, with **Configure Gnuplot**.
-3. Workspace notification — visible while `Workspace.notificationText.length > 0`; type maps
+1. `ToolInstallMessage` shows missing Maxima as an error and missing Gnuplot alone as a dismissible warning. The `ToolInstaller` context property provides `supported`, `busy`, `error` and `installMissing()`. The component offers the applicable install action or download links, plus **Open Settings**.
+2. Workspace notification — visible while `Workspace.notificationText.length > 0`; type maps
    `notificationType` `1→Positive`, `2→Warning`, `3→Error`, otherwise `Information`; hiding it
    calls `Workspace.clearNotification()`.
-4. **Error** — `document.lastError`; hiding calls `document.clearLastError()`.
+3. **Error** — `document.lastError`; hiding calls `document.clearLastError()`.
 
 ### 5.3 Cell list and delegate contract
 
@@ -1004,6 +1005,7 @@ must not shrink the canvas.
 The control-to-property matrix is maintained in [SETTINGS.md](SETTINGS.md) §9.1; use that table
 when adding a setting. QML-specific details worth keeping in mind:
 
+- The engine section reuses `ToolInstallMessage` with `showSettingsAction: false`. **Use Auto-Detection** clears only unresolved custom paths. Both engine fields are disabled during installation.
 - Executable fields show `resolved*Path` as a placeholder and use `data-success` / `data-error`
   / `data-warning` status icons.
 - Spin-box ranges mirror the C++ clamps (`numericPrecision` 4–64, `editorFontSize` 8–28,

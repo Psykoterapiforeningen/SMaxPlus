@@ -65,12 +65,15 @@ Two advanced flags (`--mcp-socket <name>` and `--mcp-no-launch`) exist only for 
 
 ### If a tool is missing
 
-The notebook shows a banner instead of failing silently:
+Maxima evaluates math cells. Gnuplot renders plots. Without Gnuplot, you can still evaluate math and generate plot scripts.
 
-- **Maxima was not found in PATH.** Math cells cannot evaluate. The banner offers **Open Settings**.
-- **Gnuplot was not found in PATH.** Symbolic math still works and Gnuplot scripts are still generated, but plot graphics cannot render. The banner offers **Configure Gnuplot**.
+1. In the notebook banner or **Settings**, choose **Install Maxima**, **Install Gnuplot** or **Install Maxima and Gnuplot**. SMaxPlus asks your system to install only the missing tools.
+2. Approve any system prompts. You can keep editing while the installation runs. SMaxPlus checks for the tools again automatically and updates open notebooks.
+3. If installation stops, check your connection and permissions and try again. If one tool installed successfully, the button offers the remaining tool.
 
-You can point SMaxPlus at specific executables in **Settings**, or use **Re-check Tools** after installing a tool.
+Automatic installation uses WinGet on Windows or APT, DNF, Pacman or Zypper with desktop authorization on Linux. On other setups, use **Get Maxima…** or **Get Gnuplot…** to open the download page, then choose **Re-check Tools** in **Settings** after installation.
+
+If you already installed a tool elsewhere, enter its path in **Settings**. **Use Auto-Detection** clears only paths that no longer work and checks for installed copies.
 
 ---
 

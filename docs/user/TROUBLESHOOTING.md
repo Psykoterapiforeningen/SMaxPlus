@@ -99,7 +99,7 @@ Resolution follows one rule (`AppSettings::resolveExecutable`):
 1. If the configured value is non-empty:
    - If it names a file that exists and is executable, the absolute path is used.
    - Otherwise the configured value is passed to `QStandardPaths::findExecutable(...)`.
-2. If the configured value is empty, `QStandardPaths::findExecutable(<default-name>)` is used.
+2. If the configured value is empty, SMaxPlus searches `PATH`. On Windows, it also checks registered Maxima and Gnuplot installations, including Gnuplot bundled with Maxima.
 
 `*Available()` is simply “the resolved path is non-empty”. `latexAvailable()` requires both `pdflatex` and `dvisvgm`; `latexPdflatexActive()` is `usePdflatex && latexAvailable()`.
 
@@ -124,6 +124,7 @@ The **SMaxPlus Settings** dialog (`Ctrl+,`) contains these troubleshooting contr
 | **pdflatex executable:** | Same pattern; placeholder **Auto-detect (pdflatex)**. Disabled while `UsePdflatex` is off. |
 | **dvisvgm executable:** | Same pattern; placeholder **Auto-detect (dvisvgm)**. Disabled while `UsePdflatex` is off. |
 | **Interface style:** | **Breeze** or **Fusion**. |
+| **Install Maxima** / **Install Gnuplot** / **Install Maxima and Gnuplot** | Starts the system installer and checks the tools again when it finishes. If you see **Use Auto-Detection**, a custom path is invalid. Choose it to clear only the missing paths. |
 | **Re-check Tools** | Calls `AppSettings::refreshToolStatus()`. |
 | **Reset Defaults** | Calls `AppSettings::resetToDefaults()` and writes the defaults back. |
 | **Status:** (MCP section) | Shows `McpServer.statusText`. |
@@ -247,7 +248,7 @@ Dependency direction is one-way: QML → `src/app` → `src/engine` and `src/mat
 
 | Symptom | Exact source behavior |
 | --- | --- |
-| Banner above the cells | `Maxima was not found in PATH. Install maxima or set its executable path in Settings to evaluate math cells.` with an **Open Settings** action, visible while `!AppSettings.maximaAvailable`. |
+| Banner above the cells | Offers to install Maxima and any missing Gnuplot package or **Open Settings**. |
 | Red notebook-level banner after an evaluation attempt | `Maxima executable not found. Configure its path in Settings.` from `MaximaSession::start()` through `sessionError` → `NotebookDocument::lastError`. |
 | Red banner inside the Math cell | `Maxima is not running. Check the Maxima path in Settings.` when `evaluate()` cannot start the session. |
 | Startup timeout | `Maxima did not start in time.` (fixed 4000 ms startup timer). |
@@ -263,7 +264,7 @@ Dependency direction is one-way: QML → `src/app` → `src/engine` and `src/mat
 
 **Fix**
 
-1. Install Maxima, then use **Re-check Tools** in **SMaxPlus Settings**.
+1. Select **Install Maxima** in the banner and approve any system prompts. If you see **Get Maxima…**, follow the download link and use **Re-check Tools** in **SMaxPlus Settings** after installing.
 2. If auto-detection still fails, set **Maxima executable:** to the full path, then press Enter or leave the field. Watch the status icon turn to `data-success`.
 3. Evaluate a simple cell such as `2 + 2`.
 4. If the executable is found but cannot start, the notebook-level banner shows the startup diagnostic. Check that the binary runs from a terminal (`maxima --very-quiet`) and that its runtime dependencies are installed.
@@ -299,7 +300,7 @@ For the full status list, see [MAXIMA_ENGINE.md](../developer/MAXIMA_ENGINE.md#2
 
 | Symptom | Exact source behavior |
 | --- | --- |
-| Banner above the cells | `Gnuplot was not found in PATH. Symbolic Maxima math works normally, and Gnuplot scripts are still generated — install gnuplot or set its path in Settings to render plot graphics.` with a **Configure Gnuplot** action, visible while `!AppSettings.gnuplotAvailable`. |
+| Banner above the cells | Offers to install Gnuplot or **Open Settings**. You can dismiss this warning if Maxima is available. |
 | Plot cell error banner | `Gnuplot is not installed or not configured. Install gnuplot or set its path in Settings.` (asynchronous preview path). |
 | Plot cell placeholder | `Click Plot to render this Gnuplot chart` when there is no image and no error. |
 | Inspector placeholder | `Gnuplot is not installed. Configure Gnuplot in Settings to render graphics.` when Gnuplot is unavailable; otherwise `Click Re-render to display the chart.` or `Click Apply & Plot to display the chart.` depending on **Auto-update**. |
@@ -329,8 +330,8 @@ For the complete whitelist and token rules, see [GNUPLOT_ENGINE.md](../developer
 
 **Fix**
 
-1. Confirm Gnuplot is installed and on `PATH`, or set **Gnuplot executable:** in Settings.
-2. Click **Re-check Tools**.
+1. Select **Install Gnuplot** in the banner. If you see **Get Gnuplot…**, use the download link to install it separately.
+2. For a separate installation, click **Re-check Tools** or set **Gnuplot executable:** in Settings.
 3. For a raw script, check it against the supported command subset. Use `**` for powers in raw Gnuplot scripts; structured modes accept `^` and convert it.
 4. For a captured Maxima plot, the captured `.gp` script is restyled, not edited. If validation fails, the captured-plot section shows the error; the original Math result may still be present.
 5. For export failures, remember that export uses the notebook’s **export style**, not the editor style, and can fail independently of the preview.
@@ -524,10 +525,8 @@ If `QT_QUICK_CONTROLS_STYLE` is set, SMaxPlus does not call `QQuickStyle::setSty
 
 > **Manual walkthrough, not an automated test.** This follows actual UI labels and source-backed state changes. It assumes you can launch SMaxPlus and reach its Settings dialog.
 
-1. **Start SMaxPlus with Maxima absent from `PATH`.**
-   The notebook header shows the error banner:
-   `Maxima was not found in PATH. Install maxima or set its executable path in Settings to evaluate math cells.`
-   The banner’s action is **Open Settings**. The Maxima status dot in the tab bar is negative, and its tooltip reads `Maxima: Maxima not found` once a session start has been attempted.
+1. **Start SMaxPlus with Maxima undetected.**
+   The notebook header offers to install Maxima. If you already have Maxima in a custom location, use **Open Settings** to point SMaxPlus to it.
 
 2. **Open Settings.**
    Click **Open Settings**, or press `Ctrl+,`. The dialog title is **SMaxPlus Settings**. The first section is **Computer Algebra & Plotting Engines**.
@@ -555,7 +554,7 @@ If `QT_QUICK_CONTROLS_STYLE` is set, SMaxPlus does not call `QQuickStyle::setSty
    - If the status becomes `Failed to start Maxima`, open the notebook-level red banner. The startup diagnostic is one of `Maxima did not start in time.` or `Could not start Maxima executable: <path>`.
    - If the status becomes `Maxima crashed`, use **Maxima → Restart Maxima Kernel** after checking the installation outside SMaxPlus.
 
-The same pattern applies to Gnuplot: use **Gnuplot executable:**, then confirm that the **Configure Gnuplot** banner disappears and a Plot cell renders instead of showing an error.
+For Gnuplot, use **Gnuplot executable:**, then confirm that the warning disappears and a Plot cell renders.
 
 ---
 
@@ -563,7 +562,7 @@ The same pattern applies to Gnuplot: use **Gnuplot executable:**, then confirm t
 
 | Area | Where to look | What it reports |
 | --- | --- | --- |
-| Missing tools | Notebook header banners (above the cell list) | `AppSettings.maximaAvailable` / `gnuplotAvailable`; actions **Open Settings** / **Configure Gnuplot**. |
+| Missing tools | Notebook header and **Settings** | Installation progress, errors and actions for missing tools. |
 | Tool paths | **SMaxPlus Settings** status icons and placeholders | Resolved executable or auto-detect placeholder; `data-success` / `data-error` / `data-warning`. |
 | Maxima session | Tab-bar status dot tooltip (`Maxima: <status>`) | `Idle`, `Starting Maxima…`, `Ready`, `Stopped`, `Maxima not found`, `Failed to start Maxima`, `Maxima crashed`, `Evaluating [N]...`, `Timed out & restarted`, `Interrupted & restarted`, `Output limit exceeded; restarted`. |
 | Maxima startup or process errors | Notebook-level red banner (`NotebookDocument.lastError`) | Startup/process diagnostics emitted through `sessionError`. |
@@ -592,6 +591,7 @@ Exports and clipboard copies report through the same workspace notification bann
 
 ### Windows
 
+- Automatic installation requires WinGet. If the installation fails, check your connection and any Windows permission prompts. You can also install the tools yourself and choose **Re-check Tools**.
 - **Executable paths.** Enter the full path to the `.exe` file. `QProcess` receives an argument list, not a shell command, so spaces in paths do not need quoting inside the field. `QStandardPaths::findExecutable()` searches the `PATH` inherited by the GUI.
 - **MCP transport.** On Windows the MCP server uses a named pipe rather than a Unix domain socket (`McpServer.h` comment). The per-user name and one-client rules are the same. The bridge switches stdin/stdout to binary mode and writes connection diagnostics to stderr, which the MCP client can capture.
 - **No console window.** The GUI target is built with `WIN32_EXECUTABLE TRUE`, which suppresses an extra console window. Terminal warnings such as the Breeze→Fusion fallback message are therefore not shown in a separate window; rely on the in-app indicators and Settings notes.
@@ -601,6 +601,7 @@ Exports and clipboard copies report through the same workspace notification bann
 
 ### Linux/Unix
 
+- On Linux the install button uses `pkexec` and APT, DNF, Pacman or Zypper. If no authorization prompt appears, your desktop may lack an authentication agent. Use your software manager and choose **Re-check Tools**.
 - **`SIGINT` interrupt.** On Unix, `MaximaSession::interrupt()` sends `SIGINT` to the Maxima process before restarting it. This is the graceful path; on other platforms the process is restarted without `SIGINT`.
 - **Config location.** `smaxplusrc` lives under `$XDG_CONFIG_HOME` (normally `~/.config`). Deleting it resets all preferences, including tool paths and the MCP opt-in; use **Reset Defaults** in Settings for a less destructive reset.
 - **Breeze QML module.** If `org.kde.desktop` is not in the QML import path, the app falls back to Fusion. Install the KDE Breeze QML style package if you want the Breeze look.

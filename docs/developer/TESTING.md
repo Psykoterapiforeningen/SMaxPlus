@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 18 CTest suites, the shared QML test harness, runtime
+registration helper, the 19 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -10,11 +10,6 @@ a suite.
 (`smaxplus_core`, `BUILD_TESTING`, QML resources), every `tests/tst_*.cpp`, and the
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
-
-**Count note:** the registered count is **18** suites: the original 12 backend and
-QML suites plus `tst_cellmodel`, `tst_appsettings`, `tst_notebookdocument`,
-`tst_qml_cells`, `tst_qml_dockviews`, and `tst_qml_app`. See
-[§10](#10-documentation-consistency-notes).
 
 ---
 
@@ -178,9 +173,9 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 
 ---
 
-## 3. Registered Suites (12)
+## 3. Registered Suites (19)
 
-The order below follows [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
+The suites are registered in [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
 row is one executable and one CTest test with the same name. “Slots” counts test
 functions under `private Q_SLOTS:`, excluding `initTestCase`.
 
@@ -205,7 +200,8 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
 | 16 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 7 | — | `EditorFocus.js`, `CellDragHandle.qml`, cell cards; `SMAXPLUS_QML_URL` |
 | 17 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 7 | `maxima` (live symbols slot) | `DockPanel.qml`, dock tool views; `SMAXPLUS_QML_URL` |
-| 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 5 | — | dialogs, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
+| 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 6 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml` |
+| 19 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 9 | — | `ToolInstaller`, `AppSettings` |
 
 ### 3.2 Slot-level inventory
 
@@ -452,6 +448,12 @@ Plot zoom/pan/rotate/reset with undo, image MIME/path static helpers, image erro
 
 `NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, and unsaved close flow).
 
+`testToolInstallMessage` exercises the install action, progress, errors, invalid path recovery, download links and dismissal with simulated context properties.
+
+#### 3.2.19 `tst_toolinstaller` — `TestToolInstaller`
+
+Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries. The suite runs its own executable as a fake installer and creates temporary files. It never invokes a system package manager.
+
 ## 4. Key Data Flows & Dependencies
 
 ### 4.1 Configure → compile → CTest
@@ -550,7 +552,7 @@ placement varies:
 
 | Suite | Placement |
 | --- | --- |
-| `tst_latexengine`, `tst_undo`, `tst_mcpprotocol`, `tst_mcptools`, `tst_mcpbridge` | `initTestCase()` (some slots repeat it). |
+| `tst_latexengine`, `tst_undo`, `tst_mcpprotocol`, `tst_mcptools`, `tst_mcpbridge`, `tst_toolinstaller` | `initTestCase()` (some slots repeat it). |
 | `tst_notebookio` | At the start of most slots that construct `AppSettings`; slots without `AppSettings` (for example `testJsonRoundTrip`, `testExports`) do not. |
 | `tst_plottoolbar` | Inside `rangeFieldShiftEnterRendersPlot` before `AppSettings`. |
 | `tst_latexparser`, `tst_maximasymbolformatter`, `tst_gnuplotengine`, `tst_maximasession`, `tst_maximareference` | Not used; these suites do not construct `AppSettings`. |
@@ -580,7 +582,7 @@ cmake --build build -j$(nproc)
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-Expected: all 12 registered tests pass, or optional-tool slots report **Skipped**
+All 19 registered tests should pass. Optional-tool slots may report **Skipped**
 rather than failing.
 
 ### 5.3 Run one suite
@@ -726,7 +728,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 18 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 19 CTest suites.
 
 ### 7.4 CI execution
 
@@ -943,12 +945,12 @@ documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 18 suites. | — |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 19 suites. | — |
 | Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
 | `CI.md` | [`CI.md`](CI.md) is referenced as planned but is absent from `docs/developer/`. | `[NEEDS REVIEW: add CI.md or remove the planned link.]` |
-| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 18. | — |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 19. | — |
 
 ---
 

@@ -3,6 +3,7 @@
 #include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
+#include <QQmlExpression>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QtTest>
@@ -154,6 +155,7 @@ private Q_SLOTS:
         QmlTestHelper::setupContext(engine, &settings, &workspace, nullptr, &mcp);
         auto dialog = QmlTestHelper::createFromFile(engine, QStringLiteral("SettingsDialog.qml"));
         QVERIFY(dialog);
+        QVERIFY(dialog->findChild<QObject *>(QStringLiteral("toolInstallMessage")));
         QMetaObject::invokeMethod(dialog.get(), "open");
         QCoreApplication::processEvents();
 
@@ -177,6 +179,85 @@ private Q_SLOTS:
         settings.setNumericPrecision(40);
         QMetaObject::invokeMethod(resetAction, "trigger");
         QTRY_COMPARE(settings.numericPrecision(), 16);
+    }
+
+    void testToolInstallMessage()
+    {
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, nullptr);
+        auto settings = QmlTestHelper::createFromQml(engine, QStringLiteral(R"(
+            import QtQuick
+            QtObject {
+                property bool maximaAvailable: false
+                property bool gnuplotAvailable: false
+                property string maximaPath: ""
+                property string gnuplotPath: ""
+            }
+        )"));
+        auto installer = QmlTestHelper::createFromQml(engine, QStringLiteral(R"(
+            import QtQuick
+            QtObject {
+                property bool supported: true
+                property bool busy: false
+                property string error: ""
+                function installMissing() { busy = true }
+            }
+        )"));
+        QVERIFY(settings && installer);
+        engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), settings.get());
+        engine.rootContext()->setContextProperty(QStringLiteral("ToolInstaller"), installer.get());
+        auto host = QmlTestHelper::hostInWindow(
+            QmlTestHelper::createFromFile(engine, QStringLiteral("ToolInstallMessage.qml")));
+        QVERIFY(host);
+        QQuickItem *message = host.rootItem();
+        QVERIFY(message->isVisible());
+        auto *action = message->findChild<QObject *>(QStringLiteral("installToolsAction"));
+        QVERIFY(action);
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Install Maxima and Gnuplot"));
+        QVERIFY(!installer->property("busy").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        QVERIFY(installer->property("busy").toBool());
+        QVERIFY(!action->property("enabled").toBool());
+        settings->setProperty("maximaAvailable", true);
+        installer->setProperty("busy", false);
+        installer->setProperty("error", QStringLiteral("Could not install"));
+        QVERIFY(message->property("text").toString().contains(QStringLiteral("Could not install")));
+        QVERIFY(action->property("enabled").toBool());
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Install Gnuplot"));
+        installer->setProperty("error", QString());
+        settings->setProperty("gnuplotAvailable", true);
+        QTRY_VERIFY(!message->isVisible());
+        settings->setProperty("maximaAvailable", false);
+        QTRY_VERIFY(message->isVisible());
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Install Maxima"));
+        settings->setProperty("maximaPath", QStringLiteral("obsolete"));
+        settings->setProperty("gnuplotPath", QStringLiteral("custom-gnuplot"));
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Use Auto-Detection"));
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        QVERIFY(settings->property("maximaPath").toString().isEmpty());
+        QCOMPARE(settings->property("gnuplotPath").toString(), QStringLiteral("custom-gnuplot"));
+        QVERIFY(!installer->property("busy").toBool());
+        installer->setProperty("supported", false);
+        QVERIFY(!action->property("visible").toBool());
+        QVERIFY(message->isVisible());
+        auto *getMaxima = message->findChild<QObject *>(QStringLiteral("getMaximaAction"));
+        auto *getGnuplot = message->findChild<QObject *>(QStringLiteral("getGnuplotAction"));
+        QVERIFY(getMaxima && getGnuplot);
+        QVERIFY(getMaxima->property("visible").toBool());
+        QVERIFY(!getGnuplot->property("visible").toBool());
+        settings->setProperty("gnuplotAvailable", false);
+        settings->setProperty("gnuplotPath", QString());
+        QVERIFY(getGnuplot->property("visible").toBool());
+        settings->setProperty("maximaAvailable", true);
+        QVERIFY(!getMaxima->property("visible").toBool());
+        QVERIFY(message->property("showCloseButton").toBool());
+        // Dismissing an optional plot warning must not hide a later Maxima error.
+        QQmlExpression dismiss(engine.rootContext(), message, QStringLiteral("visible = false"));
+        dismiss.evaluate();
+        QVERIFY(!dismiss.hasError());
+        QTRY_VERIFY(!message->isVisible());
+        settings->setProperty("maximaAvailable", false);
+        QTRY_VERIFY(message->isVisible());
     }
 
     void testGuidePage()
@@ -258,6 +339,7 @@ private Q_SLOTS:
         auto host = QmlTestHelper::hostInWindow(std::move(pageObject), 900, 800);
         QVERIFY(host);
         auto &page = host.root;
+        QVERIFY(page->findChild<QObject *>(QStringLiteral("toolInstallMessage")));
 
         QQuickItem *placeholder = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((placeholder = QmlTestHelper::findItemByText(page.get(), QStringLiteral("Empty Notebook"))) != nullptr, 3000);
