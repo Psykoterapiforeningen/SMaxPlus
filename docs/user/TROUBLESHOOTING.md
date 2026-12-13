@@ -385,13 +385,13 @@ SMaxPlus can only reject a file at the JSON root level. The loader is deliberate
 | `Could not open <path>: <reason>` | The file cannot be opened for reading. |
 | `Could not read notebook file: <parser message>` | The bytes are not valid JSON. |
 | `Invalid notebook file: root JSON value must be an object.` | The root is an array, string, number, etc. |
-| `Invalid notebook file: missing "cells" array.` | `cells` is absent or is not an array. |
+| `Invalid notebook file: missing "pages" or "cells" array.` | Neither a v2 `pages` array nor a legacy v1 `cells` array is present, or the present value is not an array. |
 
 These are surfaced through `WorkspaceManager::showNotification(..., 3)` (error type). The notebook is not added as a tab.
 
 **Soft degradation (the file opens, but content may look wrong)**
 
-- `format` and `version` are **not** enforced. Any JSON object with a `cells` array is accepted, regardless of `format`/`version`.
+- `format` and `version` are **not** enforced. Any JSON object with a `pages` array (v2) or a legacy `cells` array (v1, loaded as one `"Page 1"`) is accepted, regardless of `format`/`version`.
 - An unknown cell `type` becomes a Math cell (`math`).
 - A missing or empty cell `id` gets a fresh UUID.
 - Non-object entries in `cells` are skipped silently.

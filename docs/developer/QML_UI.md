@@ -18,7 +18,7 @@ only what the QML layer does with them.
 ## 1. Purpose & Responsibility
 
 The QML layer is the entire visible application: window chrome, notebook tabs, the split
-workspace, the five cell-card types, the two symmetric dock panels with their five tool views,
+workspace, the five cell-card types, the two symmetric dock panels with their six tool views,
 the dialogs, and the built-in guides. It is deliberately **thin**:
 
 - It **owns presentation and interaction state** that is not worth persisting: which card is
@@ -98,7 +98,7 @@ Kirigami.ApplicationWindow                Main.qml (id: root)
 │       │       │   └── Loader → MathCellCard | PlotCellCard | MarkdownCellCard | LatexCellCard | ImageCellCard
 │       │       └── footer: Item → Flow of "Add … Cell" buttons
 │       └── DockPanel (rightDockPanel)
-│           └── Loader → same five tool views
+│           └── Loader → same six tool views
 ├── Controls.Dialog (trustLatexDialog)
 ├── RecoveryDialog (recoveryDialog)
 ├── SettingsDialog (settingsDialog)
@@ -130,9 +130,11 @@ plot-image collapse driven by `plotCollapsed`.
 | [`ImageCellCard.qml`](../../src/qml/ImageCellCard.qml) | `Kirigami.AbstractCard` | Drop / paste / choose image, aligned preview, caption | `NotebookPage.qml` `imageCellComponent` |
 | [`CellDragHandle.qml`](../../src/qml/CellDragHandle.qml) | `Item` | Drag grip for cell reordering with drop-line indicator and edge auto-scroll | Every cell-card header |
 | [`CellTitleEditor.qml`](../../src/qml/CellTitleEditor.qml) | `RowLayout` | Inline cell-title display, add/edit button, and TextField editor with Enter commit / Escape cancel | Every cell-card header |
+| [`CellPageMoveButton.qml`](../../src/qml/CellPageMoveButton.qml) | `Controls.ToolButton` | Compact **Move cell to another page** menu; visible when `document.pageCount > 1` | Every cell-card header |
 | [`DockPanel.qml`](../../src/qml/DockPanel.qml) | `Rectangle` | Left/right panel chrome, scrollable tab strip, tab drag/drop, view loader | `Main.qml` ×2 |
 | [`PaletteView.qml`](../../src/qml/PaletteView.qml) | `Controls.ScrollView` | Quick-insert Greek/constants, calculus, algebra/matrix snippets | `DockPanel.qml` `paletteComp` |
-| [`OutlineView.qml`](../../src/qml/OutlineView.qml) | `ListView` | Live cell navigation list | `DockPanel.qml` `outlineComp` |
+| [`OutlineView.qml`](../../src/qml/OutlineView.qml) | `ColumnLayout` | Collapsible page headers with nested cell navigation and a **New Page** button | `DockPanel.qml` `outlineComp` |
+| [`PagesView.qml`](../../src/qml/PagesView.qml) | `ColumnLayout` | Page list with active-page highlighting, inline rename, drag reorder, duplicate/delete actions, and **New Page** | `DockPanel.qml` `pagesComp` |
 | [`InspectorView.qml`](../../src/qml/InspectorView.qml) | `Controls.ScrollView` | Context-sensitive plot/inline-plot/image inspector | `DockPanel.qml` `inspectorComp` |
 | [`SymbolsView.qml`](../../src/qml/SymbolsView.qml) | `Controls.ScrollView` | Live Maxima variables/functions list with insert and reference actions | `DockPanel.qml` `symbolsComp` |
 | [`ReferenceView.qml`](../../src/qml/ReferenceView.qml) | `Item` | Searchable Maxima reference + live manual blocks | `DockPanel.qml` `referenceComp` |
@@ -353,7 +355,8 @@ mnemonics are chosen to be unique **within each English menu** (see §11).
 | | Open Notebook… | `Ctrl+O` |
 | | Save → `root.triggerSave()` | `Ctrl+S` |
 | | Save As… | `Ctrl+Shift+S` |
-| | Export ▸ PDF / LaTeX / Markdown / Maxima Script | — |
+| | Export ▸ PDF / LaTeX / Markdown / Maxima Script (all pages) | — |
+| | Export ▸ Export Current Page ▸ PDF / LaTeX / Markdown / Maxima Script | — |
 | | Close Notebook | `Ctrl+W` |
 | | Quit | `Ctrl+Q` |
 | **Edit** | Undo (label includes `undoText`) | `Ctrl+Z` |
@@ -361,14 +364,18 @@ mnemonics are chosen to be unique **within each English menu** (see §11).
 | **Notebook** | Notebook Settings… | `Ctrl+Shift+,` |
 | | Trust Notebook LaTeX… (enabled only while `!externalLatexAllowed`) | — |
 | | Re-render LaTeX Cells → `renderAllLatexCells()` | — |
+| | New Page → `addPage()` | `Ctrl+Shift+T` |
+| | Duplicate Current Page / Delete Current Page | — |
+| | Previous Page / Next Page | `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` |
 | **Cell** | Evaluate All → `evaluateAll()` | `Ctrl+Shift+Return` |
+| | Evaluate Page → `evaluatePage()` | `Ctrl+Alt+Return` |
 | | Insert Math Cell / Gnuplot Cell / Markdown Note / LaTeX Cell / Image Cell | `Ctrl+Shift+M` / `G` / `N` / `L` / `I` |
 | | Clear Outputs → `clearOutputs()` | — |
 | **Maxima** | Interrupt Evaluation (enabled while `maximaBusy`) | `Esc` |
 | | Restart Maxima Kernel → `restartMaxima()` | — |
 | **View** | Show Left Panel / Show Right Panel (checkable) | — |
-| | Math Palette / Document Outline / Inspector / Variables && Symbols / Maxima Reference (checkable via `isViewCurrentlyShown`) | — |
-| | Move View to Panel ▸ each view → Left / Right (five submenus) | — |
+| | Math Palette / Document Outline / Notebook Pages / Inspector / Variables && Symbols / Maxima Reference (checkable via `isViewCurrentlyShown`) | — |
+| | Move View to Panel ▸ each view → Left / Right (six submenus) | — |
 | | Reset Panel Layout → `resetPanelLayout()` | — |
 | **Help** | Maxima Reference Panel → `Workspace.openReference("", true)` | — |
 | | SMaxPlus Guide / Maxima Guide / Gnuplot Guide → `openGuide(0|1|2)` | — |
@@ -431,7 +438,7 @@ onMoveViewRequested: (viewId, targetSide, targetIndex) => AppSettings.moveViewTo
 onHideViewRequested: (viewId) => AppSettings.toggleView(viewId)
 onHidePanelRequested: AppSettings.leftPanelVisible = false
 onTabDragStarted / onTabDragEnded  → root.draggingViewId / draggingSourceSide
-onInsertSnippet / onTryExample / onSelectCell / onRequestExportPlot → root helpers
+onInsertSnippet / onTryExample / onSelectCell / onSelectPageCell / onRequestExportPlot → root helpers
 ```
 
 Two edge `DropArea`s (`keys: ["smax-dock-tab"]`, 5 grid units wide, `z: 20`) appear at the left
@@ -480,8 +487,11 @@ Theme synchronization is set up with `Component.onCompleted` plus four `Connecti
 | `pendingImageSuffix` | `string`, default `"png"` | Default suffix for save/link dialogs |
 | `stableCardWidth` | `readonly real` | `min(max(0, width - padding * 2), gridUnit * 58)`; independent of the page scrollbar so plot/image heights cannot oscillate |
 | `requestSave` / `requestOpen` / `requestOpenSettings` / `requestOpenNotebookConfig` / `requestToggleInspector` | signals | Forwarded to `Main` |
-| `requestExport(string format)` / `requestExportPlot(int row, string format)` | signals | Forwarded to `Main` |
+| `requestExport(string format, bool currentPageOnly)` / `requestExportPlot(int row, string format)` | signals | Forwarded to `Main` |
+| `title` | `readonly string` | `"<Notebook> — <Active Page>"` when `pageCount > 1`, otherwise the notebook title |
 | `clearMissingActiveCell()` | `()` | Clears `activeCellId` when `rowOfId()` becomes `-1` |
+| `selectPageAndScrollToCell(pageId, row)` | `(string, int)` | Switches to the page (if needed) and scrolls to the row after the model updates |
+| `jumpToCellById(cellId)` | `(string)` | Resolves the cell's page and row and calls `selectPageAndScrollToCell`; used by cross-page linked-plot jumping |
 | `insertCellOfType(cellType, appendToEnd)` | `(string, bool)` → cell ID | Shared insertion; sets `activeCellId` + `pendingFocusCellId` and focuses the editor after `positionViewAtIndex(row, ListView.Contain)` |
 | `insertMathCell` / `insertPlotCell` / `insertMarkdownCell` / `insertLatexCell` / `insertImageCell` | `(appendToEnd)` → cell ID | Thin wrappers; Plot and Image also call `Workspace.setInspectorCellId(newId)` |
 | `insertIntoActiveCell(snippet)` | `(string)` | Inserts into the focused editor if it exposes `insert()`, else appends to an expanded active Math cell, else creates and fills a new Math cell inside an undo macro |
@@ -821,12 +831,12 @@ mirrors the name.
 | `panelSide` | `required string` | `"left"` or `"right"` |
 | `viewIds` | `required var` (`QStringList`) | Visible views for this panel |
 | `activeViewId` | `required string` | Front tab |
-| `document` | `NotebookDocument`, `null` | Passed to Outline/Inspector/Symbols/Reference |
+| `document` | `NotebookDocument`, `null` | Passed to Outline/Pages/Inspector/Symbols/Reference |
 | `inspectorCellId` | `string`, `""` | Passed to Inspector |
 | `dragLayer` | `Item`, `null` | Overlay that hosts the floating drag chip |
 | `oppositeSide` | `readonly string` | `"right"` for a left panel and vice versa |
-| `viewTitle(id)` | `(string)` → translated title | `palette`→**Palette**, `outline`→**Outline**, `inspector`→**Inspector**, `symbols`→**Symbols**, `reference`→**Reference**, else the raw ID |
-| `viewIcon(id)` | `(string)` → icon name | `accessories-calculator`, `view-list-tree`, `document-properties`, `code-variable`, `help-contents`, else `view-list-details` |
+| `viewTitle(id)` | `(string)` → translated title | `palette`→**Palette**, `outline`→**Outline**, `pages`→**Pages**, `inspector`→**Inspector**, `symbols`→**Symbols**, `reference`→**Reference**, else the raw ID |
+| `viewIcon(id)` | `(string)` → icon name | `accessories-calculator`, `view-list-tree`, `document-multiple`, `document-properties`, `code-variable`, `help-contents`, else `view-list-details` |
 | `viewActivated(string viewId)` | signal | Front the tab |
 | `moveViewRequested(string viewId, string targetSide, int targetIndex)` | signal | Reorder / cross-panel move |
 | `hideViewRequested(string viewId)` | signal | Toggle a view off |
@@ -835,6 +845,7 @@ mirrors the name.
 | `insertSnippet(string snippet)` | signal | Palette / Symbols / Reference insertion |
 | `tryExample(string maximaExpr)` | signal | Reference **Try** |
 | `selectCell(int row)` | signal | Outline / Inspector navigation |
+| `selectPageCell(string pageId, int row)` | signal | Outline navigation to a cell on another page |
 | `requestExportPlot(int row, string format)` | signal | Inspector export buttons |
 
 The panel is a `Rectangle` with `Kirigami.Theme.backgroundColor`, clipped, plus a 1 px inner divider
@@ -873,12 +884,13 @@ on the notebook-facing edge.
 
 ### 7.4 View loader and default layout
 
-`viewLoader.sourceComponent` maps `activeViewId` to one of five components:
+`viewLoader.sourceComponent` maps `activeViewId` to one of six components:
 
 | ID | Component | Wiring |
 | --- | --- | --- |
 | `palette` | `PaletteView` | `onInsertSnippet` → panel |
-| `outline` | `OutlineView` | `document`, `onSelectCell` |
+| `outline` | `OutlineView` | `document`, `onSelectCell`, `onSelectPageCell` |
+| `pages` | `PagesView` | `document`, `onSelectPage` → `setActivePageById` |
 | `inspector` | `InspectorView` | `document`, `cellId: inspectorCellId`, `onRequestExportPlot`, `onSelectCell` |
 | `symbols` | `SymbolsView` | `document`, `onInsertSymbol` → `insertSnippet` |
 | `reference` | `ReferenceView` | `document`, `onInsertSnippet`, `onTryExample` |
@@ -888,7 +900,7 @@ Default layout (from `AppSettings` load defaults / `resetPanelLayout`, see [SETT
 
 | Setting | Default |
 | --- | --- |
-| `leftPanelViews` | `palette`, `outline` |
+| `leftPanelViews` | `palette`, `outline`, `pages` |
 | `rightPanelViews` | `inspector`, `symbols`, `reference` |
 | `hiddenViews` | `reference` |
 | `leftPanelVisible` / `rightPanelVisible` | `true` / `true` |
@@ -918,15 +930,33 @@ Buttons carry tooltips `"Insert %1"`. Insertions go to `NotebookPage.insertIntoA
 
 ### 8.2 `OutlineView.qml`
 
-`ListView` over `document.cells` with `property NotebookDocument document` and
-`signal selectCell(int row)`. Each `Controls.ItemDelegate` shows `"<n>. <cellSummary>"` and a
-type icon (calculator / chart / LaTeX / image / note) and emits `selectCell(index)`; `Main`
-routes that to `NotebookPage.scrollToCell(row)`. Because `SummaryRole` already prefers a
-custom cell title, the Outline automatically shows `"<n>. <custom title>"` and falls back to
-the expression / plot title / caption / filename when the title is cleared. Empty state:
-**No Cells**.
+`ColumnLayout` with `property NotebookDocument document`, `readonly property alias count:
+outlineList.count`, `signal selectCell(int row)`, and `signal selectPageCell(string pageId, int
+row)`. The `ListView` is backed by `document.outline` (`OutlineModel`), a flattened list of page
+headers and their cells. Page headers always appear (even for one-page notebooks), carry a
+collapse chevron, page icon, bold title when active, cell-count badge, and a **Page actions**
+menu (rename, duplicate, move up/down, delete). Cells are indented and show `"<n>. <cellSummary>"`
+(which prefers custom cell titles and falls back to the expression / plot title / caption / filename
+when cleared); clicking one emits `selectPageCell(pageId, row)` and, when it belongs to the active
+page, also `selectCell(row)`. Page headers declare a `smax-outline-cell` drop target; the current UI
+moves cells between pages with the cell-header **Move cell to another page** button or the cell
+context menu. The cell context menu is offered only when the notebook has more than one page,
+and its **Move to Page** submenu lists every page except the cell's own page. A full-width
+**New Page** button is pinned below the list.
 
-### 8.3 `SymbolsView.qml`
+### 8.3 `PagesView.qml`
+
+`ColumnLayout` with `property NotebookDocument document`, `property string renamingPageId`,
+`signal selectPage(string pageId)`, and helper functions `canDeletePage(index)`,
+`beginRename(pageId)`, `commitRename(pageId, title)`, and `cancelRename()`. The `ListView` is
+backed by `document.pages` (`PageModel`). Each delegate shows a drag grip (calling
+`document.movePage(from, to)` with a drop-line indicator), an active-page accent bar, a page
+icon, an elided title (double-click to rename inline), a cell-count badge, and an overflow menu
+with rename/duplicate/move up/down/delete. The delete action is disabled for the last page.
+Starting a rename resets the inline field to the current page title, including after a
+cancelled rename. A full-width **New Page** button is pinned below the list.
+
+### 8.4 `SymbolsView.qml`
 
 `Controls.ScrollView` with `property NotebookDocument document` and
 `signal insertSymbol(string symbolText)`. Two sections:
@@ -1102,7 +1132,10 @@ Registered as `Controls.Action.shortcut` in `Main.qml`:
 | `Ctrl+Z` | Undo | `notebookShortcutsEnabled && canUndo` |
 | `Ctrl+Shift+Z` | Redo | `notebookShortcutsEnabled && canRedo` |
 | `Ctrl+Shift+,` | Notebook Settings… | `notebookShortcutsEnabled` |
-| `Ctrl+Shift+Return` | Evaluate All | `notebookShortcutsEnabled` |
+| `Ctrl+Shift+Return` | Evaluate All pages | `notebookShortcutsEnabled` |
+| `Ctrl+Alt+Return` | Evaluate Page | `notebookShortcutsEnabled` |
+| `Ctrl+Shift+T` | New Page | `notebookShortcutsEnabled` |
+| `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` | Previous / Next Page | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+M` | Insert Math Cell | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+G` | Insert Gnuplot Cell | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+N` | Insert Markdown Note | `notebookShortcutsEnabled` |

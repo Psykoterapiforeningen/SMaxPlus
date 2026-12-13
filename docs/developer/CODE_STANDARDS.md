@@ -164,12 +164,12 @@ The rules in [`AGENTS.md`](../../AGENTS.md) are verified across the tree:
 
 | Rule | Verified example | Where |
 | --- | --- | --- |
-| `#pragma once` in every header | All 20 headers under `src/` use it; there are no include guards | `src/**/*.h` |
+| `#pragma once` in every header | All 24 headers under `src/` use it; there are no include guards | `src/**/*.h` |
 | `Q_OBJECT` on QObject subclasses | `class AppSettings : public QObject { Q_OBJECT ... }` | `src/app/AppSettings.h` |
 | `Q_SIGNALS`, not `signals` | `Q_SIGNALS:` precedes every signal block | `src/app/AppSettings.h`, `src/app/CellModel.h`, `src/engine/MaximaSession.h`, `src/mcp/McpProtocol.h` |
 | `Q_SLOTS`, not `slots` | Tests declare `private Q_SLOTS:`; no lowercase `signals:` / `slots:` exist in `src/` or `tests/` | `tests/*.cpp` |
 | `QStringLiteral(...)` for literal `QString`s | `return QStringLiteral("math");`, `QStringLiteral("palette")` | `src/app/CellModel.cpp`, `src/app/AppSettings.cpp` |
-| `m_` member prefix | `QString m_maximaPath;`, `QVector<NotebookCell> m_cells;` | `src/app/AppSettings.h`, `src/app/CellModel.h` |
+| `m_` member prefix | `QString m_maximaPath;`, `std::vector<NotebookPage> m_pages;` | `src/app/AppSettings.h`, `src/app/NotebookDocument.h` |
 | `explicit` constructors with a QObject parent | `explicit AppSettings(QObject *parent = nullptr);` | `src/app/AppSettings.h` |
 | `Q_PROPERTY` with `READ` + `NOTIFY` (and `WRITE` when settable) | `Q_PROPERTY(QString maximaPath READ maximaPath WRITE setMaximaPath NOTIFY maximaPathChanged)`; read-only example: `Q_PROPERTY(QString activeUiStyle READ activeUiStyle NOTIFY activeUiStyleChanged)` | `src/app/AppSettings.h` |
 | `Q_INVOKABLE` for QML-callable methods | `Q_INVOKABLE void moveViewToPanel(const QString &viewId, const QString &targetPanel, int targetIndex = -1);` | `src/app/AppSettings.h` |
@@ -214,9 +214,10 @@ static bool isLikelyBareMath(const QString &source);
   creates documents with `new NotebookDocument(m_settings, this)`
   (`src/app/WorkspaceManager.cpp`) and removes them with `doc->deleteLater()`.
 - `NotebookDocument` owns its collaborators as value members constructed with
-  `this`: `CellModel m_cells`, `QUndoStack m_undoStack`, `MaximaSession m_maxima`,
-  `GnuplotEngine m_gnuplot`, `LatexEngine m_latex`
-  (`src/app/NotebookDocument.cpp` initializer list).
+  `this`: `PageModel m_pageModel`, `OutlineModel m_outlineModel`, `QUndoStack m_undoStack`,
+  `MaximaSession m_maxima`, `GnuplotEngine m_gnuplot`, `LatexEngine m_latex`
+  (`src/app/NotebookDocument.cpp` initializer list). Each `NotebookPage` owns its
+  `std::unique_ptr<CellModel>`.
 - Application-level objects are stack objects in `main()` (`AppSettings settings;
   WorkspaceManager workspace(&settings); MaximaReference maximaRef; McpServer
   mcpServer(...)`) and are exposed to QML as context properties.
@@ -253,8 +254,8 @@ Rules:
 | Rule | Verified detail |
 | --- | --- |
 | No versioned Qt/KF imports | No `import QtQuick 2.x` or `import org.kde.kirigami 2.x` exists in `src/qml/`. |
-| `Controls` alias | 17 of 18 QML files use `import QtQuick.Controls as Controls`; `PlotToolbar.qml` imports only `QtQuick` and `Kirigami`. Use `Controls.Button`, `Controls.Menu`, `Controls.Action`, etc. |
-| `Kirigami` alias | All 18 QML files use `import org.kde.kirigami as Kirigami`; use `Kirigami.ApplicationWindow`, `Kirigami.Units`, `Kirigami.Theme`, etc. |
+| `Controls` alias | 20 of 22 QML files use `import QtQuick.Controls as Controls`; `PlotToolbar.qml` imports only `QtQuick` and `Kirigami`, and `CellPageMoveButton.qml` imports Controls without Layouts. Use `Controls.Button`, `Controls.Menu`, `Controls.Action`, etc. |
+| `Kirigami` alias | All 22 QML files use `import org.kde.kirigami as Kirigami`; use `Kirigami.ApplicationWindow`, `Kirigami.Units`, `Kirigami.Theme`, etc. |
 | App module import | `import dk.insanitysmp.smaxplus 1.0` — `1.0` is the QML module version from `qt_add_qml_module(... VERSION 1.0)`, not a Qt version. |
 | No C++ includes in QML | QML reaches C++ through context properties (`AppSettings`, `Workspace`, `MaximaRef`, `McpServer`, `AboutData`) and registered types (`MathFormulaItem`, `CellModel` enums, `NotebookDocument` properties). |
 | Module-root names | Because of `QT_RESOURCE_ALIAS`, components are imported by bare name (`NotebookPage`, `DockPanel`, `PlotToolbar`), not by a nested path. |
@@ -503,10 +504,10 @@ view implementation itself:
 
 | File | Required update | Verified location / detail |
 | --- | --- | --- |
-| `src/app/AppSettings.cpp` / `.h` | Add the ID to the private `static QStringList allKnownViews()`; keep `ensureValidLayout()` migration behavior correct. | `allKnownViews()` currently returns `palette`, `outline`, `inspector`, `symbols`, `reference`. `ensureValidLayout()` drops IDs not in this list, appends unassigned views to the right panel (except `palette`/`outline`, which go left), and hides a newly introduced `reference` view. |
-| `src/qml/DockPanel.qml` | Add/rename the ID in `viewTitle(id)`, `viewIcon(id)`, and the `viewLoader.sourceComponent` mapping; add the component instance if it is new. | `viewTitle()` and `viewIcon()` fall back to the raw ID / `view-list-details` for unknown IDs. The loader maps `palette`, `outline`, `inspector`, `symbols`, `reference` to components. |
+| `src/app/AppSettings.cpp` / `.h` | Add the ID to the private `static QStringList allKnownViews()`; keep `ensureValidLayout()` migration behavior correct. | `allKnownViews()` currently returns `palette`, `outline`, `pages`, `inspector`, `symbols`, `reference`. `ensureValidLayout()` drops IDs not in this list, appends unassigned views to the left panel (`palette`/`outline`/`pages`) or right panel, and hides a newly introduced `reference` view. |
+| `src/qml/DockPanel.qml` | Add/rename the ID in `viewTitle(id)`, `viewIcon(id)`, and the `viewLoader.sourceComponent` mapping; add the component instance if it is new. | `viewTitle()` and `viewIcon()` fall back to the raw ID / `view-list-details` for unknown IDs. The loader maps `palette`, `outline`, `pages`, `inspector`, `symbols`, `reference` to components. |
 | `src/qml/Main.qml` | Add/rename the **View** menu toggle action, the **Move View to Panel** entries, and any panel wiring or helper checks. | The View menu uses `root.isViewCurrentlyShown(viewId)` for check state and `AppSettings.toggleView(...)` for toggling; the Move View submenu calls `AppSettings.moveViewToPanel(...)`. |
-| `tests/tst_notebookio.cpp` | Extend `testDockPanelLayoutOperations()` (and `testReopenPanelWithOnlyHiddenViews()` where relevant) with defaults, reorder, cross-panel move, toggle, reset, and migration expectations. | The existing test also covers the legacy `plot` → `inspector` migration. |
+| `tests/tst_notebookio.cpp` and `tests/tst_appsettings.cpp` | Extend `testDockPanelLayoutOperations()`, `testPagesViewDefaultsAndMigration()`, and `testReopenPanelWithOnlyHiddenViews()` with defaults, reorder, cross-panel move, toggle, reset, and migration expectations. | The existing tests also cover the legacy `plot` → `inspector` migration and the visible-by-default `pages` view. |
 
 Additional rules:
 

@@ -456,6 +456,11 @@ The merge window is `kMergeWindowMs = 1000` ms.
 | `ClearOutputsCommand` | `(NotebookDocument *doc, QVector<CellOutputSnapshot> snapshots, const QString &text, QUndoCommand *parent = nullptr)` | Redo zeroes `executionCount` and clears the cached math/plot output fields per snapshot; undo restores them. |
 | `EditImageStateCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, ImageSpec beforeImage, ImageSpec afterImage, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID, resolves stored paths against the notebook path, restores the `ImageSpec`, and refreshes the preview when the image source changed. Merges by `(cellId, mergeKey)` and becomes obsolete when the image and absolute path return to the before state. |
 | `EditImageMetadataCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, ImageMetadata beforeMetadata, ImageMetadata afterMetadata, const QString &text, QUndoCommand *parent = nullptr)` | Restores caption/width/alignment via `restoreImageMetadata()`. Merges by `(cellId, mergeKey)` and becomes obsolete when it returns to the before metadata. |
+| `AddPageCommand` | `(NotebookDocument *doc, int pageIndex, QString pageId, QString title, QVector<NotebookCell> initialCells, bool outlineCollapsed, bool switchToNew, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts the page (activating it when `switchToNew`); undo snapshots the page's current cells/title/collapse state so redo restores edits, removes the page, and restores the previously active page. |
+| `RemovePageCommand` | `(NotebookDocument *doc, int pageIndex, const QString &text, QUndoCommand *parent = nullptr)` | Redo snapshots the page and records `DetachedPlotState` for Plot cells on other pages bound to Math cells on this page, then removes it. Undo reinserts the page, restores cross-page bindings, refreshes images/LaTeX, and activates the restored page. |
+| `RenamePageCommand` | `(NotebookDocument *doc, QString pageId, QString oldTitle, QString newTitle, const QString &text, QUndoCommand *parent = nullptr)` | `renamePageDirect()` with the new/old title. |
+| `MovePageCommand` | `(NotebookDocument *doc, int fromIndex, int toIndex, const QString &text, QUndoCommand *parent = nullptr)` | `movePageDirect()`; undo reverses the indices. Keeps the active page ID stable. |
+| `MoveCellToPageCommand` | `(NotebookDocument *doc, QString cellId, QString sourcePageId, int sourceRow, QString targetPageId, int targetRow, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCellToPageDirect()`; undo moves back and activates the source page. Bound-plot IDs survive the move. |
 
 Snapshot structs:
 
@@ -505,17 +510,59 @@ edits. Exact declarations from
 [`../../src/app/NotebookDocument.h`](../../src/app/NotebookDocument.h):
 
 ```cpp
-Q_PROPERTY(CellModel *cells READ cellModel CONSTANT)
+Q_PROPERTY(CellModel *cells READ cellModel NOTIFY activePageChanged)
+Q_PROPERTY(PageModel *pages READ pageModel CONSTANT)
+Q_PROPERTY(OutlineModel *outline READ outlineModel CONSTANT)
+Q_PROPERTY(int pageCount READ pageCount NOTIFY pagesChanged)
+Q_PROPERTY(int activePageIndex READ activePageIndex WRITE setActivePageIndex NOTIFY activePageChanged)
+Q_PROPERTY(QString activePageId READ activePageId NOTIFY activePageChanged)
+Q_PROPERTY(QString activePageTitle READ activePageTitle NOTIFY activePageChanged)
 Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
 Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
 Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoStateChanged)
 Q_PROPERTY(QString undoText READ undoText NOTIFY undoStateChanged)
 Q_PROPERTY(QString redoText READ redoText NOTIFY undoStateChanged)
 
+struct NotebookPage {
+    QString id;
+    QString title;
+    bool outlineCollapsed = false;
+    std::unique_ptr<CellModel> cells;
+};
+
+struct CellLocation {
+    int pageIndex = -1;
+    int row = -1;
+    QString pageId;
+    CellModel *model = nullptr;
+    NotebookCell *cell = nullptr;
+    explicit operator bool() const;
+};
+
 explicit NotebookDocument(AppSettings *settings, QObject *parent = nullptr);
 
 CellModel *cellModel();
 const CellModel *cellModel() const;
+CellModel *cellModelForPage(int pageIndex);
+CellModel *cellModelForPageId(const QString &pageId);
+
+Q_INVOKABLE QString addPage(const QString &title = QString(), int insertIndex = -1,
+                            bool addInitialMathCell = true, bool switchToNew = true);
+Q_INVOKABLE bool renamePage(int index, const QString &newTitle);
+Q_INVOKABLE bool renamePageById(const QString &pageId, const QString &newTitle);
+Q_INVOKABLE bool removePage(int index);
+Q_INVOKABLE bool removePageById(const QString &pageId);
+Q_INVOKABLE bool movePage(int fromIndex, int toIndex);
+Q_INVOKABLE QString duplicatePage(int index);
+Q_INVOKABLE bool moveCellToPage(const QString &cellId, const QString &targetPageId, int targetRow = -1);
+Q_INVOKABLE void setActivePageIndex(int index);
+Q_INVOKABLE bool setActivePageById(const QString &pageId);
+Q_INVOKABLE void evaluatePage(int pageIndex = -1);
+CellLocation findCellById(const QString &cellId);
+QString findLinkedPlotCellId(const QString &mathCellId) const;
+int totalCellCount() const;
+QVector<SerializedPage> snapshotPages() const;
+void loadPages(QVector<SerializedPage> pages, const QString &activePageId);
 
 Q_INVOKABLE QString addMathCell(int insertRow = -1);
 Q_INVOKABLE QString addPlotCell(int insertRow = -1);
@@ -551,8 +598,15 @@ Image edits are also undoable and therefore mutate `ImageSpec` through commands:
 `setImageWidthPercent`, `setImageAlignment`, plus `refreshImageCell` for runtime previews.
 
 Relevant signals: `dirtyChanged()`, `undoStateChanged()`, `undoRedoPerformed()`,
+`pagesChanged()`, `activePageChanged()`, `contentModified()`,
+`notificationRequested(const QString &text, int type)`,
 `cellRemoved(const QString &cellId)`, and (from the model) `cellsModified()` /
 `nonUndoableStateChanged()`.
+
+Every document always has at least one page. Page mutations are undoable; switching pages is
+not undoable and never dirties the document. `contentModified()` fires for any page or cell
+mutation and is what `NotebookRecovery` listens to (it no longer connects directly to a single
+`CellModel`, which would go stale after a page switch).
 
 ### 2.11 `NotebookSerializer`
 
@@ -561,11 +615,20 @@ Stateless static class; it never sees `CellModel` directly and works on
 [`../../src/app/NotebookSerializer.h`](../../src/app/NotebookSerializer.h).
 
 ```cpp
+struct SerializedPage {
+    QString id;
+    QString title;
+    QVector<NotebookCell> cells;
+};
+
 struct SerializedNotebook {
     QString title;
     QString latexPreamble;
     NotebookExportOptions exportOptions;
-    QVector<NotebookCell> cells;
+    QString activePageId;
+    QVector<SerializedPage> pages;
+
+    QVector<NotebookCell> allCells() const;
 };
 
 static QByteArray toJson(const QString &title,
@@ -583,9 +646,11 @@ static bool loadFromFile(const QString &filePath, SerializedNotebook *out, QStri
 ```
 
 **File shape.** Root object: `format` (`"dk.insanitysmp.smaxplus.notebook"`), `version`
-(`1`), `title`, optional `latexPreamble` (only when non-empty), optional `exportOptions`
-(only when different from defaults), and `cells` (always an array). `saveToFile()` writes
-through `QSaveFile`, so a failed write never truncates the existing file.
+(`2`), `title`, optional `activePageId`, optional `latexPreamble` (only when non-empty),
+optional `exportOptions` (only when different from defaults), and `pages` (always an array;
+each page has `cells`, `id`, and `title`). Legacy v1 files with a top-level `cells` array
+load as one `"Page 1"`. `saveToFile()` writes through `QSaveFile`, so a failed write never
+truncates the existing file.
 
 **Per-cell persistence.** Always written: `id`, `type`, `input`; `title` only when
 non-empty; `collapsed` only when `true`. Then by type:
@@ -600,8 +665,9 @@ non-empty; `collapsed` only when `true`. Then by type:
 Runtime-only fields (`busy`, `plotBusy`, `latexBusy`, revisions, SVG/path fields, generated
 scripts, error strings, image preview/natural size, `editing`) are never written.
 
-**Load behavior.** `fromJson()` requires an object root with a `cells` array; otherwise it
-fails and sets `*errorOut`. It does **not** validate `format` or `version`. Missing titles
+**Load behavior.** `fromJson()` requires an object root with a `pages` array (v2) or a legacy
+top-level `cells` array (v1, loaded as one `"Page 1"`); otherwise it fails and sets
+`*errorOut`. It does **not** validate `format` or `version`. Missing titles
 become the localized `Untitled Notebook`; missing cell IDs get fresh UUIDs; missing or
 unknown `type` becomes `math`; missing `outputViewMode` becomes `"math2d"`. Plot cells
 default to `PlotSpec` field defaults when keys are absent (notably `expressions` becomes
@@ -716,7 +782,7 @@ All three engines report back asynchronously, after the user may have inserted o
 cells. `NotebookDocument` therefore re-resolves rows by stable ID, never by a cached row:
 
 - Gnuplot requests are named `plot:<cellId>` or `cap:<cellId>`; the completion handler strips
-  the prefix and calls `m_cells.indexOfId(cellId)`.
+  the prefix and calls `findCellById(cellId)`, which searches every page.
 - LaTeX requests may carry a `#token` suffix; the handler extracts the cell ID and looks it
   up.
 - Maxima results carry `cellId` (or an `mcp-` request ID for ad-hoc expressions); handlers
@@ -772,9 +838,11 @@ the snapshot also keeps temporary preview assets alive if the tab closes mid-exp
 
 ### 3.7 Ownership and lifetimes
 
-- `NotebookDocument` owns exactly one `CellModel` by value (`m_cells`, parented to the
-  document), one `QUndoStack` (`m_undoStack`), one `MaximaSession`, one `GnuplotEngine`, one
-  `LatexEngine`, and a shared `QTemporaryDir` for previews.
+- `NotebookDocument` owns an ordered `std::vector<NotebookPage>` (`m_pages`), where each
+  page owns a `std::unique_ptr<CellModel>`; `cellModel()` returns the active page's model.
+  It also owns one `PageModel`, one `OutlineModel`, one `QUndoStack` (`m_undoStack`), one
+  `MaximaSession`, one `GnuplotEngine`, one `LatexEngine`, and a shared `QTemporaryDir` for
+  previews.
 - `CellModel` owns its `QVector<NotebookCell>`, the ID→row hash, the bound-Math→Plot row
   hash, and the two edit handlers (which capture `NotebookDocument *this`).
 - `QUndoStack` owns all pushed commands. Commands hold non-owning
@@ -821,9 +889,20 @@ the snapshot also keeps temporary preview assets alive if the tab closes mid-exp
    persisted. Only `NotebookCell` fields marked "Persisted" in §2.5 survive a save/load
    round-trip.
 10. **Undo coverage.** Cell insertion, deletion, movement, input text, plot state, image
-    state, image metadata, binding changes, and output clearing are undoable. View mode,
-    collapse state, engine output arrival, and preview refresh are not; they either emit
+    state, image metadata, binding changes, output clearing, and page add/rename/move/remove/
+    duplicate and cell-to-page moves are undoable. View mode, collapse state, engine output
+    arrival, preview refresh, and switching the active page are not; they either emit
     `nonUndoableStateChanged()` or are treated as runtime state.
+11. **At least one page always exists.** `removePage()` / `removePageDirect()` refuse to
+    remove the last page; `loadPages()` with an empty page list creates `"Page 1"`.
+12. **Page IDs are unique.** `loadPages()` generates a fresh UUID for an empty or duplicate
+    page ID. `NotebookPage::cells` is a `unique_ptr`, so pages are moved, never copied.
+13. **Cross-page plot bindings.** A Plot cell's `boundMathCellId` may reference a Math cell on
+    another page. `CellModel::LinkedPlotCellIdRole` is resolved through the document-wide
+    `findLinkedPlotCellId()`. Removing the source Math cell or its page detaches the binding
+    while preserving the plot script; undo restores it.
+14. **Active page index is derived.** Inserting or removing pages adjusts `activePageIndex`
+    without changing the active page ID unless the active page itself is removed.
 
 ---
 

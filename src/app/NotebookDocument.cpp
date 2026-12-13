@@ -22,12 +22,22 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     : QObject(parent)
     , m_settings(settings)
     , m_id(QUuid::createUuid().toString(QUuid::WithoutBraces))
-    , m_cells(this)
+    , m_pageModel(this)
+    , m_outlineModel(this)
     , m_undoStack(this)
     , m_maxima(this)
     , m_gnuplot(this)
     , m_latex(this)
 {
+    NotebookPage firstPage;
+    firstPage.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    firstPage.title = i18n("Page 1");
+    firstPage.cells = std::make_unique<CellModel>(this);
+    configurePage(firstPage);
+    m_pages.push_back(std::move(firstPage));
+    m_activePageIndex = 0;
+    m_outlineModel.rebuild();
+
     syncToolPaths();
 
     m_undoStack.setUndoLimit(200);
@@ -39,23 +49,6 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         setDirty(!clean);
     });
 
-    m_cells.setUndoHandlers(
-        [this](int row, const QString &oldText, const QString &newText) {
-            handleCellInputEdit(row, oldText, newText);
-        },
-        [this](int row, const QString &field, const QVariant &value) {
-            handlePlotFieldEdit(row, field, value);
-        },
-        [this](int row, const QString &oldTitle, const QString &newTitle) {
-            handleCellTitleEdit(row, oldTitle, newTitle);
-        });
-
-    connect(&m_cells, &CellModel::cellsModified, this, [this]() { setDirty(true); });
-    connect(&m_cells, &CellModel::nonUndoableStateChanged, this, [this]() {
-        m_undoStack.resetClean();
-        setDirty(true);
-    });
-
     connect(&m_maxima, &MaximaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::statusTextChanged, this, &NotebookDocument::sessionStateChanged);
@@ -64,14 +57,6 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 
     connect(&m_gnuplot, &GnuplotEngine::renderFinished, this, &NotebookDocument::handleGnuplotFinished);
     connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
-    connect(&m_cells, &CellModel::rowsAboutToBeRemoved, this, [this](const QModelIndex &, int first, int last) {
-        for (int row = first; row <= last; ++row) {
-            const NotebookCell *cell = m_cells.cellAt(row);
-            if (cell && cell->type == CellType::Latex) {
-                cancelLatexRender(cell->id);
-            }
-        }
-    });
 
     if (m_settings) {
         connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {
@@ -86,6 +71,53 @@ NotebookDocument::~NotebookDocument()
     m_pendingLatexRenders.clear();
     m_latex.cancelAll();
     m_maxima.stop();
+}
+
+void NotebookDocument::configurePage(NotebookPage &page)
+{
+    CellModel *model = page.cells.get();
+    if (!model) {
+        return;
+    }
+    model->setUndoHandlers(
+        [this, model](int row, const QString &oldText, const QString &newText) {
+            handleCellInputEdit(model, row, oldText, newText);
+        },
+        [this, model](int row, const QString &field, const QVariant &value) {
+            handlePlotFieldEdit(model, row, field, value);
+        },
+        [this, model](int row, const QString &oldTitle, const QString &newTitle) {
+            handleCellTitleEdit(model, row, oldTitle, newTitle);
+        });
+    model->setLinkedPlotResolver([this](const QString &mathCellId) {
+        return findLinkedPlotCellId(mathCellId);
+    });
+    connect(model, &CellModel::cellsModified, this, [this]() {
+        setDirty(true);
+        Q_EMIT contentModified();
+    });
+    connect(model, &CellModel::nonUndoableStateChanged, this, [this]() {
+        m_undoStack.resetClean();
+        setDirty(true);
+        Q_EMIT contentModified();
+    });
+    connect(model, &CellModel::dataChanged, this, [this]() { Q_EMIT contentModified(); });
+    connect(model, &CellModel::countChanged, this, [this, model]() {
+        Q_EMIT contentModified();
+        for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+            if (cellModelForPage(pageIndex) == model) {
+                m_pageModel.notifyPageChanged(pageIndex, {PageModel::CellCountRole});
+                break;
+            }
+        }
+    });
+    connect(model, &CellModel::rowsAboutToBeRemoved, this, [this, model](const QModelIndex &, int first, int last) {
+        for (int row = first; row <= last; ++row) {
+            if (const NotebookCell *cell = model->cellAt(row); cell && cell->type == CellType::Latex) {
+                cancelLatexRender(cell->id);
+            }
+        }
+    });
 }
 
 QString NotebookDocument::id() const { return m_id; }
@@ -133,6 +165,7 @@ void NotebookDocument::setLatexPreamble(const QString &preamble)
     m_undoStack.resetClean();
     setDirty(true);
     Q_EMIT latexPreambleChanged();
+    Q_EMIT contentModified();
     renderAllLatexCells();
 }
 
@@ -214,18 +247,20 @@ void NotebookDocument::setFilePath(const QString &path)
     if (!path.isEmpty() && isPlaceholderTitle(m_title)) {
         loadTitle(QFileInfo(path).completeBaseName());
     }
-    // Rebase relative image paths (linked and remembered source paths on embedded images)
-    // when saving to a new location
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        const NotebookCell *c = m_cells.cellAt(i);
-        if (!c || c->type != CellType::Image || c->image.filePath.isEmpty()) {
-            continue;
-        }
-        const QString absPath = resolveImagePath(c->image.filePath, oldPath);
-        const QString newStored = makeStoredImagePath(absPath, m_filePath);
-        if (newStored != c->image.filePath) {
-            m_cells.mutableCellAt(i)->image.filePath = newStored;
-            m_cells.notifyCellChanged(i, {CellModel::ImageFilePathRole, CellModel::SummaryRole});
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const NotebookCell *c = model->cellAt(i);
+            if (!c || c->type != CellType::Image || c->image.filePath.isEmpty()) {
+                continue;
+            }
+            const QString absPath = resolveImagePath(c->image.filePath, oldPath);
+            const QString newStored = makeStoredImagePath(absPath, m_filePath);
+            if (newStored != c->image.filePath) {
+                model->mutableCellAt(i)->image.filePath = newStored;
+                model->notifyCellChanged(i, {CellModel::ImageFilePathRole, CellModel::SummaryRole});
+            }
         }
     }
     Q_EMIT filePathChanged();
@@ -313,9 +348,10 @@ void NotebookDocument::endUndoMacro()
     m_undoStack.endMacro();
 }
 
-void NotebookDocument::handleCellInputEdit(int row, const QString &oldText, const QString &newText)
+void NotebookDocument::handleCellInputEdit(CellModel *model, int row, const QString &oldText, const QString &newText)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!model) return;
+    const NotebookCell *cell = model->cellAt(row);
     if (!cell || oldText == newText) return;
     const QString label = (cell->type == CellType::Markdown)
         ? i18n("Edit Note")
@@ -323,16 +359,18 @@ void NotebookDocument::handleCellInputEdit(int row, const QString &oldText, cons
     m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
 }
 
-void NotebookDocument::handleCellTitleEdit(int row, const QString &oldTitle, const QString &newTitle)
+void NotebookDocument::handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!model) return;
+    const NotebookCell *cell = model->cellAt(row);
     if (!cell || oldTitle == newTitle) return;
     m_undoStack.push(new EditCellTitleCommand(this, cell->id, oldTitle, newTitle, i18n("Edit Cell Title")));
 }
 
-void NotebookDocument::handlePlotFieldEdit(int row, const QString &field, const QVariant &value)
+void NotebookDocument::handlePlotFieldEdit(CellModel *model, int row, const QString &field, const QVariant &value)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    if (!model) return;
+    const NotebookCell *cell = model->cellAt(row);
     if (!cell) return;
 
     NotebookCell preview = *cell;
@@ -357,8 +395,726 @@ void NotebookDocument::handlePlotFieldEdit(int row, const QString &field, const 
         label));
 }
 
-CellModel *NotebookDocument::cellModel() { return &m_cells; }
-const CellModel *NotebookDocument::cellModel() const { return &m_cells; }
+CellModel *NotebookDocument::cellModel()
+{
+    return cellModelForPage(m_activePageIndex);
+}
+
+const CellModel *NotebookDocument::cellModel() const
+{
+    return cellModelForPage(m_activePageIndex);
+}
+
+PageModel *NotebookDocument::pageModel() { return &m_pageModel; }
+const PageModel *NotebookDocument::pageModel() const { return &m_pageModel; }
+OutlineModel *NotebookDocument::outlineModel() { return &m_outlineModel; }
+const OutlineModel *NotebookDocument::outlineModel() const { return &m_outlineModel; }
+
+int NotebookDocument::pageCount() const { return static_cast<int>(m_pages.size()); }
+int NotebookDocument::activePageIndex() const { return m_activePageIndex; }
+QString NotebookDocument::activePageId() const
+{
+    const NotebookPage *page = pageAt(m_activePageIndex);
+    return page ? page->id : QString();
+}
+QString NotebookDocument::activePageTitle() const
+{
+    const NotebookPage *page = pageAt(m_activePageIndex);
+    return page ? page->title : QString();
+}
+
+const NotebookPage *NotebookDocument::pageAt(int index) const
+{
+    if (index < 0 || index >= pageCount()) {
+        return nullptr;
+    }
+    return &m_pages.at(index);
+}
+
+NotebookPage *NotebookDocument::mutablePageAt(int index)
+{
+    if (index < 0 || index >= pageCount()) {
+        return nullptr;
+    }
+    return &m_pages.at(index);
+}
+
+int NotebookDocument::pageIndexOfId(const QString &pageId) const
+{
+    if (pageId.isEmpty()) {
+        return -1;
+    }
+    for (int i = 0; i < pageCount(); ++i) {
+        if (m_pages.at(i).id == pageId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+CellModel *NotebookDocument::cellModelForPage(int pageIndex)
+{
+    NotebookPage *page = mutablePageAt(pageIndex);
+    return page ? page->cells.get() : nullptr;
+}
+
+const CellModel *NotebookDocument::cellModelForPage(int pageIndex) const
+{
+    const NotebookPage *page = pageAt(pageIndex);
+    return page ? page->cells.get() : nullptr;
+}
+
+CellModel *NotebookDocument::cellModelForPageId(const QString &pageId)
+{
+    return cellModelForPage(pageIndexOfId(pageId));
+}
+
+CellLocation NotebookDocument::findCellById(const QString &cellId)
+{
+    CellLocation location;
+    if (cellId.isEmpty()) {
+        return location;
+    }
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        const int row = model->indexOfId(cellId);
+        if (row < 0) continue;
+        location.pageIndex = pageIndex;
+        location.row = row;
+        location.pageId = m_pages.at(pageIndex).id;
+        location.model = model;
+        location.cell = model->mutableCellAt(row);
+        return location;
+    }
+    return location;
+}
+
+const NotebookCell *NotebookDocument::findCellConstById(const QString &cellId, int *pageIndexOut, int *rowOut) const
+{
+    if (cellId.isEmpty()) {
+        return nullptr;
+    }
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        const int row = model->indexOfId(cellId);
+        if (row < 0) continue;
+        if (pageIndexOut) *pageIndexOut = pageIndex;
+        if (rowOut) *rowOut = row;
+        return model->cellAt(row);
+    }
+    return nullptr;
+}
+
+CellLocation NotebookDocument::findBoundPlotLocation(const QString &mathCellId)
+{
+    CellLocation location;
+    if (mathCellId.isEmpty()) {
+        return location;
+    }
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        const int row = model->findBoundPlotRow(mathCellId);
+        if (row < 0) continue;
+        location.pageIndex = pageIndex;
+        location.row = row;
+        location.pageId = m_pages.at(pageIndex).id;
+        location.model = model;
+        location.cell = model->mutableCellAt(row);
+        return location;
+    }
+    return location;
+}
+
+QString NotebookDocument::findLinkedPlotCellId(const QString &mathCellId) const
+{
+    if (mathCellId.isEmpty()) {
+        return {};
+    }
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        const int row = model->findBoundPlotRow(mathCellId);
+        if (row < 0) continue;
+        if (const NotebookCell *cell = model->cellAt(row)) {
+            return cell->id;
+        }
+    }
+    return {};
+}
+
+int NotebookDocument::totalCellCount() const
+{
+    int count = 0;
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        if (const CellModel *model = cellModelForPage(pageIndex)) {
+            count += model->rowCount();
+        }
+    }
+    return count;
+}
+
+void NotebookDocument::notifyActivePageChanged(int oldIndex, int newIndex)
+{
+    if (oldIndex >= 0 && oldIndex < pageCount()) {
+        m_pageModel.notifyPageChanged(oldIndex, {PageModel::ActiveRole});
+    }
+    if (newIndex >= 0 && newIndex < pageCount()) {
+        m_pageModel.notifyPageChanged(newIndex, {PageModel::ActiveRole});
+    }
+    m_outlineModel.rebuild();
+    Q_EMIT activePageChanged();
+    Q_EMIT activePageTitleChanged();
+}
+
+void NotebookDocument::refreshOutline()
+{
+    m_outlineModel.rebuild();
+}
+
+void NotebookDocument::setActivePageIndex(int index)
+{
+    if (index < 0 || index >= pageCount() || index == m_activePageIndex) {
+        return;
+    }
+    const int oldIndex = m_activePageIndex;
+    m_activePageIndex = index;
+    notifyActivePageChanged(oldIndex, index);
+}
+
+bool NotebookDocument::setActivePageById(const QString &pageId)
+{
+    const int index = pageIndexOfId(pageId);
+    if (index < 0) {
+        return false;
+    }
+    setActivePageIndex(index);
+    return true;
+}
+
+void NotebookDocument::selectNextPage()
+{
+    setActivePageIndex(m_activePageIndex + 1);
+}
+
+void NotebookDocument::selectPreviousPage()
+{
+    setActivePageIndex(m_activePageIndex - 1);
+}
+
+QString NotebookDocument::nextDefaultPageTitle() const
+{
+    for (int n = 1;; ++n) {
+        const QString candidate = i18n("Page %1", n);
+        bool used = false;
+        for (const NotebookPage &page : m_pages) {
+            if (page.title == candidate) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) {
+            return candidate;
+        }
+    }
+}
+
+QString NotebookDocument::addPage(const QString &title, int insertIndex, bool addInitialMathCell, bool switchToNew)
+{
+    const QString pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QString pageTitle = title.trimmed();
+    if (pageTitle.isEmpty()) {
+        pageTitle = nextDefaultPageTitle();
+    }
+    QVector<NotebookCell> cells;
+    if (addInitialMathCell) {
+        const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
+        cells.append(CellModel::createDefaultCell(CellType::Math, view));
+    }
+    const int index = (insertIndex < 0 || insertIndex > pageCount()) ? pageCount() : insertIndex;
+    m_undoStack.push(new AddPageCommand(this, index, pageId, pageTitle, cells, false, switchToNew,
+                                        i18n("Add Page")));
+    return pageId;
+}
+
+bool NotebookDocument::renamePage(int index, const QString &newTitle)
+{
+    const NotebookPage *page = pageAt(index);
+    if (!page) {
+        return false;
+    }
+    return renamePageById(page->id, newTitle);
+}
+
+bool NotebookDocument::renamePageById(const QString &pageId, const QString &newTitle)
+{
+    const int index = pageIndexOfId(pageId);
+    if (index < 0) {
+        return false;
+    }
+    const QString trimmed = newTitle.trimmed();
+    if (trimmed.isEmpty()) {
+        return false;
+    }
+    const QString oldTitle = m_pages.at(index).title;
+    if (oldTitle == trimmed) {
+        return true;
+    }
+    m_undoStack.push(new RenamePageCommand(this, pageId, oldTitle, trimmed, i18n("Rename Page")));
+    return true;
+}
+
+bool NotebookDocument::removePage(int index)
+{
+    if (index < 0 || index >= pageCount() || pageCount() <= 1) {
+        return false;
+    }
+    const QString title = m_pages.at(index).title;
+    m_undoStack.push(new RemovePageCommand(this, index, i18n("Delete Page")));
+    Q_EMIT notificationRequested(i18n("Deleted page \"%1\" — Undo with Ctrl+Z", title), 0);
+    return true;
+}
+
+bool NotebookDocument::removePageById(const QString &pageId)
+{
+    const int index = pageIndexOfId(pageId);
+    return index >= 0 && removePage(index);
+}
+
+bool NotebookDocument::movePage(int fromIndex, int toIndex)
+{
+    if (fromIndex < 0 || fromIndex >= pageCount() || toIndex < 0 || toIndex >= pageCount()
+        || fromIndex == toIndex) {
+        return false;
+    }
+    m_undoStack.push(new MovePageCommand(this, fromIndex, toIndex, i18n("Move Page")));
+    return true;
+}
+
+bool NotebookDocument::movePageUp(int index)
+{
+    return index > 0 && movePage(index, index - 1);
+}
+
+bool NotebookDocument::movePageDown(int index)
+{
+    return index >= 0 && index + 1 < pageCount() && movePage(index, index + 1);
+}
+
+QString NotebookDocument::duplicatePage(int index)
+{
+    const NotebookPage *source = pageAt(index);
+    if (!source || !source->cells) {
+        return {};
+    }
+    QHash<QString, QString> remap;
+    QVector<NotebookCell> clones;
+    clones.reserve(source->cells->rowCount());
+    for (int row = 0; row < source->cells->rowCount(); ++row) {
+        const NotebookCell *cell = source->cells->cellAt(row);
+        if (!cell) continue;
+        NotebookCell copy = *cell;
+        const QString oldId = copy.id;
+        copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        remap.insert(oldId, copy.id);
+        clones.append(copy);
+    }
+    for (NotebookCell &cell : clones) {
+        if (cell.type != CellType::Plot || cell.boundMathCellId.isEmpty()) {
+            continue;
+        }
+        const auto it = remap.constFind(cell.boundMathCellId);
+        if (it != remap.constEnd()) {
+            cell.boundMathCellId = it.value();
+        } else {
+            cell.boundMathCellId.clear();
+            if (!cell.boundPlotScript.isEmpty() && cell.plot.rawScript.trimmed().isEmpty()) {
+                cell.plot.rawScript = cell.boundPlotScript;
+            }
+            if (cell.plot.expressions.trimmed().isEmpty() && !cell.plot.rawScript.trimmed().isEmpty()) {
+                cell.plot.mode = QStringLiteral("script");
+            }
+        }
+    }
+    const QString pageId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString title = i18n("%1 (Copy)", source->title);
+    m_undoStack.push(new AddPageCommand(this, index + 1, pageId, title, clones, false, true,
+                                        i18n("Duplicate Page")));
+
+    // Runtime preview paths are copied with the cells. Refresh image and LaTeX
+    // previews so the duplicate does not depend on the original's temp files.
+    const int newIndex = pageIndexOfId(pageId);
+    if (newIndex >= 0) {
+        CellModel *model = cellModelForPage(newIndex);
+        for (int row = 0; model && row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (!cell) continue;
+            if (cell->type == CellType::Image) {
+                refreshImageInPage(newIndex, row);
+            } else if (cell->type == CellType::Latex) {
+                renderLatexInPage(newIndex, row, false);
+            } else if (cell->type == CellType::Plot) {
+                if (NotebookCell *plotCell = model->mutableCellAt(row)) {
+                    plotCell->plotSvgPath.clear();
+                    plotCell->plotGeneratedScript.clear();
+                    plotCell->plotRevision++;
+                }
+                renderPlotInPage(newIndex, row, false);
+            } else if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
+                if (NotebookCell *mathCell = model->mutableCellAt(row)) {
+                    mathCell->capturedPlotSvgPath.clear();
+                    mathCell->capturedPlotGeneratedScript.clear();
+                    mathCell->capturedPlotRevision++;
+                }
+                renderPlotInPage(newIndex, row, true);
+            }
+        }
+    }
+    return pageId;
+}
+
+bool NotebookDocument::moveCellToPage(const QString &cellId, const QString &targetPageId, int targetRow)
+{
+    const CellLocation source = findCellById(cellId);
+    const int targetIndex = pageIndexOfId(targetPageId);
+    if (!source || targetIndex < 0) {
+        return false;
+    }
+    if (source.pageIndex == targetIndex) {
+        if (targetRow < 0 || targetRow == source.row) {
+            return true;
+        }
+        CellModel *model = source.model;
+        if (!model || targetRow >= model->rowCount()) {
+            return false;
+        }
+        m_undoStack.push(new MoveCellCommand(this, source.pageId, source.row, targetRow,
+                                             i18n("Move Cell to Page")));
+        return true;
+    }
+    m_undoStack.push(new MoveCellToPageCommand(this, cellId, source.pageId, source.row,
+                                               targetPageId, targetRow, i18n("Move Cell to Page")));
+    return true;
+}
+
+void NotebookDocument::setPageOutlineCollapsed(const QString &pageId, bool collapsed)
+{
+    const int index = pageIndexOfId(pageId);
+    if (index < 0 || m_pages.at(index).outlineCollapsed == collapsed) {
+        return;
+    }
+    m_pages[index].outlineCollapsed = collapsed;
+    m_pageModel.notifyPageChanged(index, {PageModel::OutlineCollapsedRole});
+    m_outlineModel.rebuild();
+}
+
+void NotebookDocument::togglePageOutlineCollapsed(const QString &pageId)
+{
+    const int index = pageIndexOfId(pageId);
+    if (index < 0) {
+        return;
+    }
+    setPageOutlineCollapsed(pageId, !m_pages.at(index).outlineCollapsed);
+}
+
+QString NotebookDocument::pageIdOfCell(const QString &cellId) const
+{
+    int pageIndex = -1;
+    if (findCellConstById(cellId, &pageIndex, nullptr)) {
+        const NotebookPage *page = pageAt(pageIndex);
+        return page ? page->id : QString();
+    }
+    return {};
+}
+
+int NotebookDocument::rowOfCellInPage(const QString &pageId, const QString &cellId) const
+{
+    const CellModel *model = cellModelForPage(pageIndexOfId(pageId));
+    return model ? model->indexOfId(cellId) : -1;
+}
+
+void NotebookDocument::insertPageDirect(int index, QString id, QString title, QVector<NotebookCell> cells,
+                                        bool outlineCollapsed, bool activate)
+{
+    index = std::clamp(index, 0, pageCount());
+    const int oldActiveIndex = m_activePageIndex;
+    const QString oldActiveId = activePageId();
+    m_pageModel.beginInsertPage(index);
+
+    NotebookPage page;
+    page.id = id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : id;
+    page.title = title.trimmed().isEmpty() ? nextDefaultPageTitle() : title.trimmed();
+    page.outlineCollapsed = outlineCollapsed;
+    page.cells = std::make_unique<CellModel>(this);
+    configurePage(page);
+    if (!cells.isEmpty()) {
+        page.cells->setCells(std::move(cells));
+    }
+    for (int row = 0; row < page.cells->rowCount(); ++row) {
+        if (NotebookCell *cell = page.cells->mutableCellAt(row)) {
+            cell->busy = false;
+            cell->plotBusy = false;
+            cell->latexBusy = false;
+        }
+    }
+    m_pages.insert(m_pages.begin() + index, std::move(page));
+    m_pageModel.endInsertPage();
+
+    if (activate) {
+        m_activePageIndex = index;
+    } else if (index <= oldActiveIndex) {
+        ++m_activePageIndex;
+    }
+    m_activePageIndex = std::clamp(m_activePageIndex, 0, pageCount() - 1);
+    m_pageModel.notifyAllChanged();
+    m_outlineModel.rebuild();
+    Q_EMIT pagesChanged();
+    Q_EMIT contentModified();
+    if (activePageId() != oldActiveId) {
+        Q_EMIT activePageChanged();
+        Q_EMIT activePageTitleChanged();
+    }
+}
+
+void NotebookDocument::cancelPendingJobsForCell(const QString &cellId)
+{
+    if (cellId.isEmpty()) {
+        return;
+    }
+    m_pendingCellEvaluations.remove(cellId);
+    m_pendingPlotPlaceholders.remove(cellId);
+    m_maxima.cancelQueuedCellEvaluations(cellId);
+    m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
+    m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
+    m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
+    m_latex.cancelJob(cellId);
+    cancelLatexRender(cellId);
+}
+
+void NotebookDocument::removePageDirect(int index)
+{
+    if (index < 0 || index >= pageCount() || pageCount() <= 1) {
+        return;
+    }
+    const QString pageId = m_pages.at(index).id;
+    const QString oldActiveId = activePageId();
+    NotebookPage &page = m_pages[index];
+    QVector<QString> boundMathIds;
+    if (page.cells) {
+        for (int row = 0; row < page.cells->rowCount(); ++row) {
+            const NotebookCell *cell = page.cells->cellAt(row);
+            if (!cell) continue;
+            cancelPendingJobsForCell(cell->id);
+            if (cell->type == CellType::Math) {
+                detachCrossPagePlotsForMathCell(cell->id, pageId);
+            } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
+                boundMathIds.append(cell->boundMathCellId);
+            }
+            Q_EMIT cellRemoved(cell->id);
+        }
+    }
+
+    m_pageModel.beginRemovePage(index);
+    m_pages.erase(m_pages.begin() + index);
+    m_pageModel.endRemovePage();
+
+    if (m_activePageIndex > index) {
+        --m_activePageIndex;
+    } else if (m_activePageIndex == index) {
+        m_activePageIndex = std::clamp(index, 0, pageCount() - 1);
+    }
+    m_activePageIndex = std::clamp(m_activePageIndex, 0, pageCount() - 1);
+    m_pageModel.notifyAllChanged();
+    m_outlineModel.rebuild();
+    Q_EMIT pagesChanged();
+    Q_EMIT contentModified();
+    for (const QString &mathId : std::as_const(boundMathIds)) {
+        const CellLocation math = findCellById(mathId);
+        if (math) {
+            math.model->notifyCellChanged(math.row, {CellModel::LinkedPlotCellIdRole});
+        }
+    }
+    if (activePageId() != oldActiveId) {
+        Q_EMIT activePageChanged();
+        Q_EMIT activePageTitleChanged();
+    }
+}
+
+void NotebookDocument::renamePageDirect(const QString &pageId, const QString &newTitle)
+{
+    const int index = pageIndexOfId(pageId);
+    if (index < 0) {
+        return;
+    }
+    const QString trimmed = newTitle.trimmed();
+    if (trimmed.isEmpty() || m_pages.at(index).title == trimmed) {
+        return;
+    }
+    m_pages[index].title = trimmed;
+    m_pageModel.notifyPageChanged(index, {PageModel::TitleRole});
+    m_outlineModel.notifyPageHeaderChanged(pageId);
+    Q_EMIT contentModified();
+    if (index == m_activePageIndex) {
+        Q_EMIT activePageTitleChanged();
+    }
+}
+
+void NotebookDocument::movePageDirect(int fromIndex, int toIndex)
+{
+    if (fromIndex < 0 || fromIndex >= pageCount() || toIndex < 0 || toIndex >= pageCount()
+        || fromIndex == toIndex) {
+        return;
+    }
+    const QString activeId = activePageId();
+    m_pageModel.beginMovePage(fromIndex, toIndex);
+    NotebookPage moved = std::move(m_pages.at(fromIndex));
+    m_pages.erase(m_pages.begin() + fromIndex);
+    m_pages.insert(m_pages.begin() + toIndex, std::move(moved));
+    m_pageModel.endMovePage();
+    const int newActiveIndex = pageIndexOfId(activeId);
+    const bool activeIndexChanged = newActiveIndex >= 0 && newActiveIndex != m_activePageIndex;
+    if (activeIndexChanged) {
+        m_activePageIndex = newActiveIndex;
+    }
+    m_pageModel.notifyAllChanged();
+    m_outlineModel.rebuild();
+    Q_EMIT pagesChanged();
+    Q_EMIT contentModified();
+    if (activeIndexChanged) {
+        Q_EMIT activePageChanged();
+    }
+}
+
+void NotebookDocument::detachCrossPagePlotsForMathCell(const QString &mathCellId, const QString &excludePageId)
+{
+    if (mathCellId.isEmpty()) {
+        return;
+    }
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        NotebookPage &page = m_pages[pageIndex];
+        if (!page.cells || page.id == excludePageId) {
+            continue;
+        }
+        for (int row = 0; row < page.cells->rowCount(); ++row) {
+            NotebookCell *cell = page.cells->mutableCellAt(row);
+            if (!cell || cell->type != CellType::Plot || cell->boundMathCellId != mathCellId) {
+                continue;
+            }
+            cell->boundMathCellId.clear();
+            if (!cell->boundPlotScript.isEmpty() && cell->plot.rawScript.trimmed().isEmpty()) {
+                cell->plot.rawScript = cell->boundPlotScript;
+            }
+            if (cell->plot.expressions.trimmed().isEmpty() && !cell->plot.rawScript.trimmed().isEmpty()) {
+                cell->plot.mode = QStringLiteral("script");
+            }
+            page.cells->notifyCellChanged(row, {
+                CellModel::BoundMathCellIdRole,
+                CellModel::PlotModeRole,
+                CellModel::PlotRawScriptRole,
+                CellModel::SummaryRole,
+            });
+        }
+    }
+}
+
+bool NotebookDocument::moveCellToPageDirect(const QString &cellId, const QString &targetPageId, int targetRow)
+{
+    CellLocation source = findCellById(cellId);
+    const int targetIndex = pageIndexOfId(targetPageId);
+    if (!source || targetIndex < 0) {
+        return false;
+    }
+    if (source.pageIndex == targetIndex) {
+        if (targetRow < 0 || targetRow == source.row) {
+            return true;
+        }
+        return source.model->moveCell(source.row, targetRow);
+    }
+    CellModel *targetModel = cellModelForPage(targetIndex);
+    if (!targetModel) {
+        return false;
+    }
+    const int insertAt = (targetRow < 0 || targetRow > targetModel->rowCount())
+                             ? targetModel->rowCount()
+                             : targetRow;
+    std::optional<NotebookCell> taken = source.model->takeCell(source.row);
+    if (!taken) {
+        return false;
+    }
+    targetModel->insertCell(std::move(*taken), insertAt);
+    m_outlineModel.rebuild();
+    Q_EMIT contentModified();
+    return true;
+}
+
+void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &activePageId)
+{
+    if (pages.isEmpty()) {
+        SerializedPage fallback;
+        fallback.title = i18n("Page 1");
+        pages.append(fallback);
+    }
+
+    for (NotebookPage &page : m_pages) {
+        if (!page.cells) continue;
+        for (int row = 0; row < page.cells->rowCount(); ++row) {
+            if (const NotebookCell *cell = page.cells->cellAt(row)) {
+                cancelPendingJobsForCell(cell->id);
+            }
+        }
+    }
+
+    m_pageModel.notifyReset([&] {
+        m_pages.clear();
+        QSet<QString> seenIds;
+        for (int index = 0; index < pages.size(); ++index) {
+            SerializedPage &serialized = pages[index];
+            NotebookPage page;
+            page.id = serialized.id.trimmed();
+            if (page.id.isEmpty() || seenIds.contains(page.id)) {
+                page.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            }
+            seenIds.insert(page.id);
+            page.title = serialized.title.trimmed();
+            if (page.title.isEmpty()) {
+                page.title = i18n("Page %1", index + 1);
+            }
+            page.cells = std::make_unique<CellModel>(this);
+            configurePage(page);
+            page.cells->setCells(std::move(serialized.cells));
+            m_pages.push_back(std::move(page));
+        }
+    });
+
+    const int requestedIndex = pageIndexOfId(activePageId);
+    m_activePageIndex = requestedIndex >= 0 ? requestedIndex : 0;
+    m_pageModel.notifyAllChanged();
+    m_outlineModel.rebuild();
+    Q_EMIT pagesChanged();
+    Q_EMIT contentModified();
+    Q_EMIT activePageChanged();
+    Q_EMIT activePageTitleChanged();
+}
+
+QVector<SerializedPage> NotebookDocument::snapshotPages() const
+{
+    QVector<SerializedPage> result;
+    result.reserve(pageCount());
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const NotebookPage *page = pageAt(pageIndex);
+        if (!page) continue;
+        SerializedPage serialized;
+        serialized.id = page->id;
+        serialized.title = page->title;
+        if (page->cells) {
+            serialized.cells = page->cells->cells();
+        }
+        result.append(std::move(serialized));
+    }
+    return result;
+}
 
 bool NotebookDocument::maximaRunning() const { return m_maxima.isRunning(); }
 bool NotebookDocument::maximaBusy() const { return m_maxima.isBusy(); }
@@ -400,37 +1156,45 @@ void NotebookDocument::syncToolPaths()
 
 QString NotebookDocument::addMathCell(int insertRow)
 {
+    CellModel *model = cellModel();
+    if (!model) return {};
     const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
     NotebookCell cell = CellModel::createDefaultCell(CellType::Math, view);
     const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Math Cell")));
     return newId;
 }
 
 QString NotebookDocument::addPlotCell(int insertRow)
 {
+    CellModel *model = cellModel();
+    if (!model) return {};
     NotebookCell cell = CellModel::createDefaultCell(CellType::Plot);
     const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Plot Cell")));
     return newId;
 }
 
 QString NotebookDocument::addMarkdownCell(int insertRow)
 {
+    CellModel *model = cellModel();
+    if (!model) return {};
     NotebookCell cell = CellModel::createDefaultCell(CellType::Markdown);
     const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Note")));
     return newId;
 }
 
 QString NotebookDocument::addLatexCell(int insertRow)
 {
+    CellModel *model = cellModel();
+    if (!model) return {};
     NotebookCell cell = CellModel::createDefaultCell(CellType::Latex);
     const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add LaTeX Cell")));
     return newId;
 }
@@ -442,47 +1206,56 @@ QString NotebookDocument::addImageCell(int insertRow)
 
 QString NotebookDocument::addImageCell(int insertRow, ImageSpec image)
 {
+    CellModel *model = cellModel();
+    if (!model) return {};
     NotebookCell cell = CellModel::createDefaultCell(CellType::Image);
     cell.image = std::move(image);
     const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
+    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
     m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Image Cell")));
     return newId;
 }
 
-void NotebookDocument::removeCellDirect(int row)
+void NotebookDocument::removeCellInPageDirect(int pageIndex, int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    CellModel *model = cellModelForPage(pageIndex);
+    if (!model) return;
+    const NotebookCell *cell = model->cellAt(row);
     if (!cell) {
         return;
     }
     const QString cellId = cell->id;
     const QString linkedMathId = cell->boundMathCellId;
-    if (cell->type == CellType::Latex) {
-        cancelLatexRender(cellId);
+    const CellType type = cell->type;
+    cancelPendingJobsForCell(cellId);
+    if (type == CellType::Math) {
+        detachCrossPagePlotsForMathCell(cellId, QString());
     }
-    m_pendingCellEvaluations.remove(cellId);
-    m_pendingPlotPlaceholders.remove(cellId);
-    m_maxima.cancelQueuedCellEvaluations(cellId);
-    m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
-    m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
-    m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
-    m_latex.cancelJob(cellId);
-    m_cells.removeCell(row);
+    model->removeCell(row);
     Q_EMIT cellRemoved(cellId);
     if (!linkedMathId.isEmpty()) {
-        const int mathRow = m_cells.indexOfId(linkedMathId);
-        if (const NotebookCell *mathCell = m_cells.cellAt(mathRow)) {
-            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
-                renderPlotCell(mathRow);
-            }
+        const CellLocation math = findCellById(linkedMathId);
+        if (math && math.cell->capturedPlotScript.isEmpty() == false
+            && math.cell->capturedPlotSvgPath.isEmpty()) {
+            renderPlotInPage(math.pageIndex, math.row, true);
         }
     }
 }
 
+void NotebookDocument::removeCellDirect(int row)
+{
+    removeCellInPageDirect(m_activePageIndex, row);
+}
+
+void NotebookDocument::removeCellDirect(const QString &pageId, int row)
+{
+    removeCellInPageDirect(pageIndexOfId(pageId), row);
+}
+
 void NotebookDocument::removeCell(int row)
 {
-    const NotebookCell *c = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *c = model ? model->cellAt(row) : nullptr;
     if (!c) return;
     QString label = i18n("Delete Cell");
     if (c->type == CellType::Math) {
@@ -501,7 +1274,8 @@ void NotebookDocument::removeCell(int row)
 
 void NotebookDocument::moveCell(int fromRow, int toRow)
 {
-    if (!m_cells.cellAt(fromRow) || !m_cells.cellAt(toRow) || fromRow == toRow) {
+    CellModel *model = cellModel();
+    if (!model || !model->cellAt(fromRow) || !model->cellAt(toRow) || fromRow == toRow) {
         return;
     }
     QString label = i18n("Move Cell");
@@ -510,7 +1284,7 @@ void NotebookDocument::moveCell(int fromRow, int toRow)
     } else if (toRow == fromRow + 1) {
         label = i18n("Move Cell Down");
     }
-    m_undoStack.push(new MoveCellCommand(this, fromRow, toRow, label));
+    m_undoStack.push(new MoveCellCommand(this, activePageId(), fromRow, toRow, label));
 }
 
 void NotebookDocument::moveCellUp(int row)
@@ -527,7 +1301,8 @@ void NotebookDocument::moveCellTo(int fromRow, int toRow)
 
 void NotebookDocument::moveCellDown(int row)
 {
-    if (row >= 0 && row < m_cells.rowCount() - 1) {
+    const CellModel *model = cellModel();
+    if (model && row >= 0 && row < model->rowCount() - 1) {
         moveCell(row, row + 1);
     }
 }
@@ -539,23 +1314,29 @@ void NotebookDocument::evaluateCell(int row)
 
 void NotebookDocument::evaluateCellForRequest(int row, const QString &requestId)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    evaluateCellInPageForRequest(m_activePageIndex, row, requestId);
+}
+
+void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, const QString &requestId)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
     if (!cell) return;
 
     if (cell->type == CellType::Plot) {
-        renderPlotCell(row);
+        renderPlotInPage(pageIndex, row, true);
         return;
     }
     if (cell->type == CellType::Markdown) {
-        m_cells.setEditing(row, false);
+        model->setEditing(row, false);
         return;
     }
     if (cell->type == CellType::Latex) {
-        renderLatexCell(row, true);
+        renderLatexInPage(pageIndex, row, true);
         return;
     }
     if (cell->type == CellType::Image) {
-        refreshImageCell(row);
+        refreshImageInPage(pageIndex, row);
         return;
     }
     if (cell->type != CellType::Math) {
@@ -569,7 +1350,7 @@ void NotebookDocument::evaluateCellForRequest(int row, const QString &requestId)
     const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(input);
     if (helpQuery.isHelpQuery) {
         cell->errorMessage.clear();
-        m_cells.notifyCellChanged(row, {CellModel::ErrorMessageRole});
+        model->notifyCellChanged(row, {CellModel::ErrorMessageRole});
         Q_EMIT helpLookupRequested(helpQuery.topic, helpQuery.exact);
         Q_EMIT cellEvaluationFinished(cellId, requestId, true);
         return;
@@ -580,7 +1361,7 @@ void NotebookDocument::evaluateCellForRequest(int row, const QString &requestId)
     m_pendingCellEvaluations[cellId].insert(requestId);
     cell->busy = true;
     cell->errorMessage.clear();
-    m_cells.notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+    model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
 
     const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
@@ -599,17 +1380,50 @@ void NotebookDocument::evaluateAllForRequest(const QString &requestId)
 {
     syncToolPaths();
     clearLastError();
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        const NotebookCell *cell = m_cells.cellAt(i);
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (!cell) continue;
+            if (cell->type == CellType::Math && !cell->input.trimmed().isEmpty()) {
+                evaluateCellInPageForRequest(pageIndex, row, requestId);
+            } else if (cell->type == CellType::Plot) {
+                renderPlotInPage(pageIndex, row, true);
+            } else if (cell->type == CellType::Markdown) {
+                model->setEditing(row, false);
+            } else if (cell->type == CellType::Latex) {
+                renderLatexInPage(pageIndex, row, true);
+            }
+        }
+    }
+}
+
+void NotebookDocument::evaluatePage(int pageIndex)
+{
+    evaluatePageForRequest(pageIndex < 0 ? m_activePageIndex : pageIndex,
+                           QUuid::createUuid().toString(QUuid::WithoutBraces));
+}
+
+void NotebookDocument::evaluatePageForRequest(int pageIndex, const QString &requestId)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    if (!model) {
+        return;
+    }
+    syncToolPaths();
+    clearLastError();
+    for (int row = 0; row < model->rowCount(); ++row) {
+        const NotebookCell *cell = model->cellAt(row);
         if (!cell) continue;
         if (cell->type == CellType::Math && !cell->input.trimmed().isEmpty()) {
-            evaluateCellForRequest(i, requestId);
+            evaluateCellInPageForRequest(pageIndex, row, requestId);
         } else if (cell->type == CellType::Plot) {
-            renderPlotCell(i);
+            renderPlotInPage(pageIndex, row, true);
         } else if (cell->type == CellType::Markdown) {
-            m_cells.setEditing(i, false);
+            model->setEditing(row, false);
         } else if (cell->type == CellType::Latex) {
-            renderLatexCell(i, true);
+            renderLatexInPage(pageIndex, row, true);
         }
     }
 }
@@ -716,17 +1530,23 @@ bool NotebookDocument::isExpressionRequestId(const QString &id)
 
 void NotebookDocument::renderPlotCell(int row)
 {
-    renderPlot(row, true);
+    renderPlotInPage(m_activePageIndex, row, true);
 }
 
 void NotebookDocument::redrawPlotCell(int row)
 {
-    renderPlot(row, false);
+    renderPlotInPage(m_activePageIndex, row, false);
 }
 
 void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    renderPlotInPage(m_activePageIndex, row, evaluatePlaceholders);
+}
+
+void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePlaceholders)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
     if (!cell) return;
 
     syncToolPaths();
@@ -739,7 +1559,7 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
             sz.width(), sz.height(), &cell->plot);
         cell->capturedPlotGeneratedScript = script;
         cell->capturedPlotError.clear();
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(row, {
             CellModel::CapturedPlotGeneratedScriptRole,
             CellModel::CapturedPlotErrorRole,
         });
@@ -766,12 +1586,12 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
 
     // If bound to a Maxima Math cell, pull the latest captured script on manual Plot/render
     if (!cell->boundMathCellId.isEmpty()) {
-        const int srcRow = m_cells.indexOfId(cell->boundMathCellId);
-        if (const NotebookCell *srcCell = m_cells.cellAt(srcRow)) {
-            if (!srcCell->capturedPlotScript.isEmpty() && srcCell->capturedPlotScript != cell->boundPlotScript) {
-                cell->boundPlotScript = srcCell->capturedPlotScript;
-                applyMaximaMetadataToCell(cell, srcCell->input, srcCell->capturedPlotScript, true);
-                m_cells.notifyPlotMetadataChanged(row);
+        const CellLocation src = findCellById(cell->boundMathCellId);
+        if (src && src.cell->type == CellType::Math) {
+            if (!src.cell->capturedPlotScript.isEmpty() && src.cell->capturedPlotScript != cell->boundPlotScript) {
+                cell->boundPlotScript = src.cell->capturedPlotScript;
+                applyMaximaMetadataToCell(cell, src.cell->input, src.cell->capturedPlotScript, true);
+                model->notifyPlotMetadataChanged(row);
             }
         }
     }
@@ -790,7 +1610,7 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
         cell->plotGeneratedScript = script;
         cell->plotBusy = true;
         cell->plotError.clear();
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(row, {
             CellModel::PlotGeneratedScriptRole,
             CellModel::PlotBusyRole,
             CellModel::PlotErrorRole,
@@ -800,7 +1620,7 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
     }
 
     if (!evaluatePlaceholders) {
-        startGnuplotPlotRender(row);
+        startGnuplotPlotRenderInPage(pageIndex, row);
         return;
     }
     cell->plotResolvedPlaceholders.clear();
@@ -818,7 +1638,7 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
 
         cell->plotBusy = true;
         cell->plotError.clear();
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(row, {
             CellModel::PlotBusyRole,
             CellModel::PlotErrorRole,
         });
@@ -831,12 +1651,18 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
         return;
     }
 
-    startGnuplotPlotRender(row);
+    startGnuplotPlotRenderInPage(pageIndex, row);
 }
 
 void NotebookDocument::startGnuplotPlotRender(int row)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    startGnuplotPlotRenderInPage(m_activePageIndex, row);
+}
+
+void NotebookDocument::startGnuplotPlotRenderInPage(int pageIndex, int row)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Plot) {
         return;
     }
@@ -862,7 +1688,7 @@ void NotebookDocument::startGnuplotPlotRender(int row)
     cell->plotGeneratedScript = script;
     cell->plotBusy = true;
     cell->plotError.clear();
-    m_cells.notifyCellChanged(row, {
+    model->notifyCellChanged(row, {
         CellModel::PlotGeneratedScriptRole,
         CellModel::PlotBusyRole,
         CellModel::PlotErrorRole,
@@ -872,9 +1698,25 @@ void NotebookDocument::startGnuplotPlotRender(int row)
 
 void NotebookDocument::renderPlotCellById(const QString &cellId)
 {
-    const int row = m_cells.indexOfId(cellId);
-    if (row >= 0) {
-        renderPlotCell(row);
+    const CellLocation loc = findCellById(cellId);
+    if (loc) {
+        renderPlotInPage(loc.pageIndex, loc.row, true);
+    }
+}
+
+void NotebookDocument::redrawPlotCellById(const QString &cellId)
+{
+    const CellLocation loc = findCellById(cellId);
+    if (loc) {
+        renderPlotInPage(loc.pageIndex, loc.row, false);
+    }
+}
+
+void NotebookDocument::refreshImageCellById(const QString &cellId)
+{
+    const CellLocation loc = findCellById(cellId);
+    if (loc) {
+        refreshImageInPage(loc.pageIndex, loc.row);
     }
 }
 
@@ -901,7 +1743,8 @@ static bool useRenderedBounds(PlotSpec &spec, const QRectF &bounds)
 
 void NotebookDocument::zoomPlotCell(int row, double factor)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget || factor <= 0.0) return;
@@ -949,7 +1792,8 @@ void NotebookDocument::zoomPlotCell(int row, double factor)
 
 void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget) return;
@@ -995,7 +1839,8 @@ void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction
 
 void NotebookDocument::resetPlotView(int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     const bool isCaptured = cell && cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty();
     const bool isBound = cell && cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty();
     if (!cell || (cell->type != CellType::Plot && !isCaptured)) return;
@@ -1008,8 +1853,9 @@ void NotebookDocument::resetPlotView(int row)
         const QString &gp = isCaptured ? cell->capturedPlotScript : cell->boundPlotScript;
         QString inputStr = isCaptured ? cell->input : QString();
         if (isBound) {
-            if (const NotebookCell *src = m_cells.cellAt(m_cells.indexOfId(cell->boundMathCellId))) {
-                inputStr = src->input;
+            const CellLocation src = findCellById(cell->boundMathCellId);
+            if (src) {
+                inputStr = src.cell->input;
             }
         }
         applyMaximaMetadataToCell(&preview, inputStr, gp, true);
@@ -1044,7 +1890,8 @@ void NotebookDocument::resetPlotView(int row)
 
 void NotebookDocument::rotatePlot3D(int row, double dRotX, double dRotZ)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget) return;
@@ -1074,21 +1921,20 @@ void NotebookDocument::rotatePlot3D(int row, double dRotX, double dRotZ)
 
 QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
 {
-    const NotebookCell *mathCell = m_cells.cellAt(mathRow);
+    CellModel *model = cellModel();
+    const NotebookCell *mathCell = model ? model->cellAt(mathRow) : nullptr;
     if (!mathCell || mathCell->type != CellType::Math || mathCell->capturedPlotScript.isEmpty()) {
         return {};
     }
 
     // If a bound Plot cell already exists for this Math cell, sync and return it
-    const int existingRow = m_cells.findBoundPlotRow(mathCell->id);
-    if (existingRow >= 0) {
-        if (NotebookCell *existing = m_cells.mutableCellAt(existingRow)) {
-            existing->boundPlotScript = mathCell->capturedPlotScript;
-            applyMaximaMetadataToCell(existing, mathCell->input, mathCell->capturedPlotScript, true);
-            m_cells.notifyPlotMetadataChanged(existingRow);
-            renderPlotCell(existingRow);
-            return existing->id;
-        }
+    const CellLocation existing = findBoundPlotLocation(mathCell->id);
+    if (existing) {
+        existing.cell->boundPlotScript = mathCell->capturedPlotScript;
+        applyMaximaMetadataToCell(existing.cell, mathCell->input, mathCell->capturedPlotScript, true);
+        existing.model->notifyPlotMetadataChanged(existing.row);
+        renderPlotInPage(existing.pageIndex, existing.row, true);
+        return existing.cell->id;
     }
 
     NotebookCell plotCell;
@@ -1109,7 +1955,8 @@ QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
 
 void NotebookDocument::unbindPlotCell(int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Plot || cell->boundMathCellId.isEmpty()) {
         return;
     }
@@ -1131,24 +1978,33 @@ bool PlotExport::render(GnuplotEngine &engine, const QString &path, const QStrin
 
 std::optional<PlotExport> NotebookDocument::plotExport(int row) const
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
-    if (!cell || (cell->type != CellType::Plot && cell->capturedPlotScript.isEmpty())) {
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
+    if (!cell) {
+        return std::nullopt;
+    }
+    return plotExportForCell(*cell);
+}
+
+std::optional<PlotExport> NotebookDocument::plotExportForCell(const NotebookCell &cell) const
+{
+    if (cell.type != CellType::Plot && cell.capturedPlotScript.isEmpty()) {
         return std::nullopt;
     }
 
-    QString maximaScript = cell->capturedPlotScript;
+    QString maximaScript = cell.capturedPlotScript;
     QHash<QString, QString> resolvedPlaceholders;
-    if (cell->type == CellType::Plot) {
-        maximaScript = cell->boundMathCellId.isEmpty() ? QString() : cell->boundPlotScript;
-        if (cell->boundMathCellId.isEmpty()) {
-            resolvedPlaceholders = cell->plotResolvedPlaceholders;
+    if (cell.type == CellType::Plot) {
+        maximaScript = cell.boundMathCellId.isEmpty() ? QString() : cell.boundPlotScript;
+        if (cell.boundMathCellId.isEmpty()) {
+            resolvedPlaceholders = cell.plotResolvedPlaceholders;
         }
     }
     return PlotExport{
-        cell->plot,
+        cell.plot,
         maximaScript,
-        resolvedThemeForPlotExport(cell->plot),
-        resolvedSizeForPlot(cell->plot),
+        resolvedThemeForPlotExport(cell.plot),
+        resolvedSizeForPlot(cell.plot),
         std::move(resolvedPlaceholders),
     };
 }
@@ -1195,43 +2051,70 @@ void NotebookDocument::restartMaxima()
 void NotebookDocument::clearOutputs()
 {
     QVector<ClearOutputsCommand::CellOutputSnapshot> snapshots;
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        const NotebookCell *c = m_cells.cellAt(i);
-        if (!c) continue;
-        const bool hasOutput = c->executionCount != 0
-            || !c->outputLatex.isEmpty()
-            || !c->outputLinear.isEmpty()
-            || !c->output2D.isEmpty()
-            || !c->errorMessage.isEmpty()
-            || !c->capturedPlotScript.isEmpty()
-            || !c->capturedPlotGeneratedScript.isEmpty()
-            || !c->capturedPlotSvgPath.isEmpty()
-            || !c->capturedPlotError.isEmpty()
-            || !c->plotGeneratedScript.isEmpty()
-            || !c->plotSvgPath.isEmpty()
-            || !c->plotError.isEmpty();
-        if (!hasOutput) continue;
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const NotebookCell *c = model->cellAt(i);
+            if (!c) continue;
+            const bool hasOutput = c->executionCount != 0
+                || !c->outputLatex.isEmpty()
+                || !c->outputLinear.isEmpty()
+                || !c->output2D.isEmpty()
+                || !c->errorMessage.isEmpty()
+                || !c->capturedPlotScript.isEmpty()
+                || !c->capturedPlotGeneratedScript.isEmpty()
+                || !c->capturedPlotSvgPath.isEmpty()
+                || !c->capturedPlotError.isEmpty()
+                || !c->plotGeneratedScript.isEmpty()
+                || !c->plotSvgPath.isEmpty()
+                || !c->plotError.isEmpty();
+            if (!hasOutput) continue;
 
-        ClearOutputsCommand::CellOutputSnapshot snap;
-        snap.cellId = c->id;
-        snap.executionCount = c->executionCount;
-        snap.outputLatex = c->outputLatex;
-        snap.outputLinear = c->outputLinear;
-        snap.output2D = c->output2D;
-        snap.errorMessage = c->errorMessage;
-        snap.capturedPlotScript = c->capturedPlotScript;
-        snap.capturedPlotGeneratedScript = c->capturedPlotGeneratedScript;
-        snap.capturedPlotSvgPath = c->capturedPlotSvgPath;
-        snap.capturedPlotError = c->capturedPlotError;
-        snap.plotGeneratedScript = c->plotGeneratedScript;
-        snap.plotResolvedPlaceholders = c->plotResolvedPlaceholders;
-        snap.plotRenderedBounds = c->plotRenderedBounds;
-        snap.plotSvgPath = c->plotSvgPath;
-        snap.plotError = c->plotError;
-        snapshots.append(std::move(snap));
+            ClearOutputsCommand::CellOutputSnapshot snap;
+            snap.cellId = c->id;
+            snap.executionCount = c->executionCount;
+            snap.outputLatex = c->outputLatex;
+            snap.outputLinear = c->outputLinear;
+            snap.output2D = c->output2D;
+            snap.errorMessage = c->errorMessage;
+            snap.capturedPlotScript = c->capturedPlotScript;
+            snap.capturedPlotGeneratedScript = c->capturedPlotGeneratedScript;
+            snap.capturedPlotSvgPath = c->capturedPlotSvgPath;
+            snap.capturedPlotError = c->capturedPlotError;
+            snap.plotGeneratedScript = c->plotGeneratedScript;
+            snap.plotResolvedPlaceholders = c->plotResolvedPlaceholders;
+            snap.plotRenderedBounds = c->plotRenderedBounds;
+            snap.plotSvgPath = c->plotSvgPath;
+            snap.plotError = c->plotError;
+            snapshots.append(std::move(snap));
+        }
     }
     if (snapshots.isEmpty()) return;
     m_undoStack.push(new ClearOutputsCommand(this, std::move(snapshots), i18n("Clear Outputs")));
+}
+
+void NotebookDocument::abortPendingCells(const QString &reason)
+{
+    Q_UNUSED(reason);
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            NotebookCell *cell = model->mutableCellAt(row);
+            if (!cell) continue;
+            cancelPendingJobsForCell(cell->id);
+            if (cell->busy || cell->plotBusy || cell->latexBusy) {
+                cell->busy = false;
+                cell->plotBusy = false;
+                cell->latexBusy = false;
+                model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::PlotBusyRole, CellModel::LatexBusyRole});
+            }
+        }
+    }
+    m_pendingCellEvaluations.clear();
+    m_pendingPlotPlaceholders.clear();
+    m_pendingLatexRenders.clear();
 }
 
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
@@ -1246,9 +2129,8 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
         const PendingPlotPlaceholderEval pending = *pendingIt;
         m_pendingPlotPlaceholders.erase(pendingIt);
 
-        const int row = m_cells.indexOfId(plotCellId);
-        NotebookCell *cell = m_cells.mutableCellAt(row);
-        if (!cell || cell->type != CellType::Plot) {
+        const CellLocation loc = findCellById(plotCellId);
+        if (!loc || loc.cell->type != CellType::Plot) {
             return;
         }
 
@@ -1261,8 +2143,8 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             return;
         }
 
-        cell->plotResolvedPlaceholders = std::move(resolved);
-        startGnuplotPlotRender(row);
+        loc.cell->plotResolvedPlaceholders = std::move(resolved);
+        startGnuplotPlotRenderInPage(loc.pageIndex, loc.row);
         return;
     }
 
@@ -1276,8 +2158,10 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
         if (!stillBusy) {
             m_pendingCellEvaluations.erase(pending);
         }
-        const int row = m_cells.indexOfId(result.cellId);
-        if (NotebookCell *cell = m_cells.mutableCellAt(row)) {
+        const CellLocation loc = findCellById(result.cellId);
+        if (loc) {
+            NotebookCell *cell = loc.cell;
+            CellModel *model = loc.model;
             QVector<int> roles = {CellModel::BusyRole, CellModel::ExecutionCountRole, CellModel::ErrorMessageRole};
             cell->busy = stillBusy;
             cell->executionCount = result.executionCount;
@@ -1305,27 +2189,25 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 cell->errorMessage = result.errorMessage;
             }
             if (result.success && !result.capturedPlotScript.isEmpty()) {
-                m_cells.notifyPlotMetadataChanged(row, std::move(roles));
+                model->notifyPlotMetadataChanged(loc.row, std::move(roles));
             } else {
-                m_cells.notifyCellChanged(row, roles);
+                model->notifyCellChanged(loc.row, roles);
             }
             m_undoStack.resetClean();
             setDirty(true);
 
             // If Maxima produced a plot2d/plot3d script, render inline or update linked bound Plot cell
             if (result.success && !result.capturedPlotScript.isEmpty()) {
-                const int boundRow = m_cells.findBoundPlotRow(cell->id);
-                if (boundRow >= 0) {
-                    if (NotebookCell *boundCell = m_cells.mutableCellAt(boundRow)) {
-                        if (boundCell->boundAutoUpdate) {
-                            boundCell->boundPlotScript = result.capturedPlotScript;
-                            applyMaximaMetadataToCell(boundCell, cell->input, result.capturedPlotScript, true);
-                            m_cells.notifyPlotMetadataChanged(boundRow);
-                            renderPlotCell(boundRow);
-                        }
+                const CellLocation bound = findBoundPlotLocation(cell->id);
+                if (bound) {
+                    if (bound.cell->boundAutoUpdate) {
+                        bound.cell->boundPlotScript = result.capturedPlotScript;
+                        applyMaximaMetadataToCell(bound.cell, cell->input, result.capturedPlotScript, true);
+                        bound.model->notifyPlotMetadataChanged(bound.row);
+                        renderPlotInPage(bound.pageIndex, bound.row, true);
                     }
                 } else {
-                    renderPlotCell(row);
+                    renderPlotInPage(loc.pageIndex, loc.row, true);
                 }
             }
             Q_EMIT cellEvaluationFinished(result.cellId, result.requestId, result.success);
@@ -1351,18 +2233,17 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
 {
     const bool isCaptured = requestId.startsWith(QStringLiteral("cap:"));
     const QString cellId = requestId.mid(isCaptured ? 4 : 5);
-    const int row = m_cells.indexOfId(cellId);
-    if (row < 0) return;
-
-    NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell) return;
+    const CellLocation loc = findCellById(cellId);
+    if (!loc) return;
+    NotebookCell *cell = loc.cell;
+    CellModel *model = loc.model;
 
     if (isCaptured) {
         cell->capturedPlotGeneratedScript = script;
         cell->capturedPlotSvgPath = outputPath;
         cell->capturedPlotError = errorMessage;
         cell->capturedPlotRevision++;
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(loc.row, {
             CellModel::CapturedPlotGeneratedScriptRole,
             CellModel::CapturedPlotSvgPathRole,
             CellModel::CapturedPlotErrorRole,
@@ -1376,7 +2257,7 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         cell->plotSvgPath = outputPath;
         cell->plotError = errorMessage;
         cell->plotRevision++;
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(loc.row, {
             CellModel::PlotBusyRole,
             CellModel::PlotGeneratedScriptRole,
             CellModel::PlotSvgPathRole,
@@ -1405,7 +2286,13 @@ void NotebookDocument::cancelLatexRender(const QString &cellId)
 
 void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    renderLatexInPage(m_activePageIndex, row, closeEditorOnSuccess);
+}
+
+void NotebookDocument::renderLatexInPage(int pageIndex, int row, bool closeEditorOnSuccess)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Latex) {
         return;
     }
@@ -1426,7 +2313,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
         if (closeEditorOnSuccess) {
             cell->editing = false;
         }
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(row, {
             CellModel::LatexFallbackRole,
             CellModel::LatexBusyRole,
             CellModel::LatexErrorRole,
@@ -1449,7 +2336,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
         if (closeEditorOnSuccess) {
             cell->editing = false;
         }
-        m_cells.notifyCellChanged(row, {
+        model->notifyCellChanged(row, {
             CellModel::LatexFallbackRole,
             CellModel::LatexBusyRole,
             CellModel::LatexErrorRole,
@@ -1469,7 +2356,7 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
     cell->latexBusy = true;
     cell->latexError.clear();
     m_pendingLatexRenders.insert(cell->id, {requestId, closeEditorOnSuccess});
-    m_cells.notifyCellChanged(row, {
+    model->notifyCellChanged(row, {
         CellModel::LatexFallbackRole,
         CellModel::LatexBusyRole,
         CellModel::LatexErrorRole,
@@ -1483,10 +2370,14 @@ void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
 
 void NotebookDocument::renderAllLatexCells()
 {
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        const NotebookCell *cell = m_cells.cellAt(i);
-        if (cell && cell->type == CellType::Latex) {
-            renderLatexCell(i, false);
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (cell && cell->type == CellType::Latex) {
+                renderLatexInPage(pageIndex, row, false);
+            }
         }
     }
 }
@@ -1504,14 +2395,12 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
     const bool closeOnSuccess = pendingIt.value().closeEditorOnSuccess;
     m_pendingLatexRenders.erase(pendingIt);
 
-    const int row = m_cells.indexOfId(cellId);
-    if (row < 0) {
+    const CellLocation loc = findCellById(cellId);
+    if (!loc || loc.cell->type != CellType::Latex) {
         return;
     }
-    NotebookCell *cell = m_cells.mutableCellAt(row);
-    if (!cell || cell->type != CellType::Latex) {
-        return;
-    }
+    NotebookCell *cell = loc.cell;
+    CellModel *model = loc.model;
 
     cell->latexBusy = false;
     cell->latexError = errorMessage;
@@ -1528,7 +2417,7 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
         cell->editing = true;
     }
 
-    m_cells.notifyCellChanged(row, {
+    model->notifyCellChanged(loc.row, {
         CellModel::LatexBusyRole,
         CellModel::LatexErrorRole,
         CellModel::LatexSvgPathRole,
@@ -1640,7 +2529,8 @@ QString NotebookDocument::makeStoredImagePath(const QString &absolutePath, const
 
 bool NotebookDocument::setImageFromFile(int row, const QString &filePath, bool embed)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
@@ -1729,7 +2619,8 @@ bool NotebookDocument::setImageFromUrl(int row, const QUrl &fileUrl, bool embed)
 
 bool NotebookDocument::pasteImageFromClipboard(int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
@@ -1786,7 +2677,8 @@ bool NotebookDocument::pasteImageFromClipboard(int row)
 
 void NotebookDocument::setImageCaption(int row, const QString &caption)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image || cell->image.caption == caption) {
         return;
     }
@@ -1805,7 +2697,8 @@ void NotebookDocument::setImageCaption(int row, const QString &caption)
 
 void NotebookDocument::setImageWidthPercent(int row, int widthPercent)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return;
     }
@@ -1828,7 +2721,8 @@ void NotebookDocument::setImageWidthPercent(int row, int widthPercent)
 
 void NotebookDocument::setImageAlignment(int row, const QString &alignment)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return;
     }
@@ -1853,7 +2747,8 @@ void NotebookDocument::setImageAlignment(int row, const QString &alignment)
 
 bool NotebookDocument::convertImageToEmbedded(int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
@@ -1892,7 +2787,8 @@ bool NotebookDocument::convertImageToEmbedded(int row)
 
 bool NotebookDocument::convertImageToLinked(int row, const QString &filePath)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
@@ -1952,7 +2848,8 @@ bool NotebookDocument::convertImageToLinkedUrl(int row, const QUrl &fileUrl)
 
 bool NotebookDocument::exportImageCell(int row, const QString &filePath)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image || filePath.trimmed().isEmpty()) {
         return false;
     }
@@ -1984,7 +2881,8 @@ bool NotebookDocument::exportImageCell(int row, const QString &filePath)
 
 bool NotebookDocument::copyImageCellToClipboard(int row)
 {
-    const NotebookCell *cell = m_cells.cellAt(row);
+    const CellModel *model = cellModel();
+    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return false;
     }
@@ -2051,7 +2949,13 @@ void NotebookDocument::removeTempFileIfOwned(const QString &path) const
 
 void NotebookDocument::refreshImageCell(int row)
 {
-    NotebookCell *cell = m_cells.mutableCellAt(row);
+    refreshImageInPage(m_activePageIndex, row);
+}
+
+void NotebookDocument::refreshImageInPage(int pageIndex, int row)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
     if (!cell || cell->type != CellType::Image) {
         return;
     }
@@ -2148,7 +3052,7 @@ void NotebookDocument::refreshImageCell(int row)
         }
     }
 
-    m_cells.notifyCellChanged(row, {
+    model->notifyCellChanged(row, {
         CellModel::ImageMimeTypeRole,
         CellModel::ImageFilePathRole,
         CellModel::ImagePreviewPathRole,
@@ -2167,10 +3071,14 @@ void NotebookDocument::refreshImageCell(int row)
 
 void NotebookDocument::refreshAllImageCells()
 {
-    for (int i = 0; i < m_cells.rowCount(); ++i) {
-        const NotebookCell *cell = m_cells.cellAt(i);
-        if (cell && cell->type == CellType::Image) {
-            refreshImageCell(i);
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int i = 0; i < model->rowCount(); ++i) {
+            const NotebookCell *cell = model->cellAt(i);
+            if (cell && cell->type == CellType::Image) {
+                refreshImageInPage(pageIndex, i);
+            }
         }
     }
 }

@@ -1,12 +1,14 @@
 #include "NotebookSerializer.h"
 
 #include <KLocalizedString>
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QUuid>
 #include <algorithm>
 
@@ -185,24 +187,25 @@ QStringList stringListFromJson(const QJsonArray &arr)
     return out;
 }
 
-QJsonObject notebookMetadata(const QString &title, const QString &latexPreamble,
-                             const NotebookExportOptions &exportOptions)
+QJsonObject exportOptionsToJson(const NotebookExportOptions &exportOptions)
 {
-    QJsonObject root;
-    root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
-    root.insert(QStringLiteral("version"), 1);
-    root.insert(QStringLiteral("title"), title);
-    if (!latexPreamble.isEmpty()) {
-        root.insert(QStringLiteral("latexPreamble"), latexPreamble);
+    QJsonObject expObj;
+    expObj.insert(QStringLiteral("math2dAsLatex"), exportOptions.math2dAsLatex);
+    expObj.insert(QStringLiteral("pdfCellFrames"), exportOptions.pdfCellFrames);
+    expObj.insert(QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings);
+    return expObj;
+}
+
+NotebookExportOptions exportOptionsFromJson(const QJsonObject &root)
+{
+    NotebookExportOptions options;
+    if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {
+        const QJsonObject expObj = root.value(QStringLiteral("exportOptions")).toObject();
+        options.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(true);
+        options.pdfCellFrames = expObj.value(QStringLiteral("pdfCellFrames")).toBool(false);
+        options.texNumberedHeadings = expObj.value(QStringLiteral("texNumberedHeadings")).toBool(true);
     }
-    if (exportOptions != NotebookExportOptions{}) {
-        QJsonObject expObj;
-        expObj.insert(QStringLiteral("math2dAsLatex"), exportOptions.math2dAsLatex);
-        expObj.insert(QStringLiteral("pdfCellFrames"), exportOptions.pdfCellFrames);
-        expObj.insert(QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings);
-        root.insert(QStringLiteral("exportOptions"), expObj);
-    }
-    return root;
+    return options;
 }
 
 QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
@@ -256,183 +259,19 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
     return obj;
 }
 
-bool writeBytes(QIODevice &file, const QByteArray &bytes, QCryptographicHash *hash)
-{
-    if (file.write(bytes) != bytes.size()) return false;
-    if (hash) hash->addData(bytes);
-    return true;
-}
-
-bool writeBase64(QIODevice &file, const QByteArray &data, QCryptographicHash *hash)
-{
-    // A multiple of three ensures that only the last block can have padding.
-    constexpr qsizetype blockSize = 48 * 1024;
-    for (qsizetype offset = 0; offset < data.size(); offset += blockSize) {
-        const qsizetype size = std::min(blockSize, data.size() - offset);
-        const auto encoded = QByteArray::fromRawData(data.constData() + offset, size).toBase64();
-        if (!writeBytes(file, encoded, hash)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Stream the cells in Qt's indented format. Encode binary data in blocks to
-// avoid keeping the entire base64 string, JSON tree and encoded file in memory.
-bool writeNotebook(QIODevice &file,
-                   const QJsonObject &metadata,
-                   const QVector<NotebookCell> &cells,
-                   QString *internalError,
-                   QCryptographicHash *hash = nullptr,
-                   const QByteArray &preview = {})
-{
-    const QString internalFailure = QStringLiteral("Internal error while formatting notebook JSON.");
-    // The streamed format writes the "cells" array first and then appends the
-    // metadata object without its opening brace, so every metadata key must
-    // sort after "cells" in QJsonObject's lexicographical ordering.
-    for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
-        if (it.key() <= QStringLiteral("cells")) {
-            if (internalError) {
-                *internalError = internalFailure;
-            }
-            return false;
-        }
-    }
-    QByteArray buffer = "{\n";
-    if (!preview.isEmpty()) {
-        buffer += "    \"recovery\": " + preview + ",\n";
-    }
-    buffer += "    \"cells\": [\n";
-    auto flush = [&] {
-        if (!writeBytes(file, buffer, hash)) {
-            return false;
-        }
-        buffer.resize(0);
-        return true;
-    };
-    for (qsizetype i = 0; i < cells.size(); ++i) {
-        const auto &c = cells.at(i);
-        const QByteArray cell = QJsonDocument(cellToJson(c, true)).toJson(QJsonDocument::Indented);
-        bool pendingImage = c.type == CellType::Image && c.image.embedded && !c.image.data.isEmpty();
-        for (qsizetype pos = 0; pos < cell.size();) {
-            const qsizetype end = cell.indexOf('\n', pos);
-            if (end < 0) {
-                if (internalError) {
-                    *internalError = internalFailure;
-                }
-                return false;
-            }
-            const auto line = QByteArrayView(cell).sliced(pos, end - pos);
-            buffer += "        ";
-            if (pendingImage && line.trimmed().startsWith("\"dataBase64\": null")) {
-                // A literal null is unique to this field. User strings are JSON-escaped.
-                const qsizetype marker = line.indexOf("null");
-                buffer += line.first(marker);
-                buffer += '"';
-                if (!flush() || !writeBase64(file, c.image.data, hash)) {
-                    return false;
-                }
-                buffer += '"';
-                buffer += line.sliced(marker + 4);
-                pendingImage = false;
-            } else {
-                buffer += line;
-            }
-            pos = end + 1;
-            if (pos == cell.size() && i + 1 < cells.size()) {
-                buffer += ',';
-            }
-            buffer += '\n';
-        }
-        if (pendingImage) {
-            if (internalError) {
-                *internalError = internalFailure;
-            }
-            return false;
-        }
-        if (buffer.size() >= 64 * 1024 && !flush()) {
-            return false;
-        }
-    }
-    buffer += "    ],";
-    // The metadata object supplies the remaining fields and closing brace.
-    const QByteArray metadataJson = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
-    if (metadataJson.isEmpty() || metadataJson.at(0) != '{') {
-        if (internalError) {
-            *internalError = internalFailure;
-        }
-        return false;
-    }
-    buffer += QByteArrayView(metadataJson).sliced(1);
-    return flush();
-}
-
-} // namespace
-
-QByteArray NotebookSerializer::toJson(const QString &title,
-                                      const QVector<NotebookCell> &cells,
-                                      const QString &latexPreamble,
-                                      const NotebookExportOptions &exportOptions)
-{
-    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions);
-    QJsonArray arr;
-    for (const NotebookCell &c : cells) {
-        arr.append(cellToJson(c));
-    }
-    root.insert(QStringLiteral("cells"), arr);
-
-    return QJsonDocument(root).toJson(QJsonDocument::Indented);
-}
-
-bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut)
+void parseCells(const QJsonArray &arr, QVector<NotebookCell> *out)
 {
     if (!out) {
-        return false;
+        return;
     }
-    QJsonParseError parseErr;
-    const QJsonDocument doc = QJsonDocument::fromJson(data, &parseErr);
-    if (parseErr.error != QJsonParseError::NoError) {
-        if (errorOut) {
-            *errorOut = i18n("Could not read notebook file: %1", parseErr.errorString());
-        }
-        return false;
-    }
-    if (!doc.isObject()) {
-        if (errorOut) {
-            *errorOut = QStringLiteral("Invalid notebook file: root JSON value must be an object.");
-        }
-        return false;
-    }
-
-    const QJsonObject root = doc.object();
-    const QJsonValue cellsVal = root.value(QStringLiteral("cells"));
-    if (!cellsVal.isArray()) {
-        if (errorOut) {
-            *errorOut = QStringLiteral("Invalid notebook file: missing \"cells\" array.");
-        }
-        return false;
-    }
-
-    out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
-    out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
-    out->exportOptions = NotebookExportOptions{};
-    if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {
-        const QJsonObject expObj = root.value(QStringLiteral("exportOptions")).toObject();
-        out->exportOptions.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(true);
-        out->exportOptions.pdfCellFrames = expObj.value(QStringLiteral("pdfCellFrames")).toBool(false);
-        out->exportOptions.texNumberedHeadings = expObj.value(QStringLiteral("texNumberedHeadings")).toBool(true);
-    }
-    out->cells.clear();
-
-    const QJsonArray arr = cellsVal.toArray();
-    // Reserve only for valid entries, then construct the large cells in place.
-    out->cells.reserve(std::count_if(arr.cbegin(), arr.cend(), [](const auto &v) { return v.isObject(); }));
+    out->clear();
+    out->reserve(std::count_if(arr.cbegin(), arr.cend(), [](const auto &v) { return v.isObject(); }));
     for (const auto &val : arr) {
         if (!val.isObject()) {
             continue;
         }
         const QJsonObject obj = val.toObject();
-        NotebookCell &c = out->cells.emplaceBack();
+        NotebookCell &c = out->emplaceBack();
         c.id = obj.value(QStringLiteral("id")).toString();
         if (c.id.isEmpty()) {
             c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -472,15 +311,308 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             c.image = imageSpecFromJson(obj.value(QStringLiteral("image")).toObject());
         }
     }
+}
+
+QByteArray jsonString(const QString &value)
+{
+    QJsonArray array;
+    array.append(value);
+    const QByteArray encoded = QJsonDocument(array).toJson(QJsonDocument::Compact);
+    return encoded.mid(1, encoded.size() - 2);
+}
+
+bool writeBytes(QIODevice &file, const QByteArray &bytes, QCryptographicHash *hash)
+{
+    if (file.write(bytes) != bytes.size()) return false;
+    if (hash) hash->addData(bytes);
     return true;
 }
 
+bool writeBase64(QIODevice &file, const QByteArray &data, QCryptographicHash *hash)
+{
+    // A multiple of three ensures that only the last block can have padding.
+    constexpr qsizetype blockSize = 48 * 1024;
+    for (qsizetype offset = 0; offset < data.size(); offset += blockSize) {
+        const qsizetype size = std::min(blockSize, data.size() - offset);
+        const auto encoded = QByteArray::fromRawData(data.constData() + offset, size).toBase64();
+        if (!writeBytes(file, encoded, hash)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Stream the notebook in Qt's indented format. Encode binary data in blocks to
+// avoid keeping the entire base64 string, JSON tree and encoded file in memory.
+bool writeNotebook(QIODevice &file,
+                   const SerializedNotebook &notebook,
+                   QString *internalError,
+                   QCryptographicHash *hash = nullptr,
+                   const QByteArray &preview = {})
+{
+    const QString internalFailure = QStringLiteral("Internal error while formatting notebook JSON.");
+    QJsonObject before;
+    if (!notebook.activePageId.isEmpty()) {
+        before.insert(QStringLiteral("activePageId"), notebook.activePageId);
+    }
+    if (notebook.exportOptions != NotebookExportOptions{}) {
+        before.insert(QStringLiteral("exportOptions"), exportOptionsToJson(notebook.exportOptions));
+    }
+    before.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
+    if (!notebook.latexPreamble.isEmpty()) {
+        before.insert(QStringLiteral("latexPreamble"), notebook.latexPreamble);
+    }
+    QJsonObject after;
+    after.insert(QStringLiteral("title"), notebook.title);
+    after.insert(QStringLiteral("version"), 2);
+
+    QByteArray buffer = "{\n";
+    if (!preview.isEmpty()) {
+        buffer += "    \"recovery\": " + preview + ",\n";
+    }
+    auto flush = [&] {
+        if (!writeBytes(file, buffer, hash)) {
+            return false;
+        }
+        buffer.resize(0);
+        return true;
+    };
+
+    const QByteArray beforeJson = QJsonDocument(before).toJson(QJsonDocument::Indented);
+    if (beforeJson.size() < 4 || beforeJson.at(0) != '{') {
+        if (internalError) *internalError = internalFailure;
+        return false;
+    }
+    QByteArray beforeBody = beforeJson.mid(2, beforeJson.size() - 4);
+    if (beforeBody.endsWith('\n')) {
+        beforeBody.chop(1);
+    }
+    buffer += beforeBody;
+    buffer += ",\n";
+    buffer += "    \"pages\": ";
+
+    if (notebook.pages.isEmpty()) {
+        buffer += "[]";
+    } else {
+        buffer += "[\n";
+        for (qsizetype pageIndex = 0; pageIndex < notebook.pages.size(); ++pageIndex) {
+            const SerializedPage &page = notebook.pages.at(pageIndex);
+            buffer += "        {\n";
+            if (page.cells.isEmpty()) {
+                buffer += "            \"cells\": [],\n";
+            } else {
+                buffer += "            \"cells\": [\n";
+                for (qsizetype i = 0; i < page.cells.size(); ++i) {
+                    const auto &c = page.cells.at(i);
+                    const QByteArray cell = QJsonDocument(cellToJson(c, true)).toJson(QJsonDocument::Indented);
+                    bool pendingImage = c.type == CellType::Image && c.image.embedded && !c.image.data.isEmpty();
+                    for (qsizetype pos = 0; pos < cell.size();) {
+                        const qsizetype end = cell.indexOf('\n', pos);
+                        if (end < 0) {
+                            if (internalError) *internalError = internalFailure;
+                            return false;
+                        }
+                        const auto line = QByteArrayView(cell).sliced(pos, end - pos);
+                        buffer += "                ";
+                        if (pendingImage && line.trimmed().startsWith("\"dataBase64\": null")) {
+                            // A literal null is unique to this field. User strings are JSON-escaped.
+                            const qsizetype marker = line.indexOf("null");
+                            buffer += line.first(marker);
+                            buffer += '"';
+                            if (!flush() || !writeBase64(file, c.image.data, hash)) {
+                                return false;
+                            }
+                            buffer += '"';
+                            buffer += line.sliced(marker + 4);
+                            pendingImage = false;
+                        } else {
+                            buffer += line;
+                        }
+                        pos = end + 1;
+                        if (pos == cell.size() && i + 1 < page.cells.size()) {
+                            buffer += ',';
+                        }
+                        buffer += '\n';
+                    }
+                    if (pendingImage) {
+                        if (internalError) *internalError = internalFailure;
+                        return false;
+                    }
+                    if (buffer.size() >= 64 * 1024 && !flush()) {
+                        return false;
+                    }
+                }
+                buffer += "            ],\n";
+            }
+            buffer += "            \"id\": " + jsonString(page.id) + ",\n";
+            buffer += "            \"title\": " + jsonString(page.title) + "\n";
+            buffer += "        }";
+            if (pageIndex + 1 < notebook.pages.size()) {
+                buffer += ',';
+            }
+            buffer += '\n';
+        }
+        buffer += "    ],\n";
+    }
+    if (notebook.pages.isEmpty()) {
+        buffer += ",\n";
+    }
+
+    const QByteArray afterJson = QJsonDocument(after).toJson(QJsonDocument::Indented);
+    if (afterJson.size() < 2 || afterJson.at(0) != '{') {
+        if (internalError) *internalError = internalFailure;
+        return false;
+    }
+    buffer += QByteArrayView(afterJson).sliced(2);
+    return flush();
+}
+
+} // namespace
+
+QVector<NotebookCell> SerializedNotebook::allCells() const
+{
+    QVector<NotebookCell> result;
+    qsizetype total = 0;
+    for (const SerializedPage &page : pages) {
+        total += page.cells.size();
+    }
+    result.reserve(total);
+    for (const SerializedPage &page : pages) {
+        for (const NotebookCell &cell : page.cells) {
+            result.append(cell);
+        }
+    }
+    return result;
+}
+
+QByteArray NotebookSerializer::toJson(const SerializedNotebook &notebook)
+{
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly);
+    QString internalError;
+    if (!writeNotebook(buffer, notebook, &internalError)) {
+        return {};
+    }
+    return buffer.data();
+}
+
+QByteArray NotebookSerializer::toJson(const QString &title,
+                                      const QVector<NotebookCell> &cells,
+                                      const QString &latexPreamble,
+                                      const NotebookExportOptions &exportOptions)
+{
+    SerializedNotebook notebook;
+    notebook.title = title;
+    notebook.latexPreamble = latexPreamble;
+    notebook.exportOptions = exportOptions;
+    notebook.activePageId = QStringLiteral("page-1");
+    notebook.pages.append(SerializedPage{QStringLiteral("page-1"), i18n("Page 1"), cells});
+    return toJson(notebook);
+}
+
+bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut)
+{
+    if (!out) {
+        return false;
+    }
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError) {
+        if (errorOut) {
+            *errorOut = i18n("Could not read notebook file: %1", parseErr.errorString());
+        }
+        return false;
+    }
+    if (!doc.isObject()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Invalid notebook file: root JSON value must be an object.");
+        }
+        return false;
+    }
+
+    const QJsonObject root = doc.object();
+    out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
+    out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
+    out->exportOptions = exportOptionsFromJson(root);
+    out->pages.clear();
+    out->activePageId.clear();
+
+    if (root.contains(QStringLiteral("pages"))) {
+        const QJsonValue pagesVal = root.value(QStringLiteral("pages"));
+        if (!pagesVal.isArray()) {
+            if (errorOut) {
+                *errorOut = QStringLiteral("Invalid notebook file: \"pages\" must be an array.");
+            }
+            return false;
+        }
+        QSet<QString> seenIds;
+        const QJsonArray pagesArray = pagesVal.toArray();
+        for (const QJsonValue &val : pagesArray) {
+            if (!val.isObject()) {
+                continue;
+            }
+            const QJsonObject pageObj = val.toObject();
+            SerializedPage page;
+            page.id = pageObj.value(QStringLiteral("id")).toString().trimmed();
+            if (page.id.isEmpty() || seenIds.contains(page.id)) {
+                page.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            }
+            seenIds.insert(page.id);
+            page.title = pageObj.value(QStringLiteral("title")).toString().trimmed();
+            if (page.title.isEmpty()) {
+                page.title = i18n("Page %1", out->pages.size() + 1);
+            }
+            const QJsonValue cellsVal = pageObj.value(QStringLiteral("cells"));
+            if (!cellsVal.isArray()) {
+                if (errorOut) {
+                    *errorOut = QStringLiteral("Invalid notebook file: each page must contain a \"cells\" array.");
+                }
+                return false;
+            }
+            parseCells(cellsVal.toArray(), &page.cells);
+            out->pages.append(std::move(page));
+        }
+        if (out->pages.isEmpty()) {
+            SerializedPage page;
+            page.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            page.title = i18n("Page 1");
+            out->pages.append(std::move(page));
+        }
+        const QString requestedActiveId = root.value(QStringLiteral("activePageId")).toString();
+        const auto activeIt = std::find_if(out->pages.cbegin(), out->pages.cend(),
+                                           [&requestedActiveId](const SerializedPage &page) {
+                                               return page.id == requestedActiveId;
+                                           });
+        out->activePageId = activeIt != out->pages.cend() ? requestedActiveId : out->pages.first().id;
+        return true;
+    }
+
+    if (root.contains(QStringLiteral("cells"))) {
+        const QJsonValue cellsVal = root.value(QStringLiteral("cells"));
+        if (!cellsVal.isArray()) {
+            if (errorOut) {
+                *errorOut = QStringLiteral("Invalid notebook file: missing \"cells\" array.");
+            }
+            return false;
+        }
+        SerializedPage page;
+        page.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        page.title = i18n("Page 1");
+        parseCells(cellsVal.toArray(), &page.cells);
+        out->activePageId = page.id;
+        out->pages.append(std::move(page));
+        return true;
+    }
+
+    if (errorOut) {
+        *errorOut = QStringLiteral("Invalid notebook file: missing \"pages\" or \"cells\" array.");
+    }
+    return false;
+}
+
 bool NotebookSerializer::saveToFile(const QString &filePath,
-                                    const QString &title,
-                                    const QVector<NotebookCell> &cells,
+                                    const SerializedNotebook &notebook,
                                     QString *errorOut,
-                                    const QString &latexPreamble,
-                                    const NotebookExportOptions &exportOptions,
                                     QByteArray *fileHash)
 {
     QSaveFile file(filePath);
@@ -492,8 +624,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QString internalError;
-    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError,
-                       fileHash ? &hash : nullptr)) {
+    if (!writeNotebook(file, notebook, &internalError, fileHash ? &hash : nullptr)) {
         file.cancelWriting();
         if (errorOut) {
             const QString detail = internalError.isEmpty() ? file.errorString() : internalError;
@@ -521,6 +652,23 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
     return true;
 }
 
+bool NotebookSerializer::saveToFile(const QString &filePath,
+                                    const QString &title,
+                                    const QVector<NotebookCell> &cells,
+                                    QString *errorOut,
+                                    const QString &latexPreamble,
+                                    const NotebookExportOptions &exportOptions,
+                                    QByteArray *fileHash)
+{
+    SerializedNotebook notebook;
+    notebook.title = title;
+    notebook.latexPreamble = latexPreamble;
+    notebook.exportOptions = exportOptions;
+    notebook.activePageId = QStringLiteral("page-1");
+    notebook.pages.append(SerializedPage{QStringLiteral("page-1"), i18n("Page 1"), cells});
+    return saveToFile(filePath, notebook, errorOut, fileHash);
+}
+
 bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNotebook &notebook,
                                       const QString &source, QString *errorOut)
 {
@@ -528,7 +676,8 @@ bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNoteb
     const QJsonObject preview{
         {QStringLiteral("title"), notebook.title.left(256)},
         {QStringLiteral("source"), source.left(4096)},
-        {QStringLiteral("count"), notebook.cells.size()},
+        {QStringLiteral("count"), notebook.allCells().size()},
+        {QStringLiteral("pageCount"), notebook.pages.size()},
     };
     QSaveFile file(path);
     QString detail;
@@ -536,8 +685,7 @@ bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNoteb
 #ifdef Q_OS_UNIX
         || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
 #endif
-        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions),
-                          notebook.cells, &detail, nullptr, QJsonDocument(preview).toJson(QJsonDocument::Compact))
+        || !writeNotebook(file, notebook, &detail, nullptr, QJsonDocument(preview).toJson(QJsonDocument::Compact))
         || !file.commit()) {
         if (errorOut) *errorOut = detail.isEmpty() ? file.errorString() : detail;
         return false;

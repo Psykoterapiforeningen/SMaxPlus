@@ -102,6 +102,9 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         if (c.type != CellType::Math) {
             return QString();
         }
+        if (m_linkedPlotResolver) {
+            return m_linkedPlotResolver(c.id);
+        }
         const int boundRow = findBoundPlotRow(c.id);
         return boundRow >= 0 ? m_cells.at(boundRow).id : QString();
     }
@@ -502,6 +505,32 @@ bool CellModel::removeCell(int row)
     return true;
 }
 
+std::optional<NotebookCell> CellModel::takeCell(int row)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return std::nullopt;
+    }
+    const QString removedId = m_cells.at(row).id;
+    const QString removedBoundMathId = m_cells.at(row).boundMathCellId;
+
+    beginRemoveRows(QModelIndex(), row, row);
+    NotebookCell cell = std::move(m_cells[row]);
+    m_cells.removeAt(row);
+    rebuildIndices();
+    endRemoveRows();
+    Q_EMIT countChanged();
+
+    if (!removedBoundMathId.isEmpty()) {
+        const int mathRow = indexOfId(removedBoundMathId);
+        if (mathRow >= 0) {
+            notifyCellChanged(mathRow, {LinkedPlotCellIdRole});
+        }
+    }
+    Q_UNUSED(removedId);
+    Q_EMIT cellsModified();
+    return cell;
+}
+
 bool CellModel::moveCell(int fromRow, int toRow)
 {
     if (fromRow < 0 || fromRow >= m_cells.size() || toRow < 0 || toRow >= m_cells.size() || fromRow == toRow) {
@@ -589,6 +618,11 @@ void CellModel::setUndoHandlers(InputEditHandler onInputEdit,
     m_inputEditHandler = std::move(onInputEdit);
     m_plotFieldEditHandler = std::move(onPlotFieldEdit);
     m_titleEditHandler = std::move(onTitleEdit);
+}
+
+void CellModel::setLinkedPlotResolver(LinkedPlotResolver resolver)
+{
+    m_linkedPlotResolver = std::move(resolver);
 }
 
 void CellModel::applyInputDirect(int row, const QString &text)

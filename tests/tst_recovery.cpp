@@ -87,7 +87,7 @@ private Q_SLOTS:
             SerializedNotebook saved;
             const auto draft = dir.filePath(snapshots(dir.path()).first());
             QTRY_VERIFY(NotebookSerializer::loadFromFile(draft, &saved)
-                        && saved.cells.at(0).input == QStringLiteral("x:43"));
+                        && saved.allCells().at(0).input == QStringLiteral("x:43"));
             QCOMPARE(snapshots(dir.path()).size(), 1);
         }
         {
@@ -144,7 +144,7 @@ private Q_SLOTS:
         SerializedNotebook original;
         QVERIFY(NotebookSerializer::loadFromFile(path, &original));
         QCOMPARE(original.title, QStringLiteral("Original"));
-        QCOMPARE(original.cells.size(), 1);
+        QCOMPARE(original.allCells().size(), 1);
         WorkspaceManager next(nullptr);
         next.startRecovery(recovery);
         QCOMPARE(next.recoveryEntries().size(), 1);
@@ -157,6 +157,39 @@ private Q_SLOTS:
         QVERIFY(!next.saveDocument(doc));
         next.closeDocument(doc);
         QVERIFY(snapshots(recovery).isEmpty());
+    }
+
+    void multiPageRecoveryRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString secondPageId;
+        {
+            WorkspaceManager ws(nullptr);
+            ws.startRecovery(dir.path());
+            auto *doc = ws.createNotebook();
+            doc->setTitle(QStringLiteral("Paged"));
+            doc->addPage(QStringLiteral("Second"));
+            secondPageId = doc->activePageId();
+            doc->cellModel()->updateInput(0, QStringLiteral("second page"));
+            ws.autosave();
+            QTRY_COMPARE(snapshots(dir.path()).size(), 1);
+        }
+        WorkspaceManager next(nullptr);
+        next.startRecovery(dir.path());
+        QCOMPARE(next.recoveryEntries().size(), 1);
+        const QVariantMap preview = next.recoveryEntries().first().toMap();
+        QCOMPARE(preview.value(QStringLiteral("count")).toInt(), 2);
+        QCOMPARE(preview.value(QStringLiteral("pageCount")).toInt(), 2);
+        QVERIFY(next.recoverNotebook(0));
+        auto *doc = next.currentDocument();
+        QCOMPARE(doc->pageCount(), 2);
+        QCOMPARE(doc->pageAt(0)->title, QStringLiteral("Page 1"));
+        QCOMPARE(doc->pageAt(1)->title, QStringLiteral("Second"));
+        QCOMPARE(doc->activePageId(), secondPageId);
+        QCOMPARE(doc->cellModel()->cellAt(0)->input, QStringLiteral("second page"));
+        QCOMPARE(doc->cellModelForPage(0)->rowCount(), 1);
+        QCOMPARE(doc->cellModelForPage(0)->cellAt(0)->input, QString());
     }
 
     void cleanOrDiscardedTabsLeaveNoRecovery()

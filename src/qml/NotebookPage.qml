@@ -88,6 +88,15 @@ Kirigami.ScrollablePage {
         function onModelReset() { page.clearMissingActiveCell() }
     }
 
+    Connections {
+        target: page.document
+        function onActivePageChanged() {
+            page.activeCellId = ""
+            page.activeEditorItem = null
+            page.pendingFocusCellId = ""
+        }
+    }
+
     function clearMissingActiveCell() {
         if (document && activeCellId.length > 0 && document.cells.rowOfId(activeCellId) < 0) {
             activeCellId = ""
@@ -96,13 +105,17 @@ Kirigami.ScrollablePage {
 
     signal requestSave()
     signal requestOpen()
-    signal requestExport(string format)
+    signal requestExport(string format, bool currentPageOnly)
     signal requestExportPlot(int row, string format)
     signal requestOpenSettings()
     signal requestOpenNotebookConfig()
     signal requestToggleInspector()
 
-    title: document ? document.title : i18n("Notebook")
+    title: document
+           ? (document.pageCount > 1
+              ? i18nc("Notebook title — Active page title", "%1 — %2", document.title, document.activePageTitle)
+              : document.title)
+           : i18n("Notebook")
     padding: Kirigami.Units.largeSpacing
     // Outer width independent of the ScrollablePage vertical scrollbar, used by
     // plot previews so scrollbar visibility cannot trigger a height oscillation loop.
@@ -196,6 +209,26 @@ Kirigami.ScrollablePage {
         }
     }
 
+    function selectPageAndScrollToCell(pageId, row) {
+        if (!document) return
+        if (document.activePageId !== pageId) {
+            document.setActivePageById(pageId)
+            Qt.callLater(function() { page.scrollToCell(row) })
+        } else {
+            page.scrollToCell(row)
+        }
+    }
+
+    function jumpToCellById(targetId) {
+        if (!document || !targetId) return
+        const pid = document.pageIdOfCell(targetId)
+        if (!pid) return
+        const r = document.rowOfCellInPage(pid, targetId)
+        if (r >= 0) {
+            page.selectPageAndScrollToCell(pid, r)
+        }
+    }
+
     actions: [
         Kirigami.Action {
             text: page.document && page.document.undoText.length > 0
@@ -284,22 +317,46 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 text: i18n("Export as PDF…")
                 icon.name: "application-pdf"
-                onTriggered: page.requestExport("pdf")
+                onTriggered: page.requestExport("pdf", false)
             }
             Kirigami.Action {
                 text: i18n("Export as LaTeX (.tex)…")
                 icon.name: "text-x-tex"
-                onTriggered: page.requestExport("tex")
+                onTriggered: page.requestExport("tex", false)
             }
             Kirigami.Action {
                 text: i18n("Export as Markdown (.md)…")
                 icon.name: "text-markdown"
-                onTriggered: page.requestExport("md")
+                onTriggered: page.requestExport("md", false)
             }
             Kirigami.Action {
                 text: i18n("Export as Maxima Script (.mac)…")
                 icon.name: "text-x-script"
-                onTriggered: page.requestExport("mac")
+                onTriggered: page.requestExport("mac", false)
+            }
+            Kirigami.Action {
+                text: i18n("Export Current Page")
+                icon.name: "document-multiple"
+                Kirigami.Action {
+                    text: i18n("PDF…")
+                    icon.name: "application-pdf"
+                    onTriggered: page.requestExport("pdf", true)
+                }
+                Kirigami.Action {
+                    text: i18n("LaTeX (.tex)…")
+                    icon.name: "text-x-tex"
+                    onTriggered: page.requestExport("tex", true)
+                }
+                Kirigami.Action {
+                    text: i18n("Markdown (.md)…")
+                    icon.name: "text-markdown"
+                    onTriggered: page.requestExport("md", true)
+                }
+                Kirigami.Action {
+                    text: i18n("Maxima Script (.mac)…")
+                    icon.name: "text-x-script"
+                    onTriggered: page.requestExport("mac", true)
+                }
             }
         },
         Kirigami.Action {
@@ -357,7 +414,7 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: cellListView.count === 0
             icon.name: "accessories-calculator"
-            text: i18n("Empty Notebook")
+            text: page.document && page.document.pageCount > 1 ? i18n("Empty Page") : i18n("Empty Notebook")
             explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, a LaTeX cell, or an Image cell.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
@@ -514,13 +571,7 @@ Kirigami.ScrollablePage {
                         }
                     }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
-                    onJumpToCell: (targetId) => {
-                        if (!page.document) return
-                        const r = page.document.cells.rowOfId(targetId)
-                        if (r >= 0) {
-                            page.scrollToCell(r)
-                        }
-                    }
+                    onJumpToCell: (targetId) => page.jumpToCellById(targetId)
                 }
             }
 
@@ -578,13 +629,7 @@ Kirigami.ScrollablePage {
                         Workspace.setInspectorCellId(cellWrapper.cellId)
                     }
                     onRequestExportPlot: (row, fmt) => page.requestExportPlot(row, fmt)
-                    onJumpToCell: (targetId) => {
-                        if (!page.document) return
-                        const r = page.document.cells.rowOfId(targetId)
-                        if (r >= 0) {
-                            page.scrollToCell(r)
-                        }
-                    }
+                    onJumpToCell: (targetId) => page.jumpToCellById(targetId)
                 }
             }
 
@@ -592,6 +637,7 @@ Kirigami.ScrollablePage {
                 id: markdownCellComponent
                 MarkdownCellCard {
                     document: page.document
+                    cellId: cellWrapper.cellId
                     cellRow: cellWrapper.index
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing
@@ -607,6 +653,7 @@ Kirigami.ScrollablePage {
                 id: latexCellComponent
                 LatexCellCard {
                     document: page.document
+                    cellId: cellWrapper.cellId
                     cellRow: cellWrapper.index
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing

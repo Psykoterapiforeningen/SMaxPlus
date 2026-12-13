@@ -108,6 +108,12 @@ private Q_SLOTS:
         QJsonArray toolArr = parseOne(sent).value(QStringLiteral("result")).toObject().value(QStringLiteral("tools")).toArray();
         QVERIFY(hasTool(toolArr, QStringLiteral("get_settings")));
         QVERIFY(!hasTool(toolArr, QStringLiteral("update_settings")));
+        for (const QString &pageTool : {QStringLiteral("list_pages"), QStringLiteral("add_page"),
+                                        QStringLiteral("rename_page"), QStringLiteral("delete_page"),
+                                        QStringLiteral("move_page"), QStringLiteral("select_page"),
+                                        QStringLiteral("move_cell_to_page")}) {
+            QVERIFY2(hasTool(toolArr, pageTool), qPrintable(pageTool));
+        }
 
         // Enabling mcpAllowSettingsChanges emits notifications/tools/list_changed and exposes update_settings
         sent.clear();

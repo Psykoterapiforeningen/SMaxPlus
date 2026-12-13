@@ -42,7 +42,7 @@ and the three MCP test targets (`tests/CMakeLists.txt`).
 | `McpBridge` | Stdio ↔ local-socket relay run by `smaxplus --mcp` on a bare `QCoreApplication`; optionally launches the GUI and retries for up to 15 s. | Parsing JSON-RPC, validating requests, knowing about notebooks. |
 | `McpServer` | Owns the `QLocalServer`, the one-client slot, the NDJSON read buffer, and the status/config strings exposed to QML; starts/stops from `AppSettings::mcpEnabled`. | Tool semantics; protocol dispatch. |
 | `McpProtocol` | Transport-free JSON-RPC 2.0 dispatcher: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; error frames; `tools/list_changed` notifications; per-connection session generation. | Executing tools. |
-| `McpTools` | Registry of 35 tools; argument validation; serialization; asynchronous waits for Maxima/Gnuplot/LaTeX; settings and reference access. | Transport, framing, connection lifecycle. |
+| `McpTools` | Registry of 42 tools; argument validation; serialization; asynchronous waits for Maxima/Gnuplot/LaTeX; page and cell resolution; settings and reference access. | Transport, framing, connection lifecycle. |
 
 Process shape:
 
@@ -472,9 +472,9 @@ streaming partial results.
 
 ### 3.6 Tool catalog
 
-The catalog is exactly the 35 tools registered by `registerTools()` in
-[`../../src/mcp/McpTools.cpp`](../../src/mcp/McpTools.cpp) (workspace 9, cells 8, evaluation
-6, plot 5, session 2, export 2, reference 1, settings 2). "R/D" is
+The catalog is exactly the 42 tools registered by `registerTools()` in
+[`../../src/mcp/McpTools.cpp`](../../src/mcp/McpTools.cpp) (workspace 9, cells 8, pages 7,
+evaluation 6, plot 5, session 2, export 2, reference 1, settings 2). "R/D" is
 `annotations.readOnlyHint` / `destructiveHint`.
 
 #### Workspace
@@ -482,7 +482,7 @@ The catalog is exactly the 35 tools registered by `registerTools()` in
 | Tool | R/D | Arguments (required in **bold**) | Side effects / notes |
 | --- | --- | --- | --- |
 | `list_notebooks` | `T/F` | — | Returns `notebooks[]` summaries and `active_notebook_id`. No mutation. |
-| `get_notebook` | `T/F` | `notebook_id`? | Summary plus every cell with outputs. |
+| `get_notebook` | `T/F` | `notebook_id`?, `page_id`? | Summary (`page_count`, `active_page_id`, `pages[]`) plus a `pages[]` array where each page includes its cells, and a top-level `cells` array for the active (or requested) page. |
 | `new_notebook` | `F/F` | `title`? | Creates and activates a tab (one blank Math cell), then applies the title with `loadTitle()` (does **not** mark dirty). Returns summary + cells. |
 | `open_notebook` | `F/F` | **`path`** | Absolute `.smax` path; `WorkspaceManager::openNotebookFile()` creates a new untrusted tab (external LaTeX stays off until the user trusts it). Returns summary + cells. |
 | `save_notebook` | `F/F` | `notebook_id`? | Saves in place; fails if the notebook was never saved (`save_notebook_as` required). Clears dirty. |
@@ -495,21 +495,33 @@ The catalog is exactly the 35 tools registered by `registerTools()` in
 
 | Tool | R/D | Arguments | Side effects / notes |
 | --- | --- | --- | --- |
-| `list_cells` | `T/F` | `notebook_id`?, `include_outputs`? (default `true`) | Returns `notebook_id` + ordered `cells[]`. |
-| `get_cell` | `T/F` | **`cell_id`**, `notebook_id`? | One cell with outputs and `notebook_id`. |
-| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`image`), `notebook_id`?, `input`, `title`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert. `after_cell_id` wins over `position`; `position` must be `0..rowCount`. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. `title` sets the optional cell title and must be a string. Plot/Image objects are validated before insertion. Returns the new cell. |
+| `list_cells` | `T/F` | `notebook_id`?, `page_id`?, `include_outputs`? (default `true`) | Returns `notebook_id`, `page_id`, `page_count`, and ordered `cells[]` for the active (or requested) page. |
+| `get_cell` | `T/F` | **`cell_id`**, `notebook_id`? | One cell with outputs, `page_id`, and `notebook_id`; `cell_id` is resolved across all pages without changing the active page. |
+| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`image`), `notebook_id`?, `page_id`?, `input`, `title`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert into the active or requested page (the active page is restored afterward). `after_cell_id` wins over `position`; `position` must be `0..rowCount` of the target page. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. `title` sets the optional cell title and must be a string. Plot/Image objects are validated before insertion. Returns the new cell. |
 | `update_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `input`, `title`, `plot`, `image`, `output_view`, `editing` | Undoable. `input` is rejected for Plot/Image cells; `title` must be a string (empty clears it and falls back to the summary); `plot` only for Plot cells; `image` only for Image cells; `editing` applies only to Markdown/LaTeX (silently ignored elsewhere). All validation happens first. Returns the updated cell. |
 | `delete_cell` | `F/T` | **`cell_id`**, `notebook_id`? | Undoable removal; bound Plot cells are detached and restored on undo. Returns `deleted_cell_id` and `cell_count`. |
 | `move_cell` | `F/F` | **`cell_id`**, **`position`** | Undoable move; `position` must be `0..rowCount-1`. A same-row move is accepted but is a no-op (`NotebookDocument::moveCell` rejects it). Returns the cell **without** output fields. |
 | `undo` | `F/F` | `notebook_id`? | Errors with `Nothing to undo.` when unavailable; adds `undone_action`. |
 | `redo` | `F/F` | `notebook_id`? | Errors with `Nothing to redo.` when unavailable; adds `redone_action`. |
 
+#### Pages
+
+| Tool | R/D | Arguments | Side effects / notes |
+| --- | --- | --- | --- |
+| `list_pages` | `T/F` | `notebook_id`? | Returns `notebook_id`, `active_page_id`, and `pages[]` (`page_id`, `index`, `title`, `cell_count`, `active`). |
+| `add_page` | `F/F` | `notebook_id`?, `title`?, `index`?, `with_math_cell`? (default `true`), `switch_to`? (default `true`) | Undoable insert at `index` (default append). Empty title uses the next unused `Page N`. Returns the new page summary. |
+| `rename_page` | `F/F` | **`page_id`**, **`title`**, `notebook_id`? | Undoable; rejects an empty title. Returns the page summary. |
+| `delete_page` | `F/T` | **`page_id`**, `notebook_id`? | Undoable; errors when only one page remains. Returns `deleted_page_id`, `page_count`, and `active_page_id`. |
+| `move_page` | `F/F` | **`page_id`**, **`target_index`**, `notebook_id`? | Undoable reorder; keeps the active page ID stable. Returns the page summary. |
+| `select_page` | `F/F` | **`page_id`**, `notebook_id`? | Activates the page; not undoable and does not dirty the notebook. Returns the page summary and `active_page_id`. |
+| `move_cell_to_page` | `F/F` | **`cell_id`**, **`target_page_id`**, `notebook_id`?, `target_index`? | Undoable; keeps cross-page Maxima plot bindings. Returns `cell_id`, `page_id`, and `row`. |
+
 #### Evaluation and session control
 
 | Tool | R/D | Arguments | Side effects / notes |
 | --- | --- | --- | --- |
 | `evaluate_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `timeout_ms`? | Math: submits with a fresh request UUID and waits for that request. Plot: renders and returns text+PNG. LaTeX: renders and waits for `latexUpdated`. Markdown/Image: completes synchronously (`evaluateCell`). On timeout returns `timed_out:true` (+`still_running`) without cancelling. |
-| `evaluate_all` | `F/F` | `notebook_id`?, `timeout_ms`? | Pre-scans cells; waits for all non-empty Math, Plot, and LaTeX cells to finish via one shared request ID; removed cells are dropped from the pending sets. If there is nothing to wait for, calls `evaluateAll()` and returns immediately. Returns `notebook_id`, `timed_out`, `cells[]`. |
+| `evaluate_all` | `F/F` | `notebook_id`?, `page_id`?, `timeout_ms`? | Pre-scans cells; waits for all non-empty Math, Plot, and LaTeX cells to finish via one shared request ID; removed cells are dropped from the pending sets. With `page_id`, only that page is evaluated; otherwise every page runs in order. The scoped page id is resolved again when the wait completes, so reordering pages does not change the returned page; deleting that page during the run returns an error (`Page was removed during evaluate_all.`). If there is nothing to wait for, calls `evaluatePage()`/`evaluateAll()` and returns immediately. Returns `notebook_id`, `timed_out`, `cells[]` (flattened across pages, or just the requested page), and `page_id` when scoped. |
 | `evaluate_expression` | `F/F` | **`code`**, `notebook_id`?, `timeout_ms`? | Ad-hoc evaluation in the tab's live Maxima session using a request ID prefixed `mcp-` (`NotebookDocument::isExpressionRequestId`). No cell is created, but session state (variables, `%`) changes. Returns `success`, `execution_count`, `output_linear`, `output_latex`, `output_2d`, `error`, `timed_out`, and `captured_plot_script` when present. |
 | `interrupt_maxima` | `F/T` | `notebook_id`? | `NotebookDocument::interruptMaxima()` (SIGINT on Unix; `MaximaSession::interrupt()` aborts and restarts the process). The running request fails with `Evaluation interrupted.` and queued requests with `Evaluation cancelled (Maxima was interrupted).`, so MCP waits complete instead of hanging; the suite verifies queued `evaluate_expression` calls. Returns running/busy/status. |
 | `restart_maxima` | `F/T` | `notebook_id`? | Replaces the session process and clears variables/functions/assumptions. `MaximaSession` fails pending/current requests (`Evaluation cancelled (Maxima was restarted)`). Returns running/busy/status. |
@@ -541,7 +553,7 @@ with a captured Maxima plot; the transform tools accept **dedicated Plot cells o
 
 | Tool | R/D | Arguments | Behavior |
 | --- | --- | --- | --- |
-| `export_notebook` | `F/T` | **`path`**, **`format`** (`pdf`\|`tex`\|`md`\|`mac`), `notebook_id`?, `overwrite`? (default `false`) | Absolute path; extension appended; overwrite guard. Runs `WorkspaceManager::exportNotebookAsync()` on a snapshot (GUI thread callback). Returns `notebook_id`, `path`, `format`. |
+| `export_notebook` | `F/T` | **`path`**, **`format`** (`pdf`\|`tex`\|`md`\|`mac`), `notebook_id`?, `current_page_only`? (default `false`), `page_id`?, `overwrite`? (default `false`) | Absolute path; extension appended; overwrite guard. Exports all pages by default; `current_page_only` or `page_id` exports one page. Runs `WorkspaceManager::exportNotebookAsync()` on a snapshot (GUI thread callback). Returns `notebook_id`, `path`, `format`, and `page_id` when scoped. |
 | `export_plot` | `F/T` | **`cell_id`**, **`path`**, **`format`** (`svg`\|`png`), `notebook_id`?, `overwrite`? (default `false`) | Absolute path; extension appended; overwrite guard. Runs `WorkspaceManager::exportPlotAsync()` — Plot cell or captured Maxima plot, using the notebook's **export** style; PNG is rendered at 2× (`PlotExport::render`). Returns `notebook_id`, `cell_id`, `path`, `format`. |
 
 Report/plot export details and asset handling are in [EXPORT.md](EXPORT.md) §2.4–2.5 and
@@ -708,7 +720,7 @@ flowchart LR
     BR["McpBridge (separate process)\nsmaxplus --mcp"]
     S["McpServer\nQLocalServer · one client · 16 MiB"]
     P["McpProtocol\nJSON-RPC 2.0"]
-    T["McpTools\n35 tools"]
+    T["McpTools\n42 tools"]
     W["WorkspaceManager"]
     D["NotebookDocument"]
     A["AppSettings"]
@@ -777,7 +789,7 @@ point ([ARCHITECTURE.md](ARCHITECTURE.md) §6).
   If a bound Plot cell has boundAutoUpdate == false, a Math evaluation may not emit
   plotUpdated for it, so evaluate_all may wait until timeout even though no work is running.]`
 
-### 4.4 Stable notebook and cell IDs
+### 4.4 Stable notebook, page, and cell IDs
 
 - `notebook_id` is `NotebookDocument::id()`, a per-process UUID that is **not** persisted in
   `.smax`; it changes when a file is reopened. All document-scoped tools accept it, and

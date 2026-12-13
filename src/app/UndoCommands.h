@@ -35,6 +35,8 @@ private:
     NotebookCell m_cell;
     int m_row = 0;
     bool m_renderPlotAfterInsert = false;
+    QString m_pageId;
+    bool m_firstRedo = true;
 };
 
 class RemoveCellCommand : public QUndoCommand
@@ -60,6 +62,7 @@ private:
     NotebookDocument *m_doc = nullptr;
     NotebookCell m_removedCell;
     int m_row = 0;
+    QString m_pageId;
     QVector<DetachedPlotState> m_detachedPlots;
 };
 
@@ -67,6 +70,7 @@ class MoveCellCommand : public QUndoCommand
 {
 public:
     MoveCellCommand(NotebookDocument *doc,
+                    const QString &pageId,
                     int fromRow,
                     int toRow,
                     const QString &text,
@@ -77,6 +81,7 @@ public:
 
 private:
     NotebookDocument *m_doc = nullptr;
+    QString m_pageId;
     int m_fromRow = 0;
     int m_toRow = 0;
 };
@@ -102,6 +107,7 @@ private:
     QString m_oldText;
     QString m_newText;
     bool m_mergeable = false;
+    bool m_firstRedo = true;
     qint64 m_timestampMs = 0;
 };
 
@@ -126,6 +132,7 @@ private:
     QString m_oldTitle;
     QString m_newTitle;
     bool m_mergeable = false;
+    bool m_firstRedo = true;
     qint64 m_timestampMs = 0;
 };
 
@@ -151,7 +158,8 @@ public:
     void redo() override;
 
 private:
-    void applyState(const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate, bool triggerRender);
+    void applyState(const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate,
+                    bool triggerRender, bool activate);
 
     NotebookDocument *m_doc = nullptr;
     QString m_cellId;
@@ -187,6 +195,7 @@ private:
     QString m_beforeRawScript;
     QString m_afterPlotMode;
     QString m_afterRawScript;
+    bool m_firstRedo = true;
 };
 
 class ClearOutputsCommand : public QUndoCommand
@@ -242,7 +251,7 @@ public:
     void redo() override;
 
 private:
-    void applyState(const ImageSpec &spec, const QString &absPath);
+    void applyState(const ImageSpec &spec, const QString &absPath, bool activate);
 
     NotebookDocument *m_doc = nullptr;
     QString m_cellId;
@@ -251,6 +260,7 @@ private:
     ImageSpec m_afterImage;
     QString m_beforeAbsPath;
     QString m_afterAbsPath;
+    bool m_firstRedo = true;
     qint64 m_timestampMs = 0;
 };
 
@@ -279,12 +289,124 @@ public:
     void redo() override;
 
 private:
-    void applyMetadata(const ImageMetadata &meta);
+    void applyMetadata(const ImageMetadata &meta, bool activate);
 
     NotebookDocument *m_doc = nullptr;
     QString m_cellId;
     QString m_mergeKey;
     ImageMetadata m_before;
     ImageMetadata m_after;
+    bool m_firstRedo = true;
     qint64 m_timestampMs = 0;
+};
+
+class AddPageCommand : public QUndoCommand
+{
+public:
+    AddPageCommand(NotebookDocument *doc,
+                   int pageIndex,
+                   QString pageId,
+                   QString title,
+                   QVector<NotebookCell> initialCells,
+                   bool outlineCollapsed,
+                   bool switchToNew,
+                   const QString &text,
+                   QUndoCommand *parent = nullptr);
+
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    int m_pageIndex = 0;
+    QString m_pageId;
+    QString m_title;
+    QVector<NotebookCell> m_initialCells;
+    bool m_outlineCollapsed = false;
+    bool m_switchToNew = true;
+    QString m_previousActivePageId;
+};
+
+class RemovePageCommand : public QUndoCommand
+{
+public:
+    RemovePageCommand(NotebookDocument *doc,
+                      int pageIndex,
+                      const QString &text,
+                      QUndoCommand *parent = nullptr);
+
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    int m_pageIndex = 0;
+    QString m_pageId;
+    QString m_title;
+    bool m_outlineCollapsed = false;
+    QVector<NotebookCell> m_removedCells;
+    QString m_previousActivePageId;
+    QVector<RemoveCellCommand::DetachedPlotState> m_detachedPlots;
+};
+
+class RenamePageCommand : public QUndoCommand
+{
+public:
+    RenamePageCommand(NotebookDocument *doc,
+                      QString pageId,
+                      QString oldTitle,
+                      QString newTitle,
+                      const QString &text,
+                      QUndoCommand *parent = nullptr);
+
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    QString m_pageId;
+    QString m_oldTitle;
+    QString m_newTitle;
+};
+
+class MovePageCommand : public QUndoCommand
+{
+public:
+    MovePageCommand(NotebookDocument *doc,
+                    int fromIndex,
+                    int toIndex,
+                    const QString &text,
+                    QUndoCommand *parent = nullptr);
+
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    int m_fromIndex = 0;
+    int m_toIndex = 0;
+};
+
+class MoveCellToPageCommand : public QUndoCommand
+{
+public:
+    MoveCellToPageCommand(NotebookDocument *doc,
+                          QString cellId,
+                          QString sourcePageId,
+                          int sourceRow,
+                          QString targetPageId,
+                          int targetRow,
+                          const QString &text,
+                          QUndoCommand *parent = nullptr);
+
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_sourcePageId;
+    int m_sourceRow = -1;
+    QString m_targetPageId;
+    int m_targetRow = -1;
 };
