@@ -727,6 +727,30 @@ int NotebookExporter::countUnevaluatedMathCells(const QVector<ExportPage> &pages
     return count;
 }
 
+int NotebookExporter::countUnevaluatedLuaCells(const QVector<NotebookCell> &cells)
+{
+    int count = 0;
+    for (const NotebookCell &c : cells) {
+        if (c.type != CellType::Lua || c.input.trimmed().isEmpty()) {
+            continue;
+        }
+        if (c.executionCount == 0 && !c.luaHasValue && c.luaOutput.isEmpty()
+            && c.errorMessage.trimmed().isEmpty()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int NotebookExporter::countUnevaluatedLuaCells(const QVector<ExportPage> &pages)
+{
+    int count = 0;
+    for (const ExportPage &page : pages) {
+        count += countUnevaluatedLuaCells(page.cells);
+    }
+    return count;
+}
+
 QString NotebookExporter::latexAssetDirName(const QString &filePath)
 {
     const QString base = QFileInfo(filePath).completeBaseName();
@@ -1052,6 +1076,18 @@ QString NotebookExporter::toMarkdown(const QString &title,
                     out += QStringLiteral("![Plot](%1)\n\n")
                                .arg(formatMarkdownDestination(assets.capturedPlotGraphics.value(i).path));
                 }
+            } else if (c.type == CellType::Lua) {
+                const QString code = c.input.trimmed();
+                if (!code.isEmpty()) {
+                    out += QStringLiteral("```lua\n%1\n```\n\n").arg(code);
+                }
+                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
+                    out += QStringLiteral("```text\n%1\n```\n\n").arg(c.luaOutput.trimmed());
+                }
+                const QString err = c.errorMessage.trimmed();
+                if (!err.isEmpty()) {
+                    out += QStringLiteral("> **Error:** `%1`\n\n").arg(err);
+                }
             } else if (c.type == CellType::Plot) {
                 const QString plotTitle = c.plot.title.trimmed();
                 if (assets.plotGraphics.contains(i)) {
@@ -1223,6 +1259,20 @@ QString NotebookExporter::toLatex(const QString &title,
                     out += QStringLiteral("\\begin{center}\n\\includegraphics[width=0.85\\linewidth]{%1}\n\\end{center}\n\n")
                                .arg(ref.path);
                 }
+            } else if (c.type == CellType::Lua) {
+                if (!c.input.trimmed().isEmpty()) {
+                    out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                               .arg(texSafeVerbatimBody(c.input.trimmed()));
+                }
+                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
+                    out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                               .arg(texSafeVerbatimBody(c.luaOutput.trimmed()));
+                }
+                const QString err = c.errorMessage.trimmed();
+                if (!err.isEmpty()) {
+                    out += QStringLiteral("\\noindent\\textcolor{red}{\\texttt{%1}}\n\n")
+                               .arg(escapeLatexProse(err));
+                }
             } else if (c.type == CellType::Plot) {
                 const QString plotTitle = c.plot.title.trimmed();
                 if (assets.plotGraphics.contains(i)) {
@@ -1301,6 +1351,21 @@ QString NotebookExporter::toMaximaScript(const QString &title, const QVector<Exp
     const bool multiPage = pages.size() > 1;
     QString out;
     out += QStringLiteral("/* SMaxPlus Maxima Export: %1 */\n\n").arg(sanitizeMaximaComment(title));
+
+    int omittedLua = 0;
+    for (const ExportPage &page : pages) {
+        for (const NotebookCell &cell : page.cells) {
+            if (cell.type == CellType::Lua) {
+                ++omittedLua;
+            }
+        }
+    }
+    if (omittedLua == 1) {
+        out += QStringLiteral("/* Note: 1 Lua cell omitted (Maxima scripts cannot execute Lua code). */\n\n");
+    } else if (omittedLua > 1) {
+        out += QStringLiteral("/* Note: %1 Lua cells omitted (Maxima scripts cannot execute Lua code). */\n\n")
+                   .arg(omittedLua);
+    }
 
     for (const ExportPage &page : pages) {
         if (multiPage) {
@@ -1506,6 +1571,30 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
                 }
                 html += inner;
                 html += QStringLiteral("</div>");
+            } else if (c.type == CellType::Lua) {
+                QString inner;
+                if (!c.input.trimmed().isEmpty()) {
+                    inner += QStringLiteral("<pre class='code-out lua-out'>%1</pre>")
+                                 .arg(escapeHtml(c.input.trimmed()));
+                }
+                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
+                    inner += QStringLiteral("<pre class='code-out lua-out'>%1</pre>")
+                                 .arg(escapeHtml(c.luaOutput.trimmed()));
+                }
+                const QString err = c.errorMessage.trimmed();
+                if (!err.isEmpty()) {
+                    inner += QStringLiteral("<div class='err'>%1</div>").arg(escapeHtml(err));
+                }
+                if (!inner.isEmpty()) {
+                    html += QStringLiteral("<div class='%1'>").arg(containerClass);
+                    if (framed) {
+                        html += QStringLiteral("<div class='badge'>[%1] Lua</div>")
+                                    .arg(c.executionCount > 0 ? QString::number(c.executionCount)
+                                                              : QStringLiteral(" "));
+                    }
+                    html += inner;
+                    html += QStringLiteral("</div>");
+                }
             } else if (c.type == CellType::Plot) {
                 html += QStringLiteral("<div class='%1'>").arg(containerClass);
                 const QString plotTitle = c.plot.title.trimmed();

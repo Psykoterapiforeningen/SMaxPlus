@@ -1130,6 +1130,18 @@ private Q_SLOTS:
         QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn2.md")), QStringLiteral("md")));
         QCOMPARE(ws.notificationType(), 2);
         QVERIFY(ws.notificationText().contains(QStringLiteral("2 unevaluated")));
+
+        // Unevaluated Lua cells contribute their own warning.
+        NotebookCell unevalLua;
+        unevalLua.id = QStringLiteral("l1");
+        unevalLua.type = CellType::Lua;
+        unevalLua.input = QStringLiteral("a = 1");
+        doc->cellModel()->insertCell(unevalLua);
+        QCOMPARE(NotebookExporter::countUnevaluatedLuaCells(doc->cellModel()->cells()), 1);
+        QVERIFY(ws.exportNotebook(doc, dir.filePath(QStringLiteral("warn3.md")), QStringLiteral("md")));
+        QCOMPARE(ws.notificationType(), 2);
+        QVERIFY(ws.notificationText().contains(QStringLiteral("2 unevaluated Math")));
+        QVERIFY(ws.notificationText().contains(QStringLiteral("1 unevaluated Lua")));
     }
 
     void testDockPanelLayoutOperations()
@@ -1462,6 +1474,78 @@ private Q_SLOTS:
         doc->cellModel()->updateOutputViewMode(0, QStringLiteral("maxima"));
         QVERIFY(ws.copyCellOutput(0));
         QCOMPARE(cb->text(), cell.input);
+
+        // Lua -> copies plain-text Lua output
+        NotebookCell lua;
+        lua.id = QStringLiteral("l1");
+        lua.type = CellType::Lua;
+        lua.input = QStringLiteral("print(\"hello\")");
+        lua.luaOutput = QStringLiteral("hello\n");
+        lua.luaHasValue = true;
+        doc->cellModel()->setCells({lua});
+        QVERIFY(ws.copyCellOutput(0));
+        QCOMPARE(cb->text(), QStringLiteral("hello\n"));
+
+        // Lua with no output does nothing.
+        doc->cellModel()->mutableCellAt(0)->luaOutput.clear();
+        doc->cellModel()->mutableCellAt(0)->luaHasValue = false;
+        QVERIFY(!ws.copyCellOutput(0));
+    }
+
+    void testLuaCellExports()
+    {
+        QVector<NotebookCell> cells;
+        NotebookCell lua;
+        lua.id = QStringLiteral("lua-1");
+        lua.type = CellType::Lua;
+        lua.input = QStringLiteral("a = 1\nprint(a)");
+        lua.executionCount = 1;
+        lua.luaOutput = QStringLiteral("1\n");
+        lua.luaHasValue = true;
+        cells.append(lua);
+
+        NotebookCell unevaluated;
+        unevaluated.id = QStringLiteral("lua-2");
+        unevaluated.type = CellType::Lua;
+        unevaluated.input = QStringLiteral("b = 2");
+        cells.append(unevaluated);
+
+        NotebookCell failing;
+        failing.id = QStringLiteral("lua-3");
+        failing.type = CellType::Lua;
+        failing.input = QStringLiteral("error(\"boom\")");
+        failing.errorMessage = QStringLiteral("line 1: boom");
+        cells.append(failing);
+
+        QCOMPARE(NotebookExporter::countUnevaluatedLuaCells(cells), 1);
+        const QVector<ExportPage> pages{
+            {QStringLiteral("One"), {lua}},
+            {QStringLiteral("Two"), {unevaluated, failing}},
+        };
+        QCOMPARE(NotebookExporter::countUnevaluatedLuaCells(pages), 1);
+
+        const QString markdown = NotebookExporter::toMarkdown(QStringLiteral("Lua"), cells);
+        QVERIFY(markdown.contains(QStringLiteral("```lua\na = 1\nprint(a)\n```")));
+        QVERIFY(markdown.contains(QStringLiteral("```text\n1\n```")));
+        QVERIFY(markdown.contains(QStringLiteral("> **Error:** `line 1: boom`")));
+
+        const QString latex = NotebookExporter::toLatex(QStringLiteral("Lua"), cells);
+        QVERIFY(latex.contains(QStringLiteral("\\begin{verbatim}\na = 1\nprint(a)\n\\end{verbatim}")));
+        QVERIFY(latex.contains(QStringLiteral("\\begin{verbatim}\n1\n\\end{verbatim}")));
+        QVERIFY(latex.contains(QStringLiteral("\\textcolor{red}{\\texttt{line 1: boom}}")));
+
+        const QString html = NotebookExporter::buildPdfHtml(
+            QStringLiteral("Lua"), cells, NotebookExportOptions{});
+        QVERIFY(html.contains(QStringLiteral("<pre class='code-out lua-out'>a = 1\nprint(a)</pre>")));
+        QVERIFY(html.contains(QStringLiteral("<pre class='code-out lua-out'>1</pre>")));
+        QVERIFY(html.contains(QStringLiteral("<div class='err'>line 1: boom</div>")));
+
+        const QString maxima = NotebookExporter::toMaximaScript(QStringLiteral("Lua"), cells);
+        QVERIFY(maxima.contains(QStringLiteral("3 Lua cells omitted")));
+        QVERIFY(!maxima.contains(QStringLiteral("a = 1")));
+
+        const QString singular = NotebookExporter::toMaximaScript(QStringLiteral("Lua"), {lua});
+        QVERIFY(singular.contains(QStringLiteral("1 Lua cell omitted")));
     }
 
     void testImageCellSerializationAndExports()

@@ -619,6 +619,7 @@ struct WorkspaceManager::ExportResult
 {
     QString error;
     int skippedMath = 0;
+    int skippedLua = 0;
 };
 
 WorkspaceManager::ExportSnapshot WorkspaceManager::snapshotForExport(const NotebookDocument &doc,
@@ -824,18 +825,38 @@ WorkspaceManager::ExportResult WorkspaceManager::writeNotebookExport(const Expor
     }
     const bool isReportFormat = format == QStringLiteral("pdf") || format == QStringLiteral("tex")
         || format == QStringLiteral("md");
-    return {{}, isReportFormat ? NotebookExporter::countUnevaluatedMathCells(pages) : 0};
+    return {{},
+            isReportFormat ? NotebookExporter::countUnevaluatedMathCells(pages) : 0,
+            isReportFormat ? NotebookExporter::countUnevaluatedLuaCells(pages) : 0};
 }
 
 void WorkspaceManager::showExportResult(const QString &path, const ExportResult &result)
 {
     if (!result.error.isEmpty()) {
         showNotification(result.error, 3);
+    } else if (result.skippedMath > 0 && result.skippedLua > 0) {
+        const QString mathMessage = i18np("1 unevaluated Math cell",
+                                          "%1 unevaluated Math cells",
+                                          result.skippedMath);
+        const QString luaMessage = i18np("1 unevaluated Lua cell",
+                                         "%1 unevaluated Lua cells",
+                                         result.skippedLua);
+        showNotification(
+            i18n("Exported %1 — %2 and %3 were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.",
+                 QFileInfo(path).fileName(), mathMessage, luaMessage),
+            2);
     } else if (result.skippedMath > 0) {
         showNotification(
             i18np("Exported %2 — 1 unevaluated Math cell was skipped. Evaluate all cells (Ctrl+Shift+Enter) to include it.",
                   "Exported %2 — %1 unevaluated Math cells were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.",
                   result.skippedMath,
+                  QFileInfo(path).fileName()),
+            2);
+    } else if (result.skippedLua > 0) {
+        showNotification(
+            i18np("Exported %2 — 1 unevaluated Lua cell was skipped. Evaluate all cells (Ctrl+Shift+Enter) to include it.",
+                  "Exported %2 — %1 unevaluated Lua cells were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.",
+                  result.skippedLua,
                   QFileInfo(path).fileName()),
             2);
     } else {
@@ -1042,12 +1063,24 @@ bool WorkspaceManager::copyCellOutput(int row)
         return false;
     }
     const NotebookCell *cell = doc->cellModel()->cellAt(row);
-    if (!cell || cell->type != CellType::Math) {
+    if (!cell) {
         return false;
     }
     QClipboard *cb = QGuiApplication::clipboard();
     if (!cb) {
         showNotification(i18n("Clipboard is unavailable."), 3);
+        return false;
+    }
+
+    if (cell->type == CellType::Lua) {
+        if (cell->luaOutput.isEmpty()) {
+            return false;
+        }
+        cb->setText(cell->luaOutput);
+        showNotification(i18n("Copied Lua output to clipboard"), 0);
+        return true;
+    }
+    if (cell->type != CellType::Math) {
         return false;
     }
 
