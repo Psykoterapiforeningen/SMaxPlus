@@ -288,6 +288,8 @@ private Q_SLOTS:
         QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
         QQuickItem *field = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((field = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QCOMPARE(field->property("selectedText").toString(), QStringLiteral("Page 1"));
         field->setProperty("text", QStringLiteral("Intro"));
         QMetaObject::invokeMethod(field, "accepted");
         QTRY_COMPARE(doc.pageAt(0)->title, QStringLiteral("Intro"));

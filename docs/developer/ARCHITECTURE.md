@@ -108,10 +108,12 @@ SMaxPlus/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
 │   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
-│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
+│   │   ├── PageModel.h / .cpp           # QAbstractListModel projecting a notebook's ordered pages
+│   │   ├── OutlineModel.h / .cpp        # Flattened page headers + nested cells for the Outline view
+│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Gnuplot)
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
-│   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v1 read/write
+│   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v2 (pages) read/write + legacy v1 loading
 │   │   ├── NotebookExporter.h / .cpp    # Export to Markdown, LaTeX, Maxima script, and PDF
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
 │   ├── engine/
@@ -142,9 +144,11 @@ SMaxPlus/
 │       ├── ImageCellCard.qml            # Collapsible Image cell (embedded/linked, drop/paste, caption/width/alignment preview)
 │       ├── CellDragHandle.qml           # Drag grip in each cell header for drag-and-drop cell reordering
 │       ├── CellTitleEditor.qml          # Inline cell-title display and rename editor shared by all cell headers
+│       ├── CellPageMoveButton.qml       # Compact "Move cell to another page" menu in cell headers
 │       ├── DockPanel.qml                # Symmetric Left/Right dock panel with draggable/reorderable tabs
 │       ├── PaletteView.qml              # Greek symbols, calculus, algebra & matrix quick-insert
-│       ├── OutlineView.qml              # Live cell navigation outline
+│       ├── OutlineView.qml              # Collapsible page headers with nested cell navigation
+│       ├── PagesView.qml                # Page list, inline rename, reorder, duplicate/delete, New Page
 │       ├── InspectorView.qml            # Context-sensitive cell inspector (plot configuration/export & image display/storage options)
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
 │       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
@@ -171,6 +175,7 @@ SMaxPlus/
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
     ├── tst_toolinstaller.cpp            # Package selection, detection, progress and retries
     ├── tst_notebookdocument.cpp         # Plot view transforms, images, LaTeX, help queries
+    ├── tst_pages.cpp                    # Page CRUD, PageModel/OutlineModel, page undo, cross-page evaluation
     ├── QmlTestHelper.h                  # Shared QML test harness helpers
     ├── tst_qml_cells.cpp                # Cell cards, EditorFocus.js, CellDragHandle
     ├── tst_qml_dockviews.cpp            # DockPanel and dock tool views
@@ -356,7 +361,8 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
 | `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
 | `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, cell title editor, drag handle |
-| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the five dock tool views |
+| `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel, page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
+| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages and the collapsible Outline |
 | `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |
 
 ---

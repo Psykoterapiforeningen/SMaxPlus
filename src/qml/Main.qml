@@ -393,7 +393,7 @@ Kirigami.ApplicationWindow {
                             }
                             Controls.MenuSeparator {}
                             Controls.Menu {
-                                title: i18n("Export &Current Page")
+                                title: i18n("Export Current &Page")
                                 icon.name: "document-multiple"
                                 Controls.Action {
                                     text: i18n("PDF Document (.pdf)…")

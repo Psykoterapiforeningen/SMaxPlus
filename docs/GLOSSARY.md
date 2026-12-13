@@ -37,7 +37,7 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | **Workspace** | The `WorkspaceManager` singleton exposed to QML as `Workspace`. Owns all open notebooks, tab order, save/open/export actions, clipboard copies, notifications, and theme propagation. | `../src/app/WorkspaceManager.h`, `../src/main.cpp` |
 | **Welcome Notebook** | The sample notebook created when SMaxPlus starts with no `.smax` file argument. Not a distinct type; it is a normal `NotebookDocument`. | `../src/app/WorkspaceManager.cpp` (`createWelcomeNotebook`), `../src/main.cpp` |
 | **Notebook ID** | A per-process UUID identifying a `NotebookDocument` for the lifetime of the tab. Exposed read-only as `NotebookDocument::id()`. It is **not** stored in the `.smax` file, so it changes when a notebook is reopened. MCP tools address it as `notebook_id`. | `../src/app/NotebookDocument.cpp` (constructor), `../src/app/NotebookSerializer.cpp`, `../src/mcp/McpTools.cpp` |
-| **`.smax` file** | The native notebook file: indented JSON with root `format` `"dk.insanitysmp.smaxplus.notebook"` and `version` `1`. | `../src/app/NotebookSerializer.cpp` |
+| **`.smax` file** | The native notebook file: indented JSON with root `format` `"dk.insanitysmp.smaxplus.notebook"` and `version` `2`; `pages` holds the ordered page objects, and legacy v1 files with a top-level `cells` array still load as one page. | `../src/app/NotebookSerializer.cpp` |
 | **Serialized notebook** | The in-memory result of reading a `.smax` file: `SerializedNotebook { title, latexPreamble, exportOptions, activePageId, pages }`, where each `SerializedPage` has `id`, `title`, and `cells`. `allCells()` flattens all pages. | `../src/app/NotebookSerializer.h` |
 | **Inspector target** | The cell the Inspector is showing, tracked by stable cell ID as `WorkspaceManager::inspectorCellId` (`inspectorCellId` in QML). Written by `setInspectorCellId()` / `openCellInInspector()`; not the same as the keyboard-focused cell. | `../src/app/WorkspaceManager.h` |
 
@@ -507,7 +507,8 @@ The vocabulary-centric flows are:
    `latexPdflatexActive()`; failures set `latexFallback` and use the native renderer.
 6. **Save / load.** `NotebookDocument` → `NotebookSerializer::saveToFile()` /
    `loadFromFile()` (`format` + `version` + title + `latexPreamble` + `exportOptions` +
-   `cells`). `WorkspaceManager::openNotebookFile()` calls `requireLatexTrust()` on load.
+   `activePageId` + `pages`). `WorkspaceManager::openNotebookFile()` calls
+   `requireLatexTrust()` on load.
 7. **MCP.** External client ↔ `smaxplus --mcp` (`McpBridge`) ↔ `QLocalSocket` ↔
    `McpServer` ↔ `McpProtocol` ↔ `McpTools` ↔ the live `WorkspaceManager` /
    `NotebookDocument` / `AppSettings` / `MaximaReference` objects.
@@ -548,7 +549,7 @@ A notebook with one **Math cell** (ID `m1`) evaluates `plot2d(sin(x), [x,-%pi,%p
    `cells.updatePlotField(row, "style", "breeze_dark")`; with **Auto-update** on
    (`plotConfigAutoUpdate`), `renderPlotCell()` re-renders. Turning Auto-update off makes
    **Apply & Plot** the commit action.
-6. **File → Save** writes a `.smax` file whose `cells` array contains
+6. **File → Save** writes a `.smax` file whose active page's `cells` array contains
    `{"id":"m1","type":"math","capturedPlotScript":…,"capturedPlotConfig":{…}}` and
    `{"id":"p1","type":"plot","plot":{…},"boundMathCellId":"m1","boundAutoUpdate":true,"boundPlotScript":…}`.
    `exportOptions` is written only when it differs from the defaults, and

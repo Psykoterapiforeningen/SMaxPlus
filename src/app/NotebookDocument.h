@@ -68,7 +68,7 @@ class NotebookDocument : public QObject
     Q_PROPERTY(int pageCount READ pageCount NOTIFY pagesChanged)
     Q_PROPERTY(int activePageIndex READ activePageIndex WRITE setActivePageIndex NOTIFY activePageChanged)
     Q_PROPERTY(QString activePageId READ activePageId NOTIFY activePageChanged)
-    Q_PROPERTY(QString activePageTitle READ activePageTitle NOTIFY activePageChanged)
+    Q_PROPERTY(QString activePageTitle READ activePageTitle NOTIFY activePageTitleChanged)
     Q_PROPERTY(bool maximaRunning READ maximaRunning NOTIFY sessionStateChanged)
     Q_PROPERTY(bool maximaBusy READ maximaBusy NOTIFY sessionStateChanged)
     Q_PROPERTY(QString sessionStatus READ sessionStatus NOTIFY sessionStateChanged)
@@ -287,6 +287,7 @@ Q_SIGNALS:
     void undoRedoPerformed();
     void pagesChanged();
     void activePageChanged();
+    void activePageTitleChanged();
     void contentModified();
     void notificationRequested(const QString &text, int type);
     // Emitted when a Math cell evaluation has completed (successfully or not), or was

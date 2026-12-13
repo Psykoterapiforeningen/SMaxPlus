@@ -1790,7 +1790,7 @@ void McpTools::registerPageTools()
                 done(errorResult(QStringLiteral("Target page index out of range: %1").arg(targetIndex)));
                 return;
             }
-            if (!doc->movePage(fromIndex, targetIndex)) {
+            if (fromIndex != targetIndex && !doc->movePage(fromIndex, targetIndex)) {
                 done(errorResult(QStringLiteral("Could not move page.")));
                 return;
             }
@@ -1853,12 +1853,25 @@ void McpTools::registerPageTools()
             const QString cellId = args.value(QStringLiteral("cell_id")).toString();
             const QString targetPageId = args.value(QStringLiteral("target_page_id")).toString();
             const int targetIndex = args.value(QStringLiteral("target_index")).toInt(-1);
-            if (doc->pageIndexOfId(targetPageId) < 0) {
+            const CellLocation source = doc->findCellById(cellId);
+            if (!source) {
+                done(errorResult(QStringLiteral("Cell not found: %1").arg(cellId)));
+                return;
+            }
+            const int targetPageIndex = doc->pageIndexOfId(targetPageId);
+            if (targetPageIndex < 0) {
                 done(errorResult(QStringLiteral("Page not found: %1").arg(targetPageId)));
                 return;
             }
+            if (source.pageIndex == targetPageIndex && targetIndex >= 0) {
+                const CellModel *targetModel = doc->cellModelForPage(targetPageIndex);
+                if (!targetModel || targetIndex >= targetModel->rowCount()) {
+                    done(errorResult(QStringLiteral("Target row out of range: %1").arg(targetIndex)));
+                    return;
+                }
+            }
             if (!doc->moveCellToPage(cellId, targetPageId, targetIndex)) {
-                done(errorResult(QStringLiteral("Cell not found: %1").arg(cellId)));
+                done(errorResult(QStringLiteral("Could not move cell: %1").arg(cellId)));
                 return;
             }
             const CellLocation loc = doc->findCellById(cellId);
@@ -2691,6 +2704,7 @@ void McpTools::registerExportTools()
                 return;
             }
             const QString notebookId = doc->id();
+            const QString previousPageId = doc->activePageId();
             bool currentPageOnly = args.value(QStringLiteral("current_page_only")).toBool(false);
             if (args.contains(QStringLiteral("page_id"))) {
                 const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
@@ -2717,6 +2731,9 @@ void McpTools::registerExportTools()
                     }
                     done(jsonResult(out));
                 }, currentPageOnly);
+            if (doc->activePageId() != previousPageId) {
+                doc->setActivePageById(previousPageId);
+            }
         },
     });
 

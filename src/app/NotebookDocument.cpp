@@ -102,7 +102,15 @@ void NotebookDocument::configurePage(NotebookPage &page)
         Q_EMIT contentModified();
     });
     connect(model, &CellModel::dataChanged, this, [this]() { Q_EMIT contentModified(); });
-    connect(model, &CellModel::countChanged, this, [this]() { Q_EMIT contentModified(); });
+    connect(model, &CellModel::countChanged, this, [this, model]() {
+        Q_EMIT contentModified();
+        for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+            if (cellModelForPage(pageIndex) == model) {
+                m_pageModel.notifyPageChanged(pageIndex, {PageModel::CellCountRole});
+                break;
+            }
+        }
+    });
     connect(model, &CellModel::rowsAboutToBeRemoved, this, [this, model](const QModelIndex &, int first, int last) {
         for (int row = first; row <= last; ++row) {
             if (const NotebookCell *cell = model->cellAt(row); cell && cell->type == CellType::Latex) {
@@ -558,6 +566,7 @@ void NotebookDocument::notifyActivePageChanged(int oldIndex, int newIndex)
     }
     m_outlineModel.rebuild();
     Q_EMIT activePageChanged();
+    Q_EMIT activePageTitleChanged();
 }
 
 void NotebookDocument::refreshOutline()
@@ -733,6 +742,36 @@ QString NotebookDocument::duplicatePage(int index)
     const QString title = i18n("%1 (Copy)", source->title);
     m_undoStack.push(new AddPageCommand(this, index + 1, pageId, title, clones, false, true,
                                         i18n("Duplicate Page")));
+
+    // Runtime preview paths are copied with the cells. Refresh image and LaTeX
+    // previews so the duplicate does not depend on the original's temp files.
+    const int newIndex = pageIndexOfId(pageId);
+    if (newIndex >= 0) {
+        CellModel *model = cellModelForPage(newIndex);
+        for (int row = 0; model && row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (!cell) continue;
+            if (cell->type == CellType::Image) {
+                refreshImageInPage(newIndex, row);
+            } else if (cell->type == CellType::Latex) {
+                renderLatexInPage(newIndex, row, false);
+            } else if (cell->type == CellType::Plot) {
+                if (NotebookCell *plotCell = model->mutableCellAt(row)) {
+                    plotCell->plotSvgPath.clear();
+                    plotCell->plotGeneratedScript.clear();
+                    plotCell->plotRevision++;
+                }
+                renderPlotInPage(newIndex, row, false);
+            } else if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
+                if (NotebookCell *mathCell = model->mutableCellAt(row)) {
+                    mathCell->capturedPlotSvgPath.clear();
+                    mathCell->capturedPlotGeneratedScript.clear();
+                    mathCell->capturedPlotRevision++;
+                }
+                renderPlotInPage(newIndex, row, true);
+            }
+        }
+    }
     return pageId;
 }
 
@@ -801,6 +840,7 @@ void NotebookDocument::insertPageDirect(int index, QString id, QString title, QV
 {
     index = std::clamp(index, 0, pageCount());
     const int oldActiveIndex = m_activePageIndex;
+    const QString oldActiveId = activePageId();
     m_pageModel.beginInsertPage(index);
 
     NotebookPage page;
@@ -811,6 +851,13 @@ void NotebookDocument::insertPageDirect(int index, QString id, QString title, QV
     configurePage(page);
     if (!cells.isEmpty()) {
         page.cells->setCells(std::move(cells));
+    }
+    for (int row = 0; row < page.cells->rowCount(); ++row) {
+        if (NotebookCell *cell = page.cells->mutableCellAt(row)) {
+            cell->busy = false;
+            cell->plotBusy = false;
+            cell->latexBusy = false;
+        }
     }
     m_pages.insert(m_pages.begin() + index, std::move(page));
     m_pageModel.endInsertPage();
@@ -825,7 +872,10 @@ void NotebookDocument::insertPageDirect(int index, QString id, QString title, QV
     m_outlineModel.rebuild();
     Q_EMIT pagesChanged();
     Q_EMIT contentModified();
-    Q_EMIT activePageChanged();
+    if (activePageId() != oldActiveId) {
+        Q_EMIT activePageChanged();
+        Q_EMIT activePageTitleChanged();
+    }
 }
 
 void NotebookDocument::cancelPendingJobsForCell(const QString &cellId)
@@ -849,7 +899,9 @@ void NotebookDocument::removePageDirect(int index)
         return;
     }
     const QString pageId = m_pages.at(index).id;
+    const QString oldActiveId = activePageId();
     NotebookPage &page = m_pages[index];
+    QVector<QString> boundMathIds;
     if (page.cells) {
         for (int row = 0; row < page.cells->rowCount(); ++row) {
             const NotebookCell *cell = page.cells->cellAt(row);
@@ -857,6 +909,8 @@ void NotebookDocument::removePageDirect(int index)
             cancelPendingJobsForCell(cell->id);
             if (cell->type == CellType::Math) {
                 detachCrossPagePlotsForMathCell(cell->id, pageId);
+            } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
+                boundMathIds.append(cell->boundMathCellId);
             }
             Q_EMIT cellRemoved(cell->id);
         }
@@ -876,7 +930,16 @@ void NotebookDocument::removePageDirect(int index)
     m_outlineModel.rebuild();
     Q_EMIT pagesChanged();
     Q_EMIT contentModified();
-    Q_EMIT activePageChanged();
+    for (const QString &mathId : std::as_const(boundMathIds)) {
+        const CellLocation math = findCellById(mathId);
+        if (math) {
+            math.model->notifyCellChanged(math.row, {CellModel::LinkedPlotCellIdRole});
+        }
+    }
+    if (activePageId() != oldActiveId) {
+        Q_EMIT activePageChanged();
+        Q_EMIT activePageTitleChanged();
+    }
 }
 
 void NotebookDocument::renamePageDirect(const QString &pageId, const QString &newTitle)
@@ -893,6 +956,9 @@ void NotebookDocument::renamePageDirect(const QString &pageId, const QString &ne
     m_pageModel.notifyPageChanged(index, {PageModel::TitleRole});
     m_outlineModel.notifyPageHeaderChanged(pageId);
     Q_EMIT contentModified();
+    if (index == m_activePageIndex) {
+        Q_EMIT activePageTitleChanged();
+    }
 }
 
 void NotebookDocument::movePageDirect(int fromIndex, int toIndex)
@@ -1024,10 +1090,12 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
 
     const int requestedIndex = pageIndexOfId(activePageId);
     m_activePageIndex = requestedIndex >= 0 ? requestedIndex : 0;
+    m_pageModel.notifyAllChanged();
     m_outlineModel.rebuild();
     Q_EMIT pagesChanged();
     Q_EMIT contentModified();
     Q_EMIT activePageChanged();
+    Q_EMIT activePageTitleChanged();
 }
 
 QVector<SerializedPage> NotebookDocument::snapshotPages() const

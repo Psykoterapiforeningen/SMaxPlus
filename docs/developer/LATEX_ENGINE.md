@@ -710,8 +710,8 @@ Render entry points:
 
 1. Splits the cell ID at the **last** `#`; requires a pending record with the exact request
    ID, otherwise drops the result (stale/cancelled).
-2. Resolves the row with `m_cells.indexOfId(cellId)`; drops the result if the cell is gone or
-   is no longer a LaTeX cell.
+2. Resolves the cell across every page with `findCellById(cellId)`; drops the result if the
+   cell is gone or is no longer a LaTeX cell.
 3. Clears `latexBusy`, sets `latexError = errorMessage`. On success sets
    `latexSvgPath = outputSvgPath`, increments `latexRevision`, and closes the editor when the
    pending record asked for it; on failure leaves the editor open.

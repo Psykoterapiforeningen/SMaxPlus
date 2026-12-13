@@ -35,7 +35,7 @@ exactly one job: convert between a `QVector<NotebookCell>` snapshot plus noteboo
 and the bytes of a `.smax` file.
 
 - It writes indented JSON with root `format` `"dk.insanitysmp.smaxplus.notebook"` and
-  `version` `1`.
+  `version` `2`, with an ordered `pages` array and `activePageId`.
 - It never sees `CellModel` directly, never starts an engine, and never allocates preview
   files. Callers hand it a copy of `cellModel()->cells()`.
 - It does not own the current notebook path. Path rebasing of linked images is performed by
@@ -122,8 +122,8 @@ static QVariantMap NotebookSerializer::recoveryPreview(const QString &path);
 
 | Function | Parameters | Returns | Behavior |
 | --- | --- | --- | --- |
-| `toJson` | `title`, `cells` copy, optional `latexPreamble`, optional `exportOptions` | Pretty-printed UTF-8 JSON (`QJsonDocument::Indented`) | Always writes `format`, `version`, `title`, `cells`; writes `latexPreamble` only when non-empty and `exportOptions` only when it differs from `NotebookExportOptions{}` |
-| `fromJson` | raw bytes, non-null `out`, optional error sink | `true` on success | Parses, validates root object + `cells` array, fills `*out`; on failure returns `false` and (if non-null) sets `*errorOut`; returns `false` immediately if `out == nullptr` |
+| `toJson` | `SerializedNotebook` (or the single-page convenience `title`/`cells`/preamble/options) | Pretty-printed UTF-8 JSON (`QJsonDocument::Indented`) | Writes `format`, `version: 2`, `title`, `pages`, and `activePageId`; writes `latexPreamble` only when non-empty and `exportOptions` only when non-default. The convenience overload writes one `"Page 1"` with page ID `page-1`. |
+| `fromJson` | raw bytes, non-null `out`, optional error sink | `true` on success | Parses a v2 `pages` array, or a legacy v1 top-level `cells` array into one `"Page 1"`; on failure returns `false` and (if non-null) sets `*errorOut`; returns `false` immediately if `out == nullptr` |
 | `saveToFile` | target path, title, cells, optional error sink + preamble + options | `true` on commit | Streams JSON to `QSaveFile` and checks an optional file hash before commit |
 | `loadFromFile` | path, non-null `out`, optional error sink | `true` on success | Opens the file read-only, then delegates to `fromJson(file.readAll(), out, errorOut)` |
 
@@ -377,9 +377,9 @@ never persisted; loaded Markdown/LaTeX cells are explicitly set to `editing = fa
 }
 ```
 
-`format`/`version` are optional to the loader; only an object root with a `cells` array is
-required (§6). `testFromJsonValidationAndExportWriteErrors` accepts
-`{"title":"Empty","cells":[]}`.
+`format`/`version` are optional to the loader; an object root with a `pages` array (v2) or a
+`cells` array (legacy v1) is required (§6). `testFromJsonValidationAndExportWriteErrors`
+accepts `{"title":"Empty","cells":[]}` and loads it as one `"Page 1"`.
 
 ---
 

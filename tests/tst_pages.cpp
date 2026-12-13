@@ -714,6 +714,60 @@ private Q_SLOTS:
         QCOMPARE(modifiedSpy.count(), beforeSwitch);
     }
 
+    void testActivePageTitleNotification()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addPage(QStringLiteral("Second"));
+        QSignalSpy titleSpy(&doc, &NotebookDocument::activePageTitleChanged);
+
+        QVERIFY(doc.renamePageById(doc.activePageId(), QStringLiteral("Renamed")));
+        QCOMPARE(titleSpy.count(), 1);
+        QCOMPARE(doc.activePageTitle(), QStringLiteral("Renamed"));
+
+        titleSpy.clear();
+        doc.setActivePageIndex(0);
+        QCOMPARE(titleSpy.count(), 1);
+        QCOMPARE(doc.activePageTitle(), QStringLiteral("Page 1"));
+    }
+
+    void testPageInsertResetsRuntimeBusyFlags()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString pageId = doc.addPage();
+        const QString cellId = doc.cellModel()->cellAt(0)->id;
+        NotebookCell *cell = doc.cellModel()->mutableCellAt(0);
+        cell->busy = true;
+        cell->plotBusy = true;
+        cell->latexBusy = true;
+
+        doc.undo();
+        QCOMPARE(doc.pageCount(), 1);
+        doc.redo();
+        QCOMPARE(doc.activePageId(), pageId);
+        const NotebookCell *restored = doc.findCellConstById(cellId);
+        QVERIFY(restored != nullptr);
+        QVERIFY(!restored->busy);
+        QVERIFY(!restored->plotBusy);
+        QVERIFY(!restored->latexBusy);
+
+        // Duplicating a page must not clone runtime busy flags either.
+        doc.setActivePageIndex(0);
+        doc.addMathCell();
+        NotebookCell *sourceCell = doc.cellModel()->mutableCellAt(0);
+        sourceCell->busy = true;
+        sourceCell->plotBusy = true;
+        sourceCell->latexBusy = true;
+        const QString copyId = doc.duplicatePage(0);
+        QVERIFY(!copyId.isEmpty());
+        const NotebookCell *copyCell = doc.cellModel()->cellAt(0);
+        QVERIFY(copyCell != nullptr);
+        QVERIFY(!copyCell->busy);
+        QVERIFY(!copyCell->plotBusy);
+        QVERIFY(!copyCell->latexBusy);
+    }
+
     void testSharedMaximaSessionAcrossPages()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {

@@ -646,9 +646,11 @@ static bool loadFromFile(const QString &filePath, SerializedNotebook *out, QStri
 ```
 
 **File shape.** Root object: `format` (`"dk.insanitysmp.smaxplus.notebook"`), `version`
-(`1`), `title`, optional `latexPreamble` (only when non-empty), optional `exportOptions`
-(only when different from defaults), and `cells` (always an array). `saveToFile()` writes
-through `QSaveFile`, so a failed write never truncates the existing file.
+(`2`), `title`, optional `activePageId`, optional `latexPreamble` (only when non-empty),
+optional `exportOptions` (only when different from defaults), and `pages` (always an array;
+each page has `cells`, `id`, and `title`). Legacy v1 files with a top-level `cells` array
+load as one `"Page 1"`. `saveToFile()` writes through `QSaveFile`, so a failed write never
+truncates the existing file.
 
 **Per-cell persistence.** Always written: `id`, `type`, `input`; `title` only when
 non-empty; `collapsed` only when `true`. Then by type:
@@ -663,8 +665,9 @@ non-empty; `collapsed` only when `true`. Then by type:
 Runtime-only fields (`busy`, `plotBusy`, `latexBusy`, revisions, SVG/path fields, generated
 scripts, error strings, image preview/natural size, `editing`) are never written.
 
-**Load behavior.** `fromJson()` requires an object root with a `cells` array; otherwise it
-fails and sets `*errorOut`. It does **not** validate `format` or `version`. Missing titles
+**Load behavior.** `fromJson()` requires an object root with a `pages` array (v2) or a legacy
+top-level `cells` array (v1, loaded as one `"Page 1"`); otherwise it fails and sets
+`*errorOut`. It does **not** validate `format` or `version`. Missing titles
 become the localized `Untitled Notebook`; missing cell IDs get fresh UUIDs; missing or
 unknown `type` becomes `math`; missing `outputViewMode` becomes `"math2d"`. Plot cells
 default to `PlotSpec` field defaults when keys are absent (notably `expressions` becomes
@@ -779,7 +782,7 @@ All three engines report back asynchronously, after the user may have inserted o
 cells. `NotebookDocument` therefore re-resolves rows by stable ID, never by a cached row:
 
 - Gnuplot requests are named `plot:<cellId>` or `cap:<cellId>`; the completion handler strips
-  the prefix and calls `m_cells.indexOfId(cellId)`.
+  the prefix and calls `findCellById(cellId)`, which searches every page.
 - LaTeX requests may carry a `#token` suffix; the handler extracts the cell ID and looks it
   up.
 - Maxima results carry `cellId` (or an `mcp-` request ID for ad-hoc expressions); handlers
@@ -835,9 +838,11 @@ the snapshot also keeps temporary preview assets alive if the tab closes mid-exp
 
 ### 3.7 Ownership and lifetimes
 
-- `NotebookDocument` owns exactly one `CellModel` by value (`m_cells`, parented to the
-  document), one `QUndoStack` (`m_undoStack`), one `MaximaSession`, one `GnuplotEngine`, one
-  `LatexEngine`, and a shared `QTemporaryDir` for previews.
+- `NotebookDocument` owns an ordered `std::vector<NotebookPage>` (`m_pages`), where each
+  page owns a `std::unique_ptr<CellModel>`; `cellModel()` returns the active page's model.
+  It also owns one `PageModel`, one `OutlineModel`, one `QUndoStack` (`m_undoStack`), one
+  `MaximaSession`, one `GnuplotEngine`, one `LatexEngine`, and a shared `QTemporaryDir` for
+  previews.
 - `CellModel` owns its `QVector<NotebookCell>`, the ID→row hash, the bound-Math→Plot row
   hash, and the two edit handlers (which capture `NotebookDocument *this`).
 - `QUndoStack` owns all pushed commands. Commands hold non-owning

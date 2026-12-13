@@ -110,7 +110,7 @@ Long notebooks can be split into named pages. All pages in a notebook share one 
 | Reorder pages | Drag the grip in the **Pages** panel, or use **Move Page Up** / **Move Page Down** | — |
 | Move a cell to another page | The **Move cell to another page** button in any cell header, or **Move to Page** in the **Outline** cell menu | — |
 
-The window and notebook page title show **<Notebook> — <Page>** when a notebook has more than one page. Switching pages does not mark the notebook dirty or add an undo step. Page operations themselves are undoable with `Ctrl+Z`.
+When a notebook has more than one page, the notebook page title shows **<Notebook> — <Page>**; the tab and window title show the notebook title, and the active page is highlighted in the **Pages** panel and the **Outline**. Switching pages does not mark the notebook dirty or add an undo step. Page operations themselves are undoable with `Ctrl+Z`.
 
 **Saving and recovery** store every page and the active page. **Export Current Page** (under **File → Export** and the notebook's **Export** menu) writes only the active page; the normal export commands write all pages in order.
 

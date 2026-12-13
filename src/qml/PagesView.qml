@@ -176,9 +176,11 @@ ColumnLayout {
                         }
                     }
                     Keys.onEscapePressed: root.cancelRename()
-                    Component.onCompleted: {
-                        forceActiveFocus()
-                        selectAll()
+                    onVisibleChanged: {
+                        if (visible) {
+                            forceActiveFocus()
+                            selectAll()
+                        }
                     }
                 }
 

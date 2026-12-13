@@ -890,6 +890,11 @@ void RemovePageCommand::undo()
                 m_doc->refreshImageCell(row);
             } else if (cell->type == CellType::Latex) {
                 m_doc->renderLatexCell(row, false);
+            } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
+                const CellLocation mathLoc = m_doc->findCellById(cell->boundMathCellId);
+                if (mathLoc) {
+                    mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
+                }
             }
         }
     }

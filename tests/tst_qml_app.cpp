@@ -400,6 +400,7 @@ private Q_SLOTS:
         doc->removePage(1);
         QTRY_COMPARE(page->property("title").toString(), doc->title());
 
+        page->setProperty("activeCellId", mathId.toString());
         doc->removeCell(0);
         QMetaObject::invokeMethod(page.get(), "clearMissingActiveCell");
         QCOMPARE(page->property("activeCellId").toString(), QString());

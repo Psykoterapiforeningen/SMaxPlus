@@ -72,7 +72,7 @@ responsibility (§3.2).
 
 | Owned member | Type | Purpose |
 | --- | --- | --- |
-| `m_cells` | `CellModel` (by value) | Ordered `QVector<NotebookCell>` + ID indices; exposed to QML as `cells`. |
+| `m_pages` | `std::vector<NotebookPage>` | Ordered pages; each page owns a `CellModel`. The active page's model is exposed to QML as `cells`. |
 | `m_undoStack` | `QUndoStack` (by value) | Per-notebook undo/redo, clean tracking, macros; limit `200`. |
 | `m_maxima` | `MaximaSession` (by value, parented to the document) | Persistent `maxima --very-quiet` CAS session. |
 | `m_gnuplot` | `GnuplotEngine` (by value, parented) | Async preview and sync export rendering. |
@@ -461,8 +461,9 @@ flowchart TD
   immediately and calls `deleteLater()`, so the document survives until the event loop
   processes deletion.
 - `NotebookDocument`'s engine/model members are value members initialized with `this` as
-  parent (`m_cells(this)`, `m_undoStack(this)`, `m_maxima(this)`, `m_gnuplot(this)`,
-  `m_latex(this)`), so their lifetimes are exactly the document's.
+  parent (`m_pageModel(this)`, `m_outlineModel(this)`, `m_undoStack(this)`, `m_maxima(this)`,
+  `m_gnuplot(this)`, `m_latex(this)`), so their lifetimes are exactly the document's. Each
+  page's `CellModel` is created with the document as parent and destroyed with its page.
 - `AppSettings *` is borrowed, never owned, and may be null.
 - Each document has its **own** Maxima session and temp directory; there is no cross-notebook
   sharing of CAS state, plots, or previews.

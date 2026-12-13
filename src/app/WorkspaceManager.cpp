@@ -154,10 +154,19 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
         }
     };
     connect(doc, &NotebookDocument::activePageChanged, this, emitInspectorIfActive);
-    connect(doc->cellModel(), &QAbstractItemModel::rowsMoved, this, emitInspectorIfActive);
-    connect(doc->cellModel(), &QAbstractItemModel::rowsInserted, this, emitInspectorIfActive);
-    connect(doc->cellModel(), &QAbstractItemModel::rowsRemoved, this, emitInspectorIfActive);
-    connect(doc->cellModel(), &QAbstractItemModel::modelReset, this, emitInspectorIfActive);
+    // Track the inspector target's row across every page. The cell's page may
+    // change, so compare the resolved row instead of connecting to one CellModel.
+    connect(doc, &NotebookDocument::contentModified, this, [this, doc, lastRow = -2]() mutable {
+        if (doc != currentDocument() || m_inspectorCellId.isEmpty()) {
+            return;
+        }
+        const CellModel *model = doc->cellModel();
+        const int row = model ? model->rowOfId(m_inspectorCellId) : -1;
+        if (row != lastRow) {
+            lastRow = row;
+            Q_EMIT inspectorCellChanged();
+        }
+    });
 }
 
 void WorkspaceManager::showNotification(const QString &text, int type)
@@ -214,10 +223,11 @@ void WorkspaceManager::createWelcomeNotebook()
     intro.input = i18n(
         "## Welcome to SMaxPlus\n"
         "A mathematical notebook powered by **Maxima** and **Gnuplot**.\n\n"
-        "- **Evaluate**: Press **Shift+Enter** inside any cell (**Ctrl+Shift+Enter** for all cells).\n"
+        "- **Evaluate**: Press **Shift+Enter** inside any cell (**Ctrl+Shift+Enter** for all pages, **Ctrl+Alt+Return** for the active page).\n"
         "- **LaTeX Cells**: Insert rich LaTeX math or prose (**Ctrl+Shift+L**) with optional per-notebook packages and macros in **Notebook Settings…** (**Ctrl+Shift+,**).\n"
         "- **Autocomplete & Reference**: Press **Tab** or **Ctrl+Space** for Maxima completions and parameter hints, and **F1** (or `? topic`) to look up documentation in the **Reference** panel.\n"
-        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
+        "- **Notebook Pages**: Organize long notebooks into named pages with the **Pages** panel; all pages share one Maxima session, and **Notebook → New Page** (**Ctrl+Shift+T**) adds one.\n"
+        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
         "- **Undo & Collapse**: Use **Ctrl+Z** / **Ctrl+Shift+Z** to undo or redo edits, and click a cell's left chevron to collapse it (plots also have a separate chevron to collapse just the image).\n"
         "- **Themes & AI**: Open **Settings** (**Ctrl+,**) to switch themes and Light/Dark mode, customize plot styles, or enable the optional local **AI / MCP Server**.");
     cells.append(intro);

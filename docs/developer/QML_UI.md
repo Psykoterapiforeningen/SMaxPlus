@@ -831,12 +831,12 @@ mirrors the name.
 | `panelSide` | `required string` | `"left"` or `"right"` |
 | `viewIds` | `required var` (`QStringList`) | Visible views for this panel |
 | `activeViewId` | `required string` | Front tab |
-| `document` | `NotebookDocument`, `null` | Passed to Outline/Inspector/Symbols/Reference |
+| `document` | `NotebookDocument`, `null` | Passed to Outline/Pages/Inspector/Symbols/Reference |
 | `inspectorCellId` | `string`, `""` | Passed to Inspector |
 | `dragLayer` | `Item`, `null` | Overlay that hosts the floating drag chip |
 | `oppositeSide` | `readonly string` | `"right"` for a left panel and vice versa |
-| `viewTitle(id)` | `(string)` → translated title | `palette`→**Palette**, `outline`→**Outline**, `inspector`→**Inspector**, `symbols`→**Symbols**, `reference`→**Reference**, else the raw ID |
-| `viewIcon(id)` | `(string)` → icon name | `accessories-calculator`, `view-list-tree`, `document-properties`, `code-variable`, `help-contents`, else `view-list-details` |
+| `viewTitle(id)` | `(string)` → translated title | `palette`→**Palette**, `outline`→**Outline**, `pages`→**Pages**, `inspector`→**Inspector**, `symbols`→**Symbols**, `reference`→**Reference**, else the raw ID |
+| `viewIcon(id)` | `(string)` → icon name | `accessories-calculator`, `view-list-tree`, `document-multiple`, `document-properties`, `code-variable`, `help-contents`, else `view-list-details` |
 | `viewActivated(string viewId)` | signal | Front the tab |
 | `moveViewRequested(string viewId, string targetSide, int targetIndex)` | signal | Reorder / cross-panel move |
 | `hideViewRequested(string viewId)` | signal | Toggle a view off |
@@ -845,6 +845,7 @@ mirrors the name.
 | `insertSnippet(string snippet)` | signal | Palette / Symbols / Reference insertion |
 | `tryExample(string maximaExpr)` | signal | Reference **Try** |
 | `selectCell(int row)` | signal | Outline / Inspector navigation |
+| `selectPageCell(string pageId, int row)` | signal | Outline navigation to a cell on another page |
 | `requestExportPlot(int row, string format)` | signal | Inspector export buttons |
 
 The panel is a `Rectangle` with `Kirigami.Theme.backgroundColor`, clipped, plus a 1 px inner divider
@@ -937,8 +938,9 @@ collapse chevron, page icon, bold title when active, cell-count badge, and a **P
 menu (rename, duplicate, move up/down, delete). Cells are indented and show `"<n>. <cellSummary>"`
 (which prefers custom cell titles and falls back to the expression / plot title / caption / filename
 when cleared); clicking one emits `selectPageCell(pageId, row)` and, when it belongs to the active
-page, also `selectCell(row)`. Page headers accept `smax-outline-cell` drops to move cells between
-pages. A full-width **New Page** button is pinned below the list.
+page, also `selectCell(row)`. Page headers declare a `smax-outline-cell` drop target; the current UI
+moves cells between pages with the cell-header **Move cell to another page** button or the cell
+context menu. A full-width **New Page** button is pinned below the list.
 
 ### 8.3 `PagesView.qml`
 
