@@ -22,6 +22,7 @@ QString typeToJsonString(CellType t)
     case CellType::Markdown: return QStringLiteral("markdown");
     case CellType::Latex: return QStringLiteral("latex");
     case CellType::Image: return QStringLiteral("image");
+    case CellType::Lua: return QStringLiteral("lua");
     }
     return QStringLiteral("math");
 }
@@ -32,6 +33,7 @@ CellType typeFromJsonString(const QString &s)
     if (s == QStringLiteral("markdown")) return CellType::Markdown;
     if (s == QStringLiteral("latex")) return CellType::Latex;
     if (s == QStringLiteral("image")) return CellType::Image;
+    if (s == QStringLiteral("lua")) return CellType::Lua;
     return CellType::Math;
 }
 
@@ -256,6 +258,11 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
         }
     } else if (c.type == CellType::Image) {
         obj.insert(QStringLiteral("image"), imageSpecToJson(c.image, streamImage));
+    } else if (c.type == CellType::Lua) {
+        obj.insert(QStringLiteral("executionCount"), c.executionCount);
+        obj.insert(QStringLiteral("luaOutput"), c.luaOutput);
+        obj.insert(QStringLiteral("luaHasValue"), c.luaHasValue);
+        obj.insert(QStringLiteral("errorMessage"), c.errorMessage);
     }
     return obj;
 }
@@ -311,6 +318,11 @@ void parseCells(const QJsonArray &arr, QVector<NotebookCell> *out)
             c.editing = false;
         } else if (c.type == CellType::Image) {
             c.image = imageSpecFromJson(obj.value(QStringLiteral("image")).toObject());
+        } else if (c.type == CellType::Lua) {
+            c.executionCount = obj.value(QStringLiteral("executionCount")).toInt(0);
+            c.luaOutput = obj.value(QStringLiteral("luaOutput")).toString();
+            c.luaHasValue = obj.value(QStringLiteral("luaHasValue")).toBool(false);
+            c.errorMessage = obj.value(QStringLiteral("errorMessage")).toString();
         }
     }
 }

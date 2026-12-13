@@ -119,6 +119,62 @@ private Q_SLOTS:
         QVERIFY(!model.setData(model.index(mathRow), QStringLiteral("x"), CellModel::PlotTitleRole));
     }
 
+    void testLuaCellTypeRolesAndSummary()
+    {
+        QCOMPARE(static_cast<int>(CellType::Math), 0);
+        QCOMPARE(static_cast<int>(CellType::Plot), 1);
+        QCOMPARE(static_cast<int>(CellType::Markdown), 2);
+        QCOMPARE(static_cast<int>(CellType::Latex), 3);
+        QCOMPARE(static_cast<int>(CellType::Image), 4);
+        QCOMPARE(static_cast<int>(CellType::Lua), 5);
+
+        CellModel model;
+        const auto roles = model.roleNames();
+        QCOMPARE(roles.value(CellModel::LuaOutputRole), QByteArrayLiteral("luaOutput"));
+        QCOMPARE(roles.value(CellModel::LuaHasValueRole), QByteArrayLiteral("luaHasValue"));
+
+        const NotebookCell defaultLua = CellModel::createDefaultCell(CellType::Lua);
+        QVERIFY(!defaultLua.id.isEmpty());
+        QCOMPARE(defaultLua.type, CellType::Lua);
+        QVERIFY(defaultLua.input.isEmpty());
+        QCOMPARE(defaultLua.executionCount, 0);
+        QVERIFY(!defaultLua.luaHasValue);
+        QVERIFY(defaultLua.luaOutput.isEmpty());
+
+        const int luaRow = model.indexOfId(model.addCell(CellType::Lua));
+        QCOMPARE(model.data(model.index(luaRow), CellModel::TypeNameRole).toString(), QStringLiteral("lua"));
+        QCOMPARE(model.data(model.index(luaRow), CellModel::SummaryRole).toString(),
+                 QStringLiteral("Empty Lua Cell"));
+
+        model.mutableCellAt(luaRow)->luaOutput = QStringLiteral("hello\nworld");
+        model.mutableCellAt(luaRow)->luaHasValue = true;
+        model.notifyCellChanged(luaRow, {CellModel::LuaOutputRole, CellModel::LuaHasValueRole});
+        QCOMPARE(model.data(model.index(luaRow), CellModel::LuaOutputRole).toString(),
+                 QStringLiteral("hello\nworld"));
+        QCOMPARE(model.data(model.index(luaRow), CellModel::LuaHasValueRole).toBool(), true);
+        QCOMPARE(model.getCellMap(luaRow).value(QStringLiteral("luaOutput")).toString(),
+                 QStringLiteral("hello\nworld"));
+
+        model.applyInputDirect(luaRow, QStringLiteral("first line\nsecond line"));
+        QCOMPARE(model.data(model.index(luaRow), CellModel::SummaryRole).toString(),
+                 QStringLiteral("first line"));
+        model.applyTitleDirect(luaRow, QStringLiteral("Script"));
+        QCOMPARE(model.data(model.index(luaRow), CellModel::SummaryRole).toString(),
+                 QStringLiteral("Script"));
+        model.applyTitleDirect(luaRow, QString());
+        const QString longInput(80, QLatin1Char('x'));
+        model.applyInputDirect(luaRow, longInput);
+        QCOMPARE(model.data(model.index(luaRow), CellModel::SummaryRole).toString(),
+                 longInput.left(42));
+
+        QSignalSpy spy(&model, &QAbstractItemModel::dataChanged);
+        model.notifyOutputsChanged(luaRow, luaRow);
+        QCOMPARE(spy.count(), 1);
+        const QList<int> changedRoles = spy.first().at(2).value<QList<int>>();
+        QVERIFY(changedRoles.contains(CellModel::LuaOutputRole));
+        QVERIFY(changedRoles.contains(CellModel::LuaHasValueRole));
+    }
+
     void testInsertRemoveMoveAndIndexIntegrity()
     {
         CellModel model;

@@ -15,6 +15,7 @@ enum class CellType {
     Markdown = 2,
     Latex = 3,
     Image = 4,
+    Lua = 5,
 };
 
 struct ImageSpec {
@@ -130,7 +131,11 @@ struct NotebookCell {
     int imageNaturalWidth = 0;
     int imageNaturalHeight = 0;
 
-    // Whole-cell collapse state (applies to Math, Plot, Markdown, LaTeX, and Image cells)
+    // Lua cell output state (reuses input, executionCount, busy, errorMessage)
+    QString luaOutput;
+    bool luaHasValue = false;
+
+    // Whole-cell collapse state (applies to Math, Plot, Markdown, LaTeX, Image, and Lua cells)
     bool collapsed = false;
 };
 
@@ -220,6 +225,8 @@ public:
         TitleRole,
         SummaryRole,
         OutdatedRole,
+        LuaOutputRole,
+        LuaHasValueRole,
     };
     Q_ENUM(Roles)
 

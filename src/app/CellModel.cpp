@@ -32,6 +32,8 @@ QString CellModel::cellTypeToString(CellType type)
         return QStringLiteral("latex");
     case CellType::Image:
         return QStringLiteral("image");
+    case CellType::Lua:
+        return QStringLiteral("lua");
     }
     return QStringLiteral("math");
 }
@@ -130,6 +132,8 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case CollapsedRole: return c.collapsed;
     case TitleRole: return c.title;
     case OutdatedRole: return c.outdated;
+    case LuaOutputRole: return c.luaOutput;
+    case LuaHasValueRole: return c.luaHasValue;
     case SummaryRole: {
         auto firstLine = [](const QString &text) {
             const auto trimmed = QStringView(text).trimmed();
@@ -164,6 +168,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
                  : c.type == CellType::Plot ? i18n("Plot Cell")
                  : c.type == CellType::Latex ? i18n("LaTeX Cell")
                  : c.type == CellType::Image ? i18n("Image Cell")
+                 : c.type == CellType::Lua ? i18n("Empty Lua Cell")
                                              : i18n("Markdown Note");
         }
         return s.left(42);
@@ -305,6 +310,8 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {TitleRole, "cellTitle"},
         {SummaryRole, "cellSummary"},
         {OutdatedRole, "outdated"},
+        {LuaOutputRole, "luaOutput"},
+        {LuaHasValueRole, "luaHasValue"},
     };
     return names;
 }
@@ -570,6 +577,7 @@ void CellModel::notifyOutputsChanged(int firstRow, int lastRow)
         OutdatedRole, ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
         CapturedPlotScriptRole, CapturedPlotGeneratedScriptRole, CapturedPlotSvgPathRole,
         CapturedPlotErrorRole, PlotSvgPathRole, PlotGeneratedScriptRole, PlotErrorRole,
+        LuaOutputRole, LuaHasValueRole,
     };
     Q_EMIT dataChanged(index(firstRow), index(lastRow), roles);
 }

@@ -371,6 +371,85 @@ private Q_SLOTS:
         QVERIFY(exportedMd.contains(QStringLiteral("$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$")));
     }
 
+    void testLuaCellSerializationRoundTrip()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("lua.smax"));
+
+        SerializedPage first;
+        first.id = QStringLiteral("page-a");
+        first.title = QStringLiteral("Scripts");
+        NotebookCell lua = CellModel::createDefaultCell(CellType::Lua);
+        lua.id = QStringLiteral("lua-1");
+        lua.title = QStringLiteral("Shared setup");
+        lua.input = QStringLiteral("radius = 2.5\nsmax.set(\"label\", \"circle\")");
+        lua.executionCount = 3;
+        lua.luaOutput = QStringLiteral("2.5\n");
+        lua.luaHasValue = true;
+        lua.collapsed = true;
+        first.cells.append(lua);
+
+        SerializedPage second;
+        second.id = QStringLiteral("page-b");
+        second.title = QStringLiteral("Errors");
+        NotebookCell failing = CellModel::createDefaultCell(CellType::Lua);
+        failing.id = QStringLiteral("lua-2");
+        failing.input = QStringLiteral("error(\"boom\")");
+        failing.executionCount = 1;
+        failing.errorMessage = QStringLiteral("line 1: boom");
+        second.cells.append(failing);
+
+        SerializedNotebook notebook;
+        notebook.title = QStringLiteral("Lua Notebook");
+        notebook.activePageId = first.id;
+        notebook.pages = {first, second};
+
+        const QByteArray json = NotebookSerializer::toJson(notebook);
+        QVERIFY(json.contains("\"type\": \"lua\""));
+        QVERIFY(json.contains("\"luaOutput\": \"2.5\\n\""));
+        QVERIFY(json.contains("\"luaHasValue\": true"));
+
+        SerializedNotebook loaded;
+        QString error;
+        QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &error), qPrintable(error));
+        QCOMPARE(loaded.pages.size(), 2);
+        const QVector<NotebookCell> cells = loaded.allCells();
+        QCOMPARE(cells.size(), 2);
+        QCOMPARE(cells.at(0).type, CellType::Lua);
+        QCOMPARE(cells.at(0).id, QStringLiteral("lua-1"));
+        QCOMPARE(cells.at(0).title, QStringLiteral("Shared setup"));
+        QCOMPARE(cells.at(0).input, lua.input);
+        QCOMPARE(cells.at(0).executionCount, 3);
+        QCOMPARE(cells.at(0).luaOutput, QStringLiteral("2.5\n"));
+        QCOMPARE(cells.at(0).luaHasValue, true);
+        QCOMPARE(cells.at(0).collapsed, true);
+        QCOMPARE(cells.at(1).type, CellType::Lua);
+        QCOMPARE(cells.at(1).errorMessage, QStringLiteral("line 1: boom"));
+
+        QVERIFY2(NotebookSerializer::saveToFile(path, notebook, &error), qPrintable(error));
+        SerializedNotebook fromFile;
+        QVERIFY2(NotebookSerializer::loadFromFile(path, &fromFile, &error), qPrintable(error));
+        QCOMPARE(fromFile.allCells().size(), 2);
+        QCOMPARE(fromFile.allCells().at(0).luaOutput, QStringLiteral("2.5\n"));
+
+        // Older builds that do not know "lua" fall back to Math while preserving
+        // the shared cell fields (id, title, input, executionCount, errorMessage, collapsed).
+        QByteArray legacy = json;
+        legacy.replace("\"type\": \"lua\"", "\"type\": \"future-lua\"");
+        SerializedNotebook fallback;
+        QVERIFY2(NotebookSerializer::fromJson(legacy, &fallback, &error), qPrintable(error));
+        const QVector<NotebookCell> fallbackCells = fallback.allCells();
+        QCOMPARE(fallbackCells.size(), 2);
+        QCOMPARE(fallbackCells.at(0).type, CellType::Math);
+        QCOMPARE(fallbackCells.at(0).id, QStringLiteral("lua-1"));
+        QCOMPARE(fallbackCells.at(0).title, QStringLiteral("Shared setup"));
+        QCOMPARE(fallbackCells.at(0).input, lua.input);
+        QCOMPARE(fallbackCells.at(0).executionCount, 3);
+        QCOMPARE(fallbackCells.at(0).collapsed, true);
+        QCOMPARE(fallbackCells.at(1).errorMessage, QStringLiteral("line 1: boom"));
+    }
+
     void testCellTitleSerializationRoundTrip()
     {
         QVector<NotebookCell> cells;
