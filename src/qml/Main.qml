@@ -579,6 +579,13 @@ Kirigami.ApplicationWindow {
                             enabled: root.notebookShortcutsEnabled
                             onTriggered: if (notebookPage) notebookPage.insertImageCell(false)
                         }
+                        Controls.Action {
+                            text: i18n("Insert L&ua Cell")
+                            icon.name: "code-context"
+                            shortcut: "Ctrl+Shift+U"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: if (notebookPage) notebookPage.insertLuaCell(false)
+                        }
                         Controls.MenuSeparator {}
                         Controls.Action {
                             text: i18n("&Clear Outputs")
@@ -595,8 +602,8 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Interrupt Evaluation")
                             icon.name: "media-playback-stop"
                             shortcut: "Esc"
-                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.maximaBusy
-                            onTriggered: Workspace.currentDocument.interruptMaxima()
+                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.anyBusy
+                            onTriggered: Workspace.currentDocument.interruptEvaluation()
                         }
                         Controls.Action {
                             text: i18n("&Restart Maxima Kernel")

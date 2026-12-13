@@ -165,6 +165,83 @@ Controls.ScrollView {
                     }
                 }
             }
+
+            Kirigami.Separator { Layout.fillWidth: true }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 4
+                    text: i18n("Shared Symbols")
+                }
+                Controls.Label {
+                    text: root.document ? String(root.document.sharedSymbols.length) : "0"
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                }
+            }
+
+            Controls.Label {
+                visible: !root.document || root.document.sharedSymbols.length === 0
+                text: i18n("No shared symbols yet. Assign a global in a Lua cell or evaluate a Math assignment.")
+                wrapMode: Text.WordWrap
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+                Layout.fillWidth: true
+            }
+
+            Repeater {
+                model: root.document ? root.document.sharedSymbols : []
+                delegate: Controls.ItemDelegate {
+                    id: sharedItem
+                    required property var modelData
+                    Layout.fillWidth: true
+                    onClicked: root.insertSymbol("${" + modelData.name + "}")
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.Label {
+                            text: sharedItem.modelData.name
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.bold: true
+                            color: Kirigami.Theme.highlightColor
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: "= " + sharedItem.modelData.value
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                            elide: Text.ElideRight
+                            color: Kirigami.Theme.textColor
+                        }
+                        Rectangle {
+                            implicitWidth: sharedOrigin.implicitWidth + 8
+                            implicitHeight: sharedOrigin.implicitHeight + 2
+                            radius: 3
+                            color: Qt.rgba((sharedItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).r,
+                                           (sharedItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).g,
+                                           (sharedItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).b,
+                                           0.16)
+                            Controls.Label {
+                                id: sharedOrigin
+                                anchors.centerIn: parent
+                                text: sharedItem.modelData.origin || ""
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
+                                color: sharedItem.modelData.origin === "lua"
+                                       ? Kirigami.Theme.positiveTextColor
+                                       : Kirigami.Theme.neutralTextColor
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -200,6 +200,65 @@ private Q_SLOTS:
 
     }
 
+    void testLuaCellCard()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString id = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(id);
+        doc.cellModel()->updateInput(row, QStringLiteral("a = 1\nprint(a)"));
+
+        QQmlEngine engine;
+        WorkspaceManager workspace(&settings);
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto props = baseProps(doc, row);
+        props.insert(QStringLiteral("cellInput"), doc.cellModel()->cellAt(row)->input);
+        props.insert(QStringLiteral("executionCount"), 0);
+        props.insert(QStringLiteral("cellBusy"), false);
+        props.insert(QStringLiteral("luaOutput"), QString());
+        props.insert(QStringLiteral("luaHasValue"), false);
+        props.insert(QStringLiteral("errorMessage"), QString());
+        props.insert(QStringLiteral("cellCollapsed"), false);
+        props.insert(QStringLiteral("cellSummary"), QStringLiteral("a = 1"));
+        props.insert(QStringLiteral("cellTitle"), QString());
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("LuaCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 700, 500);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        QQuickItem *editor = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Lua cell input"));
+        QVERIFY(editor);
+        QTRY_VERIFY(editor->isVisible());
+        editor->setProperty("text", QStringLiteral("b = 2"));
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("b = 2"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QQuickItem *evaluate = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Evaluate"));
+        QVERIFY(evaluate);
+        QVERIFY(QMetaObject::invokeMethod(evaluate, "click"));
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        card->setProperty("luaOutput", QStringLiteral("hello\n"));
+        card->setProperty("luaHasValue", true);
+        card->setProperty("executionCount", 2);
+        QQuickItem *output = QmlTestHelper::findItemByText(card.get(), QStringLiteral("hello\n"));
+        QVERIFY(output);
+        QTRY_VERIFY(output->isVisible());
+
+        card->setProperty("errorMessage", QStringLiteral("line 1: boom"));
+        QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("line 1: boom")));
+
+        card->setProperty("cellTitle", QStringLiteral("Script setup"));
+        QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("Script setup"), true));
+
+        QQuickItem *collapse = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Collapse cell"));
+        QVERIFY(collapse);
+        QVERIFY(QMetaObject::invokeMethod(collapse, "click"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->collapsed, true);
+    }
+
     void testLatexCellCard()
     {
         AppSettings settings;

@@ -1,0 +1,298 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.syntaxhighlighting as SyntaxHighlighting
+import dk.insanitysmp.smaxplus 1.0
+import "EditorFocus.js" as EditorFocus
+
+Kirigami.AbstractCard {
+    id: card
+
+    required property NotebookDocument document
+    required property int cellRow
+    required property string cellId
+    required property string cellInput
+    required property int executionCount
+    required property bool cellBusy
+    required property string luaOutput
+    required property bool luaHasValue
+    required property string errorMessage
+    required property bool cellCollapsed
+    required property string cellSummary
+    required property string cellTitle
+    property bool isActive: false
+
+    signal focusedEditorChanged(var editorItem)
+    signal activated()
+
+    function focusPrimaryEditor() {
+        luaEditor.forceActiveFocus()
+    }
+
+    showClickFeedback: false
+
+    // Subtle Breeze left accent rail
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 3
+        radius: 1.5
+        color: {
+            if (card.errorMessage.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.cellBusy) return Kirigami.Theme.neutralTextColor
+            if (card.isActive || luaEditor.activeFocus) return Kirigami.Theme.highlightColor
+            return Kirigami.Theme.positiveTextColor
+        }
+        opacity: card.errorMessage.length > 0 || card.cellBusy
+                 || card.isActive || luaEditor.activeFocus ? 1.0 : 0.25
+    }
+
+    contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.ToolButton {
+                icon.name: card.cellCollapsed ? "go-next" : "go-down"
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
+            }
+
+            Controls.Label {
+                text: card.executionCount > 0 ? ("[L" + card.executionCount + "]") : "[  ]"
+                font.family: Kirigami.Theme.fixedWidthFont.family
+                font.bold: true
+                color: card.executionCount > 0 ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+            }
+
+            Controls.Label {
+                text: i18n("Lua")
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+            }
+
+            CellTitleEditor {
+                document: card.document
+                cellRow: card.cellRow
+                cellTitle: card.cellTitle
+                cellSummary: card.cellSummary
+                cellCollapsed: card.cellCollapsed
+                monospaceFallback: true
+                onActivated: card.focusedEditorChanged(null)
+            }
+
+            Controls.BusyIndicator {
+                visible: card.cellBusy
+                running: card.cellBusy
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+            }
+
+            Controls.ToolButton {
+                icon.name: "media-playback-start"
+                text: i18n("Evaluate")
+                display: Controls.AbstractButton.TextBesideIcon
+                enabled: !card.cellBusy
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Evaluate cell (Shift+Enter)")
+                onClicked: card.document.evaluateCell(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "view-right-new"
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Show owned symbols in Inspector")
+                onClicked: Workspace.openCellInInspector(card.cellId)
+            }
+
+            CellPageMoveButton {
+                document: card.document
+                cellId: card.cellId
+            }
+
+            CellDragHandle {
+                document: card.document
+                cellRow: card.cellRow
+            }
+
+            Controls.ToolButton {
+                icon.name: "go-up"
+                display: Controls.AbstractButton.IconOnly
+                enabled: card.cellRow > 0
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell up")
+                onClicked: card.document.moveCellUp(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "go-down"
+                display: Controls.AbstractButton.IconOnly
+                enabled: card.document && card.cellRow + 1 < card.document.cells.count
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Move cell down")
+                onClicked: card.document.moveCellDown(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "list-add"
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Insert Lua cell below")
+                onClicked: card.document.addLuaCell(card.cellRow + 1)
+            }
+
+            Controls.ToolButton {
+                icon.name: "edit-delete"
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Delete cell")
+                onClicked: card.document.removeCell(card.cellRow)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !card.cellCollapsed
+            spacing: Kirigami.Units.smallSpacing
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.6,
+                                         luaEditor.implicitHeight + Kirigami.Units.smallSpacing)
+                radius: Kirigami.Units.cornerRadius
+                color: Kirigami.Theme.alternateBackgroundColor
+                border.width: luaEditor.activeFocus ? 2 : 1
+                border.color: luaEditor.activeFocus ? Kirigami.Theme.highlightColor
+                                                    : Kirigami.Theme.disabledTextColor
+
+                Controls.TextArea {
+                    id: luaEditor
+                    Accessible.name: i18n("Lua cell input")
+                    anchors.fill: parent
+                    text: card.cellInput
+                    placeholderText: i18n("Enter Lua code… (Shift+Enter evaluate · smax.get / smax.set share symbols)")
+                    font.family: Kirigami.Theme.fixedWidthFont.family
+                    font.pointSize: AppSettings.editorFontSize
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    background: null
+                    padding: Kirigami.Units.smallSpacing
+
+                    onTextChanged: {
+                        if (text !== card.cellInput && card.document) {
+                            card.document.cells.updateInput(card.cellRow, text)
+                        }
+                    }
+
+                    onActiveFocusChanged: {
+                        if (activeFocus) {
+                            card.activated()
+                            Workspace.setInspectorCellId(card.cellId)
+                            card.focusedEditorChanged(luaEditor)
+                        }
+                    }
+
+                    Keys.onPressed: (event) => {
+                        if (EditorFocus.move(luaEditor, event, false)) return
+                        if (event.matches(StandardKey.Undo)) {
+                            event.accepted = true
+                            if (card.document && card.document.canUndo) {
+                                card.document.undo()
+                            }
+                            return
+                        }
+                        if (event.matches(StandardKey.Redo)) {
+                            event.accepted = true
+                            if (card.document && card.document.canRedo) {
+                                card.document.redo()
+                            }
+                            return
+                        }
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                && (event.modifiers & Qt.ShiftModifier)) {
+                            event.accepted = true
+                            card.document.evaluateCell(card.cellRow)
+                            return
+                        }
+                    }
+
+                    SyntaxHighlighting.SyntaxHighlighter {
+                        textEdit: luaEditor
+                        definition: "Lua"
+                    }
+                }
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: card.errorMessage.length > 0
+                type: Kirigami.MessageType.Error
+                text: card.errorMessage
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                visible: card.luaHasValue && card.luaOutput.length > 0
+                implicitHeight: Math.max(Kirigami.Units.gridUnit * 2,
+                                         luaOutputArea.implicitHeight + Kirigami.Units.smallSpacing)
+                radius: Kirigami.Units.cornerRadius
+                color: Kirigami.Theme.alternateBackgroundColor
+                border.width: 1
+                border.color: Kirigami.Theme.disabledTextColor
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: Kirigami.Units.smallSpacing
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: card.executionCount > 0 ? ("[L" + card.executionCount + "]") : "[out]"
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.bold: true
+                            color: Kirigami.Theme.positiveTextColor
+                        }
+                        Controls.ToolButton {
+                            icon.name: "edit-copy"
+                            text: i18n("Copy")
+                            display: Controls.AbstractButton.TextBesideIcon
+                            font: Kirigami.Theme.smallFont
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.text: i18n("Copy Lua output to clipboard")
+                            onClicked: Workspace.copyCellOutput(card.cellRow)
+                        }
+                    }
+
+                    Controls.TextArea {
+                        id: luaOutputArea
+                        Layout.fillWidth: true
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.Wrap
+                        text: card.luaOutput
+                        font.family: Kirigami.Theme.fixedWidthFont.family
+                        font.pointSize: AppSettings.editorFontSize
+                        color: Kirigami.Theme.textColor
+                        background: null
+                        padding: 0
+                    }
+                }
+            }
+        }
+    }
+}

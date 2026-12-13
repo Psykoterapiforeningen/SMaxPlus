@@ -104,7 +104,9 @@ ColumnLayout {
                                ? "office-chart-line"
                                : (outlineDelegate.cellType === 3
                                   ? "dblatex-symbolic"
-                                  : (outlineDelegate.cellType === 4 ? "insert-image" : "document-edit")))
+                                  : (outlineDelegate.cellType === 4
+                                     ? "insert-image"
+                                     : (outlineDelegate.cellType === 5 ? "code-context" : "document-edit"))))
                     implicitWidth: Kirigami.Units.iconSizes.small
                     implicitHeight: Kirigami.Units.iconSizes.small
                 }
