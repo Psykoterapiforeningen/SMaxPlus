@@ -265,6 +265,62 @@ private Q_SLOTS:
             QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         }
     }
+
+    void testServerLifecycleConfigAndConflictDetection()
+    {
+        QVERIFY(McpServer::defaultSocketName().startsWith(QStringLiteral("dk.insanitysmp.smaxplus.mcp-")));
+
+        const QString sockName = uniqueSocketName();
+        AppSettings settings;
+        settings.setMcpEnabled(true);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpServer server(&workspace, &settings, nullptr, sockName);
+        QVERIFY(server.isListening());
+        QCOMPARE(server.socketName(), sockName);
+
+        const QJsonObject snippet = QJsonDocument::fromJson(server.clientConfigSnippet().toUtf8()).object();
+        const QJsonObject smaxplus = snippet.value(QStringLiteral("mcpServers")).toObject()
+                                         .value(QStringLiteral("smaxplus")).toObject();
+        QCOMPARE(smaxplus.value(QStringLiteral("args")).toArray().first().toString(), QStringLiteral("--mcp"));
+
+        // Live toggle stops and restarts the listener.
+        settings.setMcpEnabled(false);
+        QTRY_VERIFY(!server.isListening());
+        settings.setMcpEnabled(true);
+        QTRY_VERIFY(server.isListening());
+
+        // CRLF and empty lines are tolerated; a real request still gets a reply.
+        QLocalSocket client;
+        QString connectError;
+        QVERIFY2(McpBridge::connectToServer(&client, sockName, QString(), 0, &connectError),
+                 qPrintable(connectError));
+        QTRY_VERIFY(server.isClientConnected());
+        QCOMPARE(server.clientName(), QStringLiteral("MCP client"));
+
+        client.write("\r\n\n");
+        QVERIFY(client.waitForBytesWritten(1000));
+
+        const QJsonObject pingResponse = roundTrip(client, QJsonObject{
+            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+            {QStringLiteral("id"), 1},
+            {QStringLiteral("method"), QStringLiteral("ping")},
+        });
+        QCOMPARE(pingResponse.value(QStringLiteral("id")).toInt(), 1);
+        QVERIFY(pingResponse.contains(QStringLiteral("result")));
+
+        client.disconnectFromServer();
+        QTRY_VERIFY(!server.isClientConnected());
+
+        // A second server on the same socket reports the conflict.
+        McpServer second(&workspace, &settings, nullptr, sockName);
+        QVERIFY(!second.isListening());
+        QVERIFY2(second.statusText().contains(QStringLiteral("already active in another window")),
+                 qPrintable(second.statusText()));
+
+        client.disconnectFromServer();
+        settings.setMcpEnabled(false);
+    }
 };
 
 QTEST_MAIN(TestMcpBridge)

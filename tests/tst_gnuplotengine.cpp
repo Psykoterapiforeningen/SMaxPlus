@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -563,6 +564,49 @@ private Q_SLOTS:
         QVERIFY(spy.at(0).at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
     }
 
+    void testBoundedPreviewQueue()
+    {
+        const QString gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) QSKIP("gnuplot binary not found in PATH");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        GnuplotEngine engine;
+        QSignalSpy finished(&engine, &GnuplotEngine::renderFinished);
+        engine.setGnuplotExecutable(gnuplot);
+        auto request = [&](const QString &id, const QString &name) {
+            const QString path = directory.filePath(name + QStringLiteral(".svg"));
+            const QString script = GnuplotEngine::buildScript(PlotSpec{}, GnuplotTheme{}, path, QStringLiteral("svg"));
+            engine.renderScriptAsync(id, script, path);
+            return script;
+        };
+        // Fill the queue before the event loop delivers any process completions.
+        request(QStringLiteral("a"), QStringLiteral("a"));
+        request(QStringLiteral("b"), QStringLiteral("b"));
+        request(QStringLiteral("c"), QStringLiteral("old"));
+        request(QStringLiteral("d"), QStringLiteral("d"));
+        engine.setGnuplotExecutable(directory.filePath(QStringLiteral("missing-gnuplot")));
+        const QString replacement = request(QStringLiteral("c"), QStringLiteral("new"));
+        engine.setGnuplotExecutable(gnuplot);
+        request(QStringLiteral("e"), QStringLiteral("e"));
+        engine.cancelRender(QStringLiteral("d"));
+        QCOMPARE(engine.findChildren<QProcess *>().size(), 2);
+        engine.cancelRender(QStringLiteral("a"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, 10000);
+        QStringList ids;
+        for (const auto &result : finished) {
+            const QString id = result.at(0).toString();
+            ids.append(id);
+            if (id == QStringLiteral("c")) {
+                QCOMPARE(result.at(2).toString(), replacement);
+                QVERIFY(result.at(3).toString().contains(QStringLiteral("Failed to launch Gnuplot")));
+            } else {
+                QVERIFY2(result.at(3).toString().isEmpty(), qPrintable(result.at(3).toString()));
+            }
+        }
+        ids.sort();
+        QCOMPARE(ids, QStringList({QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("e")}));
+    }
+
     void testAsyncTimeoutSupersedeAndDestructorCleanup()
     {
 #ifdef Q_OS_WIN
@@ -652,6 +696,21 @@ private Q_SLOTS:
             QCOMPARE(signalCount, 0);
         }
 #endif
+    }
+
+    void testLargeMaximaInlineData()
+    {
+        const QString data = QStringLiteral("  1.0  2.0  3.0\n").repeated(10000);
+        const QString commands = QStringLiteral("set title \"data\"\nplot '-' title \"x\" with lines\n");
+        QString script = QStringLiteral("reset\n") + commands + data + QStringLiteral("e\nunset output\n");
+        script.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+        const auto meta = GnuplotEngine::parseMaximaPlot(QStringLiteral("plot2d(x,[x,0,1])"), script);
+        QCOMPARE(meta.title, QStringLiteral("data"));
+        QCOMPARE(GnuplotEngine::cleanMaximaRawScript(script), commands + data + QStringLiteral("e"));
+        const auto styled = GnuplotEngine::restyleMaximaPlotScript(script, GnuplotTheme{}, QStringLiteral("result.svg"));
+        QVERIFY(styled.contains(data + QStringLiteral("e\n")));
+        QCOMPARE(styled.count(QStringLiteral("unset output")), 1);
+        QVERIFY(!styled.contains(u'\r'));
     }
 
     void testHighSampleResolution()
@@ -834,6 +893,74 @@ private Q_SLOTS:
         QVERIFY(GnuplotEngine::buildScript(
                     badRangeSpec, theme, QStringLiteral("/tmp/badrange.svg"), QStringLiteral("svg"), 760, 440, unresolved)
                     .isEmpty());
+    }
+
+    void testParametricPolarAndScriptModes()
+    {
+        GnuplotTheme theme;
+        theme.useBreezeStyle = true;
+
+        PlotSpec parametric;
+        parametric.mode = QStringLiteral("parametric");
+        parametric.expressions = QStringLiteral("cos(t), sin(t)");
+        parametric.tMin = 0.0;
+        parametric.tMax = 6.28;
+        const QString paramScript = GnuplotEngine::buildScript(
+            parametric, theme, QStringLiteral("/tmp/param.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(paramScript.contains(QStringLiteral("set parametric")));
+        QVERIFY(paramScript.contains(QStringLiteral("set trange [0:6.28]")));
+        QVERIFY(paramScript.contains(QStringLiteral("cos(t), sin(t) with lines")));
+
+        PlotSpec polar;
+        polar.mode = QStringLiteral("polar");
+        polar.expressions = QStringLiteral("cos(3*t)");
+        polar.showGrid = true;
+        const QString polarScript = GnuplotEngine::buildScript(
+            polar, theme, QStringLiteral("/tmp/polar.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(polarScript.contains(QStringLiteral("set polar")));
+        QVERIFY(polarScript.contains(QStringLiteral("set grid polar")));
+        QVERIFY(polarScript.contains(QStringLiteral("cos(3*t) with lines")));
+
+        PlotSpec script;
+        script.mode = QStringLiteral("script");
+        script.rawScript = QStringLiteral("set title \"Raw\"\nplot sin(x) with lines\n");
+        const QString scriptOut = GnuplotEngine::buildScript(
+            script, GnuplotTheme{}, QStringLiteral("/tmp/raw.svg"), QStringLiteral("svg"), 800, 480);
+        QVERIFY(scriptOut.contains(QStringLiteral("set terminal svg size 800,480")));
+        QVERIFY(scriptOut.contains(QStringLiteral("set title \"Raw\"")));
+        QVERIFY(scriptOut.contains(QStringLiteral("plot sin(x) with lines")));
+        QVERIFY(scriptOut.contains(QStringLiteral("unset output")));
+        QVERIFY(scriptOut.indexOf(QStringLiteral("set terminal")) < scriptOut.indexOf(QStringLiteral("plot sin(x)")));
+    }
+
+    void testEscapeCleanAndCancelHelpers()
+    {
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("a\"b")), QStringLiteral("a\\\"b"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("a\\b")), QStringLiteral("a\\\\b"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QStringLiteral("line1\nline2")), QStringLiteral("line1\\nline2"));
+        QCOMPARE(GnuplotEngine::escapeGnuplotString(QString()), QString());
+
+        const QString raw = QStringLiteral(
+            "reset\n"
+            "set term GNUTERM noenhanced\n"
+            "set output \"/tmp/out.svg\"\n"
+            "set title \"Kept\"\n"
+            "plot sin(x) title \"sine\"\n"
+            "0 0\n"
+            "e\n"
+            "unset output\n");
+        const QString cleaned = GnuplotEngine::cleanMaximaRawScript(raw);
+        QVERIFY(!cleaned.contains(QStringLiteral("set term")));
+        QVERIFY(!cleaned.contains(QStringLiteral("unset output")));
+        QVERIFY(!cleaned.startsWith(QStringLiteral("reset")));
+        QVERIFY(cleaned.contains(QStringLiteral("set title \"Kept\"")));
+        QVERIFY(cleaned.contains(QStringLiteral("plot sin(x) title \"sine\"")));
+        QVERIFY(cleaned.contains(QStringLiteral("0 0")));
+
+        GnuplotEngine engine;
+        QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
+        engine.cancelRender(QStringLiteral("does-not-exist"));
+        QCOMPARE(spy.count(), 0);
     }
 };
 

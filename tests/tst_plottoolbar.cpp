@@ -4,8 +4,11 @@
 #include "app/CellModel.h"
 #include "app/NotebookDocument.h"
 #include "app/WorkspaceManager.h"
+#include "engine/MaximaReference.h"
+#include "math/MathFormulaItem.h"
 
 #include <KLocalizedQmlContext>
+#include <KLocalizedString>
 
 #include <QEventLoop>
 #include <QKeyEvent>
@@ -27,7 +30,7 @@ class TestPlotToolbar : public QObject
 private:
     QQuickItem *createToolbar(QQmlEngine &engine) const
     {
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"(
             import QtQuick
             import "%1"
@@ -198,11 +201,70 @@ private Q_SLOTS:
         QTRY_COMPARE(toolbar->property("controlHeight").toReal(), 32.0);
     }
 
+    void mathOutputTracksVisibility()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        qmlRegisterType<MathFormulaItem>("dk.insanitysmp.smaxplus", 1, 0, "MathFormulaItem");
+        qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
+        qmlRegisterUncreatableType<NotebookDocument>("dk.insanitysmp.smaxplus", 1, 0, "NotebookDocument", QStringLiteral("Owned by test"));
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        MaximaReference ref;
+        QQmlEngine engine;
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
+        engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
+        engine.rootContext()->setContextProperty(QStringLiteral("MaximaRef"), &ref);
+        QQmlComponent component(&engine, QUrl(QStringLiteral(SMAXPLUS_QML_URL "/MathCellCard.qml")));
+        QTRY_VERIFY(!component.isLoading());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+
+        const auto id = doc.cellModel()->addCell(CellType::Math);
+        const int row = doc.cellModel()->indexOfId(id);
+        const auto values = doc.cellModel()->getCellMap(row);
+        QVariantMap props;
+        for (const auto *name : {"cellId", "cellInput", "executionCount", "cellBusy", "errorMessage",
+                                 "capturedPlotScript", "capturedPlotSvgPath", "capturedPlotError", "capturedPlotRevision",
+                                 "linkedPlotCellId", "plotWidth", "plotHeight", "plotStyle", "plotCollapsed",
+                                 "cellCollapsed", "cellSummary"}) {
+            props.insert(QString::fromLatin1(name), values.value(QString::fromLatin1(name)));
+        }
+        props.insert(QStringLiteral("document"), QVariant::fromValue(&doc));
+        props.insert(QStringLiteral("cellRow"), row);
+        props.insert(QStringLiteral("outputViewMode"), QStringLiteral("linear"));
+        props.insert(QStringLiteral("outputLatex"), QStringLiteral("x^{2}"));
+        props.insert(QStringLiteral("outputLinear"), QStringLiteral("x^2"));
+        props.insert(QStringLiteral("output2D"), QStringLiteral("x²"));
+        props.insert(QStringLiteral("width"), 800);
+        std::unique_ptr<QObject> card(component.createWithInitialProperties(props));
+        QVERIFY2(card, qPrintable(component.errorString()));
+        auto *formula = card->findChild<MathFormulaItem *>();
+        QVERIFY(formula);
+        auto hasPreview = [&](const QString &text) {
+            for (auto *item : card->findChildren<QQuickItem *>()) {
+                if (item->property("readOnly").toBool() && item->property("text").toString() == text) return true;
+            }
+            return false;
+        };
+
+        QVERIFY(formula->latex().isEmpty());
+        QVERIFY(hasPreview(QStringLiteral("x^2")));
+        QVERIFY(!hasPreview(QStringLiteral("x²")));
+        card->setProperty("outputViewMode", QStringLiteral("math2d"));
+        QCOMPARE(formula->latex(), QStringLiteral("x^{2}"));
+        QVERIFY(!hasPreview(QStringLiteral("x^2")));
+        card->setProperty("cellCollapsed", true);
+        QVERIFY(formula->latex().isEmpty());
+        card->setProperty("outputLatex", QStringLiteral("x^{3}"));
+        card->setProperty("cellCollapsed", false);
+        QCOMPARE(formula->latex(), QStringLiteral("x^{3}"));
+        card->setProperty("outputViewMode", QStringLiteral("unicode2d"));
+        QVERIFY(formula->latex().isEmpty());
+        QVERIFY(hasPreview(QStringLiteral("x²")));
+    }
+
     void rangeFieldShiftEnterRendersPlot()
     {
-#ifdef Q_OS_WIN
-        QSKIP("Offscreen Windows CI does not provide reliable QML range-field key-event dispatch");
-#endif
         QStandardPaths::setTestModeEnabled(true);
 
         qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
@@ -217,13 +279,14 @@ private Q_SLOTS:
         QVERIFY(cell);
 
         QQmlEngine engine;
-        KLocalization::setupLocalizedContext(&engine);
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), &doc);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cell->id);
 
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"QML(
             import QtQuick
             import "%1"
@@ -381,9 +444,6 @@ private Q_SLOTS:
 
     void plot3DViewButtonsInCellAndInspector()
     {
-#ifdef Q_OS_WIN
-        QSKIP("Offscreen Windows CI does not reliably instantiate Kirigami/PlotCellCard QML views");
-#endif
         QStandardPaths::setTestModeEnabled(true);
 
         qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
@@ -400,14 +460,15 @@ private Q_SLOTS:
         workspace.setInspectorCellId(cellId);
 
         QQmlEngine engine;
-        KLocalization::setupLocalizedContext(&engine);
+        KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
+        KLocalization::setupLocalizedContext(&engine)->setTranslationDomain(QStringLiteral("smaxplus"));
         engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"), &settings);
         engine.rootContext()->setContextProperty(QStringLiteral("Workspace"), &workspace);
         engine.rootContext()->setContextProperty(QStringLiteral("testDoc"), doc);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellRow"), row);
         engine.rootContext()->setContextProperty(QStringLiteral("testCellId"), cellId);
 
-        const QString importUrl = QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+        const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
         const QString qml = QStringLiteral(R"QML(
             import QtQuick
             import "%1"

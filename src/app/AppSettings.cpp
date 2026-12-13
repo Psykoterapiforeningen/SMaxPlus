@@ -151,6 +151,13 @@ void AppSettings::load()
     m_defaultPlotStyle = sanitizeStyle(
         plotting.readEntry(QStringLiteral("DefaultPlotStyle"), QStringLiteral("breeze")),
         QStringLiteral("breeze"));
+    // Migrate the legacy boolean toggle to the explicit plot style.
+    if (!plotting.hasKey(QStringLiteral("DefaultPlotStyle"))
+        && plotting.hasKey(QStringLiteral("SyncPlotThemeWithBreeze"))) {
+        m_defaultPlotStyle = plotting.readEntry(QStringLiteral("SyncPlotThemeWithBreeze"), true)
+                                 ? QStringLiteral("breeze")
+                                 : QStringLiteral("gnuplot");
+    }
     m_defaultExportPlotStyle = sanitizeStyle(
         plotting.readEntry(QStringLiteral("DefaultExportPlotStyle"), QStringLiteral("gnuplot")),
         QStringLiteral("gnuplot"));
@@ -748,11 +755,14 @@ QString AppSettings::panelForView(const QString &viewId) const
     if (m_rightPanelViews.contains(viewId)) {
         return QStringLiteral("right");
     }
-    return QStringLiteral("left");
+    return QString();
 }
 
 bool AppSettings::isViewShown(const QString &viewId) const
 {
+    if (!allKnownViews().contains(viewId)) {
+        return false;
+    }
     if (m_hiddenViews.contains(viewId)) {
         return false;
     }

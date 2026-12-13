@@ -809,7 +809,7 @@ Kirigami.AbstractCard {
                     onTriggered: plotSvgImage.debouncedSourceWidth = plotSvgImage.desiredSourceWidth
                 }
                 sourceSize.width: debouncedSourceWidth
-                source: card.plotSvgPath.length > 0
+                source: visible && card.plotSvgPath.length > 0
                         ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
                         : ""
             }
@@ -847,7 +847,7 @@ Kirigami.AbstractCard {
             visible: card.showGeneratedScript && card.plotGeneratedScript.length > 0
             readOnly: true
             selectByMouse: true
-            text: card.plotGeneratedScript
+            text: visible ? card.plotGeneratedScript : ""
             font.family: Kirigami.Theme.fixedWidthFont.family
             font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
             wrapMode: TextEdit.Wrap

@@ -15,6 +15,7 @@
 #include <QImage>
 #include <QMimeData>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -120,6 +121,50 @@ private Q_SLOTS:
         QVERIFY2(reopened, qPrintable(error));
         QVERIFY(!reopened->externalLatexAllowed());
         QVERIFY(reopened->cellModel()->cellAt(row)->latexFallback);
+    }
+
+    void testStreamedSaveMatchesJson()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("stream.smax"));
+        const QString title = QStringLiteral("Δ\n\"cells\": [");
+        const QString preamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
+        NotebookExportOptions options;
+        options.pdfCellFrames = true;
+
+        QVector<NotebookCell> cells;
+        auto checkSave = [&] {
+            QString error;
+            QVERIFY2(NotebookSerializer::saveToFile(path, title, cells, &error, preamble, options), qPrintable(error));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), NotebookSerializer::toJson(title, cells, preamble, options));
+        };
+        checkSave();
+        auto math = CellModel::createDefaultCell(CellType::Math);
+        math.input = QStringLiteral("x: 2;\nplot2d(x, [x,0,1]);");
+        math.capturedPlotScript = QStringLiteral("plot '-'\n") + QStringLiteral("1 2\n").repeated(20000);
+        cells.append(math);
+        auto plot = CellModel::createDefaultCell(CellType::Plot);
+        plot.boundMathCellId = math.id;
+        plot.plotCustomFields = {QStringLiteral("title"), QStringLiteral("size")};
+        cells.append(plot);
+        for (const int size : {0, 1, 2, 49152, 49153, 98306}) {
+            auto image = CellModel::createDefaultCell(CellType::Image);
+            image.image.caption = QStringLiteral("æøå\n\"dataBase64\": null,");
+            image.image.data = QByteArray(size, char(0xff));
+            cells.append(image);
+        }
+        cells.append(CellModel::createDefaultCell(CellType::Markdown));
+        checkSave();
+
+        SerializedNotebook loaded;
+        QVERIFY(NotebookSerializer::loadFromFile(path, &loaded));
+        QCOMPARE(loaded.cells.size(), cells.size());
+        for (qsizetype i = 0; i < cells.size(); ++i) {
+            QCOMPARE(loaded.cells.at(i).image.data, cells.at(i).image.data);
+        }
     }
 
     void testJsonRoundTrip()
@@ -1915,6 +1960,87 @@ private Q_SLOTS:
         QVERIFY(pc->plotResolvedPlaceholders.isEmpty());
         QVERIFY(pc->plotSvgPath.isEmpty());
         QVERIFY(pc->plotGeneratedScript.isEmpty());
+    }
+
+    void testWorkspaceHelpersNotificationsAndImageActions()
+    {
+        for (const QString &format : {QStringLiteral("smax"), QStringLiteral("pdf"), QStringLiteral("tex"),
+                                      QStringLiteral("md"), QStringLiteral("mac"), QStringLiteral("svg"),
+                                      QStringLiteral("png")}) {
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report"), format),
+                     QStringLiteral("/tmp/report.") + format);
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report.") + format, format),
+                     QStringLiteral("/tmp/report.") + format);
+            QCOMPARE(WorkspaceManager::pathWithExtension(QStringLiteral("/tmp/report.") + format.toUpper(), format),
+                     QStringLiteral("/tmp/report.") + format.toUpper());
+        }
+        QCOMPARE(WorkspaceManager::pathWithExtension(QString(), QStringLiteral("md")), QString());
+        QCOMPARE(WorkspaceManager::notebookExportFormats(),
+                 QStringList({QStringLiteral("pdf"), QStringLiteral("tex"), QStringLiteral("md"), QStringLiteral("mac")}));
+
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        const int beforeWelcome = workspace.documents().size();
+        workspace.createWelcomeNotebook();
+        QCOMPARE(workspace.documents().size(), beforeWelcome + 1);
+        NotebookDocument *welcome = workspace.currentDocument();
+        QVERIFY(welcome);
+        QVERIFY(welcome->cellModel()->rowCount() > 0);
+        QVERIFY(!welcome->isDirty());
+
+        const int beforeNew = workspace.documents().size();
+        workspace.newNotebook();
+        QCOMPARE(workspace.documents().size(), beforeNew + 1);
+        QVERIFY(workspace.currentDocument());
+        QCOMPARE(workspace.indexOfDocument(workspace.currentDocument()), workspace.documents().size() - 1);
+
+        // Failed open sets an error notification that can be cleared.
+        QVERIFY(!workspace.openNotebookUrl(QUrl::fromLocalFile(QStringLiteral("/nonexistent/notebook.smax"))));
+        QCOMPARE(workspace.notificationType(), 3);
+        QVERIFY(!workspace.notificationText().isEmpty());
+        workspace.clearNotification();
+        QVERIFY(workspace.notificationText().isEmpty());
+
+        workspace.copyToClipboard(QStringLiteral("hello"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hello"));
+
+        // Inspector and reference request plumbing.
+        QSignalSpy inspectorSpy(&workspace, &WorkspaceManager::inspectorRequested);
+        NotebookDocument *doc = workspace.currentDocument();
+        const QString mathId = doc->addMathCell();
+        workspace.openCellInInspector(mathId);
+        QCOMPARE(workspace.inspectorCellId(), mathId);
+        QCOMPARE(inspectorSpy.count(), 1);
+        workspace.openPlotInInspector(mathId);
+        QCOMPARE(workspace.inspectorCellId(), mathId);
+        QCOMPARE(inspectorSpy.count(), 2);
+
+        QSignalSpy referenceSpy(&workspace, &WorkspaceManager::referenceRequested);
+        const int revisionBefore = workspace.referenceRequestRevision();
+        workspace.openReference(QStringLiteral("solve"), false);
+        QCOMPARE(workspace.referenceQuery(), QStringLiteral("solve"));
+        QCOMPARE(workspace.referenceExact(), false);
+        QVERIFY(workspace.referenceRequestRevision() > revisionBefore);
+        QCOMPARE(referenceSpy.count(), 1);
+
+        workspace.updateBreezeTheme(QColor(QStringLiteral("#202020")), QColor(QStringLiteral("#f0f0f0")),
+                                    QColor(QStringLiteral("#808080")), QColor(QStringLiteral("#3daee9")));
+
+        // Image copy/export helpers on a real PNG.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage image(3, 4, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        const QString pngPath = dir.filePath(QStringLiteral("cell.png"));
+        QVERIFY(image.save(pngPath, "PNG"));
+        const QString imageId = doc->addImageCell();
+        const int imageRow = doc->cellModel()->indexOfId(imageId);
+        QVERIFY(doc->setImageFromFile(imageRow, pngPath, true));
+        QVERIFY(workspace.copyCellImage(imageRow));
+        QVERIFY(QGuiApplication::clipboard()->mimeData()->hasImage());
+        const QString exportPath = dir.filePath(QStringLiteral("exported"));
+        QVERIFY(workspace.exportCellImageUrl(imageRow, QUrl::fromLocalFile(exportPath)));
+        QVERIFY(QFileInfo::exists(exportPath + QStringLiteral(".png")));
     }
 };
 

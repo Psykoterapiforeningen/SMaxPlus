@@ -214,14 +214,14 @@ void NotebookDocument::setFilePath(const QString &path)
     // Rebase relative image paths (linked and remembered source paths on embedded images)
     // when saving to a new location
     for (int i = 0; i < m_cells.rowCount(); ++i) {
-        NotebookCell *c = m_cells.mutableCellAt(i);
+        const NotebookCell *c = m_cells.cellAt(i);
         if (!c || c->type != CellType::Image || c->image.filePath.isEmpty()) {
             continue;
         }
         const QString absPath = resolveImagePath(c->image.filePath, oldPath);
         const QString newStored = makeStoredImagePath(absPath, m_filePath);
         if (newStored != c->image.filePath) {
-            c->image.filePath = newStored;
+            m_cells.mutableCellAt(i)->image.filePath = newStored;
             m_cells.notifyCellChanged(i, {CellModel::ImageFilePathRole, CellModel::SummaryRole});
         }
     }
@@ -754,7 +754,7 @@ void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
             if (!srcCell->capturedPlotScript.isEmpty() && srcCell->capturedPlotScript != cell->boundPlotScript) {
                 cell->boundPlotScript = srcCell->capturedPlotScript;
                 applyMaximaMetadataToCell(cell, srcCell->input, srcCell->capturedPlotScript, true);
-                m_cells.notifyCellChanged(row);
+                m_cells.notifyPlotMetadataChanged(row);
             }
         }
     }
@@ -1068,7 +1068,7 @@ QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
         if (NotebookCell *existing = m_cells.mutableCellAt(existingRow)) {
             existing->boundPlotScript = mathCell->capturedPlotScript;
             applyMaximaMetadataToCell(existing, mathCell->input, mathCell->capturedPlotScript, true);
-            m_cells.notifyCellChanged(existingRow);
+            m_cells.notifyPlotMetadataChanged(existingRow);
             renderPlotCell(existingRow);
             return existing->id;
         }
@@ -1261,9 +1261,17 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
         }
         const int row = m_cells.indexOfId(result.cellId);
         if (NotebookCell *cell = m_cells.mutableCellAt(row)) {
+            QVector<int> roles = {CellModel::BusyRole, CellModel::ExecutionCountRole, CellModel::ErrorMessageRole};
             cell->busy = stillBusy;
             cell->executionCount = result.executionCount;
             if (result.success) {
+                roles.append({CellModel::OutputLatexRole, CellModel::OutputLinearRole, CellModel::Output2DRole});
+                if (!cell->capturedPlotScript.isEmpty() || !result.capturedPlotScript.isEmpty()
+                    || !cell->capturedPlotGeneratedScript.isEmpty() || !cell->capturedPlotSvgPath.isEmpty()
+                    || !cell->capturedPlotError.isEmpty()) {
+                    roles.append({CellModel::CapturedPlotScriptRole, CellModel::CapturedPlotGeneratedScriptRole,
+                                  CellModel::CapturedPlotSvgPathRole, CellModel::CapturedPlotErrorRole});
+                }
                 cell->outputLatex = result.latex;
                 cell->outputLinear = result.linear;
                 cell->output2D = result.pretty2D;
@@ -1279,7 +1287,11 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             } else {
                 cell->errorMessage = result.errorMessage;
             }
-            m_cells.notifyCellChanged(row);
+            if (result.success && !result.capturedPlotScript.isEmpty()) {
+                m_cells.notifyPlotMetadataChanged(row, std::move(roles));
+            } else {
+                m_cells.notifyCellChanged(row, roles);
+            }
             m_undoStack.resetClean();
             setDirty(true);
 
@@ -1291,7 +1303,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                         if (boundCell->boundAutoUpdate) {
                             boundCell->boundPlotScript = result.capturedPlotScript;
                             applyMaximaMetadataToCell(boundCell, cell->input, result.capturedPlotScript, true);
-                            m_cells.notifyCellChanged(boundRow);
+                            m_cells.notifyPlotMetadataChanged(boundRow);
                             renderPlotCell(boundRow);
                         }
                     }
@@ -1303,7 +1315,8 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
         }
     }
 
-    if (result.success) {
+    if (result.success && (m_variables != result.variables || m_functions != result.functions
+                           || (result.symbolsRefreshed && m_sessionSymbols != result.discoveredSymbols))) {
         m_variables = result.variables;
         m_functions = result.functions;
         if (result.symbolsRefreshed) {
@@ -1644,8 +1657,8 @@ bool NotebookDocument::loadImageSpecFromFile(const QString &filePath, bool embed
         error = i18n("Could not open image file: %1", filePath);
         return false;
     }
-    const QByteArray bytes = f.readAll();
-    f.close();
+    // Linked raster images only need the header to identify and validate the format.
+    const QByteArray bytes = embed ? f.readAll() : f.peek(1024);
     if (bytes.isEmpty()) {
         error = i18n("Image file is empty: %1", filePath);
         return false;
@@ -1659,16 +1672,21 @@ bool NotebookDocument::loadImageSpecFromFile(const QString &filePath, bool embed
 
     // Validate image decodability
     if (mime == QStringLiteral("image/svg+xml")) {
-        QSvgRenderer svg(bytes);
+        QSvgRenderer svg(embed ? bytes : f.readAll());
         if (!svg.isValid()) {
             error = i18n("Invalid SVG image file: %1", filePath);
             return false;
         }
     } else {
         QBuffer buf;
-        buf.setData(bytes);
-        buf.open(QIODevice::ReadOnly);
-        QImageReader reader(&buf);
+        QImageReader reader;
+        if (embed) {
+            buf.setData(bytes);
+            buf.open(QIODevice::ReadOnly);
+            reader.setDevice(&buf);
+        } else {
+            reader.setDevice(&f);
+        }
         if (!reader.canRead()) {
             error = i18n("Could not decode image file: %1", filePath);
             return false;

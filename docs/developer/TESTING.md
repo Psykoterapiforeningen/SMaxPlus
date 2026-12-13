@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 12 CTest suites, the QML test harness, runtime
+registration helper, the 18 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,11 +11,9 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 says “Run all eleven
-QtTest suites” and lists 11, and its CI section says it runs “all 9 CTest suites”.
-[`BUILDING.md`](BUILDING.md) mentions “plot toolbar tests” in prose without naming
-the suite. The actual registered count is **12**: the 11 listed in
-`ARCHITECTURE.md` plus `tst_plottoolbar`. See
+**Count note:** the registered count is **18** suites: the original 12 backend and
+QML suites plus `tst_cellmodel`, `tst_appsettings`, `tst_notebookdocument`,
+`tst_qml_cells`, `tst_qml_dockviews`, and `tst_qml_app`. See
 [§10](#10-documentation-consistency-notes).
 
 ---
@@ -33,7 +31,7 @@ is driven by CTest; each suite is a standalone QtTest executable.
 | --- | --- | --- |
 | Registration | Turn one `tst_*.cpp` file into an executable plus a CTest test | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) (`smax_add_test`) |
 | Test linkage | Give every suite access to the production C++ core and QtTest | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt), [`CMakeLists.txt`](../../CMakeLists.txt) (`smaxplus_core`, `BUILD_TESTING`) |
-| QML test loading | Let a QtTest suite load QML components from the source tree | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) (`SMAXPLUS_QML_DIR`), [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) |
+| QML test loading | Let a QtTest suite load QML components from the embedded QML module | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) (`smax_attach_qml_resources`, `SMAXPLUS_QML_URL`), [`tests/QmlTestHelper.h`](../../tests/QmlTestHelper.h) |
 | Isolation | Keep tests away from the user’s real KConfig state | `QStandardPaths::setTestModeEnabled(true)` in the suites |
 | Optional engines | Detect external binaries and skip live slots cleanly | `QStandardPaths::findExecutable()` + `QSKIP()` in the suites |
 | Headless execution | Run GUI-linked tests without a display server | `QT_QPA_PLATFORM=offscreen` in [`BUILDING.md`](BUILDING.md), [`AGENTS.md`](../../AGENTS.md), CI workflows |
@@ -107,29 +105,39 @@ A new production source used by a test must be added to `smaxplus_core`, not onl
 to `qt_add_executable(smaxplus src/main.cpp)`. See [CODE_STANDARDS.md](CODE_STANDARDS.md)
 §2.1 and [`AGENTS.md`](../../AGENTS.md).
 
-### 2.2 `SMAXPLUS_QML_DIR`
+### 2.2 `smax_attach_qml_resources` and `SMAXPLUS_QML_URL`
 
-`tst_plottoolbar` is the only suite that loads QML. It receives an absolute,
-configure-time source path through a target-specific compile definition
-([`tests/CMakeLists.txt`](../../tests/CMakeLists.txt)):
+QML test suites load production components through an embedded Qt resource
+module. `smax_attach_qml_resources(target)` (in
+[`tests/CMakeLists.txt`](../../tests/CMakeLists.txt)) calls
+`qt_add_resources` for every file in `SMAX_QML_FILES`, using the same
+`/qt/qml/dk/insanitysmp/smaxplus` prefix as the application, and defines
+`SMAXPLUS_QML_URL="qrc:/qt/qml/dk/insanitysmp/smaxplus"`:
 
 ```cmake
-smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
-target_compile_definitions(tst_plottoolbar PRIVATE
-    SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
-)
+function(smax_attach_qml_resources target)
+    set(qml_prefix "/qt/qml/dk/insanitysmp/smaxplus")
+    list(TRANSFORM SMAX_QML_FILES PREPEND "${PROJECT_SOURCE_DIR}/" OUTPUT_VARIABLE qml_files)
+    qt_add_resources(${target} "qml_resources_${target}"
+        PREFIX "${qml_prefix}"
+        BASE "${PROJECT_SOURCE_DIR}/src/qml"
+        FILES ${qml_files}
+    )
+    target_compile_definitions(${target} PRIVATE SMAXPLUS_QML_URL="qrc:${qml_prefix}")
+endfunction()
 ```
 
 | Item | Exact value / behavior |
 | --- | --- |
-| Macro | `SMAXPLUS_QML_DIR` |
-| Value | `"${PROJECT_SOURCE_DIR}/src/qml"` — a quoted absolute path resolved when CMake configures the build. |
-| Scope | `tst_plottoolbar` only (`PRIVATE`). |
-| C++ consumption | `QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString()` in [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) (`TestPlotToolbar::createToolbar`, `TestPlotToolbar::rangeFieldShiftEnterRendersPlot`). |
-| Why not link the app? | QML files are resources of the `smaxplus` target via `qt_add_qml_module(...)`; test targets link `smaxplus_core`, not `smaxplus`. The QML suite therefore reads components from the source tree. |
+| Macro | `SMAXPLUS_QML_URL` |
+| Value | `qrc:/qt/qml/dk/insanitysmp/smaxplus` |
+| Scope | Every QML suite: `tst_plottoolbar`, `tst_qml_cells`, `tst_qml_dockviews`, `tst_qml_app` (`PRIVATE`). |
+| C++ consumption | `QUrl(QStringLiteral(SMAXPLUS_QML_URL "/") + fileName)` and inline `import "%1"` in [`tests/QmlTestHelper.h`](../../tests/QmlTestHelper.h). |
+| Why per-target resources? | Compiling the QRC into each executable avoids linker dead-stripping of static-library resources on MinGW/Windows. |
+| Shared helpers | [`tests/QmlTestHelper.h`](../../tests/QmlTestHelper.h) registers QML types, installs context properties and the `smaxplus` i18n domain, creates components, finds items, sends key events, and hosts QML roots in an RAII `WindowHost` (window and root die before the `QQmlEngine`). |
 
-If the source tree moves after configuration, the compiled path is stale; rerun
-CMake before testing. The QML suite does not test installed QML resources.
+The resources are embedded at build time; rebuild a QML suite after editing any
+file in `SMAX_QML_FILES`.
 
 `SMAXPLUS_VERSION` is not test-specific: it is a `PUBLIC` definition on
 `smaxplus_core` ([`CMakeLists.txt`](../../CMakeLists.txt)) and is consumed by
@@ -146,7 +154,7 @@ version ([`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp)).
 | CTest option | `--test-dir build` | Selects the configured build tree. | [`BUILDING.md`](BUILDING.md) |
 | CTest option | `--output-on-failure` | Prints failing test output. | [`BUILDING.md`](BUILDING.md) |
 | CTest option | `-R <regex>` | Runs a subset by test name. The documented example is `-R tst_latexparser`. | [`BUILDING.md`](BUILDING.md), [CODE_STANDARDS.md](CODE_STANDARDS.md) §4.6 |
-| Compile definition | `SMAXPLUS_QML_DIR` | Only on `tst_plottoolbar`; absolute source path to `src/qml`. | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) |
+| Compile definition | `SMAXPLUS_QML_URL` | On every QML suite; `qrc:` URL of the embedded QML module. | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) |
 | Compile definition | `SMAXPLUS_VERSION` | `PUBLIC` on `smaxplus_core`; available to every test target. | [`CMakeLists.txt`](../../CMakeLists.txt), [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) |
 
 CMake/CTest themselves do not inject `QT_QPA_PLATFORM` into the test processes;
@@ -164,7 +172,7 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 | Qt | ≥ `6.6` | `find_package(Qt6 6.6 REQUIRED ...)`; `Qt6::Test` is found separately when testing is enabled. |
 | Qt modules | Core, Concurrent, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport | `smaxplus_core` links them `PUBLIC`; test executables inherit the link interface. |
 | KDE Frameworks | ≥ `6.0` (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) | `smaxplus_core` links `KF6::CoreAddons`, `KF6::I18n`, `KF6::I18nQml`, `KF6::ConfigCore`, `KF6::IconThemes`, `KF6::Kirigami`, `KF6::SyntaxHighlighting`. |
-| QML runtime modules | `org.kde.kirigami` (and the Qt Quick modules imported by the loaded components) | Required by `tst_plottoolbar`, which loads `PlotToolbar.qml` / `PlotCellCard.qml` from `SMAXPLUS_QML_DIR`. |
+| QML runtime modules | `org.kde.kirigami` (and the Qt Quick modules imported by the loaded components) | Required by the QML suites, which load production components from `SMAXPLUS_QML_URL`. |
 | QPA platform | `offscreen` for headless runs | Provides a GUI platform without X11/Wayland. |
 | External tools | Optional: `maxima`, `gnuplot`, `pdflatex`, `dvisvgm` | Live slots skip when a tool is absent; see §6. |
 
@@ -180,18 +188,24 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 
 | # | Suite | Source | Test class | Slots | Optional external tools | Primary production dependencies |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `tst_latexparser` | [`tests/tst_latexparser.cpp`](../../tests/tst_latexparser.cpp) | `TestLatexParser` | 17 | — | `math/LatexParser.h`, `math/MathFormulaRenderer.h`, `math/MathFormulaItem.h` |
-| 2 | `tst_maximasymbolformatter` | [`tests/tst_maximasymbolformatter.cpp`](../../tests/tst_maximasymbolformatter.cpp) | `TestMaximaSymbolFormatter` | 5 | — | `math/MaximaSymbolFormatter.h` |
-| 3 | `tst_latexengine` | [`tests/tst_latexengine.cpp`](../../tests/tst_latexengine.cpp) | `TestLatexEngine` | 11 | `pdflatex` + `dvisvgm` (5 live slots) | `engine/LatexEngine.h`, `app/AppSettings.h`, `app/NotebookDocument.h` |
-| 4 | `tst_gnuplotengine` | [`tests/tst_gnuplotengine.cpp`](../../tests/tst_gnuplotengine.cpp) | `TestGnuplotEngine` | 19 | `gnuplot` (3 live slots) | `engine/GnuplotEngine.h` |
-| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 28 | `gnuplot` (4 slots), `maxima` (1 slot) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer` |
-| 6 | `tst_maximasession` | [`tests/tst_maximasession.cpp`](../../tests/tst_maximasession.cpp) | `TestMaximaSession` | 14 | `maxima` (5 live slots) | `engine/MaximaSession.h` |
-| 7 | `tst_maximareference` | [`tests/tst_maximareference.cpp`](../../tests/tst_maximareference.cpp) | `TestMaximaReference` | 14 | `maxima` (1 live slot); `maxima-doc` for manual assertions | `engine/MaximaReference.h` |
-| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 14 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
-| 9 | `tst_mcpprotocol` | [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) | `TestMcpProtocol` | 3 | — | `mcp/McpProtocol.h`, `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference` |
-| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 11 | `maxima` (3 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
-| 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 3 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
-| 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_DIR` |
+| 1 | `tst_latexparser` | [`tests/tst_latexparser.cpp`](../../tests/tst_latexparser.cpp) | `TestLatexParser` | 20 | — | `math/LatexParser.h`, `math/MathFormulaRenderer.h`, `math/MathFormulaItem.h` |
+| 2 | `tst_maximasymbolformatter` | [`tests/tst_maximasymbolformatter.cpp`](../../tests/tst_maximasymbolformatter.cpp) | `TestMaximaSymbolFormatter` | 6 | — | `math/MaximaSymbolFormatter.h` |
+| 3 | `tst_latexengine` | [`tests/tst_latexengine.cpp`](../../tests/tst_latexengine.cpp) | `TestLatexEngine` | 12 | `pdflatex` + `dvisvgm` (5 live slots) | `engine/LatexEngine.h`, `app/AppSettings.h`, `app/NotebookDocument.h` |
+| 4 | `tst_gnuplotengine` | [`tests/tst_gnuplotengine.cpp`](../../tests/tst_gnuplotengine.cpp) | `TestGnuplotEngine` | 23 | `gnuplot` (3 live slots) | `engine/GnuplotEngine.h` |
+| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 30 | `gnuplot` (4 slots), `maxima` (1 slot) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer` |
+| 6 | `tst_maximasession` | [`tests/tst_maximasession.cpp`](../../tests/tst_maximasession.cpp) | `TestMaximaSession` | 15 | `maxima` (5 live slots) | `engine/MaximaSession.h` |
+| 7 | `tst_maximareference` | [`tests/tst_maximareference.cpp`](../../tests/tst_maximareference.cpp) | `TestMaximaReference` | 16 | `maxima` (1 live slot); `maxima-doc` for manual assertions | `engine/MaximaReference.h` |
+| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 16 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
+| 9 | `tst_mcpprotocol` | [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) | `TestMcpProtocol` | 4 | — | `mcp/McpProtocol.h`, `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference` |
+| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 16 | `maxima` (3 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
+| 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 4 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
+| 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_URL` |
+| 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 8 | — | `app/CellModel.h` |
+| 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 7 | — | `app/AppSettings.h` (uses KConfig test mode) |
+| 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
+| 16 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 7 | — | `EditorFocus.js`, `CellDragHandle.qml`, cell cards; `SMAXPLUS_QML_URL` |
+| 17 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 7 | `maxima` (live symbols slot) | `DockPanel.qml`, dock tool views; `SMAXPLUS_QML_URL` |
+| 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 5 | — | dialogs, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 
 ### 3.2 Slot-level inventory
 
@@ -406,13 +420,37 @@ Covers the local socket bridge/server lifecycle
 
 #### 3.2.12 `tst_plottoolbar` — `TestPlotToolbar`
 
-Covers QML toolbar layout and range-field keyboard behavior; uses
-`SMAXPLUS_QML_DIR` ([`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp)):
+Covers QML toolbar layout and range-field keyboard behavior; loads components
+through `SMAXPLUS_QML_URL` ([`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp)):
 
 - `responsiveLayout` — at 600 px the leading/trailing groups share a row, controls are 32 px high with 8 px spacing; at 300 px the groups stack and height grows; at 150 px the trailing group wraps internally; at 330 px with an extra tall control the groups stack and height becomes 40 px; then return to one row/32 px.
 - `rangeFieldShiftEnterRendersPlot` — loads `PlotCellCard`, focuses X/t min/max and Y min/max fields, sends `Shift+Return` / `Shift+Enter`, commits the range values, formats them to two decimals, and verifies `set xrange`/`set yrange` in the generated script. This slot calls `QStandardPaths::setTestModeEnabled(true)` and **skips on Windows** because offscreen key-event dispatch is unreliable.
 
 ---
+
+#### 3.2.13 `tst_cellmodel` — `TestCellModel`
+
+Pure `CellModel` coverage: default cells for all five types, role/`data()`/`setData()` behavior, insert/remove/move index integrity, bound-plot lookup, `findInspectableRow()` fallbacks, every `applyPlotFieldToCell()` field and clamp, summary text for all cell types, `getCellMap()`/restore helpers, and undo-handler delegation.
+
+#### 3.2.14 `tst_appsettings` — `TestAppSettings`
+
+Defaults and `resetToDefaults()`, clamping and enum validation, KConfig round-trip across all groups, tool resolution and LaTeX flags, legacy `SyncPlotThemeWithBreeze` migration, color-scheme palettes/files, and panel-layout edge cases. Uses `QStandardPaths::setTestModeEnabled(true)`.
+
+#### 3.2.15 `tst_notebookdocument` — `TestNotebookDocument`
+
+Plot zoom/pan/rotate/reset with undo, image MIME/path static helpers, image errors and clipboard copy/paste, LaTeX fallback/trust/last-error, `?`/`??` help queries, markdown/empty-cell evaluation dispatch, expression-request IDs, `clearUndoStack()`, `removeCellDirect()`, and temporary assets.
+
+#### 3.2.16 `tst_qml_cells` — `TestQmlCells`
+
+`EditorFocus.js` tab/backtab behavior, Markdown/LaTeX/Image/Math/Plot cell cards (editing, collapse, header actions, JS formatting helpers, ghost completion and calltips, style colors and bound state), and `CellDragHandle.findList()` plus undoable moves.
+
+#### 3.2.17 `tst_qml_dockviews` — `TestQmlDockViews`
+
+`DockPanel` titles/icons/opposite side/loader tabs/hide signal, `PaletteView` snippet insertion, `OutlineView` empty and populated navigation, `SymbolsView` empty-state counters/hints (`testSymbolsViewEmptyState`) and live variables/functions with delegate click and Reference-panel inspection (`testSymbolsViewLiveMaxima`, requires `maxima`), `ReferenceView` search/categories/topics/insertion/workspace requests, and `InspectorView` target selection, formatting helpers, role filters, and apply/render.
+
+#### 3.2.18 `tst_qml_app` — `TestQmlApp`
+
+`NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, and unsaved close flow).
 
 ## 4. Key Data Flows & Dependencies
 
@@ -446,8 +484,8 @@ src/qml/*.qml ──► SMAX_QML_FILES ──► qt_add_qml_module(smaxplus) (re
 Consequences:
 
 - A test can exercise any production class that lives in `smaxplus_core`.
-- A test **cannot** rely on QML resources embedded in the `smaxplus` executable;
-  `tst_plottoolbar` reads them from `SMAXPLUS_QML_DIR` instead.
+- A QML test embeds its own copy of `SMAX_QML_FILES` through
+  `smax_attach_qml_resources` and loads them from `SMAXPLUS_QML_URL`.
 - `SMAXPLUS_VERSION` and the `src/` include path propagate from
   `smaxplus_core`’s `PUBLIC` interface to every suite.
 - No tests exist when the tree is configured with `BUILD_TESTING` off.
@@ -478,12 +516,11 @@ such as `15000` ms appear in exporter and engine tests.
 
 ```text
 tests/CMakeLists.txt
-  target_compile_definitions(tst_plottoolbar PRIVATE
-      SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml")
-        └─ compiled into TestPlotToolbar
-           └─ QStringLiteral(SMAXPLUS_QML_DIR)
-              └─ QUrl::fromLocalFile(...).toString()
-                 └─ QQmlComponent::setData(
+  smax_attach_qml_resources(tst_plottoolbar)
+        └─ qt_add_resources(tst_plottoolbar ...) + SMAXPLUS_QML_URL
+           └─ QStringLiteral(SMAXPLUS_QML_URL)
+              └─ QUrl(QStringLiteral(SMAXPLUS_QML_URL "/") + file)
+                 └─ QQmlComponent(
                         "import QtQuick\nimport \"<qml-dir>\"\nItem { ... }")
                     └─ QQuickWindow::show()
                        └─ offscreen QPA renders/lays out the items
@@ -689,7 +726,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 12 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 18 CTest suites.
 
 ### 7.4 CI execution
 
@@ -751,14 +788,12 @@ module-specific procedure is:
 
    The target name becomes the CTest test name.
 
-4. **Add QML support only if the suite loads QML.** Put the compile definition
-   *after* `smax_add_test()`:
+4. **Add QML support only if the suite loads QML.** Call the helper after
+   `smax_add_test()`:
 
    ```cmake
-   smax_add_test(tst_yourtoolbar tst_yourtoolbar.cpp)
-   target_compile_definitions(tst_yourtoolbar PRIVATE
-       SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
-   )
+   smax_add_test(tst_yourqmlsuite tst_yourqmlsuite.cpp)
+   smax_attach_qml_resources(tst_yourqmlsuite)
    ```
 
    Do not link the `smaxplus` app target and do not expect QML resources to be
@@ -814,9 +849,7 @@ For comparison, the QML suite’s actual pair is:
 
 ```cmake
 smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)
-target_compile_definitions(tst_plottoolbar PRIVATE
-    SMAXPLUS_QML_DIR="${PROJECT_SOURCE_DIR}/src/qml"
-)
+smax_attach_qml_resources(tst_plottoolbar)
 ```
 
 ### 9.2 Adapted minimal QtTest class
@@ -868,8 +901,7 @@ handling, and all assertions. This is not a new test file.
 
 ```cpp
 // Adapted excerpt from tests/tst_plottoolbar.cpp
-const QString importUrl =
-    QUrl::fromLocalFile(QStringLiteral(SMAXPLUS_QML_DIR)).toString();
+const QString importUrl = QStringLiteral(SMAXPLUS_QML_URL);
 const QString qml = QStringLiteral(R"(
     import QtQuick
     import "%1"
@@ -892,31 +924,31 @@ component.setData(qml.toUtf8(),
 
 Why this is the QML convention:
 
-- The component is loaded from `SMAXPLUS_QML_DIR`, the same compile-time source
-  path used by the real suite.
+- The component is loaded from `SMAXPLUS_QML_URL`, the same embedded module URL
+  used by the real suites.
 - `QQmlComponent::setData()` gives the in-memory QML a URL, so relative imports
   resolve.
 - A `QQuickWindow` and `QT_QPA_PLATFORM=offscreen` provide layout and rendering
   without a display server.
-- `tst_plottoolbar` is the only suite registered with `SMAXPLUS_QML_DIR`, so a
-  new QML suite must add the same `target_compile_definitions` block.
+- A new QML suite must call `smax_attach_qml_resources(<target>)` so the module
+  files are embedded and `SMAXPLUS_QML_URL` is defined.
 
 ---
 
 ## 10. Documentation Consistency Notes
 
 These are observations from the current tree. This document is grounded in
-[`tests/CMakeLists.txt`](../../tests/CMakeLists.txt); the other documents were not
-modified in this task.
+[`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) and the companion developer
+documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 says “Run all eleven QtTest suites” and its table lists 11. Its §9 CI description says it runs “all 9 CTest suites”. | `[NEEDS REVIEW: update the count and suite table in ARCHITECTURE.md to 12; the CI count should be reconciled separately.]` |
-| Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists 11 `tests/tst_*.cpp` files and omits `tests/tst_plottoolbar.cpp`. | `[NEEDS REVIEW: add tst_plottoolbar.cpp to the repository tree.]` |
-| Plot-toolbar mention | [`BUILDING.md`](BUILDING.md) says “The plot toolbar tests check responsive wrapping, consistent control heights, and spacing.” It does not name `tst_plottoolbar`. | `[NEEDS REVIEW: name the suite or link to this document.]` |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 18 suites. | — |
+| Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML suites. | — |
+| QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
 | `CI.md` | [`CI.md`](CI.md) is referenced as planned but is absent from `docs/developer/`. | `[NEEDS REVIEW: add CI.md or remove the planned link.]` |
-| CI suite counts | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says “9 CTest suites”; the workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 12. | `[NEEDS REVIEW: remove the hard-coded count or update it to 12.]` |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 18. | — |
 
 ---
 

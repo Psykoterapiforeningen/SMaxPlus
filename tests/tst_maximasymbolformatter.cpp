@@ -102,6 +102,54 @@ private Q_SLOTS:
         QVERIFY(formatted.contains(QStringLiteral("# Comment with \"%pi\" stays untouched")));
         QVERIFY(formatted.contains(QStringLiteral("plot sin(pi*x) title \"sin(π*x)\"")));
     }
+
+    void testFullGreekAlphabetAndGnuplotLineStrings()
+    {
+        struct Pair {
+            const char *name;
+            const char *symbol;
+        };
+        const Pair lowercase[] = {
+            {"alpha", "α"}, {"beta", "β"}, {"gamma", "γ"}, {"delta", "δ"},
+            {"epsilon", "ε"}, {"zeta", "ζ"}, {"eta", "η"}, {"theta", "θ"},
+            {"iota", "ι"}, {"kappa", "κ"}, {"lambda", "λ"}, {"mu", "μ"},
+            {"nu", "ν"}, {"xi", "ξ"}, {"omicron", "ο"}, {"pi", "π"},
+            {"rho", "ρ"}, {"sigma", "σ"}, {"tau", "τ"}, {"upsilon", "υ"},
+            {"phi", "φ"}, {"chi", "χ"}, {"psi", "ψ"}, {"omega", "ω"},
+        };
+        for (const Pair &pair : lowercase) {
+            const QString name = QString::fromUtf8(pair.name);
+            QCOMPARE(MaximaSymbolFormatter::formatInline(name), QString::fromUtf8(pair.symbol));
+        }
+
+        const Pair uppercase[] = {
+            {"Gamma", "Γ"}, {"Delta", "Δ"}, {"Theta", "Θ"}, {"Lambda", "Λ"},
+            {"Xi", "Ξ"}, {"Pi", "Π"}, {"Sigma", "Σ"}, {"Upsilon", "Υ"},
+            {"Phi", "Φ"}, {"Psi", "Ψ"}, {"Omega", "Ω"},
+        };
+        for (const Pair &pair : uppercase) {
+            const QString name = QString::fromUtf8(pair.name);
+            QCOMPARE(MaximaSymbolFormatter::formatInline(name), QString::fromUtf8(pair.symbol));
+        }
+
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("%pi")), QStringLiteral("π"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("%e")), QStringLiteral("e"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("%i")), QStringLiteral("i"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("%phi")), QStringLiteral("φ"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("%gamma")), QStringLiteral("γ"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("inf")), QStringLiteral("∞"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("minf")), QStringLiteral("-∞"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QString()), QString());
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("alphabet")), QStringLiteral("alphabet"));
+        QCOMPARE(MaximaSymbolFormatter::formatInline(QStringLiteral("gamma(x)")), QStringLiteral("gamma(x)"));
+
+        QCOMPARE(MaximaSymbolFormatter::formatGnuplotLineStrings(QStringLiteral("set xlabel \"alpha\"")),
+                 QStringLiteral("set xlabel \"α\""));
+        QCOMPARE(MaximaSymbolFormatter::formatGnuplotLineStrings(QStringLiteral("set title \"2*%pi\"")),
+                 QStringLiteral("set title \"2*π\""));
+        QCOMPARE(MaximaSymbolFormatter::formatGnuplotLineStrings(QStringLiteral("plot sin(x)")),
+                 QStringLiteral("plot sin(x)"));
+    }
 };
 
 QTEST_MAIN(TestMaximaSymbolFormatter)

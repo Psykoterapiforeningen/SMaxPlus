@@ -194,6 +194,8 @@ public:
     void redo() override;
 
 private:
+    void apply(bool restore);
+
     NotebookDocument *m_doc = nullptr;
     QVector<CellOutputSnapshot> m_snapshots;
 };

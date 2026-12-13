@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QCache>
 #include <QHash>
 #include <QObject>
 #include <QProcess>
@@ -146,7 +147,7 @@ private:
     QHash<QString, int> m_catalogIndex;
     QStringList m_indexedSymbols;
 
-    QHash<QString, QString> m_manualCache;
+    QCache<QString, QString> m_manualCache{4 * 1024 * 1024}; // Approximate UTF-16 bytes, including negative lookups
     QProcess *m_manualProcess = nullptr;
     QProcess *m_indexProcess = nullptr;
     bool m_manualLoading = false;

@@ -126,25 +126,31 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case ImageHasContentRole: return c.image.embedded ? !c.image.data.isEmpty() : !c.image.filePath.trimmed().isEmpty();
     case CollapsedRole: return c.collapsed;
     case SummaryRole: {
+        auto firstLine = [](const QString &text) {
+            const auto trimmed = QStringView(text).trimmed();
+            const qsizetype nl = trimmed.indexOf(u'\n');
+            return nl >= 0 ? trimmed.first(nl) : trimmed;
+        };
         QString s;
         if (c.type == CellType::Plot) {
             s = !c.plot.title.trimmed().isEmpty()
                     ? c.plot.title.trimmed()
                     : (c.plot.mode == QStringLiteral("script") ? i18n("Custom Gnuplot") : c.plot.expressions.trimmed());
         } else if (c.type == CellType::Image) {
-            if (!c.image.caption.trimmed().isEmpty()) {
-                s = c.image.caption.trimmed().section(QLatin1Char('\n'), 0, 0);
+            if (const auto caption = firstLine(c.image.caption); !caption.isEmpty()) {
+                s = caption.left(42).toString();
             } else if (!c.image.filePath.trimmed().isEmpty()) {
                 s = QFileInfo(c.image.filePath).fileName();
             }
         } else {
-            s = c.input.trimmed().section(QLatin1Char('\n'), 0, 0);
+            auto line = firstLine(c.input);
             if (c.type == CellType::Markdown) {
-                while (s.startsWith(QLatin1Char('#'))) {
-                    s.remove(0, 1);
+                while (line.startsWith(u'#')) {
+                    line = line.sliced(1);
                 }
-                s = s.trimmed();
+                line = line.trimmed();
             }
+            s = line.left(42).toString();
         }
         if (s.isEmpty()) {
             return c.type == CellType::Math ? i18n("Empty Math Cell")
@@ -201,7 +207,7 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
 
 QHash<int, QByteArray> CellModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> names = {
         {IdRole, "cellId"},
         {TypeRole, "cellType"},
         {TypeNameRole, "cellTypeName"},
@@ -280,9 +286,22 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {CollapsedRole, "cellCollapsed"},
         {SummaryRole, "cellSummary"},
     };
+    return names;
 }
 
 const QVector<NotebookCell> &CellModel::cells() const { return m_cells; }
+
+void CellModel::indexCell(int row)
+{
+    const NotebookCell &cell = m_cells.at(row);
+    if (!cell.id.isEmpty()) {
+        m_idToRow.insert(cell.id, row);
+    }
+    if (cell.type == CellType::Plot && !cell.boundMathCellId.isEmpty()
+        && !m_boundMathIdToPlotRow.contains(cell.boundMathCellId)) {
+        m_boundMathIdToPlotRow.insert(cell.boundMathCellId, row);
+    }
+}
 
 void CellModel::rebuildIndices()
 {
@@ -290,15 +309,7 @@ void CellModel::rebuildIndices()
     m_boundMathIdToPlotRow.clear();
     m_idToRow.reserve(m_cells.size());
     for (int i = 0; i < m_cells.size(); ++i) {
-        const NotebookCell &c = m_cells.at(i);
-        if (!c.id.isEmpty()) {
-            m_idToRow.insert(c.id, i);
-        }
-        if (c.type == CellType::Plot
-            && !c.boundMathCellId.isEmpty()
-            && !m_boundMathIdToPlotRow.contains(c.boundMathCellId)) {
-            m_boundMathIdToPlotRow.insert(c.boundMathCellId, i);
-        }
+        indexCell(i);
     }
 }
 
@@ -419,7 +430,11 @@ QString CellModel::insertCell(NotebookCell cell, int insertRow)
 
     beginInsertRows(QModelIndex(), insertRow, insertRow);
     m_cells.insert(insertRow, std::move(cell));
-    rebuildIndices();
+    if (insertRow == m_cells.size() - 1) {
+        indexCell(insertRow);
+    } else {
+        rebuildIndices();
+    }
     endInsertRows();
     Q_EMIT countChanged();
     if (!boundMathId.isEmpty()) {
@@ -455,7 +470,7 @@ bool CellModel::removeCell(int row)
     }
 
     // If a source Math cell was removed, auto-detach any plot cells bound to it
-    for (int i = 0; i < m_cells.size(); ++i) {
+    for (int i = findBoundPlotRow(removedId); i >= 0 && i < m_cells.size(); ++i) {
         if (m_cells.at(i).type == CellType::Plot && m_cells.at(i).boundMathCellId == removedId) {
             m_cells[i].boundMathCellId.clear();
             if (!m_cells.at(i).boundPlotScript.isEmpty() && m_cells.at(i).plot.rawScript.trimmed().isEmpty()) {
@@ -493,11 +508,24 @@ void CellModel::notifyCellChanged(int row, const QVector<int> &roles)
     if (row < 0 || row >= m_cells.size()) {
         return;
     }
-    if (roles.isEmpty() || roles.contains(IdRole) || roles.contains(BoundMathCellIdRole)) {
+    if (roles.isEmpty() || roles.contains(IdRole) || roles.contains(BoundMathCellIdRole) || roles.contains(TypeRole)) {
         rebuildIndices();
     }
     const QModelIndex idx = index(row);
     Q_EMIT dataChanged(idx, idx, roles);
+}
+
+void CellModel::notifyOutputsChanged(int firstRow, int lastRow)
+{
+    if (firstRow < 0 || lastRow < firstRow || lastRow >= m_cells.size()) {
+        return;
+    }
+    static const QVector<int> roles = {
+        ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
+        CapturedPlotScriptRole, CapturedPlotGeneratedScriptRole, CapturedPlotSvgPathRole,
+        CapturedPlotErrorRole, PlotSvgPathRole, PlotGeneratedScriptRole, PlotErrorRole,
+    };
+    Q_EMIT dataChanged(index(firstRow), index(lastRow), roles);
 }
 
 QVariantMap CellModel::getCellMap(int row) const
@@ -564,7 +592,13 @@ void CellModel::restorePlotState(int row, const PlotSpec &spec, const QStringLis
     c.plot = spec;
     c.plotCustomFields = customFields;
     c.boundAutoUpdate = boundAutoUpdate;
-    notifyCellChanged(row, {
+    notifyPlotMetadataChanged(row);
+    Q_EMIT cellsModified();
+}
+
+void CellModel::notifyPlotMetadataChanged(int row, QVector<int> extraRoles)
+{
+    static const QVector<int> roles = {
         PlotModeRole, PlotExpressionsRole, PlotTitleRole,
         PlotXLabelRole, PlotYLabelRole, PlotZLabelRole,
         PlotXMinRole, PlotXMaxRole, PlotYMinRole, PlotYMaxRole,
@@ -575,9 +609,14 @@ void CellModel::restorePlotState(int row, const PlotSpec &spec, const QStringLis
         PlotShowGridRole, PlotShowLegendRole, PlotSamplesRole,
         PlotViewRotXRole, PlotViewRotZRole, PlotWidthRole, PlotHeightRole,
         PlotStyleRole, PlotExportStyleRole, PlotRawScriptRole,
-        BoundAutoUpdateRole, SummaryRole,
-    });
-    Q_EMIT cellsModified();
+        BoundAutoUpdateRole, BoundPlotScriptRole, SummaryRole,
+    };
+    if (extraRoles.isEmpty()) {
+        notifyCellChanged(row, roles);
+    } else {
+        extraRoles.append(roles);
+        notifyCellChanged(row, extraRoles);
+    }
 }
 
 void CellModel::restoreImageState(int row, const ImageSpec &spec)

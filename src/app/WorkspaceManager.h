@@ -37,7 +37,7 @@ public:
     NotebookDocument *currentDocument() const;
 
     QString inspectorCellId() const;
-    void setInspectorCellId(const QString &cellId);
+    Q_INVOKABLE void setInspectorCellId(const QString &cellId);
     int inspectorCellRow() const;
 
     QString notificationText() const;
