@@ -1547,6 +1547,28 @@ private Q_SLOTS:
 
         const QString singular = NotebookExporter::toMaximaScript(QStringLiteral("Lua"), {lua});
         QVERIFY(singular.contains(QStringLiteral("1 Lua cell omitted")));
+
+        // Plain-text output keeps leading indentation on the first line.
+        NotebookCell indented;
+        indented.id = QStringLiteral("lua-indent");
+        indented.type = CellType::Lua;
+        indented.input = QStringLiteral("print(\"  indented\")");
+        indented.executionCount = 1;
+        indented.luaOutput = QStringLiteral("  indented\n    nested\n");
+        indented.luaHasValue = true;
+        const QVector<NotebookCell> indentedCells{indented};
+
+        const QString indentedMarkdown = NotebookExporter::toMarkdown(
+            QStringLiteral("Lua"), indentedCells);
+        QVERIFY(indentedMarkdown.contains(QStringLiteral("```text\n  indented\n    nested\n```")));
+
+        const QString indentedLatex = NotebookExporter::toLatex(
+            QStringLiteral("Lua"), indentedCells);
+        QVERIFY(indentedLatex.contains(QStringLiteral("\\begin{verbatim}\n  indented\n    nested\n\\end{verbatim}")));
+
+        const QString indentedHtml = NotebookExporter::buildPdfHtml(
+            QStringLiteral("Lua"), indentedCells, NotebookExportOptions{});
+        QVERIFY(indentedHtml.contains(QStringLiteral("<pre class='code-out lua-out'>  indented\n    nested</pre>")));
     }
 
     void testImageCellSerializationAndExports()

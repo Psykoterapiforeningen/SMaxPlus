@@ -1081,8 +1081,9 @@ QString NotebookExporter::toMarkdown(const QString &title,
                 if (!code.isEmpty()) {
                     out += QStringLiteral("```lua\n%1\n```\n\n").arg(code);
                 }
-                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
-                    out += QStringLiteral("```text\n%1\n```\n\n").arg(c.luaOutput.trimmed());
+                const QString luaOutputText = trimBlankLinesPreserveIndent(c.luaOutput);
+                if (c.luaHasValue && !luaOutputText.isEmpty()) {
+                    out += QStringLiteral("```text\n%1\n```\n\n").arg(luaOutputText);
                 }
                 const QString err = c.errorMessage.trimmed();
                 if (!err.isEmpty()) {
@@ -1264,9 +1265,10 @@ QString NotebookExporter::toLatex(const QString &title,
                     out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
                                .arg(texSafeVerbatimBody(c.input.trimmed()));
                 }
-                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
+                const QString luaOutputText = trimBlankLinesPreserveIndent(c.luaOutput);
+                if (c.luaHasValue && !luaOutputText.isEmpty()) {
                     out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
-                               .arg(texSafeVerbatimBody(c.luaOutput.trimmed()));
+                               .arg(texSafeVerbatimBody(luaOutputText));
                 }
                 const QString err = c.errorMessage.trimmed();
                 if (!err.isEmpty()) {
@@ -1577,9 +1579,10 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
                     inner += QStringLiteral("<pre class='code-out lua-out'>%1</pre>")
                                  .arg(escapeHtml(c.input.trimmed()));
                 }
-                if (c.luaHasValue && !c.luaOutput.isEmpty()) {
+                const QString luaOutputText = trimBlankLinesPreserveIndent(c.luaOutput);
+                if (c.luaHasValue && !luaOutputText.isEmpty()) {
                     inner += QStringLiteral("<pre class='code-out lua-out'>%1</pre>")
-                                 .arg(escapeHtml(c.luaOutput.trimmed()));
+                                 .arg(escapeHtml(luaOutputText));
                 }
                 const QString err = c.errorMessage.trimmed();
                 if (!err.isEmpty()) {
