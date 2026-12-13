@@ -2,6 +2,8 @@
 
 #include "AppSettings.h"
 #include "CellModel.h"
+#include "SliderSettings.h"
+#include "engine/PlotTrace.h"
 #include "engine/GnuplotEngine.h"
 #include "engine/LatexEngine.h"
 #include "engine/MaximaSession.h"
@@ -12,6 +14,7 @@
 #include <QSize>
 #include <QString>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUndoStack>
 #include <QUrl>
 #include <QVariantList>
@@ -33,6 +36,8 @@ class NotebookDocument : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantList sliders READ sliders NOTIFY slidersChanged)
+    Q_PROPERTY(bool autoRecalculate READ autoRecalculate WRITE setAutoRecalculate NOTIFY slidersChanged)
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
     Q_PROPERTY(bool externalLatexAllowed READ externalLatexAllowed NOTIFY externalLatexAllowedChanged)
@@ -58,6 +63,17 @@ class NotebookDocument : public QObject
 public:
     explicit NotebookDocument(AppSettings *settings, QObject *parent = nullptr);
     ~NotebookDocument() override;
+
+    const SliderSettings &sliderSettings() const { return m_sliders; }
+    void loadSliderSettings(const SliderSettings &settings);
+    QVariantList sliders() const;
+    bool autoRecalculate() const { return m_sliders.autoRecalculate; }
+    void setAutoRecalculate(bool enabled);
+    Q_INVOKABLE bool configureSlider(const QString &name, double minimum, double maximum, double step, double value, int speed);
+    Q_INVOKABLE void setSliderValue(const QString &name, double value);
+    Q_INVOKABLE void removeSlider(const QString &name);
+    Q_INVOKABLE QVariantList plotMarkers(const QString &id) const;
+    Q_INVOKABLE QVariantMap tracePlot(const QString &id, double u, double v) const;
 
     QString id() const;
     QString title() const;
@@ -186,6 +202,7 @@ public:
     Q_INVOKABLE void endUndoMacro();
 
 Q_SIGNALS:
+    void slidersChanged();
     void titleChanged();
     void latexPreambleChanged();
     void externalLatexAllowedChanged();
@@ -208,12 +225,15 @@ Q_SIGNALS:
     void expressionEvaluated(const MaximaEvalResult &result);
 
 private:
+    void sliderChanged(const QString &name, bool valueChanged);
+    void recalculateOutdated();
     void handleMaximaFinished(const MaximaEvalResult &result);
     void handleGnuplotFinished(const QString &requestId,
                                const QString &outputPath,
                                const QString &script,
                                const QString &errorMessage,
-                               const QRectF &bounds = {});
+                               const QRectF &bounds = {},
+                               const PlotTrace &trace = {});
     void handleLatexFinished(const QString &requestId,
                              const QString &outputSvgPath,
                              const QString &errorMessage);
@@ -234,6 +254,12 @@ private:
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
+    SliderSettings m_sliders;
+    QTimer m_sliderTimer;
+    QHash<QString, QSet<QString>> m_sliderDependencies;
+    QSet<QString> m_pendingUpdates;
+    QHash<QString, QStringList> m_evaluatedSources;
+    QHash<QString, PlotTrace> m_plotTraces;
     QHash<QString, QSet<QString>> m_pendingCellEvaluations;
     AppSettings *m_settings = nullptr;
     QString m_id;

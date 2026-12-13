@@ -83,6 +83,102 @@ private Q_SLOTS:
         QmlTestHelper::registerTypes();
     }
 
+    void testAddSliderToNotebook()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        auto *doc = workspace.createNotebook();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        auto host = QmlTestHelper::hostInWindow(QmlTestHelper::createFromFile(
+            engine, QStringLiteral("NotebookPage.qml"), {{QStringLiteral("document"), QVariant::fromValue(doc)}}));
+        QVERIFY(host);
+        QVERIFY(QMetaObject::invokeMethod(host.root.get(), "addSlider"));
+        auto *overlay = host.window->contentItem();
+        QQuickItem *name = nullptr;
+        QTRY_VERIFY((name = findFieldByPlaceholder(host.root.get(), QStringLiteral("e.g. a"))));
+        QTRY_VERIFY(name->isVisible());
+        auto *add = QmlTestHelper::findItemByText(overlay, QStringLiteral("Add"), true);
+        QVERIFY(add);
+        name->setProperty("text", QStringLiteral("1a"));
+        QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+        QVERIFY(doc->sliders().isEmpty());
+        name->setProperty("text", QStringLiteral("a"));
+        QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+        QCOMPARE(doc->sliders().size(), 1);
+        QQuickItem *slider = nullptr;
+        QTRY_VERIFY((slider = QmlTestHelper::findItemByAccessibleName(overlay, QStringLiteral("a"))));
+        QTRY_VERIFY(slider->isVisible() && slider->width() > 0);
+        QTRY_VERIFY(!name->isVisible());
+        slider->forceActiveFocus();
+        QTest::keyClick(host.window.get(), Qt::Key_Right);
+        QCOMPARE(doc->sliderSettings().items.first().value, 1.1);
+        auto *remove = QmlTestHelper::findItemByAccessibleName(overlay, QStringLiteral("Remove slider a"));
+        QVERIFY(remove);
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        QVERIFY(doc->sliders().isEmpty());
+    }
+
+    void testPlotHover()
+    {
+        const auto gnuplot = QStandardPaths::findExecutable(QStringLiteral("gnuplot"));
+        if (gnuplot.isEmpty()) QSKIP("Gnuplot unavailable");
+        AppSettings settings;
+        settings.setGnuplotPath(gnuplot);
+        WorkspaceManager workspace(&settings);
+        auto *doc = workspace.createNotebook();
+        const auto id = doc->addPlotCell();
+        const int row = doc->cellModel()->indexOfId(id);
+        doc->cellModel()->updatePlotField(row, QStringLiteral("expressions"), QStringLiteral("sin(x), cos(x)"));
+        doc->renderPlotCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(!doc->plotMarkers(id).isEmpty(), 10000);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto host = QmlTestHelper::hostInWindow(QmlTestHelper::createFromFile(
+            engine, QStringLiteral("InspectorView.qml"), {{QStringLiteral("document"), QVariant::fromValue(doc)}}));
+        QVERIFY(host);
+        auto *trace = host.root->findChild<QQuickItem *>(QStringLiteral("plotTrace"));
+        QVERIFY(trace);
+        QTRY_VERIFY(trace->isVisible() && trace->width() > 0);
+        const auto marker = doc->plotMarkers(id).first().toMap();
+        const QPointF point(trace->width() * marker.value(QStringLiteral("u")).toDouble(),
+                            trace->height() * marker.value(QStringLiteral("v")).toDouble());
+        QTest::mouseMove(host.window.get(), trace->mapToScene(point).toPoint());
+        QTRY_COMPARE(trace->property("point").toMap().value(QStringLiteral("kind")), marker.value(QStringLiteral("kind")));
+        QTest::mouseMove(host.window.get(), QPoint(1, 1));
+        QTRY_VERIFY(trace->property("point").toMap().isEmpty());
+    }
+
+    void testSliderPlayback()
+    {
+        AppSettings settings;
+        NotebookDocument first(&settings);
+        NotebookDocument second(&settings);
+        const auto name = QStringLiteral("a");
+        QVERIFY(first.configureSlider(name, 0, 10, 0.5, 1, 10));
+        QVERIFY(second.configureSlider(name, 0, 10, 1, 4, 10));
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto host = QmlTestHelper::hostInWindow(QmlTestHelper::createFromFile(
+            engine, QStringLiteral("SliderPanel.qml"), {{QStringLiteral("document"), QVariant::fromValue(&first)}}), 380, 180);
+        QVERIFY(host);
+        auto *play = QmlTestHelper::findItemByAccessibleName(host.root.get(), QStringLiteral("Play a"));
+        QVERIFY(play);
+        QVERIFY(QMetaObject::invokeMethod(play, "clicked"));
+        QTRY_VERIFY(first.sliderSettings().items.first().value > 1);
+        QVERIFY(QMetaObject::invokeMethod(play, "clicked"));
+        const double paused = first.sliderSettings().items.first().value;
+        QTest::qWait(220);
+        QCOMPARE(first.sliderSettings().items.first().value, paused);
+        QVERIFY(QMetaObject::invokeMethod(play, "clicked"));
+        host.root->setProperty("document", QVariant::fromValue(&second));
+        QTest::qWait(220);
+        QCOMPARE(first.sliderSettings().items.first().value, paused);
+        QCOMPARE(second.sliderSettings().items.first().value, 4.0);
+    }
+
     void testNotebookConfigDialog()
     {
         AppSettings settings;

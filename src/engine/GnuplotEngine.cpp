@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
@@ -1747,16 +1749,17 @@ void GnuplotEngine::cancelRender(const QString &requestId)
     }
 }
 
-static QRectF parseRenderedBounds(const QString &stderrText)
+static QRectF parseRenderedBounds(const QString &stderrText, QRectF *terminal)
 {
     const QStringList fields = stderrText.section(QLatin1Char('\n'), -1).split(QLatin1Char(' '));
-    if (fields.size() != 5 || fields.first() != QStringLiteral("SMAX_BOUNDS")) return {};
-    double values[4];
-    for (int i = 0; i < 4; ++i) {
+    if (fields.size() != 9 || fields.first() != QStringLiteral("SMAX_BOUNDS")) return {};
+    double values[8];
+    for (int i = 0; i < 8; ++i) {
         bool ok = false;
         values[i] = fields.at(i + 1).toDouble(&ok);
         if (!ok || !std::isfinite(values[i])) return {};
     }
+    *terminal = QRectF(QPointF(values[4], values[6]), QPointF(values[5], values[7]));
     return QRectF(QPointF(values[0], values[2]), QPointF(values[1], values[3]));
 }
 
@@ -1842,11 +1845,10 @@ void GnuplotEngine::startNextRender()
                     proc->deleteLater();
                     return;
                 }
-                releaseRender(requestId);
                 const QString errOut = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-                proc->deleteLater();
-
                 if (status != QProcess::NormalExit || exitCode != 0) {
+                    releaseRender(requestId);
+                    proc->deleteLater();
                     Q_EMIT renderFinished(
                         requestId,
                         QString(),
@@ -1857,6 +1859,8 @@ void GnuplotEngine::startNextRender()
                     return;
                 }
                 if (!QFileInfo::exists(outputPath) || QFileInfo(outputPath).size() == 0) {
+                    releaseRender(requestId);
+                    proc->deleteLater();
                     Q_EMIT renderFinished(
                         requestId,
                         QString(),
@@ -1866,8 +1870,29 @@ void GnuplotEngine::startNextRender()
                             : errOut);
                     return;
                 }
-                const QRectF bounds = captureBounds ? parseRenderedBounds(errOut) : QRectF{};
-                Q_EMIT renderFinished(requestId, outputPath, script, QString(), bounds);
+                QRectF terminal;
+                const QRectF bounds = captureBounds ? parseRenderedBounds(errOut, &terminal) : QRectF{};
+                if (!terminal.isValid() || !outputPath.endsWith(QStringLiteral(".svg"))) {
+                    releaseRender(requestId);
+                    proc->deleteLater();
+                    Q_EMIT renderFinished(requestId, outputPath, script, QString(), bounds);
+                    return;
+                }
+                // Keep the render slot until analysis completes. Cancellation retires
+                // the process and its watcher, so old traces cannot replace a new plot.
+                auto *watcher = new QFutureWatcher<PlotTrace>(proc);
+                connect(watcher, &QFutureWatcher<PlotTrace>::finished, this,
+                        [this, watcher, proc, requestId, outputPath, script, bounds]() {
+                    if (m_activeProcesses.value(requestId) != proc) return;
+                    releaseRender(requestId);
+                    proc->deleteLater();
+                    Q_EMIT renderFinished(requestId, outputPath, script, QString(), bounds, watcher->result());
+                });
+                watcher->setFuture(QtConcurrent::run([outputPath, bounds, terminal]() {
+                    QFile svg(outputPath);
+                    if (!svg.open(QIODevice::ReadOnly) || svg.size() > 8 * 1024 * 1024) return PlotTrace{};
+                    return PlotTrace::fromSvg(svg.readAll(), bounds, terminal);
+                }));
             });
 
     connect(proc, &QProcess::errorOccurred, this,
@@ -1894,8 +1919,9 @@ void GnuplotEngine::startNextRender()
         if (captureBounds) {
             // Read the actual range in the same process, without evaluating user
             // expressions twice or allowing print in user-supplied scripts.
-            proc->write("\nprint sprintf(\"SMAX_BOUNDS %.17g %.17g %.17g %.17g\", "
-                        "GPVAL_X_MIN, GPVAL_X_MAX, GPVAL_Y_MIN, GPVAL_Y_MAX)\n");
+            proc->write("\nprint sprintf(\"SMAX_BOUNDS %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\", "
+                        "GPVAL_X_MIN, GPVAL_X_MAX, GPVAL_Y_MIN, GPVAL_Y_MAX, "
+                        "GPVAL_TERM_XMIN, GPVAL_TERM_XMAX, GPVAL_TERM_YMIN, GPVAL_TERM_YMAX)\n");
         }
         proc->closeWriteChannel();
     }

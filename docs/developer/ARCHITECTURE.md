@@ -109,6 +109,8 @@ SMaxPlus/
 │   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
 │   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
+│   │   ├── NotebookSliders.cpp          # Slider changes and pending updates for each notebook
+│   │   ├── SliderSettings.h / .cpp      # Slider validation, Maxima bindings and dependency detection
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
 │   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v1 read/write
@@ -118,6 +120,7 @@ SMaxPlus/
 │   │   ├── MaximaSession.h / .cpp       # Persistent Maxima QProcess session & protocol framing
 │   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, and Maxima manual lookup
 │   │   ├── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
+│   │   ├── PlotTrace.h / .cpp           # Cartesian SVG curve interpolation and markers
 │   │   └── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
@@ -137,6 +140,8 @@ SMaxPlus/
 │       ├── MathCellCard.qml             # Collapsible Maxima cell, completions/calltips, 2D/text/linear/LaTeX output, inline plot
 │       ├── PlotCellCard.qml             # Collapsible Gnuplot cell, Maxima-bound controls, separate plot-image collapse, SVG view
 │       ├── PlotToolbar.qml              # Responsive action groups with shared control sizing for plot toolbars
+│       ├── PlotTraceOverlay.qml         # Hover coordinates and markers in cards and the Inspector
+│       ├── SliderPanel.qml              # Notebook slider controls, playback and editor
 │       ├── MarkdownCellCard.qml         # Collapsible rendered Markdown / syntax-highlighted editor
 │       ├── LatexCellCard.qml            # Collapsible LaTeX editor + hybrid SVG / native 2D math preview
 │       ├── ImageCellCard.qml            # Collapsible Image cell (embedded/linked, drop/paste, caption/width/alignment preview)
@@ -160,6 +165,7 @@ SMaxPlus/
     ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
     ├── tst_recovery.cpp                 # Interrupted writes, recovery and conflicting saves
     ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
+    ├── tst_interactivemath.cpp          # Slider persistence, dependencies, live updates and trace geometry
     ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
     ├── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
     ├── tst_undo.cpp                     # Per-notebook undo/redo, text coalescing, plot/binding & clean-state tests
@@ -223,6 +229,14 @@ Notebook and plot exports run on QtConcurrent workers using snapshots of the cel
 - **Interrupt & Recovery**: Sends `SIGINT` on Unix (`#ifdef Q_OS_UNIX`) and cleanly restarts the session, plus enforces a 30-second per-evaluation watchdog timer.
 
 LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temporary directory. The TeX process requests restrictive file access and disables shell escape. Because TeX Live 2026 no longer enforces the read restriction, previews and PDF export use the built-in renderer for notebooks opened from disk until the user grants per-tab permission. SVG conversion disables specials that can embed external resources or raw SVG. [TeX Live change record](https://tug.tug.org/pipermail/tex-live-commits/2026-January/035883.html)
+
+#### Interactive variables
+
+Each document stores up to 64 sliders in optional `.smax` metadata (`sliders` and `sliderAutoRecalculate`). A local Maxima `block` binds their values during each evaluation, including Plot cell expressions. Removing a slider releases its binding. Playback belongs to the QML panel and stops on a tab switch or collapse.
+
+`SliderSettings::dependentCells` scans identifiers, simple assignments, function definitions and active plot placeholders in notebook order. The scan skips strings, comments and shadowing function arguments. It cannot infer arbitrary dynamic Maxima code. The document invalidates this cache on edits, marks affected results `outdated`, and collects pending cell IDs. An 80 ms timer waits until the engines are idle before submitting one batch in order. A later change during execution keeps the result marked until a fresh evaluation succeeds. Disabling automatic updates stops the timer.
+
+Automatic replay requires the same Math input or Plot placeholder list already submitted during this session. Opening and recovering notebooks restore settings and stale flags without running Maxima. Restarting Maxima clears the list of eligible inputs.
 
 ### 4.5 Gnuplot Rendering Engine (`GnuplotEngine`)
 - **Styling (`resolvePlotStyle`, `resolveThemeForStyle`, `breezeLightTheme`, `breezeDarkTheme`)**: Supports four explicit plot styles—**Breeze (System)** (`breeze`), **Breeze Light** (`breeze_light`), **Breeze Dark** (`breeze_dark`), and **Classic Gnuplot** (`gnuplot`, preserving Gnuplot's native colors/linetypes/palette on a white canvas)—plus per-plot `auto` following the app-wide Editor or Export default.

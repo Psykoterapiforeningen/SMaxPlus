@@ -533,6 +533,7 @@ void ClearOutputsCommand::apply(bool restore)
         c->plotGeneratedScript = state.plotGeneratedScript;
         c->plotResolvedPlaceholders = state.plotResolvedPlaceholders;
         c->plotRenderedBounds = state.plotRenderedBounds;
+        c->outdated = state.outdated;
         c->plotSvgPath = state.plotSvgPath;
         c->plotError = state.plotError;
         first = std::min(first, row);

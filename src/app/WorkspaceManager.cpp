@@ -464,6 +464,7 @@ NotebookDocument *WorkspaceManager::addLoadedNotebook(SerializedNotebook &&loade
     }
     doc->loadLatexPreamble(loaded.latexPreamble);
     doc->loadExportOptions(loaded.exportOptions);
+    doc->loadSliderSettings(loaded.sliders);
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
@@ -535,7 +536,8 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
                                         &err,
                                         doc->latexPreamble(),
                                         doc->exportOptions(),
-                                        &fileHash)) {
+                                        &fileHash,
+                                        doc->sliderSettings())) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;

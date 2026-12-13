@@ -257,6 +257,13 @@ Kirigami.ScrollablePage {
             onTriggered: page.insertPlotCell(false)
         },
         Kirigami.Action {
+            text: i18n("+ Slider")
+            icon.name: "configure"
+            enabled: page.document !== null
+            tooltip: i18n("Add a variable slider")
+            onTriggered: page.addSlider()
+        },
+        Kirigami.Action {
             text: i18n("+ Note")
             icon.name: "document-edit"
             enabled: page.document !== null
@@ -311,8 +318,20 @@ Kirigami.ScrollablePage {
         }
     ]
 
+    function addSlider() {
+        sliderPanel.editSlider(null)
+    }
+
     header: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
+
+        SliderPanel {
+            id: sliderPanel
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            document: page.document
+            visible: sliders.length > 0
+        }
 
         ToolInstallMessage {
             Layout.fillWidth: true
@@ -417,6 +436,7 @@ Kirigami.ScrollablePage {
             required property string plotGeneratedScript
             required property string plotError
             required property bool plotBusy
+            required property bool outdated
             required property int plotRevision
             required property bool plotCollapsed
             required property string boundMathCellId
@@ -477,6 +497,7 @@ Kirigami.ScrollablePage {
             Component {
                 id: mathCellComponent
                 MathCellCard {
+                    outdated: cellWrapper.outdated
                     document: page.document
                     cellRow: cellWrapper.index
                     cellId: cellWrapper.cellId
@@ -527,6 +548,7 @@ Kirigami.ScrollablePage {
             Component {
                 id: plotCellComponent
                 PlotCellCard {
+                    outdated: cellWrapper.outdated
                     document: page.document
                     cellRow: cellWrapper.index
                     cellId: cellWrapper.cellId
@@ -759,6 +781,12 @@ Kirigami.ScrollablePage {
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Image cell (Ctrl+Shift+I)")
                     onClicked: page.insertImageCell(true)
+                }
+                Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
+                    text: i18n("Add Slider")
+                    icon.name: "configure"
+                    onClicked: page.addSlider()
                 }
             }
         }

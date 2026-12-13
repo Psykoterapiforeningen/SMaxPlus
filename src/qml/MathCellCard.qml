@@ -12,6 +12,7 @@ Kirigami.AbstractCard {
     required property NotebookDocument document
     required property int cellRow
     required property string cellId
+    property bool outdated: false
     required property string cellInput
     required property int executionCount
     required property bool cellBusy
@@ -287,6 +288,16 @@ Kirigami.AbstractCard {
                 text: i18n("Maxima")
                 font: Kirigami.Theme.smallFont
                 color: Kirigami.Theme.disabledTextColor
+            }
+
+            Controls.Label {
+                visible: card.outdated
+                color: Kirigami.Theme.neutralTextColor
+                font.bold: true
+                text: i18n("Outdated")
+                Controls.ToolTip.visible: staleHover.hovered
+                Controls.ToolTip.text: i18n("Run this cell again to apply the new slider values.")
+                HoverHandler { id: staleHover }
             }
 
             CellTitleEditor {
@@ -1175,6 +1186,12 @@ Kirigami.AbstractCard {
                         repeat: false
                         onTriggered: capturedPlotImage.debouncedSourceWidth = capturedPlotImage.desiredSourceWidth
                     }
+                    PlotTraceOverlay {
+                        document: card.document
+                        cellId: card.cellId
+                        revision: card.capturedPlotRevision
+                    }
+
                     sourceSize.width: debouncedSourceWidth
                     source: visible && card.capturedPlotSvgPath.length > 0
                             ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)

@@ -186,7 +186,7 @@ QStringList stringListFromJson(const QJsonArray &arr)
 }
 
 QJsonObject notebookMetadata(const QString &title, const QString &latexPreamble,
-                             const NotebookExportOptions &exportOptions)
+                             const NotebookExportOptions &exportOptions, const SliderSettings &sliders)
 {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
@@ -202,6 +202,12 @@ QJsonObject notebookMetadata(const QString &title, const QString &latexPreamble,
         expObj.insert(QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings);
         root.insert(QStringLiteral("exportOptions"), expObj);
     }
+    if (!sliders.items.isEmpty()) {
+        QJsonArray items;
+        for (const auto &slider : sliders.items) items.append(QJsonObject::fromVariantMap(slider.toMap()));
+        root.insert(QStringLiteral("sliders"), items);
+    }
+    if (!sliders.autoRecalculate) root.insert(QStringLiteral("sliderAutoRecalculate"), false);
     return root;
 }
 
@@ -214,6 +220,7 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
         obj.insert(QStringLiteral("title"), c.title);
     }
     obj.insert(QStringLiteral("input"), c.input);
+    if (c.outdated) obj.insert(QStringLiteral("outdated"), true);
     if (c.collapsed) {
         obj.insert(QStringLiteral("collapsed"), true);
     }
@@ -372,9 +379,10 @@ bool writeNotebook(QIODevice &file,
 QByteArray NotebookSerializer::toJson(const QString &title,
                                       const QVector<NotebookCell> &cells,
                                       const QString &latexPreamble,
-                                      const NotebookExportOptions &exportOptions)
+                                      const NotebookExportOptions &exportOptions,
+                                      const SliderSettings &sliders)
 {
-    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions);
+    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions, sliders);
     QJsonArray arr;
     for (const NotebookCell &c : cells) {
         arr.append(cellToJson(c));
@@ -415,6 +423,17 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
 
     out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
     out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
+    out->sliders = {};
+    out->sliders.autoRecalculate = root.value(QStringLiteral("sliderAutoRecalculate")).toBool(true);
+    for (const auto &entry : root.value(QStringLiteral("sliders")).toArray()) {
+        const auto item = entry.toObject();
+        out->sliders.configure({item.value(QStringLiteral("name")).toString(),
+                                item.value(QStringLiteral("minimum")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("maximum")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("step")).toDouble(),
+                                item.value(QStringLiteral("value")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("speed")).toInt(10)});
+    }
     out->exportOptions = NotebookExportOptions{};
     if (root.contains(QStringLiteral("exportOptions")) && root.value(QStringLiteral("exportOptions")).isObject()) {
         const QJsonObject expObj = root.value(QStringLiteral("exportOptions")).toObject();
@@ -440,6 +459,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
         c.type = typeFromJsonString(obj.value(QStringLiteral("type")).toString());
         c.title = obj.value(QStringLiteral("title")).toString();
         c.input = obj.value(QStringLiteral("input")).toString();
+        c.outdated = obj.value(QStringLiteral("outdated")).toBool();
         c.collapsed = obj.value(QStringLiteral("collapsed")).toBool(false);
 
         if (c.type == CellType::Math) {
@@ -481,7 +501,8 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     QString *errorOut,
                                     const QString &latexPreamble,
                                     const NotebookExportOptions &exportOptions,
-                                    QByteArray *fileHash)
+                                    QByteArray *fileHash,
+                                    const SliderSettings &sliders)
 {
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -492,7 +513,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QString internalError;
-    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError,
+    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions, sliders), cells, &internalError,
                        fileHash ? &hash : nullptr)) {
         file.cancelWriting();
         if (errorOut) {
@@ -536,7 +557,7 @@ bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNoteb
 #ifdef Q_OS_UNIX
         || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
 #endif
-        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions),
+        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions, notebook.sliders),
                           notebook.cells, &detail, nullptr, QJsonDocument(preview).toJson(QJsonDocument::Compact))
         || !file.commit()) {
         if (errorOut) *errorOut = detail.isEmpty() ? file.errorString() : detail;

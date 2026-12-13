@@ -79,6 +79,7 @@ void NotebookRecovery::track(NotebookDocument *doc)
     connect(doc, &NotebookDocument::titleChanged, this, changed);
     connect(doc, &NotebookDocument::latexPreambleChanged, this, changed);
     connect(doc, &NotebookDocument::exportOptionsChanged, this, changed);
+    connect(doc, &NotebookDocument::slidersChanged, this, changed);
     connect(doc, &NotebookDocument::dirtyChanged, this, [this, doc]() {
         if (doc->isDirty()) m_changed.insert(doc);
         else clearSnapshot(doc);
@@ -179,7 +180,7 @@ void NotebookRecovery::writeNext()
             m_active.insert(doc, file);
         }
 
-        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(), doc->cellModel()->cells()};
+        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(), doc->cellModel()->cells(), doc->sliderSettings()};
         const QString source = doc->filePath().isEmpty()
             ? file->preview.value(QStringLiteral("source")).toString()
             : QFileInfo(doc->filePath()).absoluteFilePath();

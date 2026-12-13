@@ -978,6 +978,12 @@ Controls.ScrollView {
                         repeat: false
                         onTriggered: inspectorPlotImage.debouncedSourceWidth = inspectorPlotImage.desiredSourceWidth
                     }
+                    PlotTraceOverlay {
+                        document: root.document
+                        cellId: root.targetCell ? root.targetCell.cellId : ""
+                        revision: inspectorPlotImage.parent.svgRev
+                    }
+
                     sourceSize.width: debouncedSourceWidth
                     source: parent.svgPath.length > 0
                             ? ((parent.svgPath.startsWith("/") ? "file://" : "file:///") + parent.svgPath + "?v=" + parent.svgRev)

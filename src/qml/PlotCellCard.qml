@@ -12,6 +12,7 @@ Kirigami.AbstractCard {
     required property NotebookDocument document
     required property int cellRow
     required property string cellId
+    property bool outdated: false
     required property string plotMode
     required property string plotExpressions
     required property string plotTitle
@@ -282,6 +283,16 @@ Kirigami.AbstractCard {
                     card.activated()
                     card.document.cells.updatePlotField(card.cellRow, "mode", card.modeIds[idx])
                 }
+            }
+
+            Controls.Label {
+                visible: card.outdated
+                color: Kirigami.Theme.neutralTextColor
+                font.bold: true
+                text: i18n("Outdated")
+                Controls.ToolTip.visible: staleHover.hovered
+                Controls.ToolTip.text: i18n("Run this cell again to apply the new slider values.")
+                HoverHandler { id: staleHover }
             }
 
             CellTitleEditor {
@@ -808,6 +819,12 @@ Kirigami.AbstractCard {
                     repeat: false
                     onTriggered: plotSvgImage.debouncedSourceWidth = plotSvgImage.desiredSourceWidth
                 }
+                PlotTraceOverlay {
+                    document: card.document
+                    cellId: card.cellId
+                    revision: card.plotRevision
+                }
+
                 sourceSize.width: debouncedSourceWidth
                 source: visible && card.plotSvgPath.length > 0
                         ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
