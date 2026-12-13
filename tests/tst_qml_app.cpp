@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestQmlApp : public QObject
@@ -317,6 +318,49 @@ private Q_SLOTS:
         doc->clearLastError();
         QTRY_VERIFY(!banner->isVisible());
 
+    }
+
+    void testRecoveryPrompt()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        {
+            WorkspaceManager first(nullptr);
+            first.startRecovery(directory.path());
+            first.createNotebook()->setTitle(QStringLiteral("Algebra draft"));
+            first.autosave();
+        }
+        AppSettings settings;
+        settings.resetToDefaults();
+        WorkspaceManager workspace(&settings);
+        workspace.startRecovery(directory.path());
+        QCOMPARE(workspace.recoveryEntries().size(), 1);
+        workspace.createNotebook();
+        MaximaReference ref;
+        McpServer mcp(&workspace, &settings);
+        KAboutData about(QStringLiteral("smaxplus"), QStringLiteral("SMaxPlus"), QStringLiteral("1.0"));
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref, &mcp, &about);
+        auto root = QmlTestHelper::createFromFile(engine, QStringLiteral("Main.qml"));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        window->show();
+        auto *dialog = window->findChild<QObject *>(QStringLiteral("recoveryDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *content = window->contentItem();
+        QTRY_VERIFY(QmlTestHelper::findItemByText(content, QStringLiteral("Algebra draft"), true));
+        auto *recover = QmlTestHelper::findItemByText(content, QStringLiteral("Recover"), true);
+        QVERIFY(recover);
+        QVERIFY(QMetaObject::invokeMethod(recover, "click"));
+        QTRY_VERIFY(workspace.recoveryEntries().isEmpty());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(workspace.currentDocument()->title(), QStringLiteral("Algebra draft"));
+        QVERIFY(workspace.currentDocument()->isDirty());
+        QVERIFY(workspace.currentDocument()->filePath().isEmpty());
+        window->setProperty("allowWindowClose", true);
+        window->close();
+        QVERIFY(QDir(directory.path()).entryList({QStringLiteral("*.smax")}, QDir::Files).isEmpty());
     }
 
     void testMainWindowIntegration()

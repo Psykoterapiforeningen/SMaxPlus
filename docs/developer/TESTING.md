@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 18 CTest suites, the shared QML test harness, runtime
+registration helper, the 19 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,8 +11,8 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **18** suites: the original 12 backend and
-QML suites plus `tst_cellmodel`, `tst_appsettings`, `tst_notebookdocument`,
+**Count note:** the registered count is **19** suites: the original 12 backend and
+QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_notebookdocument`,
 `tst_qml_cells`, `tst_qml_dockviews`, and `tst_qml_app`. See
 [§10](#10-documentation-consistency-notes).
 
@@ -178,7 +178,7 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 
 ---
 
-## 3. Registered Suites (12)
+## 3. Registered Suites (19)
 
 The order below follows [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
 row is one executable and one CTest test with the same name. “Slots” counts test
@@ -205,7 +205,8 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
 | 16 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 7 | — | `EditorFocus.js`, `CellDragHandle.qml`, cell cards; `SMAXPLUS_QML_URL` |
 | 17 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 7 | `maxima` (live symbols slot) | `DockPanel.qml`, dock tool views; `SMAXPLUS_QML_URL` |
-| 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 5 | — | dialogs, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
+| 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 6 | — | dialogs, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
+| 19 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
 
 ### 3.2 Slot-level inventory
 
@@ -450,7 +451,11 @@ Plot zoom/pan/rotate/reset with undo, image MIME/path static helpers, image erro
 
 #### 3.2.18 `tst_qml_app` — `TestQmlApp`
 
-`NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, and unsaved close flow).
+`NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, startup recovery prompt, and unsaved close flow).
+
+#### 3.2.19 `tst_recovery` — `TestRecovery`
+
+Uses temporary directories and a child process to check recovery after forced termination. Also covers simultaneous workspaces, interrupted saves, corrupt copies, linked images, undo and discard, failed Maxima startup, external edits and timer retries.
 
 ## 4. Key Data Flows & Dependencies
 
@@ -580,7 +585,7 @@ cmake --build build -j$(nproc)
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-Expected: all 12 registered tests pass, or optional-tool slots report **Skipped**
+Expected: all 19 registered tests pass, or optional-tool slots report **Skipped**
 rather than failing.
 
 ### 5.3 Run one suite
@@ -726,7 +731,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 18 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 19 CTest suites.
 
 ### 7.4 CI execution
 
@@ -943,12 +948,12 @@ documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 18 suites. | — |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 19 suites. | — |
 | Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
 | `CI.md` | [`CI.md`](CI.md) is referenced as planned but is absent from `docs/developer/`. | `[NEEDS REVIEW: add CI.md or remove the planned link.]` |
-| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 18. | — |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 19. | — |
 
 ---
 

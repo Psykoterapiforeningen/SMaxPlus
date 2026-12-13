@@ -33,6 +33,7 @@ Kirigami.ApplicationWindow {
     readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
     readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
     readonly property bool windowShortcutsEnabled: root.pageStack.layers.depth === 1
+                                                   && !recoveryDialog.visible
                                                    && !settingsDialog.opened
                                                    && !notebookConfigDialog.opened
                                                    && !openDialog.visible
@@ -62,7 +63,11 @@ Kirigami.ApplicationWindow {
         )
     }
 
-    Component.onCompleted: syncThemeToBackend()
+    Component.onCompleted: {
+        syncThemeToBackend()
+        if (Workspace.recoveryEntries.length > 0)
+            Qt.callLater(recoveryDialog.open)
+    }
 
     Connections {
         target: Kirigami.Theme
@@ -138,6 +143,7 @@ Kirigami.ApplicationWindow {
 
     onClosing: (close) => {
         if (root.allowWindowClose) {
+            Workspace.finishRecovery()
             close.accepted = true
             return
         }
@@ -147,6 +153,7 @@ Kirigami.ApplicationWindow {
         }
         const dirty = Workspace.dirtyDocuments()
         if (dirty.length === 0) {
+            Workspace.finishRecovery()
             close.accepted = true
             return
         }
@@ -329,6 +336,12 @@ Kirigami.ApplicationWindow {
                             shortcut: "Ctrl+O"
                             enabled: root.windowShortcutsEnabled
                             onTriggered: openDialog.open()
+                        }
+                        Controls.Action {
+                            text: i18n("Recover Notebooks…")
+                            icon.name: "document-revert"
+                            enabled: root.windowShortcutsEnabled && Workspace.recoveryEntries.length > 0
+                            onTriggered: recoveryDialog.open()
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
@@ -1134,6 +1147,10 @@ Kirigami.ApplicationWindow {
             wrapMode: Text.WordWrap
             text: i18n("External LaTeX can read local files. Trust this notebook only if you know its source. This choice applies until you close the notebook.")
         }
+    }
+
+    RecoveryDialog {
+        id: recoveryDialog
     }
 
     SettingsDialog {

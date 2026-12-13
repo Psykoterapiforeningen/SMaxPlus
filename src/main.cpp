@@ -23,6 +23,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QTimer>
 #include <QUrl>
@@ -92,6 +93,8 @@ int main(int argc, char *argv[])
     QTimer::singleShot(0, &maximaRef, &MaximaReference::refreshSymbolIndex);
 
     WorkspaceManager workspace(&settings);
+    const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (!dataPath.isEmpty()) workspace.startRecovery(QDir(dataPath).filePath(QStringLiteral("recovery")));
     McpServer mcpServer(&workspace, &settings, &maximaRef);
 
     const QStringList args = parser.positionalArguments();

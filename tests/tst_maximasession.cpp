@@ -404,11 +404,12 @@ private Q_SLOTS:
             results.append(r);
         });
 
-        session.evaluate(QStringLiteral("f1"), QStringLiteral("1 + 1"));
+        session.evaluate(QStringLiteral("f1"), QStringLiteral("1 + 1"), false, 16, QStringLiteral("request-1"));
         session.evaluate(QStringLiteral("f2"), QStringLiteral("2 + 2"));
 
         QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 3000);
         QCOMPARE(results[0].cellId, QStringLiteral("f1"));
+        QCOMPARE(results[0].requestId, QStringLiteral("request-1"));
         QVERIFY(!results[0].success);
         QVERIFY(!results[0].errorMessage.isEmpty());
         QCOMPARE(results[1].cellId, QStringLiteral("f2"));

@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "NotebookDocument.h"
+#include "NotebookRecovery.h"
 
 #include <QColor>
 #include <QObject>
@@ -12,10 +13,13 @@
 
 #include <functional>
 
+struct SerializedNotebook;
+
 class WorkspaceManager : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(QVariantList recoveryEntries READ recoveryEntries NOTIFY recoveryEntriesChanged)
     Q_PROPERTY(QVariantList documents READ documentsVariant NOTIFY documentsChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(NotebookDocument *currentDocument READ currentDocument NOTIFY currentIndexChanged)
@@ -30,6 +34,13 @@ class WorkspaceManager : public QObject
 public:
     explicit WorkspaceManager(AppSettings *settings, QObject *parent = nullptr);
     ~WorkspaceManager() override;
+
+    void startRecovery(const QString &directory);
+    void autosave();
+    QVariantList recoveryEntries() const;
+    Q_INVOKABLE bool recoverNotebook(int index);
+    Q_INVOKABLE void discardRecovery(int index);
+    Q_INVOKABLE void finishRecovery();
 
     QVariantList documentsVariant() const;
     int currentIndex() const;
@@ -100,6 +111,7 @@ public:
     Q_INVOKABLE void openReference(const QString &query = QString(), bool exact = true);
 
 Q_SIGNALS:
+    void recoveryEntriesChanged();
     void documentsChanged();
     void currentIndexChanged();
     void inspectorCellChanged();
@@ -115,11 +127,15 @@ private:
     void showExportResult(const QString &path, const ExportResult &result);
     QStringList reserveNotebookExportPaths(const QString &path, const QString &format);
     QString reserveExportPath(const QString &path);
+    NotebookDocument *addLoadedNotebook(SerializedNotebook &&loaded, const QString &path,
+                                        const QByteArray &fileHash, int recoveryIndex = -1);
     void attachDocument(NotebookDocument *doc);
     void showNotification(const QString &text, int type = 0);
     QString localPathFromUrl(const QUrl &url) const;
 
     AppSettings *m_settings = nullptr;
+    NotebookRecovery m_recovery;
+    QHash<NotebookDocument *, QByteArray> m_fileHashes;
     QSet<QString> m_pendingExportPaths;
     quint64 m_plotCopyRevision = 0;
     QVector<NotebookDocument *> m_documents;

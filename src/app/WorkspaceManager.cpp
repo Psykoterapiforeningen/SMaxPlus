@@ -25,6 +25,10 @@ WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
     : QObject(parent)
     , m_settings(settings)
 {
+    connect(&m_recovery, &NotebookRecovery::entriesChanged, this, &WorkspaceManager::recoveryEntriesChanged);
+    connect(&m_recovery, &NotebookRecovery::error, this, [this](const QString &message) {
+        showNotification(message, 3);
+    });
     if (m_settings) {
         connect(m_settings, &AppSettings::toolStatusChanged, this, [this]() {
             for (NotebookDocument *doc : std::as_const(m_documents)) {
@@ -40,6 +44,32 @@ WorkspaceManager::~WorkspaceManager()
         watcher->disconnect(this);
         watcher->waitForFinished();
     }
+}
+
+void WorkspaceManager::startRecovery(const QString &directory)
+{
+    m_recovery.start(directory, m_settings);
+    for (auto *doc : std::as_const(m_documents)) m_recovery.track(doc);
+}
+
+void WorkspaceManager::autosave() { m_recovery.autosave(); }
+void WorkspaceManager::finishRecovery() { m_recovery.finish(); }
+QVariantList WorkspaceManager::recoveryEntries() const { return m_recovery.entries(); }
+void WorkspaceManager::discardRecovery(int index) { m_recovery.discard(index); }
+
+bool WorkspaceManager::recoverNotebook(int index)
+{
+    const QString path = m_recovery.pathAt(index);
+    if (path.isEmpty()) return false;
+    SerializedNotebook loaded;
+    QString error;
+    if (!NotebookSerializer::loadFromFile(path, &loaded, &error)) {
+        showNotification(i18n("Could not recover the notebook. The copy was kept at %1. %2", path, error), 3);
+        return false;
+    }
+    addLoadedNotebook(std::move(loaded), {}, {}, index);
+    showNotification(i18n("Recovered an unsaved copy. Use Save As to keep your work."), 1);
+    return true;
 }
 
 QVariantList WorkspaceManager::documentsVariant() const
@@ -111,6 +141,7 @@ bool WorkspaceManager::consumeReferenceRequest()
 void WorkspaceManager::attachDocument(NotebookDocument *doc)
 {
     if (!doc) return;
+    m_recovery.track(doc);
     connect(doc, &NotebookDocument::helpLookupRequested, this, [this](const QString &query, bool exact) {
         openReference(query, exact);
     });
@@ -317,6 +348,8 @@ void WorkspaceManager::closeNotebook(int index)
         return;
     }
     NotebookDocument *doc = m_documents.takeAt(index);
+    m_recovery.forget(doc);
+    m_fileHashes.remove(doc);
     doc->deleteLater();
 
     if (m_documents.isEmpty()) {
@@ -408,16 +441,25 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     }
     SerializedNotebook loaded;
     QString err;
-    if (!NotebookSerializer::loadFromFile(path, &loaded, &err)) {
+    QByteArray fileHash;
+    if (!NotebookSerializer::loadFromFile(path, &loaded, &err, &fileHash)) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return nullptr;
     }
 
+    auto *doc = addLoadedNotebook(std::move(loaded), path, fileHash);
+    showNotification(i18n("Opened %1", QFileInfo(path).fileName()), 1);
+    return doc;
+}
+
+NotebookDocument *WorkspaceManager::addLoadedNotebook(SerializedNotebook &&loaded, const QString &path,
+                                                       const QByteArray &fileHash, int recoveryIndex)
+{
     auto *doc = new NotebookDocument(m_settings, this);
     doc->requireLatexTrust();
     doc->setFilePath(path);
-    if (!NotebookDocument::isPlaceholderTitle(loaded.title)) {
+    if (recoveryIndex >= 0 || !NotebookDocument::isPlaceholderTitle(loaded.title)) {
         doc->loadTitle(loaded.title);
     }
     doc->loadLatexPreamble(loaded.latexPreamble);
@@ -425,7 +467,13 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     doc->applyTheme(m_currentTheme);
     doc->cellModel()->setCells(std::move(loaded.cells));
     doc->clearUndoStack();
-    doc->setDirty(false);
+    if (recoveryIndex >= 0) {
+        doc->markRecovered();
+        m_recovery.adopt(recoveryIndex, doc);
+    } else {
+        doc->setDirty(false);
+        m_fileHashes.insert(doc, fileHash);
+    }
     doc->refreshAllImageCells();
     doc->renderAllLatexCells();
     attachDocument(doc);
@@ -433,7 +481,6 @@ NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QStrin
     m_documents.append(doc);
     Q_EMIT documentsChanged();
     setCurrentIndex(m_documents.size() - 1);
-    showNotification(i18n("Opened %1", QFileInfo(path).fileName()), 1);
     return doc;
 }
 
@@ -454,7 +501,14 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
         if (errorOut) *errorOut = i18n("The notebook has no file path yet; use Save As.");
         return false;
     }
-    const bool changingPath = !path.isEmpty() && targetPath != oldPath;
+    if (m_recovery.ownsPath(targetPath)) {
+        const QString message = i18n("Choose a save location outside the recovery folder.");
+        showNotification(message, 3);
+        if (errorOut) *errorOut = message;
+        return false;
+    }
+    const bool changingPath = targetPath != oldPath && (oldPath.isEmpty() || QFileInfo(targetPath) != QFileInfo(oldPath));
+    QByteArray fileHash = changingPath ? QByteArray() : m_fileHashes.value(doc);
     const QString targetTitle = (changingPath && NotebookDocument::isPlaceholderTitle(doc->title()))
         ? QFileInfo(targetPath).completeBaseName()
         : doc->title();
@@ -480,11 +534,13 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
                                         cellsToSave,
                                         &err,
                                         doc->latexPreamble(),
-                                        doc->exportOptions())) {
+                                        doc->exportOptions(),
+                                        &fileHash)) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;
     }
+    m_fileHashes.insert(doc, fileHash);
     if (changingPath) {
         doc->setFilePath(targetPath);
     }
