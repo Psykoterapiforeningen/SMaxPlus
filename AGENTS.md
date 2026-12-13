@@ -42,3 +42,10 @@ XDG_RUNTIME_DIR=/tmp/xdg-runtime QT_QPA_PLATFORM=offscreen bash -c '
 
 - **C++20 / Qt**: `#pragma once`, `Q_SIGNALS` / `Q_SLOTS` (not `signals` / `slots`), `QStringLiteral(...)`, `m_` member prefix. Keep pure parsing/formatting/script-building helpers `static` so they can be tested without spawning processes.
 - **QML**: Qt 6 versionless imports with `import QtQuick.Controls as Controls` and `import org.kde.kirigami as Kirigami`.
+
+## New features
+
+When asked to implement new features:
+- begin by reviewing existing relevant code and tests
+- write comprehensive tests first (expecting that these will initially fail)
+- and then iterate on the implementation until the tests pass.
