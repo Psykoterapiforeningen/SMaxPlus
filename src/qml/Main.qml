@@ -20,6 +20,7 @@ Kirigami.ApplicationWindow {
     minimumHeight: Kirigami.Units.gridUnit * 24
 
     property string pendingExportFormat: "md"
+    property bool pendingExportCurrentPageOnly: false
     property int pendingPlotExportRow: -1
     property string pendingPlotExportFormat: "svg"
     property string draggingViewId: ""
@@ -100,6 +101,12 @@ Kirigami.ApplicationWindow {
     function requestScrollToCell(row) {
         if (notebookPage) {
             notebookPage.scrollToCell(row)
+        }
+    }
+
+    function requestScrollToPageCell(pageId, row) {
+        if (notebookPage) {
+            notebookPage.selectPageAndScrollToCell(pageId, row)
         }
     }
 
@@ -261,8 +268,9 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    function triggerExport(fmt) {
+    function triggerExport(fmt, currentPageOnly) {
         pendingExportFormat = fmt
+        pendingExportCurrentPageOnly = currentPageOnly === true
         if (fmt === "md") {
             exportDialog.nameFilters = [i18n("Markdown files (*.md)")]
             exportDialog.defaultSuffix = "md"
@@ -366,22 +374,47 @@ Kirigami.ApplicationWindow {
                             Controls.Action {
                                 text: i18n("PDF Document (.pdf)…")
                                 icon.name: "application-pdf"
-                                onTriggered: root.triggerExport("pdf")
+                                onTriggered: root.triggerExport("pdf", false)
                             }
                             Controls.Action {
                                 text: i18n("LaTeX (.tex)…")
                                 icon.name: "text-x-tex"
-                                onTriggered: root.triggerExport("tex")
+                                onTriggered: root.triggerExport("tex", false)
                             }
                             Controls.Action {
                                 text: i18n("Markdown (.md)…")
                                 icon.name: "text-markdown"
-                                onTriggered: root.triggerExport("md")
+                                onTriggered: root.triggerExport("md", false)
                             }
                             Controls.Action {
                                 text: i18n("Maxima Script (.mac)…")
                                 icon.name: "text-x-script"
-                                onTriggered: root.triggerExport("mac")
+                                onTriggered: root.triggerExport("mac", false)
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Menu {
+                                title: i18n("Export &Current Page")
+                                icon.name: "document-multiple"
+                                Controls.Action {
+                                    text: i18n("PDF Document (.pdf)…")
+                                    icon.name: "application-pdf"
+                                    onTriggered: root.triggerExport("pdf", true)
+                                }
+                                Controls.Action {
+                                    text: i18n("LaTeX (.tex)…")
+                                    icon.name: "text-x-tex"
+                                    onTriggered: root.triggerExport("tex", true)
+                                }
+                                Controls.Action {
+                                    text: i18n("Markdown (.md)…")
+                                    icon.name: "text-markdown"
+                                    onTriggered: root.triggerExport("md", true)
+                                }
+                                Controls.Action {
+                                    text: i18n("Maxima Script (.mac)…")
+                                    icon.name: "text-x-script"
+                                    onTriggered: root.triggerExport("mac", true)
+                                }
                             }
                         }
                         Controls.MenuSeparator {}
@@ -449,6 +482,42 @@ Kirigami.ApplicationWindow {
                             enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.renderAllLatexCells()
                         }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("New &Page")
+                            icon.name: "list-add"
+                            shortcut: "Ctrl+Shift+T"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: Workspace.currentDocument.addPage()
+                        }
+                        Controls.Action {
+                            text: i18n("&Duplicate Current Page")
+                            icon.name: "edit-copy"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: Workspace.currentDocument.duplicatePage(Workspace.currentDocument.activePageIndex)
+                        }
+                        Controls.Action {
+                            text: i18n("D&elete Current Page")
+                            icon.name: "edit-delete"
+                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.pageCount > 1
+                            onTriggered: Workspace.currentDocument.removePage(Workspace.currentDocument.activePageIndex)
+                        }
+                        Controls.MenuSeparator {}
+                        Controls.Action {
+                            text: i18n("Pre&vious Page")
+                            icon.name: "go-previous-view-page"
+                            shortcut: "Ctrl+Alt+PgUp"
+                            enabled: root.notebookShortcutsEnabled && Workspace.currentDocument.activePageIndex > 0
+                            onTriggered: Workspace.currentDocument.selectPreviousPage()
+                        }
+                        Controls.Action {
+                            text: i18n("Ne&xt Page")
+                            icon.name: "go-next-view-page"
+                            shortcut: "Ctrl+Alt+PgDown"
+                            enabled: root.notebookShortcutsEnabled
+                                     && Workspace.currentDocument.activePageIndex + 1 < Workspace.currentDocument.pageCount
+                            onTriggered: Workspace.currentDocument.selectNextPage()
+                        }
                     }
 
                     Controls.Menu {
@@ -460,6 +529,13 @@ Kirigami.ApplicationWindow {
                             shortcut: "Ctrl+Shift+Return"
                             enabled: root.notebookShortcutsEnabled
                             onTriggered: Workspace.currentDocument.evaluateAll()
+                        }
+                        Controls.Action {
+                            text: i18n("Evaluate &Page")
+                            icon.name: "media-playback-start"
+                            shortcut: "Ctrl+Alt+Return"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: Workspace.currentDocument.evaluatePage()
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
@@ -559,6 +635,13 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("outline")
                         }
                         Controls.Action {
+                            text: i18n("Notebook Pa&ges")
+                            icon.name: "document-multiple"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("pages")
+                            onTriggered: AppSettings.toggleView("pages")
+                        }
+                        Controls.Action {
                             text: i18n("&Inspector")
                             icon.name: "document-properties"
                             checkable: true
@@ -600,6 +683,15 @@ Kirigami.ApplicationWindow {
                             Controls.Action {
                                 text: i18n("Outline → Right Panel")
                                 onTriggered: AppSettings.moveViewToPanel("outline", "right")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Pages → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("pages", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Pages → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("pages", "right")
                             }
                             Controls.MenuSeparator {}
                             Controls.Action {
@@ -988,6 +1080,7 @@ Kirigami.ApplicationWindow {
                 onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
                 onTryExample: (expr) => root.runExampleInNotebook(expr)
                 onSelectCell: (row) => root.requestScrollToCell(row)
+                onSelectPageCell: (pageId, row) => root.requestScrollToPageCell(pageId, row)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
             }
 
@@ -1000,7 +1093,7 @@ Kirigami.ApplicationWindow {
                 document: Workspace.currentDocument
                 onRequestSave: root.triggerSave()
                 onRequestOpen: openDialog.open()
-                onRequestExport: (fmt) => root.triggerExport(fmt)
+                onRequestExport: (fmt, currentPageOnly) => root.triggerExport(fmt, currentPageOnly)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
                 onRequestOpenSettings: settingsDialog.open()
                 onRequestOpenNotebookConfig: notebookConfigDialog.open()
@@ -1037,6 +1130,7 @@ Kirigami.ApplicationWindow {
                 onInsertSnippet: (snippet) => root.requestInsertSnippet(snippet)
                 onTryExample: (expr) => root.runExampleInNotebook(expr)
                 onSelectCell: (row) => root.requestScrollToCell(row)
+                onSelectPageCell: (pageId, row) => root.requestScrollToPageCell(pageId, row)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
             }
         }
@@ -1243,7 +1337,8 @@ Kirigami.ApplicationWindow {
         id: exportDialog
         title: i18n("Export Notebook")
         fileMode: FileDialog.SaveFile
-        onAccepted: Workspace.exportCurrentNotebook(selectedFile, root.pendingExportFormat)
+        onAccepted: Workspace.exportCurrentNotebook(selectedFile, root.pendingExportFormat,
+                                                     root.pendingExportCurrentPageOnly)
     }
 
     FileDialog {

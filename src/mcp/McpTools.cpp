@@ -72,6 +72,12 @@ QJsonObject cellIdProp()
                       QStringLiteral("Stable cell ID (from list_cells or get_notebook)."));
 }
 
+QJsonObject pageIdProp()
+{
+    return schemaProp(QStringLiteral("string"),
+                      QStringLiteral("Stable page ID (from list_pages or get_notebook)."));
+}
+
 QJsonObject timeoutProp()
 {
     return QJsonObject{
@@ -383,17 +389,46 @@ int McpTools::resolveCellRow(NotebookDocument *doc, const QJsonObject &args, QSt
         if (error) *error = QStringLiteral("Missing required argument: cell_id.");
         return -1;
     }
-    const int row = doc->cellModel()->indexOfId(cellId);
-    if (row < 0 && error) {
-        *error = QStringLiteral("Cell not found: %1").arg(cellId);
+    // Resolve the cell across every page and make its page active so the
+    // existing active-page tools operate on the right CellModel.
+    const CellLocation loc = doc->findCellById(cellId);
+    if (!loc) {
+        if (error) {
+            *error = QStringLiteral("Cell not found: %1").arg(cellId);
+        }
+        return -1;
     }
-    return row;
+    if (loc.pageId != doc->activePageId()) {
+        doc->setActivePageById(loc.pageId);
+    }
+    return loc.row;
 }
+
+namespace {
+QJsonObject pageSummaryJson(NotebookDocument *doc, int pageIndex)
+{
+    const NotebookPage *page = doc->pageAt(pageIndex);
+    if (!page) {
+        return {};
+    }
+    return QJsonObject{
+        {QStringLiteral("page_id"), page->id},
+        {QStringLiteral("index"), pageIndex},
+        {QStringLiteral("title"), page->title},
+        {QStringLiteral("cell_count"), page->cells ? page->cells->rowCount() : 0},
+        {QStringLiteral("active"), pageIndex == doc->activePageIndex()},
+    };
+}
+} // namespace
 
 QJsonObject McpTools::notebookSummary(NotebookDocument *doc) const
 {
     const int idx = m_workspace ? m_workspace->indexOfDocument(doc) : -1;
     const bool active = m_workspace && m_workspace->currentDocument() == doc;
+    QJsonArray pages;
+    for (int pageIndex = 0; pageIndex < doc->pageCount(); ++pageIndex) {
+        pages.append(pageSummaryJson(doc, pageIndex));
+    }
     return QJsonObject{
         {QStringLiteral("notebook_id"), doc->id()},
         {QStringLiteral("index"), idx},
@@ -405,7 +440,10 @@ QJsonObject McpTools::notebookSummary(NotebookDocument *doc) const
         {QStringLiteral("export_tex_numbered_headings"), doc->exportTexNumberedHeadings()},
         {QStringLiteral("file_path"), doc->filePath()},
         {QStringLiteral("dirty"), doc->isDirty()},
-        {QStringLiteral("cell_count"), doc->cellModel()->rowCount()},
+        {QStringLiteral("cell_count"), doc->totalCellCount()},
+        {QStringLiteral("page_count"), doc->pageCount()},
+        {QStringLiteral("active_page_id"), doc->activePageId()},
+        {QStringLiteral("pages"), pages},
         {QStringLiteral("maxima_running"), doc->maximaRunning()},
         {QStringLiteral("maxima_busy"), doc->maximaBusy()},
         {QStringLiteral("session_status"), doc->sessionStatus()},
@@ -455,7 +493,13 @@ QJsonObject McpTools::plotSpecToJson(const NotebookCell &cell)
 
 QJsonObject McpTools::cellToJson(NotebookDocument *doc, int row, bool includeOutputs) const
 {
-    const NotebookCell *c = doc->cellModel()->cellAt(row);
+    return cellToJson(doc, doc->activePageIndex(), row, includeOutputs);
+}
+
+QJsonObject McpTools::cellToJson(NotebookDocument *doc, int pageIndex, int row, bool includeOutputs) const
+{
+    const CellModel *model = doc->cellModelForPage(pageIndex);
+    const NotebookCell *c = model ? model->cellAt(row) : nullptr;
     if (!c) {
         return {};
     }
@@ -465,6 +509,9 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int row, bool includeOut
         {QStringLiteral("type"), cellTypeString(c->type)},
         {QStringLiteral("title"), c->title},
     };
+    if (const NotebookPage *page = doc->pageAt(pageIndex)) {
+        obj.insert(QStringLiteral("page_id"), page->id);
+    }
     if (c->type == CellType::Math) {
         obj.insert(QStringLiteral("input"), c->input);
         obj.insert(QStringLiteral("output_view"), c->outputViewMode);
@@ -749,6 +796,7 @@ void McpTools::registerTools()
 {
     registerWorkspaceTools();
     registerCellTools();
+    registerPageTools();
     registerEvaluationTools();
     registerPlotTools();
     registerSessionTools();
@@ -787,9 +835,11 @@ void McpTools::registerWorkspaceTools()
     addTool({
         QStringLiteral("get_notebook"),
         QStringLiteral("Get Notebook Details"),
-        QStringLiteral("Return metadata and all cells (with inputs, outputs, and plot specifications) for a notebook."),
+        QStringLiteral("Return metadata, pages, and cells (with inputs, outputs, and plot specifications) for a notebook. "
+                       "The top-level cells array is the active page unless page_id is given."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
         }),
         true,
         false,
@@ -801,12 +851,37 @@ void McpTools::registerWorkspaceTools()
                 done(errorResult(err));
                 return;
             }
+            int pageIndex = doc->activePageIndex();
+            if (args.contains(QStringLiteral("page_id"))) {
+                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+                pageIndex = doc->pageIndexOfId(requestedPageId);
+                if (pageIndex < 0) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                    return;
+                }
+            }
             QJsonObject out = notebookSummary(doc);
+            QJsonArray pagesArr;
+            for (int p = 0; p < doc->pageCount(); ++p) {
+                QJsonObject pageObj = pageSummaryJson(doc, p);
+                QJsonArray pageCells;
+                const CellModel *model = doc->cellModelForPage(p);
+                for (int i = 0; model && i < model->rowCount(); ++i) {
+                    pageCells.append(cellToJson(doc, p, i, true));
+                }
+                pageObj.insert(QStringLiteral("cells"), pageCells);
+                pagesArr.append(pageObj);
+            }
+            out.insert(QStringLiteral("pages"), pagesArr);
             QJsonArray cells;
-            for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                cells.append(cellToJson(doc, i, true));
+            const CellModel *model = doc->cellModelForPage(pageIndex);
+            for (int i = 0; model && i < model->rowCount(); ++i) {
+                cells.append(cellToJson(doc, pageIndex, i, true));
             }
             out.insert(QStringLiteral("cells"), cells);
+            if (const NotebookPage *page = doc->pageAt(pageIndex)) {
+                out.insert(QStringLiteral("page_id"), page->id);
+            }
             done(jsonResult(out));
         },
     });
@@ -1047,9 +1122,11 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("list_cells"),
         QStringLiteral("List Cells"),
-        QStringLiteral("List all cells in a notebook in order, with their IDs, rows, types, inputs, and optionally outputs."),
+        QStringLiteral("List cells in a notebook page in order, with their IDs, rows, types, inputs, and optionally outputs. "
+                       "Defaults to the active page; pass page_id for another page."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
             {QStringLiteral("include_outputs"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Include cell outputs (default true)."))},
         }),
         true,
@@ -1062,15 +1139,31 @@ void McpTools::registerCellTools()
                 done(errorResult(err));
                 return;
             }
+            int pageIndex = doc->activePageIndex();
+            if (args.contains(QStringLiteral("page_id"))) {
+                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+                pageIndex = doc->pageIndexOfId(requestedPageId);
+                if (pageIndex < 0) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                    return;
+                }
+            }
             const bool includeOutputs = args.value(QStringLiteral("include_outputs")).toBool(true);
             QJsonArray cells;
-            for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                cells.append(cellToJson(doc, i, includeOutputs));
+            const CellModel *model = doc->cellModelForPage(pageIndex);
+            for (int i = 0; model && i < model->rowCount(); ++i) {
+                cells.append(cellToJson(doc, pageIndex, i, includeOutputs));
             }
-            done(jsonResult(QJsonObject{
+            QJsonObject out{
                 {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("page_count"), doc->pageCount()},
                 {QStringLiteral("cells"), cells},
-            }));
+                {QStringLiteral("cell_count"), model ? model->rowCount() : 0},
+            };
+            if (const NotebookPage *page = doc->pageAt(pageIndex)) {
+                out.insert(QStringLiteral("page_id"), page->id);
+            }
+            done(jsonResult(out));
         },
     });
 
@@ -1092,12 +1185,13 @@ void McpTools::registerCellTools()
                 done(errorResult(err));
                 return;
             }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
+            const QString cellId = args.value(QStringLiteral("cell_id")).toString();
+            const CellLocation loc = doc->findCellById(cellId);
+            if (!loc) {
+                done(errorResult(QStringLiteral("Cell not found: %1").arg(cellId)));
                 return;
             }
-            QJsonObject out = cellToJson(doc, row, true);
+            QJsonObject out = cellToJson(doc, loc.pageIndex, loc.row, true);
             out.insert(QStringLiteral("notebook_id"), doc->id());
             done(jsonResult(out));
         },
@@ -1109,6 +1203,7 @@ void McpTools::registerCellTools()
         QStringLiteral("Insert a new math, plot, markdown, latex, or image cell into a notebook."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
             {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex"), QStringLiteral("image")},
                                                 QStringLiteral("Cell type to add."))},
             {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, or latex cells)."))},
@@ -1149,6 +1244,21 @@ void McpTools::registerCellTools()
                 }
             }
 
+            int targetPageIndex = doc->activePageIndex();
+            if (args.contains(QStringLiteral("page_id"))) {
+                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+                targetPageIndex = doc->pageIndexOfId(requestedPageId);
+                if (targetPageIndex < 0) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                    return;
+                }
+            }
+            CellModel *targetModel = doc->cellModelForPage(targetPageIndex);
+            if (!targetModel) {
+                done(errorResult(QStringLiteral("Page is not available.")));
+                return;
+            }
+
             const QJsonValue input = args.value(QStringLiteral("input"));
             if (!input.isUndefined() && !input.isString()) {
                 done(errorResult(i18n("input must be a string.")));
@@ -1164,7 +1274,7 @@ void McpTools::registerCellTools()
             int insertRow = -1;
             const QString afterId = args.value(QStringLiteral("after_cell_id")).toString();
             if (!afterId.isEmpty()) {
-                const int afterRow = doc->cellModel()->indexOfId(afterId);
+                const int afterRow = targetModel->indexOfId(afterId);
                 if (afterRow < 0) {
                     done(errorResult(QStringLiteral("after_cell_id not found: %1").arg(afterId)));
                     return;
@@ -1172,7 +1282,7 @@ void McpTools::registerCellTools()
                 insertRow = afterRow + 1;
             } else if (args.contains(QStringLiteral("position"))) {
                 const int pos = args.value(QStringLiteral("position")).toInt(-1);
-                if (pos < 0 || pos > doc->cellModel()->rowCount()) {
+                if (pos < 0 || pos > targetModel->rowCount()) {
                     done(errorResult(QStringLiteral("position out of range: %1").arg(pos)));
                     return;
                 }
@@ -1208,6 +1318,11 @@ void McpTools::registerCellTools()
                 imageSpec.alignment = fields.value(QStringLiteral("alignment")).toString(imageSpec.alignment);
             }
 
+            const QString previousPageId = doc->activePageId();
+            if (targetPageIndex != doc->activePageIndex()) {
+                doc->setActivePageById(doc->pageAt(targetPageIndex)->id);
+            }
+
             QString newId;
             if (typeStr == QStringLiteral("math")) {
                 newId = doc->addMathCell(insertRow);
@@ -1221,17 +1336,17 @@ void McpTools::registerCellTools()
                 newId = doc->addMarkdownCell(insertRow);
             }
 
-            const int row = doc->cellModel()->indexOfId(newId);
+            const int row = targetModel->indexOfId(newId);
             if (!input.isUndefined() && typeStr != QStringLiteral("plot") && typeStr != QStringLiteral("image")) {
-                doc->cellModel()->updateInput(row, input.toString());
+                targetModel->updateInput(row, input.toString());
                 if (typeStr == QStringLiteral("markdown")) {
-                    doc->cellModel()->setEditing(row, false);
+                    targetModel->setEditing(row, false);
                 } else if (typeStr == QStringLiteral("latex")) {
                     doc->renderLatexCell(row, true);
                 }
             }
             if (args.contains(QStringLiteral("output_view")) && typeStr == QStringLiteral("math")) {
-                doc->cellModel()->updateOutputViewMode(row, args.value(QStringLiteral("output_view")).toString());
+                targetModel->updateOutputViewMode(row, args.value(QStringLiteral("output_view")).toString());
             }
             if (!title.isUndefined()) {
                 doc->cellModel()->updateTitle(row, title.toString());
@@ -1239,8 +1354,11 @@ void McpTools::registerCellTools()
             if (typeStr == QStringLiteral("plot")) {
                 applyPlotFields(doc, row, plot.toObject());
             }
+            if (doc->activePageId() != previousPageId) {
+                doc->setActivePageById(previousPageId);
+            }
 
-            QJsonObject out = cellToJson(doc, row, true);
+            QJsonObject out = cellToJson(doc, targetPageIndex, row, true);
             out.insert(QStringLiteral("notebook_id"), doc->id());
             done(jsonResult(out));
         },
@@ -1273,12 +1391,15 @@ void McpTools::registerCellTools()
                 done(errorResult(err));
                 return;
             }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
+            const QString cellId = args.value(QStringLiteral("cell_id")).toString();
+            const CellLocation loc = doc->findCellById(cellId);
+            if (!loc) {
+                done(errorResult(QStringLiteral("Cell not found: %1").arg(cellId)));
                 return;
             }
-            const CellType type = doc->cellModel()->cellAt(row)->type;
+            const QString previousPageId = doc->activePageId();
+            const int row = loc.row;
+            const CellType type = loc.cell->type;
             const QJsonValue outputView = args.value(QStringLiteral("output_view"));
             if (!outputView.isUndefined() && !isValidOutputView(outputView.toString())) {
                 done(errorResult(QStringLiteral("Invalid output_view: %1").arg(outputView.toString())));
@@ -1324,17 +1445,25 @@ void McpTools::registerCellTools()
             }
 
             const QJsonValue image = args.value(QStringLiteral("image"));
-            if (!image.isUndefined()) {
-                if (type != CellType::Image) {
-                    done(errorResult(QStringLiteral("Only image cells accept 'image' fields.")));
-                    return;
-                }
-                if (!validateImageFields(image, err) || !applyImageFields(doc, row, image.toObject(), &err)) {
-                    done(errorResult(err));
-                    return;
-                }
+            if (!image.isUndefined() && type != CellType::Image) {
+                done(errorResult(QStringLiteral("Only image cells accept 'image' fields.")));
+                return;
+            }
+            if (!image.isUndefined() && !validateImageFields(image, err)) {
+                done(errorResult(err));
+                return;
             }
 
+            if (loc.pageId != previousPageId) {
+                doc->setActivePageById(loc.pageId);
+            }
+            if (!image.isUndefined() && !applyImageFields(doc, row, image.toObject(), &err)) {
+                if (doc->activePageId() != previousPageId) {
+                    doc->setActivePageById(previousPageId);
+                }
+                done(errorResult(err));
+                return;
+            }
             if (!outputView.isUndefined()) {
                 doc->cellModel()->updateOutputViewMode(row, outputView.toString());
             }
@@ -1351,7 +1480,10 @@ void McpTools::registerCellTools()
                 applyPlotFields(doc, row, plot.toObject());
             }
 
-            QJsonObject out = cellToJson(doc, row, true);
+            if (doc->activePageId() != previousPageId) {
+                doc->setActivePageById(previousPageId);
+            }
+            QJsonObject out = cellToJson(doc, loc.pageIndex, row, true);
             out.insert(QStringLiteral("notebook_id"), doc->id());
             done(jsonResult(out));
         },
@@ -1385,7 +1517,7 @@ void McpTools::registerCellTools()
             done(jsonResult(QJsonObject{
                 {QStringLiteral("notebook_id"), doc->id()},
                 {QStringLiteral("deleted_cell_id"), cellId},
-                {QStringLiteral("cell_count"), doc->cellModel()->rowCount()},
+                {QStringLiteral("cell_count"), doc->totalCellCount()},
             }));
         },
     });
@@ -1483,6 +1615,263 @@ void McpTools::registerCellTools()
             QJsonObject out = notebookSummary(doc);
             out.insert(QStringLiteral("redone_action"), redone);
             done(jsonResult(out));
+        },
+    });
+}
+
+void McpTools::registerPageTools()
+{
+    addTool({
+        QStringLiteral("list_pages"),
+        QStringLiteral("List Notebook Pages"),
+        QStringLiteral("List all pages in a notebook in order, including IDs, titles, cell counts, and which page is active."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+        }),
+        true,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            QJsonArray pages;
+            for (int pageIndex = 0; pageIndex < doc->pageCount(); ++pageIndex) {
+                pages.append(pageSummaryJson(doc, pageIndex));
+            }
+            done(jsonResult(QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("active_page_id"), doc->activePageId()},
+                {QStringLiteral("pages"), pages},
+            }));
+        },
+    });
+
+    addTool({
+        QStringLiteral("add_page"),
+        QStringLiteral("Add Notebook Page"),
+        QStringLiteral("Append or insert a new page, optionally with an initial empty Math cell, and optionally switch to it."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional page title (defaults to the next unused 'Page N')."))},
+            {QStringLiteral("index"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based insertion index. Omit to append."))},
+            {QStringLiteral("with_math_cell"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Add an initial empty Math cell (default true)."))},
+            {QStringLiteral("switch_to"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Make the new page active (default true)."))},
+        }),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            const QString title = args.value(QStringLiteral("title")).toString();
+            const int index = args.contains(QStringLiteral("index"))
+                                  ? args.value(QStringLiteral("index")).toInt(-1)
+                                  : -1;
+            const bool withMathCell = args.value(QStringLiteral("with_math_cell")).toBool(true);
+            const bool switchTo = args.value(QStringLiteral("switch_to")).toBool(true);
+            const QString pageId = doc->addPage(title, index, withMathCell, switchTo);
+            const int pageIndex = doc->pageIndexOfId(pageId);
+            if (pageIndex < 0) {
+                done(errorResult(QStringLiteral("Failed to add page.")));
+                return;
+            }
+            QJsonObject out = pageSummaryJson(doc, pageIndex);
+            out.insert(QStringLiteral("notebook_id"), doc->id());
+            done(jsonResult(out));
+        },
+    });
+
+    addTool({
+        QStringLiteral("rename_page"),
+        QStringLiteral("Rename Notebook Page"),
+        QStringLiteral("Rename a page. Titles must not be empty."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
+            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("New page title."))},
+        }, {QStringLiteral("page_id"), QStringLiteral("title")}),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            const QString pageId = args.value(QStringLiteral("page_id")).toString();
+            const QString title = args.value(QStringLiteral("title")).toString().trimmed();
+            if (title.isEmpty()) {
+                done(errorResult(QStringLiteral("Page title must not be empty.")));
+                return;
+            }
+            if (!doc->renamePageById(pageId, title)) {
+                done(errorResult(QStringLiteral("Page not found: %1").arg(pageId)));
+                return;
+            }
+            QJsonObject out = pageSummaryJson(doc, doc->pageIndexOfId(pageId));
+            out.insert(QStringLiteral("notebook_id"), doc->id());
+            done(jsonResult(out));
+        },
+    });
+
+    addTool({
+        QStringLiteral("delete_page"),
+        QStringLiteral("Delete Notebook Page"),
+        QStringLiteral("Delete a page. The final remaining page cannot be deleted."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
+        }, {QStringLiteral("page_id")}),
+        false,
+        true,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            if (doc->pageCount() <= 1) {
+                done(errorResult(QStringLiteral("The final remaining page cannot be deleted.")));
+                return;
+            }
+            const QString pageId = args.value(QStringLiteral("page_id")).toString();
+            if (!doc->removePageById(pageId)) {
+                done(errorResult(QStringLiteral("Page not found: %1").arg(pageId)));
+                return;
+            }
+            done(jsonResult(QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("deleted_page_id"), pageId},
+                {QStringLiteral("page_count"), doc->pageCount()},
+                {QStringLiteral("active_page_id"), doc->activePageId()},
+            }));
+        },
+    });
+
+    addTool({
+        QStringLiteral("move_page"),
+        QStringLiteral("Move Notebook Page"),
+        QStringLiteral("Move a page to a new 0-based position in the page order."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
+            {QStringLiteral("target_index"), schemaProp(QStringLiteral("integer"), QStringLiteral("Target 0-based page index."))},
+        }, {QStringLiteral("page_id"), QStringLiteral("target_index")}),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            const QString pageId = args.value(QStringLiteral("page_id")).toString();
+            const int fromIndex = doc->pageIndexOfId(pageId);
+            if (fromIndex < 0) {
+                done(errorResult(QStringLiteral("Page not found: %1").arg(pageId)));
+                return;
+            }
+            const int targetIndex = args.value(QStringLiteral("target_index")).toInt(-1);
+            if (targetIndex < 0 || targetIndex >= doc->pageCount()) {
+                done(errorResult(QStringLiteral("Target page index out of range: %1").arg(targetIndex)));
+                return;
+            }
+            if (!doc->movePage(fromIndex, targetIndex)) {
+                done(errorResult(QStringLiteral("Could not move page.")));
+                return;
+            }
+            QJsonObject out = pageSummaryJson(doc, doc->pageIndexOfId(pageId));
+            out.insert(QStringLiteral("notebook_id"), doc->id());
+            done(jsonResult(out));
+        },
+    });
+
+    addTool({
+        QStringLiteral("select_page"),
+        QStringLiteral("Select Notebook Page"),
+        QStringLiteral("Make a page the active page in a notebook."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
+        }, {QStringLiteral("page_id")}),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            const QString pageId = args.value(QStringLiteral("page_id")).toString();
+            if (!doc->setActivePageById(pageId)) {
+                done(errorResult(QStringLiteral("Page not found: %1").arg(pageId)));
+                return;
+            }
+            QJsonObject out = pageSummaryJson(doc, doc->activePageIndex());
+            out.insert(QStringLiteral("notebook_id"), doc->id());
+            out.insert(QStringLiteral("active_page_id"), doc->activePageId());
+            done(jsonResult(out));
+        },
+    });
+
+    addTool({
+        QStringLiteral("move_cell_to_page"),
+        QStringLiteral("Move Cell to Page"),
+        QStringLiteral("Move a cell to another page, optionally at a specific row index."),
+        makeObjectSchema({
+            {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("cell_id"), cellIdProp()},
+            {QStringLiteral("target_page_id"), pageIdProp()},
+            {QStringLiteral("target_index"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based target row. Omit to append."))},
+        }, {QStringLiteral("cell_id"), QStringLiteral("target_page_id")}),
+        false,
+        false,
+        nullptr,
+        [this](const QJsonObject &args, const Done &done) {
+            QString err;
+            NotebookDocument *doc = resolveDocument(args, &err);
+            if (!doc) {
+                done(errorResult(err));
+                return;
+            }
+            const QString cellId = args.value(QStringLiteral("cell_id")).toString();
+            const QString targetPageId = args.value(QStringLiteral("target_page_id")).toString();
+            const int targetIndex = args.value(QStringLiteral("target_index")).toInt(-1);
+            if (doc->pageIndexOfId(targetPageId) < 0) {
+                done(errorResult(QStringLiteral("Page not found: %1").arg(targetPageId)));
+                return;
+            }
+            if (!doc->moveCellToPage(cellId, targetPageId, targetIndex)) {
+                done(errorResult(QStringLiteral("Cell not found: %1").arg(cellId)));
+                return;
+            }
+            const CellLocation loc = doc->findCellById(cellId);
+            if (!loc) {
+                done(errorResult(QStringLiteral("Cell was not found after moving.")));
+                return;
+            }
+            done(jsonResult(QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("cell_id"), cellId},
+                {QStringLiteral("page_id"), loc.pageId},
+                {QStringLiteral("row"), loc.row},
+            }));
         },
     });
 }
@@ -1667,9 +2056,10 @@ void McpTools::registerEvaluationTools()
         QStringLiteral("evaluate_all"),
         QStringLiteral("Evaluate All Cells"),
         i18n("Evaluate nonempty Math cells in notebook order, render Plot and LaTeX cells, and finish editing Markdown cells. "
-             "Waits for the evaluations and renders to complete."),
+             "Waits for the evaluations and renders to complete. Pass page_id to evaluate only one page."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
             {QStringLiteral("timeout_ms"), timeoutProp()},
         }),
         false,
@@ -1681,6 +2071,15 @@ void McpTools::registerEvaluationTools()
             if (!doc) {
                 done(errorResult(err));
                 return;
+            }
+            int targetPage = -1;
+            if (args.contains(QStringLiteral("page_id"))) {
+                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+                targetPage = doc->pageIndexOfId(requestedPageId);
+                if (targetPage < 0) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                    return;
+                }
             }
             const int timeoutMs = timeoutFrom(args);
 
@@ -1698,34 +2097,69 @@ void McpTools::registerEvaluationTools()
             };
             auto state = std::make_shared<AllWait>();
 
-            for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                const NotebookCell *c = doc->cellModel()->cellAt(i);
-                if (!c) continue;
-                if (c->type == CellType::Math && !c->input.trimmed().isEmpty()) {
-                    state->pendingMath.insert(c->id);
-                } else if (c->type == CellType::Plot) {
-                    state->pendingPlot.insert(c->id);
-                } else if (c->type == CellType::Latex) {
-                    state->pendingLatex.insert(c->id);
+            auto collectPendingForPage = [state](NotebookDocument *document, int pageIndex) {
+                const CellModel *model = document->cellModelForPage(pageIndex);
+                if (!model) {
+                    return;
+                }
+                for (int i = 0; i < model->rowCount(); ++i) {
+                    const NotebookCell *c = model->cellAt(i);
+                    if (!c) continue;
+                    if (c->type == CellType::Math && !c->input.trimmed().isEmpty()) {
+                        state->pendingMath.insert(c->id);
+                    } else if (c->type == CellType::Plot) {
+                        state->pendingPlot.insert(c->id);
+                    } else if (c->type == CellType::Latex) {
+                        state->pendingLatex.insert(c->id);
+                    }
+                }
+            };
+            if (targetPage >= 0) {
+                collectPendingForPage(doc, targetPage);
+            } else {
+                for (int p = 0; p < doc->pageCount(); ++p) {
+                    collectPendingForPage(doc, p);
                 }
             }
 
-            if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                doc->evaluateAll();
+            auto collectCells = [this](NotebookDocument *document, int pageIndex) {
                 QJsonArray cells;
-                for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                    cells.append(cellToJson(doc, i, true));
+                if (pageIndex >= 0) {
+                    const CellModel *model = document->cellModelForPage(pageIndex);
+                    for (int i = 0; model && i < model->rowCount(); ++i) {
+                        cells.append(cellToJson(document, pageIndex, i, true));
+                    }
+                    return cells;
                 }
-                done(jsonResult(QJsonObject{
+                for (int p = 0; p < document->pageCount(); ++p) {
+                    const CellModel *model = document->cellModelForPage(p);
+                    for (int i = 0; model && i < model->rowCount(); ++i) {
+                        cells.append(cellToJson(document, p, i, true));
+                    }
+                }
+                return cells;
+            };
+
+            if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
+                if (targetPage >= 0) {
+                    doc->evaluatePage(targetPage);
+                } else {
+                    doc->evaluateAll();
+                }
+                QJsonObject out{
                     {QStringLiteral("notebook_id"), doc->id()},
                     {QStringLiteral("timed_out"), false},
-                    {QStringLiteral("cells"), cells},
-                }));
+                    {QStringLiteral("cells"), collectCells(doc, targetPage)},
+                };
+                if (targetPage >= 0 && doc->pageAt(targetPage)) {
+                    out.insert(QStringLiteral("page_id"), doc->pageAt(targetPage)->id);
+                }
+                done(jsonResult(out));
                 return;
             }
 
             QPointer<NotebookDocument> safeDoc(doc);
-            auto finish = [this, state, safeDoc, done](bool timedOut) {
+            auto finish = [this, state, safeDoc, done, targetPage, collectCells](bool timedOut) {
                 if (state->finished) return;
                 state->finished = true;
                 QObject::disconnect(state->evalConn);
@@ -1742,15 +2176,14 @@ void McpTools::registerEvaluationTools()
                     done(errorResult(QStringLiteral("Notebook was closed during evaluate_all.")));
                     return;
                 }
-                QJsonArray cells;
-                for (int i = 0; i < safeDoc->cellModel()->rowCount(); ++i) {
-                    cells.append(cellToJson(safeDoc.data(), i, true));
-                }
                 QJsonObject out{
                     {QStringLiteral("notebook_id"), safeDoc->id()},
                     {QStringLiteral("timed_out"), timedOut},
-                    {QStringLiteral("cells"), cells},
+                    {QStringLiteral("cells"), collectCells(safeDoc.data(), targetPage)},
                 };
+                if (targetPage >= 0 && safeDoc->pageAt(targetPage)) {
+                    out.insert(QStringLiteral("page_id"), safeDoc->pageAt(targetPage)->id);
+                }
                 if (timedOut) {
                     out.insert(QStringLiteral("still_running"), true);
                 }
@@ -1797,7 +2230,11 @@ void McpTools::registerEvaluationTools()
             });
             state->timer->start(timeoutMs);
 
-            doc->evaluateAllForRequest(requestId);
+            if (targetPage >= 0) {
+                doc->evaluatePageForRequest(targetPage, requestId);
+            } else {
+                doc->evaluateAllForRequest(requestId);
+            }
         },
     });
 
@@ -2215,9 +2652,13 @@ void McpTools::registerExportTools()
     addTool({
         QStringLiteral("export_notebook"),
         QStringLiteral("Export Notebook"),
-        QStringLiteral("Export a notebook to PDF, LaTeX (.tex), Markdown (.md), or Maxima script (.mac). Refuses to overwrite an existing file unless overwrite is true."),
+        QStringLiteral("Export a notebook to PDF, LaTeX (.tex), Markdown (.md), or Maxima script (.mac). "
+                       "Exports all pages by default; pass current_page_only or page_id to export one page. "
+                       "Refuses to overwrite an existing file unless overwrite is true."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
+            {QStringLiteral("page_id"), pageIdProp()},
+            {QStringLiteral("current_page_only"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Export only the active page (default false)."))},
             {QStringLiteral("path"), schemaProp(QStringLiteral("string"), QStringLiteral("Absolute destination file path (extension is appended if missing)."))},
             {QStringLiteral("format"), schemaEnum(WorkspaceManager::notebookExportFormats(),
                                                   QStringLiteral("Export format: pdf, tex, md, or mac."))},
@@ -2250,18 +2691,32 @@ void McpTools::registerExportTools()
                 return;
             }
             const QString notebookId = doc->id();
+            bool currentPageOnly = args.value(QStringLiteral("current_page_only")).toBool(false);
+            if (args.contains(QStringLiteral("page_id"))) {
+                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+                if (!doc->setActivePageById(requestedPageId)) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                    return;
+                }
+                currentPageOnly = true;
+            }
+            const QString exportedPageId = currentPageOnly ? doc->activePageId() : QString();
             m_workspace->exportNotebookAsync(doc, finalPath, format,
-                [done, notebookId, finalPath, format](const QString &error) {
+                [done, notebookId, finalPath, format, exportedPageId](const QString &error) {
                     if (!error.isEmpty()) {
                         done(errorResult(error));
                         return;
                     }
-                    done(jsonResult(QJsonObject{
+                    QJsonObject out{
                         {QStringLiteral("notebook_id"), notebookId},
                         {QStringLiteral("path"), finalPath},
                         {QStringLiteral("format"), format},
-                    }));
-                });
+                    };
+                    if (!exportedPageId.isEmpty()) {
+                        out.insert(QStringLiteral("page_id"), exportedPageId);
+                    }
+                    done(jsonResult(out));
+                }, currentPageOnly);
         },
     });
 

@@ -23,6 +23,7 @@ Rectangle {
     signal insertSnippet(string snippet)
     signal tryExample(string maximaExpr)
     signal selectCell(int row)
+    signal selectPageCell(string pageId, int row)
     signal requestExportPlot(int row, string format)
 
     readonly property string oppositeSide: panelSide === "left" ? "right" : "left"
@@ -30,6 +31,7 @@ Rectangle {
     function viewTitle(id) {
         if (id === "palette") return i18n("Palette")
         if (id === "outline") return i18n("Outline")
+        if (id === "pages") return i18n("Pages")
         if (id === "inspector") return i18n("Inspector")
         if (id === "symbols") return i18n("Symbols")
         if (id === "reference") return i18n("Reference")
@@ -39,6 +41,7 @@ Rectangle {
     function viewIcon(id) {
         if (id === "palette") return "accessories-calculator"
         if (id === "outline") return "view-list-tree"
+        if (id === "pages") return "document-multiple"
         if (id === "inspector") return "document-properties"
         if (id === "symbols") return "code-variable"
         if (id === "reference") return "help-contents"
@@ -303,6 +306,7 @@ Rectangle {
             sourceComponent: {
                 if (panel.activeViewId === "palette") return paletteComp
                 if (panel.activeViewId === "outline") return outlineComp
+                if (panel.activeViewId === "pages") return pagesComp
                 if (panel.activeViewId === "inspector") return inspectorComp
                 if (panel.activeViewId === "symbols") return symbolsComp
                 if (panel.activeViewId === "reference") return referenceComp
@@ -493,6 +497,19 @@ Rectangle {
         OutlineView {
             document: panel.document
             onSelectCell: (r) => panel.selectCell(r)
+            onSelectPageCell: (pid, r) => panel.selectPageCell(pid, r)
+        }
+    }
+
+    Component {
+        id: pagesComp
+        PagesView {
+            document: panel.document
+            onSelectPage: (pid) => {
+                if (panel.document) {
+                    panel.document.setActivePageById(pid)
+                }
+            }
         }
     }
 

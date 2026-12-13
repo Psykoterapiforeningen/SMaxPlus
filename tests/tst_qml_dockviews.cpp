@@ -31,7 +31,16 @@ private:
 
     static QQuickItem *findFieldWithText(QObject *root, const QString &text)
     {
+        QList<QQuickItem *> items;
+        if (auto *rootItem = qobject_cast<QQuickItem *>(root)) {
+            QmlTestHelper::collectVisualItems(rootItem, items);
+        }
         for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (!items.contains(item)) {
+                items.append(item);
+            }
+        }
+        for (QQuickItem *item : items) {
             if (item->property("text").toString() == text
                 && QString::fromLatin1(item->metaObject()->className()).contains(QStringLiteral("TextField"))) {
                 return item;
@@ -189,7 +198,12 @@ private Q_SLOTS:
         QSignalSpy pageSelectSpy(view.get(), SIGNAL(selectPageCell(QString, int)));
         QQuickItem *third = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((third = QmlTestHelper::findItemByText(view.get(), QStringLiteral("3. Section Notes"))) != nullptr, 3000);
-        QVERIFY(QMetaObject::invokeMethod(third, "click"));
+        QQuickItem *thirdClickable = third;
+        while (thirdClickable && thirdClickable->metaObject()->indexOfMethod("click()") < 0) {
+            thirdClickable = thirdClickable->parentItem();
+        }
+        QVERIFY(thirdClickable);
+        QVERIFY(QMetaObject::invokeMethod(thirdClickable, "click"));
         QCOMPARE(selectSpy.count(), 1);
         QCOMPARE(selectSpy.first().at(0).toInt(), 2);
         QCOMPARE(pageSelectSpy.count(), 1);
@@ -213,10 +227,16 @@ private Q_SLOTS:
         // A cell on another page emits selectPageCell with that page id.
         const QString secondPageId = doc.addPage();
         doc.cellModel()->updateInput(0, QStringLiteral("second page math"));
+        doc.setActivePageIndex(0);
         QCOMPARE(view->property("count").toInt(), 8);
         QQuickItem *secondCell = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((secondCell = QmlTestHelper::findItemByText(view.get(), QStringLiteral("1. second page math"))) != nullptr, 3000);
-        QVERIFY(QMetaObject::invokeMethod(secondCell, "click"));
+        QQuickItem *secondClickable = secondCell;
+        while (secondClickable && secondClickable->metaObject()->indexOfMethod("click()") < 0) {
+            secondClickable = secondClickable->parentItem();
+        }
+        QVERIFY(secondClickable);
+        QVERIFY(QMetaObject::invokeMethod(secondClickable, "click"));
         QCOMPARE(selectSpy.count(), 1);
         QCOMPARE(pageSelectSpy.count(), 2);
         QCOMPARE(pageSelectSpy.last().at(0).toString(), secondPageId);
@@ -264,7 +284,8 @@ private Q_SLOTS:
         QCOMPARE(doc.activePageIndex(), 0);
 
         // Inline rename through the helper functions used by the delegate.
-        QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId())));
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
         QQuickItem *field = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((field = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
         field->setProperty("text", QStringLiteral("Intro"));

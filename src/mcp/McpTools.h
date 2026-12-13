@@ -69,6 +69,7 @@ private:
     void registerTools();
     void registerWorkspaceTools();
     void registerCellTools();
+    void registerPageTools();
     void registerEvaluationTools();
     void registerPlotTools();
     void registerSessionTools();
@@ -85,6 +86,7 @@ private:
     // Serialization
     QJsonObject notebookSummary(NotebookDocument *doc) const;
     QJsonObject cellToJson(NotebookDocument *doc, int row, bool includeOutputs = true) const;
+    QJsonObject cellToJson(NotebookDocument *doc, int pageIndex, int row, bool includeOutputs = true) const;
     static QJsonObject plotSpecToJson(const NotebookCell &cell);
     QJsonObject settingsToJson() const;
 

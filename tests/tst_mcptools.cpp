@@ -896,15 +896,15 @@ private Q_SLOTS:
         QVERIFY(readOnlyTools.contains(QStringLiteral("list_notebooks")));
         QVERIFY(readOnlyTools.contains(QStringLiteral("export_plot")));
         QVERIFY(!readOnlyTools.contains(QStringLiteral("update_settings")));
-        QCOMPARE(readOnlyTools.size(), 34);
+        QCOMPARE(readOnlyTools.size(), 41);
         QVERIFY(tools.hasTool(QStringLiteral("zoom_plot")));
         QVERIFY(!tools.hasTool(QStringLiteral("definitely_not_a_tool")));
 
         settings.setMcpAllowSettingsChanges(true);
         const QStringList allTools = tools.toolNames();
         QVERIFY(allTools.contains(QStringLiteral("update_settings")));
-        QCOMPARE(allTools.size(), 35);
-        QCOMPARE(tools.listTools().size(), 35);
+        QCOMPARE(allTools.size(), 42);
+        QCOMPARE(tools.listTools().size(), 42);
 
         const QJsonObject ok = McpTools::jsonResult(QJsonObject{{QStringLiteral("a"), 1}});
         QCOMPARE(ok.value(QStringLiteral("isError")).toBool(), false);

@@ -991,5 +991,4 @@ void MoveCellToPageCommand::redo()
 {
     if (!m_doc) return;
     m_doc->moveCellToPageDirect(m_cellId, m_targetPageId, m_targetRow);
-    m_doc->setActivePageById(m_targetPageId);
 }

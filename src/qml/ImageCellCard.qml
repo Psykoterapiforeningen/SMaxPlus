@@ -175,6 +175,11 @@ Kirigami.AbstractCard {
                 }
             }
 
+            CellPageMoveButton {
+                document: card.document
+                cellId: card.cellId
+            }
+
             CellDragHandle {
                 document: card.document
                 cellRow: card.cellRow
