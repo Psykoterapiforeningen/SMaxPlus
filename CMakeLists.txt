@@ -72,6 +72,8 @@ add_library(smaxplus_core STATIC
     src/app/UndoCommands.cpp
     src/app/NotebookExporter.h
     src/app/NotebookExporter.cpp
+    src/app/NotebookRecovery.h
+    src/app/NotebookRecovery.cpp
     src/app/WorkspaceManager.h
     src/app/WorkspaceManager.cpp
     src/engine/MaximaSession.h
@@ -152,6 +154,7 @@ set(SMAX_QML_FILES
     src/qml/SymbolsView.qml
     src/qml/ReferenceView.qml
     src/qml/GuidePage.qml
+    src/qml/RecoveryDialog.qml
     src/qml/SettingsDialog.qml
     src/qml/ToolInstallMessage.qml
 )

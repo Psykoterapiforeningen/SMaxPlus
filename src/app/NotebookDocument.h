@@ -90,6 +90,7 @@ public:
 
     bool isDirty() const;
     void setDirty(bool dirty);
+    void markRecovered();
 
     CellModel *cellModel();
     const CellModel *cellModel() const;

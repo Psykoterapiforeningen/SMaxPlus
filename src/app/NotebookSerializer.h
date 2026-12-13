@@ -22,14 +22,22 @@ public:
                              const NotebookExportOptions &exportOptions = {});
     static bool fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut = nullptr);
 
+    // With a non-empty fileHash, check the original immediately before commit.
+    // On success return the SHA-256 of the bytes actually written in fileHash.
     static bool saveToFile(const QString &filePath,
                            const QString &title,
                            const QVector<NotebookCell> &cells,
                            QString *errorOut = nullptr,
                            const QString &latexPreamble = QString(),
-                           const NotebookExportOptions &exportOptions = {});
+                           const NotebookExportOptions &exportOptions = {},
+                           QByteArray *fileHash = nullptr);
+
+    static bool saveRecovery(const QString &path, const SerializedNotebook &notebook,
+                             const QString &source, QString *errorOut);
+    static QVariantMap recoveryPreview(const QString &path);
 
     static bool loadFromFile(const QString &filePath,
                              SerializedNotebook *out,
-                             QString *errorOut = nullptr);
+                             QString *errorOut = nullptr,
+                             QByteArray *fileHash = nullptr);
 };

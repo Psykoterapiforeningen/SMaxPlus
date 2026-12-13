@@ -1243,16 +1243,7 @@ void MaximaSession::failStart(const QString &message)
 
 void MaximaSession::failPendingRequests(const QString &message)
 {
-    auto pending = std::exchange(m_queue, {});
-    if (std::exchange(m_hasCurrent, false)) {
-        pending.prepend(m_current);
-    }
+    const auto pending = takePendingRequests();
     Q_EMIT busyChanged();
-    for (const auto &request : pending) {
-        MaximaEvalResult result;
-        result.cellId = request.cellId;
-        result.executionCount = request.execCount;
-        result.errorMessage = message;
-        Q_EMIT evaluationFinished(result);
-    }
+    failRequests(pending, message);
 }

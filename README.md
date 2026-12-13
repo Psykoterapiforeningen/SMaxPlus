@@ -55,6 +55,12 @@ smaxplus
 
 Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Use the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, customize plots, or browse Maxima documentation, and export finished notebooks to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
 
+### Recover unsaved work
+
+SMaxPlus keeps one local recovery copy per changed notebook, including notebooks you have never saved. The default interval is 30 seconds. Change it in **Settings → Notebook Recovery** or set it to **0** to stop new copies. Edits since the last completed autosave can still be lost. Use **Save** to update your original file.
+
+After an unexpected exit, choose **Recover** to open an unsaved copy in a new tab. You can close the prompt and return through **File → Recover Notebooks…**. Calculations do not run automatically. Review the copy and use **Save As** to keep it. If the original file changed elsewhere, save to a different filename to preserve both versions.
+
 ## Features
 
 - **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.

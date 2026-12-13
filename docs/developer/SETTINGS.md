@@ -42,7 +42,7 @@ it as well as the `smaxplus` executable ([`../../CMakeLists.txt`](../../CMakeLis
 1. **Owns every user preference** except per-notebook data. Notebook title, LaTeX preamble,
    export options, cell content, plot specs, and trust state live in `NotebookDocument` /
    `.smax` ([DATA_MODEL.md](DATA_MODEL.md)); nothing here is serialized into a notebook.
-2. **Persists those preferences** in six KConfig groups through
+2. **Persists those preferences** in seven KConfig groups through
    `KSharedConfig::openConfig()` (§3).
 3. **Resolves external tools** (`maxima`, `gnuplot`, `pdflatex`, `dvisvgm`) from an optional
    user-supplied path or `PATH`, caching the result and exposing `*Available` booleans for
@@ -109,10 +109,11 @@ Test suites isolate this file with `QStandardPaths::setTestModeEnabled(true)`
 [`../../tests/tst_undo.cpp`](../../tests/tst_undo.cpp)), as required by
 [`../../AGENTS.md`](../../AGENTS.md).
 
-Six groups are read and written:
+The configuration uses seven groups.
 
 | Group | Read in `load()` | Written in `save()` |
 | --- | --- | --- |
+| `Recovery` | yes | yes |
 | `Engines` | yes | yes |
 | `Appearance` | yes | yes |
 | `Plotting` | yes | yes |
@@ -125,7 +126,7 @@ Six groups are read and written:
 | Operation | When it runs | Persists? | Emits? |
 | --- | --- | --- | --- |
 | `load()` (private) | Constructor only | No — it only reads. Normalized/clamped values are **not** written back until a later `save()`. | No |
-| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all six groups and calls `cfg->sync()` | No |
+| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all seven groups and calls `cfg->sync()` | No |
 | `resetToDefaults()` (`Q_INVOKABLE`) | **Reset Defaults** in `SettingsDialog.qml` | Yes (calls `ensureValidLayout()` → `save()` → conditional signals → `refreshToolStatus()`) | Conditionally, per changed value; panel signals always |
 | `refreshToolStatus()` (`Q_INVOKABLE`) | Constructor, every path setter, `resetToDefaults()`, **Re-check Tools** button | No | `toolStatusChanged` (and `latexRendererChanged`) only when a resolved path changed |
 
@@ -163,6 +164,7 @@ invoked by QML `WRITE`; a setter that sees an unchanged value returns without em
 | `dvisvgmAvailable` | `bool` | R | `toolStatusChanged` | — |
 | `latexAvailable` | `bool` | R | `toolStatusChanged` | — |
 | `latexPdflatexActive` | `bool` | R | `latexRendererChanged` | — |
+| `autosaveSeconds` | `int` | RW | `autosaveSecondsChanged` | `setAutosaveSeconds(int)` |
 | `numericPrecision` | `int` | RW | `numericPrecisionChanged` | `setNumericPrecision(int)` |
 | `preferFloatOutput` | `bool` | RW | `preferFloatOutputChanged` | `setPreferFloatOutput(bool)` |
 | `editorFontSize` | `int` | RW | `editorFontSizeChanged` | `setEditorFontSize(int)` |
@@ -281,6 +283,8 @@ Private helpers (not callable from QML): `load()`, `save()`, `ensureValidLayout(
 Defaults below are the values in `load()` (used when the key is absent) and in
 `resetToDefaults()`. Where they differ, both are listed. Types are the KConfig storage type
 (`QString`, `bool`, `int`, `QStringList`).
+
+The `Recovery` group stores `AutosaveSeconds` as an integer from 0 to 3600. The default is 30. A change restarts the timer immediately. Zero stops scheduled writes and leaves existing copies available for recovery.
 
 ### 5.1 `Engines`
 

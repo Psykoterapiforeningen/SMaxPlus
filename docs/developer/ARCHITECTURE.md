@@ -110,6 +110,7 @@ SMaxPlus/
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
 │   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
+│   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
 │   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v1 read/write
 │   │   ├── NotebookExporter.h / .cpp    # Export to Markdown, LaTeX, Maxima script, and PDF
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
@@ -147,6 +148,7 @@ SMaxPlus/
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
 │       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
 │       ├── GuidePage.qml                # Built-in SMaxPlus/Maxima/Gnuplot guides + interactive examples
+│       ├── RecoveryDialog.qml           # Recover or discard individual copies
 │       ├── SettingsDialog.qml           # Kirigami.FormLayout settings dialog
 │       └── ToolInstallMessage.qml       # Shared notebook and Settings banner
 └── tests/
@@ -155,6 +157,7 @@ SMaxPlus/
     ├── tst_latexengine.cpp              # LaTeX document generation, fallback, errors, and live SVG conversion
     ├── tst_maximasymbolformatter.cpp    # Unicode Maxima symbols in text and Gnuplot labels
     ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
+    ├── tst_recovery.cpp                 # Interrupted writes, recovery and conflicting saves
     ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
     ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
     ├── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
@@ -251,6 +254,8 @@ LaTeX previews and exports run each `pdflatex` and `dvisvgm` job in a fresh temp
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
 - File saves write one cell at a time to `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading still parses a complete JSON document.
+- `WorkspaceManager` owns `NotebookRecovery`. GUI startup scans local recovery files and offers unlocked copies through `RecoveryDialog.qml`. A timer schedules one background write at a time for modified tabs. Only a successful save, a return to the clean state, or an explicit discard retires a copy. See [Persistence](PERSISTENCE.md#56-autosave-and-recovery).
+- Before replacing the original file, the serializer checks its SHA-256 against the version opened or saved by that tab. A conflict keeps the tab dirty and offers guidance to save elsewhere.
 - **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), cell order, inputs, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
 - **Exporters (`NotebookExporter`)**:
   - **Markdown (`.md`)**: Report-style Markdown following each Math cell's selected output format (`math2d` as `$$...$$` or companion PNG, `unicode2d` as preformatted 2D ASCII/Unicode code block, `linear` as plaintext, `latex` as fenced `latex` block, `maxima` as fenced `maxima` block) with rendered plot PNGs in `<name>_assets/`.
@@ -335,6 +340,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_latexengine` | `tests/tst_latexengine.cpp` | LaTeX source classification, document assembly, error reporting, math-delimiter fallback, and live `pdflatex`/`dvisvgm` rendering |
 | `tst_maximasymbolformatter` | `tests/tst_maximasymbolformatter.cpp` | Maxima constants and Greek names, alignment of multiline math output, and Gnuplot label formatting |
 | `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion, expression splitting, Breeze (System/Light/Dark) vs Classic Gnuplot styling, Maxima `plot2d`/`plot3d`/parametric/discrete parsing, override injection, and live Gnuplot SVG rendering |
+| `tst_recovery` | `tests/tst_recovery.cpp` | Forced exit, recovery copies, failed calculations, conflicts, retries and cleanup |
 | `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, and collapse states), title-based save filename and local-file URL suggestions, exporters, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |

@@ -1,6 +1,7 @@
 #include "NotebookSerializer.h"
 
 #include <KLocalizedString>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -252,14 +253,21 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
     return obj;
 }
 
-bool writeBase64(QIODevice &file, const QByteArray &data)
+bool writeBytes(QIODevice &file, const QByteArray &bytes, QCryptographicHash *hash)
+{
+    if (file.write(bytes) != bytes.size()) return false;
+    if (hash) hash->addData(bytes);
+    return true;
+}
+
+bool writeBase64(QIODevice &file, const QByteArray &data, QCryptographicHash *hash)
 {
     // A multiple of three ensures that only the last block can have padding.
     constexpr qsizetype blockSize = 48 * 1024;
     for (qsizetype offset = 0; offset < data.size(); offset += blockSize) {
         const qsizetype size = std::min(blockSize, data.size() - offset);
         const auto encoded = QByteArray::fromRawData(data.constData() + offset, size).toBase64();
-        if (file.write(encoded) != encoded.size()) {
+        if (!writeBytes(file, encoded, hash)) {
             return false;
         }
     }
@@ -271,7 +279,9 @@ bool writeBase64(QIODevice &file, const QByteArray &data)
 bool writeNotebook(QIODevice &file,
                    const QJsonObject &metadata,
                    const QVector<NotebookCell> &cells,
-                   QString *internalError = nullptr)
+                   QString *internalError,
+                   QCryptographicHash *hash = nullptr,
+                   const QByteArray &preview = {})
 {
     const QString internalFailure = QStringLiteral("Internal error while formatting notebook JSON.");
     // The streamed format writes the "cells" array first and then appends the
@@ -285,9 +295,13 @@ bool writeNotebook(QIODevice &file,
             return false;
         }
     }
-    QByteArray buffer = "{\n    \"cells\": [\n";
+    QByteArray buffer = "{\n";
+    if (!preview.isEmpty()) {
+        buffer += "    \"recovery\": " + preview + ",\n";
+    }
+    buffer += "    \"cells\": [\n";
     auto flush = [&] {
-        if (file.write(buffer) != buffer.size()) {
+        if (!writeBytes(file, buffer, hash)) {
             return false;
         }
         buffer.resize(0);
@@ -312,7 +326,7 @@ bool writeNotebook(QIODevice &file,
                 const qsizetype marker = line.indexOf("null");
                 buffer += line.first(marker);
                 buffer += '"';
-                if (!flush() || !writeBase64(file, c.image.data)) {
+                if (!flush() || !writeBase64(file, c.image.data, hash)) {
                     return false;
                 }
                 buffer += '"';
@@ -462,7 +476,8 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     const QVector<NotebookCell> &cells,
                                     QString *errorOut,
                                     const QString &latexPreamble,
-                                    const NotebookExportOptions &exportOptions)
+                                    const NotebookExportOptions &exportOptions,
+                                    QByteArray *fileHash)
 {
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -471,8 +486,10 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
     QString internalError;
-    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError)) {
+    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError,
+                       fileHash ? &hash : nullptr)) {
         file.cancelWriting();
         if (errorOut) {
             const QString detail = internalError.isEmpty() ? file.errorString() : internalError;
@@ -480,18 +497,65 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
         }
         return false;
     }
+    if (fileHash && !fileHash->isEmpty()) {
+        QFile original(filePath);
+        QCryptographicHash current(QCryptographicHash::Sha256);
+        if (!original.open(QIODevice::ReadOnly) || !current.addData(&original) || current.result() != *fileHash) {
+            if (errorOut) {
+                *errorOut = i18n("The original notebook changed or is no longer available. Use Save As to save your work to a different file.");
+            }
+            return false;
+        }
+    }
     if (!file.commit()) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed saving notebook to %1: %2").arg(filePath, file.errorString());
         }
         return false;
     }
+    if (fileHash) *fileHash = hash.result();
     return true;
+}
+
+bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNotebook &notebook,
+                                      const QString &source, QString *errorOut)
+{
+    // Keep a small, single-line preview so startup never decodes embedded images.
+    const QJsonObject preview{
+        {QStringLiteral("title"), notebook.title.left(256)},
+        {QStringLiteral("source"), source.left(4096)},
+        {QStringLiteral("count"), notebook.cells.size()},
+    };
+    QSaveFile file(path);
+    QString detail;
+    if (!file.open(QIODevice::WriteOnly)
+#ifdef Q_OS_UNIX
+        || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+#endif
+        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions),
+                          notebook.cells, &detail, nullptr, QJsonDocument(preview).toJson(QJsonDocument::Compact))
+        || !file.commit()) {
+        if (errorOut) *errorOut = detail.isEmpty() ? file.errorString() : detail;
+        return false;
+    }
+    return true;
+}
+
+QVariantMap NotebookSerializer::recoveryPreview(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.readLine(16) != "{\n") return {};
+    QByteArray line = file.readLine(32 * 1024).trimmed();
+    if (!line.endsWith(',')) return {};
+    line.chop(1);
+    const auto header = QJsonDocument::fromJson("{" + line + "}").object();
+    return header.value(QStringLiteral("recovery")).toObject().toVariantMap();
 }
 
 bool NotebookSerializer::loadFromFile(const QString &filePath,
                                       SerializedNotebook *out,
-                                      QString *errorOut)
+                                      QString *errorOut,
+                                      QByteArray *fileHash)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -500,5 +564,12 @@ bool NotebookSerializer::loadFromFile(const QString &filePath,
         }
         return false;
     }
-    return fromJson(file.readAll(), out, errorOut);
+    const QByteArray data = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
+        if (errorOut) *errorOut = i18n("Could not read %1: %2", filePath, file.errorString());
+        return false;
+    }
+    if (!fromJson(data, out, errorOut)) return false;
+    if (fileHash) *fileHash = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    return true;
 }

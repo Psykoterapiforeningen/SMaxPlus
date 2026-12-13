@@ -100,6 +100,7 @@ Kirigami.ApplicationWindow                Main.qml (id: root)
 │       └── DockPanel (rightDockPanel)
 │           └── Loader → same five tool views
 ├── Controls.Dialog (trustLatexDialog)
+├── RecoveryDialog (recoveryDialog)
 ├── SettingsDialog (settingsDialog)
 ├── NotebookConfigDialog (notebookConfigDialog)
 ├── Kirigami.PromptDialog (unsavedChangesDialog)
@@ -135,6 +136,7 @@ Cell-card internal shape (all five): `Kirigami.AbstractCard` → `contentItem: C
 | [`SymbolsView.qml`](../../src/qml/SymbolsView.qml) | `Controls.ScrollView` | Live Maxima variables/functions list with insert and reference actions | `DockPanel.qml` `symbolsComp` |
 | [`ReferenceView.qml`](../../src/qml/ReferenceView.qml) | `Item` | Searchable Maxima reference + live manual blocks | `DockPanel.qml` `referenceComp` |
 | [`GuidePage.qml`](../../src/qml/GuidePage.qml) | `Kirigami.ScrollablePage` | Three-tab built-in guides with runnable examples | `Main.qml` `guidePageComponent` |
+| [`RecoveryDialog.qml`](../../src/qml/RecoveryDialog.qml) | `Kirigami.Dialog` | Offers unsaved copies at startup and confirms individual deletions | `Main.qml` |
 | [`SettingsDialog.qml`](../../src/qml/SettingsDialog.qml) | `Kirigami.Dialog` | Global settings, applied immediately | `Main.qml` |
 | [`ToolInstallMessage.qml`](../../src/qml/ToolInstallMessage.qml) | `Kirigami.InlineMessage` | Install missing tools and show progress or errors | `NotebookPage.qml`, `SettingsDialog.qml` |
 | [`NotebookConfigDialog.qml`](../../src/qml/NotebookConfigDialog.qml) | `Kirigami.Dialog` | Per-notebook title, LaTeX preamble, export options | `Main.qml` |
@@ -346,6 +348,7 @@ mnemonics are chosen to be unique **within each English menu** (see §11).
 | Menu | Actions (label → effect) | Shortcut |
 | --- | --- | --- |
 | **File** | New Notebook → `Workspace.newNotebook()` | `Ctrl+N` |
+| | Recover Notebooks… | Available when recovery copies are pending |
 | | Open Notebook… | `Ctrl+O` |
 | | Save → `root.triggerSave()` | `Ctrl+S` |
 | | Save As… | `Ctrl+Shift+S` |
