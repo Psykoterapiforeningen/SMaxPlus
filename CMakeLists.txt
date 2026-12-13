@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(SMaxPlus
     VERSION 0.2.1
     DESCRIPTION "Mathematical notebook powered by Maxima and Gnuplot"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 set(CMAKE_CXX_STANDARD 20)
@@ -56,6 +56,8 @@ qt_standard_project_setup(REQUIRES 6.6)
 if(COMMAND qt_policy)
     qt_policy(SET QTP0004 NEW)
 endif()
+
+include(cmake/BundleLua.cmake)
 
 add_library(smaxplus_core STATIC
     src/app/AppSettings.h
@@ -138,6 +140,8 @@ target_link_libraries(smaxplus_core PUBLIC
     KF6::IconThemes
     KF6::Kirigami
     KF6::SyntaxHighlighting
+    PRIVATE
+    smaxplus_lua
 )
 
 qt_add_executable(smaxplus
