@@ -188,6 +188,12 @@ non-null, then fill in any graphics they can produce themselves. Asset-generatio
 silent: the main report can still be written successfully and simply omit the graphic. Only
 main-file write failures set `*errorOut` and return `false`.
 
+**Page-aware overloads.** Every builder and writer above also has an overload taking
+`const QVector<ExportPage> &pages` (where `ExportPage` is `{ QString title; QVector<NotebookCell> cells; }`)
+instead of a flat `cells` vector. The flat overloads wrap their cells in a single
+`ExportPage{{}, cells}`, so single-page output is unchanged. Asset maps are keyed by the
+flattened global cell index: page 0's cells first, then page 1's, and so on.
+
 ### 2.3 `NotebookExportOptions`
 
 Declared in [`src/app/CellModel.h`](../../src/app/CellModel.h) and stored per notebook:
@@ -401,6 +407,21 @@ itself uses `QPdfWriter`, as noted in §4.5.
 
 Text files are written with `QSaveFile`, so a failed write does not truncate an existing
 report.
+
+When a notebook has two or more pages, exports add page structure: PDF emits an
+`<h2 class="page-heading">` (with `page-break-before: always` before pages after the first),
+LaTeX emits `\clearpage` plus `\section{…}`/`\section*{…}`, Markdown emits `---` plus
+`## <Page Title>`, and Maxima scripts emit `/* ===== Page: <title> ===== */` banners. A
+single-page export (or **Export Current Page**) omits all page headings and breaks.
+
+### 4.1a Multi-page exports
+
+`snapshotForExport(doc, format, currentPageOnly)` copies all pages in order, or only the active
+page when `currentPageOnly` is true. `exportNotebook`, `exportNotebookAsync`, and
+`exportCurrentNotebook` expose the same flag. The UI reaches it through **File → Export →
+Export Current Page** and the notebook's **Export Current Page** submenu. `WorkspaceManager`
+generates plot assets using the flattened global index, so a Plot cell on page 2 receives the
+correct asset slot. `countUnevaluatedMathCells(pages)` sums across pages.
 
 ### 4.2 Markdown (`.md`)
 
@@ -765,9 +786,9 @@ as `%20`, `%23`, `%3F`, `%25` in the HTML.
 ```cpp
 struct WorkspaceManager::ExportSnapshot
 {
-    QVector<NotebookCell> cells;
+    QVector<ExportPage> pages;                 // all pages, or just the active page
     std::shared_ptr<const QTemporaryDir> temporaryAssets;
-    QVector<std::optional<PlotExport>> plots;
+    QVector<std::optional<PlotExport>> plots;  // flattened global cell index
     NotebookExportOptions options;
     QString title;
     QString latexPreamble;

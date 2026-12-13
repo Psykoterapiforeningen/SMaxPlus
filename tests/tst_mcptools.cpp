@@ -294,6 +294,174 @@ private Q_SLOTS:
         QCOMPARE(doc->cellModel()->cellAt(doc->cellModel()->indexOfId(plotId))->title, QStringLiteral("Renamed Plot"));
     }
 
+    void testPageTools()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpTools tools(&workspace, &settings);
+        NotebookDocument *doc = workspace.currentDocument();
+        QVERIFY(doc != nullptr);
+
+        // The default single page is reported by list_pages.
+        QJsonObject list = callSync(tools, QStringLiteral("list_pages"));
+        QVERIFY(!list.value(QStringLiteral("isError")).toBool());
+        QJsonObject payload = payloadOf(list);
+        QCOMPARE(payload.value(QStringLiteral("notebook_id")).toString(), doc->id());
+        QCOMPARE(payload.value(QStringLiteral("active_page_id")).toString(), doc->activePageId());
+        QJsonArray pages = payload.value(QStringLiteral("pages")).toArray();
+        QCOMPARE(pages.size(), 1);
+        QCOMPARE(pages.at(0).toObject().value(QStringLiteral("title")).toString(), QStringLiteral("Page 1"));
+        QCOMPARE(pages.at(0).toObject().value(QStringLiteral("cell_count")).toInt(), 1);
+        QVERIFY(pages.at(0).toObject().value(QStringLiteral("active")).toBool());
+
+        const QString firstPageId = doc->activePageId();
+        QJsonObject add = callSync(tools, QStringLiteral("add_page"), QJsonObject{
+            {QStringLiteral("title"), QStringLiteral("Results")},
+        });
+        QVERIFY(!add.value(QStringLiteral("isError")).toBool());
+        payload = payloadOf(add);
+        const QString secondPageId = payload.value(QStringLiteral("page_id")).toString();
+        QVERIFY(!secondPageId.isEmpty());
+        QCOMPARE(payload.value(QStringLiteral("index")).toInt(), 1);
+        QCOMPARE(payload.value(QStringLiteral("title")).toString(), QStringLiteral("Results"));
+        QCOMPARE(payload.value(QStringLiteral("cell_count")).toInt(), 1);
+        QVERIFY(payload.value(QStringLiteral("active")).toBool());
+        QCOMPARE(doc->activePageId(), secondPageId);
+
+        QJsonObject addEmpty = callSync(tools, QStringLiteral("add_page"), QJsonObject{
+            {QStringLiteral("title"), QStringLiteral("Empty")},
+            {QStringLiteral("with_math_cell"), false},
+            {QStringLiteral("switch_to"), false},
+        });
+        QVERIFY(!addEmpty.value(QStringLiteral("isError")).toBool());
+        payload = payloadOf(addEmpty);
+        const QString thirdPageId = payload.value(QStringLiteral("page_id")).toString();
+        QCOMPARE(payload.value(QStringLiteral("cell_count")).toInt(), 0);
+        QVERIFY(!payload.value(QStringLiteral("active")).toBool());
+        QCOMPARE(doc->activePageId(), secondPageId);
+
+        // add_cell and list_cells accept an explicit page_id without changing the active page.
+        const QJsonObject addToPage = callSync(tools, QStringLiteral("add_cell"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("math")},
+            {QStringLiteral("page_id"), thirdPageId},
+            {QStringLiteral("input"), QStringLiteral("z : 3")},
+        });
+        QVERIFY(!addToPage.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(addToPage).value(QStringLiteral("page_id")).toString(), thirdPageId);
+        QCOMPARE(doc->activePageId(), secondPageId);
+        const QJsonObject listThird = callSync(tools, QStringLiteral("list_cells"), QJsonObject{
+            {QStringLiteral("page_id"), thirdPageId},
+        });
+        QVERIFY(!listThird.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(listThird).value(QStringLiteral("page_id")).toString(), thirdPageId);
+        QCOMPARE(payloadOf(listThird).value(QStringLiteral("cells")).toArray().size(), 1);
+        QCOMPARE(payloadOf(listThird).value(QStringLiteral("cells")).toArray().at(0).toObject()
+                     .value(QStringLiteral("input")).toString(),
+                 QStringLiteral("z : 3"));
+
+        QJsonObject rename = callSync(tools, QStringLiteral("rename_page"), QJsonObject{
+            {QStringLiteral("page_id"), secondPageId},
+            {QStringLiteral("title"), QStringLiteral("Findings")},
+        });
+        QVERIFY(!rename.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageAt(doc->pageIndexOfId(secondPageId))->title, QStringLiteral("Findings"));
+        QVERIFY(callSync(tools, QStringLiteral("rename_page"), QJsonObject{
+            {QStringLiteral("page_id"), secondPageId},
+            {QStringLiteral("title"), QStringLiteral("   ")},
+        }).value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageAt(doc->pageIndexOfId(secondPageId))->title, QStringLiteral("Findings"));
+
+        const QJsonObject move = callSync(tools, QStringLiteral("move_page"), QJsonObject{
+            {QStringLiteral("page_id"), thirdPageId},
+            {QStringLiteral("target_index"), 0},
+        });
+        QVERIFY(!move.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageAt(0)->id, thirdPageId);
+        QCOMPARE(doc->pageIndexOfId(secondPageId), 2);
+
+        const QJsonObject select = callSync(tools, QStringLiteral("select_page"), QJsonObject{
+            {QStringLiteral("page_id"), firstPageId},
+        });
+        QVERIFY(!select.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->activePageId(), firstPageId);
+
+        // Move a cell across pages and resolve it from a non-active page.
+        const QString cellId = doc->cellModel()->cellAt(0)->id;
+        const QJsonObject moveCell = callSync(tools, QStringLiteral("move_cell_to_page"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("target_page_id"), secondPageId},
+            {QStringLiteral("target_index"), 0},
+        });
+        QVERIFY(!moveCell.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageIdOfCell(cellId), secondPageId);
+        QCOMPARE(doc->rowOfCellInPage(secondPageId, cellId), 0);
+        QCOMPARE(doc->activePageId(), firstPageId);
+
+        const QJsonObject get = callSync(tools, QStringLiteral("get_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+        });
+        QVERIFY(!get.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(payloadOf(get).value(QStringLiteral("page_id")).toString(), secondPageId);
+
+        const QJsonObject update = callSync(tools, QStringLiteral("update_cell"), QJsonObject{
+            {QStringLiteral("cell_id"), cellId},
+            {QStringLiteral("input"), QStringLiteral("x : 5")},
+        });
+        QVERIFY(!update.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->cellModelForPageId(secondPageId)->cellAt(0)->input, QStringLiteral("x : 5"));
+        QCOMPARE(doc->activePageId(), firstPageId);
+
+        // Notebook summaries expose page metadata while keeping the active page's cells.
+        const QJsonObject notebook = callSync(tools, QStringLiteral("get_notebook"));
+        QVERIFY(!notebook.value(QStringLiteral("isError")).toBool());
+        payload = payloadOf(notebook);
+        QCOMPARE(payload.value(QStringLiteral("page_count")).toInt(), 3);
+        QCOMPARE(payload.value(QStringLiteral("active_page_id")).toString(), firstPageId);
+        QCOMPARE(payload.value(QStringLiteral("pages")).toArray().size(), 3);
+        QCOMPARE(payload.value(QStringLiteral("cells")).toArray().size(),
+                 doc->cellModel()->rowCount());
+        QCOMPARE(payload.value(QStringLiteral("cell_count")).toInt(), doc->totalCellCount());
+
+        // Export only the active page: no page headings or separators.
+        doc->setActivePageById(secondPageId);
+        doc->addMarkdownCell();
+        const int markdownRow = doc->cellModel()->rowCount() - 1;
+        doc->cellModel()->updateInput(markdownRow, QStringLiteral("# Only this page"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString mdPath = dir.filePath(QStringLiteral("current-page"));
+        const QJsonObject exportRes = callSync(tools, QStringLiteral("export_notebook"), QJsonObject{
+            {QStringLiteral("path"), mdPath},
+            {QStringLiteral("format"), QStringLiteral("md")},
+            {QStringLiteral("current_page_only"), true},
+        });
+        QVERIFY2(!exportRes.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(exportRes).value(QStringLiteral("error")).toString()));
+        const QString finalMdPath = WorkspaceManager::pathWithExtension(mdPath, QStringLiteral("md"));
+        QVERIFY(QFileInfo::exists(finalMdPath));
+        QFile mdFile(finalMdPath);
+        QVERIFY(mdFile.open(QIODevice::ReadOnly));
+        const QString exported = QString::fromUtf8(mdFile.readAll());
+        QVERIFY(exported.contains(QStringLiteral("# Only this page")));
+        QVERIFY(!exported.contains(QStringLiteral("## Findings")));
+        QVERIFY(!exported.contains(QStringLiteral("## Page 1")));
+
+        // delete_page guards the final page.
+        QVERIFY(!callSync(tools, QStringLiteral("delete_page"), QJsonObject{
+            {QStringLiteral("page_id"), secondPageId},
+        }).value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageCount(), 2);
+        QVERIFY(!callSync(tools, QStringLiteral("delete_page"), QJsonObject{
+            {QStringLiteral("page_id"), thirdPageId},
+        }).value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageCount(), 1);
+        QVERIFY(callSync(tools, QStringLiteral("delete_page"), QJsonObject{
+            {QStringLiteral("page_id"), firstPageId},
+        }).value(QStringLiteral("isError")).toBool());
+        QCOMPARE(doc->pageCount(), 1);
+    }
+
     void testUndoCellMoves()
     {
         AppSettings settings;
@@ -728,15 +896,15 @@ private Q_SLOTS:
         QVERIFY(readOnlyTools.contains(QStringLiteral("list_notebooks")));
         QVERIFY(readOnlyTools.contains(QStringLiteral("export_plot")));
         QVERIFY(!readOnlyTools.contains(QStringLiteral("update_settings")));
-        QCOMPARE(readOnlyTools.size(), 34);
+        QCOMPARE(readOnlyTools.size(), 41);
         QVERIFY(tools.hasTool(QStringLiteral("zoom_plot")));
         QVERIFY(!tools.hasTool(QStringLiteral("definitely_not_a_tool")));
 
         settings.setMcpAllowSettingsChanges(true);
         const QStringList allTools = tools.toolNames();
         QVERIFY(allTools.contains(QStringLiteral("update_settings")));
-        QCOMPARE(allTools.size(), 35);
-        QCOMPARE(tools.listTools().size(), 35);
+        QCOMPARE(allTools.size(), 42);
+        QCOMPARE(tools.listTools().size(), 42);
 
         const QJsonObject ok = McpTools::jsonResult(QJsonObject{{QStringLiteral("a"), 1}});
         QCOMPARE(ok.value(QStringLiteral("isError")).toBool(), false);
@@ -1026,6 +1194,135 @@ private Q_SLOTS:
                  qPrintable(cells.at(1).toObject().value(QStringLiteral("output_linear")).toString()));
         QVERIFY2(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("12")),
                  qPrintable(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString()));
+    }
+
+    void testEvaluateAllPageIdStableAcrossReorder()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        const QString page2CellId = doc->cellModel()->cellAt(0)->id;
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Reorder while the evaluation is in flight: Page 2 is now at index 0.
+        QVERIFY(doc->movePage(1, 0));
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY2(!result.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(result).value(QStringLiteral("error")).toString()));
+        const QJsonObject payload = payloadOf(result);
+        QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        const QJsonArray cells = payload.value(QStringLiteral("cells")).toArray();
+        QCOMPARE(cells.size(), 1);
+        QCOMPARE(cells.first().toObject().value(QStringLiteral("cell_id")).toString(), page2CellId);
+        QVERIFY2(cells.first().toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("4")),
+                 qPrintable(cells.first().toObject().value(QStringLiteral("output_linear")).toString()));
+    }
+
+    void testEvaluateAllPageIdSurvivesCellRemoval()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        const QString remainingCellId = doc->addMathCell();
+        doc->cellModel()->updateInput(1, QStringLiteral("3 + 3"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Removing one cell from the target page must not be confused with
+        // removing the page itself.
+        doc->removeCell(0);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY2(!result.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(result).value(QStringLiteral("error")).toString()));
+        const QJsonObject payload = payloadOf(result);
+        QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        const QJsonArray cells = payload.value(QStringLiteral("cells")).toArray();
+        QCOMPARE(cells.size(), 1);
+        QCOMPARE(cells.first().toObject().value(QStringLiteral("cell_id")).toString(), remainingCellId);
+        QVERIFY2(cells.first().toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("6")),
+                 qPrintable(cells.first().toObject().value(QStringLiteral("output_linear")).toString()));
+    }
+
+    void testEvaluateAllPageIdRemovedDuringRun()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Deleting the target page completes the wait through cellRemoved; the
+        // result must report the removed page instead of silently returning
+        // whatever page now occupies the old index.
+        QVERIFY(doc->removePage(1));
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY(result.value(QStringLiteral("isError")).toBool());
+        const QJsonArray content = result.value(QStringLiteral("content")).toArray();
+        QVERIFY(!content.isEmpty());
+        QVERIFY2(content.first().toObject().value(QStringLiteral("text")).toString()
+                     .contains(QStringLiteral("Page was removed during evaluate_all.")),
+                 qPrintable(content.first().toObject().value(QStringLiteral("text")).toString()));
     }
 };
 

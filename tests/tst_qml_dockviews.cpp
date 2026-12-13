@@ -31,13 +31,71 @@ private:
 
     static QQuickItem *findFieldWithText(QObject *root, const QString &text)
     {
+        QList<QQuickItem *> items;
+        if (auto *rootItem = qobject_cast<QQuickItem *>(root)) {
+            QmlTestHelper::collectVisualItems(rootItem, items);
+        }
         for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (!items.contains(item)) {
+                items.append(item);
+            }
+        }
+        for (QQuickItem *item : items) {
             if (item->property("text").toString() == text
                 && QString::fromLatin1(item->metaObject()->className()).contains(QStringLiteral("TextField"))) {
                 return item;
             }
         }
         return nullptr;
+    }
+
+    static QQuickItem *findCellDelegate(QObject *root, const QString &cellId)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (!obj->inherits("QQuickListView")) {
+                continue;
+            }
+            auto *list = qobject_cast<QQuickItem *>(obj);
+            auto *content = list ? list->property("contentItem").value<QQuickItem *>() : nullptr;
+            QList<QQuickItem *> items;
+            QmlTestHelper::collectVisualItems(content, items);
+            for (QQuickItem *item : items) {
+                if (item->property("cellId").toString() == cellId) {
+                    return item;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    static QObject *findMenu(QObject *root, const QString &title)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (obj->inherits("QQuickMenu") && obj->property("title").toString() == title) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static QObject *findCellMenu(QObject *delegate)
+    {
+        for (QObject *obj : delegate->findChildren<QObject *>()) {
+            if (!obj->inherits("QQuickMenu") || !obj->property("title").toString().isEmpty()) {
+                continue;
+            }
+            if (findMenu(obj, QStringLiteral("Move to Page"))) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static void rightClick(QQuickWindow *window, QQuickItem *item)
+    {
+        const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, center.toPoint());
+        QTest::qWait(50);
     }
 
     static QVariant invokeArg(QObject *obj, const char *method, const QVariant &arg)
@@ -72,8 +130,8 @@ private Q_SLOTS:
         QVariantMap props;
         props.insert(QStringLiteral("panelSide"), QStringLiteral("left"));
         props.insert(QStringLiteral("viewIds"), QVariantList{QStringLiteral("palette"), QStringLiteral("outline"),
-                                                             QStringLiteral("inspector"), QStringLiteral("symbols"),
-                                                             QStringLiteral("reference")});
+                                                             QStringLiteral("pages"), QStringLiteral("inspector"),
+                                                             QStringLiteral("symbols"), QStringLiteral("reference")});
         props.insert(QStringLiteral("activeViewId"), QStringLiteral("palette"));
         props.insert(QStringLiteral("document"), QVariant::fromValue(doc));
         auto panelObject = QmlTestHelper::createFromFile(engine, QStringLiteral("DockPanel.qml"), props);
@@ -84,12 +142,15 @@ private Q_SLOTS:
 
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("palette")).toString(), QStringLiteral("Palette"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("outline")).toString(), QStringLiteral("Outline"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("pages")).toString(), QStringLiteral("Pages"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("inspector")).toString(), QStringLiteral("Inspector"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("symbols")).toString(), QStringLiteral("Symbols"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("reference")).toString(), QStringLiteral("Reference"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("custom")).toString(), QStringLiteral("custom"));
         QCOMPARE(invokeArg(panel.get(), "viewIcon", QStringLiteral("palette")).toString(),
                  QStringLiteral("accessories-calculator"));
+        QCOMPARE(invokeArg(panel.get(), "viewIcon", QStringLiteral("pages")).toString(),
+                 QStringLiteral("document-multiple"));
         QCOMPARE(invokeArg(panel.get(), "viewIcon", QStringLiteral("custom")).toString(),
                  QStringLiteral("view-list-details"));
         QCOMPARE(panel->property("oppositeSide").toString(), QStringLiteral("right"));
@@ -99,8 +160,8 @@ private Q_SLOTS:
         QObject *loader = findLoader(panel.get());
         QVERIFY(loader);
         for (const QString &viewId : {QStringLiteral("palette"), QStringLiteral("outline"),
-                                      QStringLiteral("inspector"), QStringLiteral("symbols"),
-                                      QStringLiteral("reference")}) {
+                                      QStringLiteral("pages"), QStringLiteral("inspector"),
+                                      QStringLiteral("symbols"), QStringLiteral("reference")}) {
             panel->setProperty("activeViewId", viewId);
             QTRY_VERIFY(loader->property("item").value<QObject *>() != nullptr);
         }
@@ -159,10 +220,27 @@ private Q_SLOTS:
         QVERIFY(host);
         auto &view = host.root;
 
-        QCOMPARE(view->property("count").toInt(), 0);
-        QQuickItem *placeholder = QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cells"));
-        QVERIFY(placeholder);
-        QTRY_VERIFY(placeholder->isVisible());
+        // A page header is always present, even for a notebook with no cells.
+        QCOMPARE(view->property("count").toInt(), 1);
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Page 1")));
+
+        // Escape cancels an inline rename; reopening it shows the current title
+        // rather than the abandoned text.
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *renameField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((renameField = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QTRY_VERIFY(renameField->hasActiveFocus());
+        renameField->setProperty("text", QStringLiteral("Abandoned"));
+        QmlTestHelper::sendKey(renameField, Qt::Key_Escape);
+        QTRY_COMPARE(view->property("renamingPageId").toString(), QString());
+        QCOMPARE(doc.pageAt(0)->title, QStringLiteral("Page 1"));
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *reopenedField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((reopenedField = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QCOMPARE(reopenedField->property("text").toString(), QStringLiteral("Page 1"));
+        QMetaObject::invokeMethod(view.get(), "cancelRename");
 
         const QString mathId = doc.addMathCell();
         doc.cellModel()->updateInput(doc.cellModel()->indexOfId(mathId), QStringLiteral("integrate(x^2, x)"));
@@ -170,15 +248,34 @@ private Q_SLOTS:
         doc.addMarkdownCell();
         doc.addLatexCell();
         doc.addImageCell();
-        QCOMPARE(view->property("count").toInt(), 5);
-        QTRY_VERIFY(!placeholder->isVisible());
+        QCOMPARE(view->property("count").toInt(), 6);
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cells"), true));
+
+        // Collapse and expand the page header.
+        QQuickItem *collapse = QmlTestHelper::findItemByAccessibleName(view.get(), QStringLiteral("Collapse page Page 1"));
+        QVERIFY(collapse);
+        QVERIFY(QMetaObject::invokeMethod(collapse, "click"));
+        QCOMPARE(view->property("count").toInt(), 1);
+        QQuickItem *expand = QmlTestHelper::findItemByAccessibleName(view.get(), QStringLiteral("Expand page Page 1"));
+        QVERIFY(expand);
+        QVERIFY(QMetaObject::invokeMethod(expand, "click"));
+        QCOMPARE(view->property("count").toInt(), 6);
 
         QSignalSpy selectSpy(view.get(), SIGNAL(selectCell(int)));
+        QSignalSpy pageSelectSpy(view.get(), SIGNAL(selectPageCell(QString, int)));
         QQuickItem *third = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((third = QmlTestHelper::findItemByText(view.get(), QStringLiteral("3. Section Notes"))) != nullptr, 3000);
-        QVERIFY(QMetaObject::invokeMethod(third, "click"));
+        QQuickItem *thirdClickable = third;
+        while (thirdClickable && thirdClickable->metaObject()->indexOfMethod("click()") < 0) {
+            thirdClickable = thirdClickable->parentItem();
+        }
+        QVERIFY(thirdClickable);
+        QVERIFY(QMetaObject::invokeMethod(thirdClickable, "click"));
         QCOMPARE(selectSpy.count(), 1);
         QCOMPARE(selectSpy.first().at(0).toInt(), 2);
+        QCOMPARE(pageSelectSpy.count(), 1);
+        QCOMPARE(pageSelectSpy.first().at(0).toString(), doc.activePageId());
+        QCOMPARE(pageSelectSpy.first().at(1).toInt(), 2);
 
         // The outline shows a custom cell title and falls back to the expression when cleared.
         QQuickItem *mathItem = nullptr;
@@ -194,6 +291,165 @@ private Q_SLOTS:
         doc.cellModel()->updateTitle(1, QString());
         QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("2. Trigonometric Waves")) != nullptr, 3000);
 
+        // A cell on another page emits selectPageCell with that page id.
+        const QString secondPageId = doc.addPage();
+        doc.cellModel()->updateInput(0, QStringLiteral("second page math"));
+        doc.setActivePageIndex(0);
+        QCOMPARE(view->property("count").toInt(), 8);
+        QQuickItem *secondCell = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((secondCell = QmlTestHelper::findItemByText(view.get(), QStringLiteral("1. second page math"))) != nullptr, 3000);
+        QQuickItem *secondClickable = secondCell;
+        while (secondClickable && secondClickable->metaObject()->indexOfMethod("click()") < 0) {
+            secondClickable = secondClickable->parentItem();
+        }
+        QVERIFY(secondClickable);
+        QVERIFY(QMetaObject::invokeMethod(secondClickable, "click"));
+        QCOMPARE(selectSpy.count(), 1);
+        QCOMPARE(pageSelectSpy.count(), 2);
+        QCOMPARE(pageSelectSpy.last().at(0).toString(), secondPageId);
+        QCOMPARE(pageSelectSpy.last().at(1).toInt(), 0);
+
+        // The bottom action adds a page.
+        QQuickItem *newPage = QmlTestHelper::findItemByText(view.get(), QStringLiteral("New Page"));
+        QVERIFY(newPage);
+        QVERIFY(QMetaObject::invokeMethod(newPage, "click"));
+        QCOMPARE(doc.pageCount(), 3);
+    }
+
+    void testOutlineMoveToPageMenuForInactivePage()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("OutlineView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(&doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        const QString firstPageId = doc.activePageId();
+        const QString firstCellId = doc.addMathCell();
+        doc.cellModel()->updateInput(0, QStringLiteral("first page math"));
+
+        QQuickItem *firstDelegate = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((firstDelegate = findCellDelegate(view.get(), firstCellId)) != nullptr, 3000);
+        QObject *onePageMenu = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((onePageMenu = findCellMenu(firstDelegate)) != nullptr, 3000);
+        rightClick(host.window.get(), firstDelegate);
+        QVERIFY2(!onePageMenu->property("visible").toBool(),
+                 "The cell context menu must stay closed for a single-page notebook");
+
+        const QString secondPageId = doc.addPage();
+        QCOMPARE(doc.pageAt(1)->id, secondPageId);
+        const QString secondCellId = doc.addMathCell();
+        doc.cellModel()->updateInput(0, QStringLiteral("second page math"));
+        doc.setActivePageIndex(0);
+        QCOMPARE(doc.activePageId(), firstPageId);
+
+        QQuickItem *secondDelegate = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((secondDelegate = findCellDelegate(view.get(), secondCellId)) != nullptr, 3000);
+        QObject *cellMenu = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((cellMenu = findCellMenu(secondDelegate)) != nullptr, 3000);
+        rightClick(host.window.get(), secondDelegate);
+        QTRY_VERIFY(cellMenu->property("visible").toBool());
+
+        QObject *moveMenu = findMenu(cellMenu, QStringLiteral("Move to Page"));
+        QVERIFY(moveMenu);
+        QVERIFY(QMetaObject::invokeMethod(moveMenu, "open"));
+        QTRY_VERIFY(moveMenu->property("visible").toBool());
+
+        auto *moveContent = moveMenu->property("contentItem").value<QQuickItem *>();
+        QVERIFY(moveContent);
+        QQuickItem *page1Item = QmlTestHelper::findItemByText(moveContent, QStringLiteral("Page 1"));
+        QQuickItem *page2Item = QmlTestHelper::findItemByText(moveContent, QStringLiteral("Page 2"));
+        QVERIFY(page1Item);
+        QVERIFY(page2Item);
+        QTRY_COMPARE(page1Item->property("visible").toBool(), true);
+        QCOMPARE(page2Item->property("visible").toBool(), false);
+
+        QVERIFY(QMetaObject::invokeMethod(page1Item, "triggered"));
+        QTRY_COMPARE(doc.findCellById(secondCellId).pageId, firstPageId);
+        QCOMPARE(doc.activePageId(), firstPageId);
+    }
+
+    void testPagesView()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("PagesView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(&doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        QCOMPARE(doc.pageCount(), 1);
+        QQuickItem *firstPage = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((firstPage = QmlTestHelper::findItemByText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+
+        // The bottom button adds a page and switches to it.
+        QQuickItem *newPage = QmlTestHelper::findItemByText(view.get(), QStringLiteral("New Page"));
+        QVERIFY(newPage);
+        QVERIFY(QMetaObject::invokeMethod(newPage, "click"));
+        QCOMPARE(doc.pageCount(), 2);
+        QCOMPARE(doc.activePageIndex(), 1);
+        QTRY_VERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Page 2")));
+
+        // Clicking a page row activates it.
+        QQuickItem *clickable = firstPage;
+        while (clickable && clickable->metaObject()->indexOfMethod("click()") < 0) {
+            clickable = clickable->parentItem();
+        }
+        QVERIFY(clickable);
+        QVERIFY(QMetaObject::invokeMethod(clickable, "click"));
+        QCOMPARE(doc.activePageIndex(), 0);
+
+        // Inline rename through the helper functions used by the delegate.
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *field = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((field = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QCOMPARE(field->property("selectedText").toString(), QStringLiteral("Page 1"));
+        field->setProperty("text", QStringLiteral("Intro"));
+        QMetaObject::invokeMethod(field, "accepted");
+        QTRY_COMPARE(doc.pageAt(0)->title, QStringLiteral("Intro"));
+        QMetaObject::invokeMethod(view.get(), "cancelRename");
+
+        // Escape cancels an inline rename; reopening it shows the current title
+        // rather than the abandoned text.
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *cancelField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((cancelField = findFieldWithText(view.get(), QStringLiteral("Intro"))) != nullptr, 3000);
+        QTRY_VERIFY(cancelField->hasActiveFocus());
+        cancelField->setProperty("text", QStringLiteral("Abandoned"));
+        QmlTestHelper::sendKey(cancelField, Qt::Key_Escape);
+        QTRY_COMPARE(view->property("renamingPageId").toString(), QString());
+        QCOMPARE(doc.pageAt(0)->title, QStringLiteral("Intro"));
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *reopenedPageField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((reopenedPageField = findFieldWithText(view.get(), QStringLiteral("Intro"))) != nullptr, 3000);
+        QCOMPARE(reopenedPageField->property("text").toString(), QStringLiteral("Intro"));
+        QMetaObject::invokeMethod(view.get(), "cancelRename");
+
+        // The delete guard rejects removing the final page.
+        QVERIFY(invokeArg(view.get(), "canDeletePage", 0).toBool());
+        QVERIFY(doc.removePage(1));
+        QCOMPARE(doc.pageCount(), 1);
+        QVERIFY(!invokeArg(view.get(), "canDeletePage", 0).toBool());
+
+        // Reordering through the document keeps the list in sync.
+        doc.addPage(QStringLiteral("Second"));
+        const QString secondId = doc.activePageId();
+        QVERIFY(doc.movePage(1, 0));
+        QCOMPARE(doc.pageAt(0)->id, secondId);
+        QTRY_VERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Second")));
     }
 
     void testSymbolsViewEmptyState()

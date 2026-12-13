@@ -10,6 +10,7 @@ Kirigami.AbstractCard {
     id: card
 
     required property NotebookDocument document
+    required property string cellId
     required property int cellRow
     required property string cellInput
     required property bool cellEditing
@@ -104,6 +105,11 @@ Kirigami.AbstractCard {
                     card.activated()
                     card.document.cells.setEditing(card.cellRow, !card.cellEditing)
                 }
+            }
+
+            CellPageMoveButton {
+                document: card.document
+                cellId: card.cellId
             }
 
             CellDragHandle {

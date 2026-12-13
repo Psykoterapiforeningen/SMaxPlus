@@ -66,6 +66,10 @@ add_library(smaxplus_core STATIC
     src/app/CellModel.cpp
     src/app/SliderSettings.h
     src/app/SliderSettings.cpp
+    src/app/PageModel.h
+    src/app/PageModel.cpp
+    src/app/OutlineModel.h
+    src/app/OutlineModel.cpp
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
     src/app/NotebookSliders.cpp
@@ -154,10 +158,12 @@ set(SMAX_QML_FILES
     src/qml/ImageCellCard.qml
     src/qml/CellDragHandle.qml
     src/qml/CellTitleEditor.qml
+    src/qml/CellPageMoveButton.qml
     src/qml/NotebookConfigDialog.qml
     src/qml/DockPanel.qml
     src/qml/PaletteView.qml
     src/qml/OutlineView.qml
+    src/qml/PagesView.qml
     src/qml/InspectorView.qml
     src/qml/SymbolsView.qml
     src/qml/ReferenceView.qml

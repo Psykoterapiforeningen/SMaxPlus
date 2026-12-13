@@ -67,10 +67,11 @@ public:
     NotebookDocument *openNotebookFile(const QString &path, QString *errorOut = nullptr);
     // Saves doc. When path is non-empty, the document is re-targeted to it first (Save As).
     bool saveNotebook(NotebookDocument *doc, const QString &path = QString(), QString *errorOut = nullptr);
-    bool exportNotebook(NotebookDocument *doc, const QString &path, const QString &format, QString *errorOut = nullptr);
+    bool exportNotebook(NotebookDocument *doc, const QString &path, const QString &format,
+                        QString *errorOut = nullptr, bool currentPageOnly = false);
     using ExportDone = std::function<void(const QString &error)>;
     bool exportNotebookAsync(NotebookDocument *doc, const QString &path, const QString &format,
-                             ExportDone done = {});
+                             ExportDone done = {}, bool currentPageOnly = false);
     bool exportPlotAsync(NotebookDocument *doc, int row, const QString &path, const QString &format,
                          ExportDone done = {});
     Q_INVOKABLE void closeDocument(NotebookDocument *doc);
@@ -93,7 +94,8 @@ public:
     Q_INVOKABLE bool saveDocument(NotebookDocument *doc);
     Q_INVOKABLE bool saveDocumentAs(NotebookDocument *doc, const QUrl &fileUrl);
 
-    Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format);
+    Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format,
+                                           bool currentPageOnly = false);
     Q_INVOKABLE bool exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE bool copyCellPlot(int row, const QString &format);
     Q_INVOKABLE bool exportCellImageUrl(int row, const QUrl &fileUrl);
@@ -122,7 +124,8 @@ Q_SIGNALS:
 private:
     struct ExportSnapshot;
     struct ExportResult;
-    ExportSnapshot snapshotForExport(const NotebookDocument &doc, const QString &format) const;
+    ExportSnapshot snapshotForExport(const NotebookDocument &doc, const QString &format,
+                                     bool currentPageOnly = false) const;
     static ExportResult writeNotebookExport(const ExportSnapshot &snapshot, const QString &path, const QString &format);
     void showExportResult(const QString &path, const ExportResult &result);
     QStringList reserveNotebookExportPaths(const QString &path, const QString &format);

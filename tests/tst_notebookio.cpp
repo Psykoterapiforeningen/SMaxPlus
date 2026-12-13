@@ -164,10 +164,126 @@ private Q_SLOTS:
 
         SerializedNotebook loaded;
         QVERIFY(NotebookSerializer::loadFromFile(path, &loaded));
-        QCOMPARE(loaded.cells.size(), cells.size());
+        QCOMPARE(loaded.allCells().size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(loaded.cells.at(i).image.data, cells.at(i).image.data);
+            QCOMPARE(loaded.allCells().at(i).image.data, cells.at(i).image.data);
         }
+    }
+
+    void testMultiPageJsonRoundTrip()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("pages.smax"));
+
+        SerializedPage first;
+        first.id = QStringLiteral("page-a");
+        first.title = QStringLiteral("Introduction");
+        NotebookCell intro = CellModel::createDefaultCell(CellType::Math);
+        intro.input = QStringLiteral("x : 2");
+        intro.outputLinear = QStringLiteral("2");
+        first.cells.append(intro);
+        auto introImage = CellModel::createDefaultCell(CellType::Image);
+        introImage.image.data = QByteArray(49153, char(0x7f));
+        introImage.image.mimeType = QStringLiteral("image/png");
+        introImage.image.caption = QStringLiteral("æøå\n\"dataBase64\": null,");
+        first.cells.append(introImage);
+
+        SerializedPage second;
+        second.id = QStringLiteral("page-b");
+        second.title = QStringLiteral("Results");
+        NotebookCell results = CellModel::createDefaultCell(CellType::Math);
+        results.input = QStringLiteral("x^2");
+        results.outputLatex = QStringLiteral("4");
+        second.cells.append(results);
+        auto emptyImage = CellModel::createDefaultCell(CellType::Image);
+        emptyImage.image.data.clear();
+        second.cells.append(emptyImage);
+
+        SerializedNotebook notebook;
+        notebook.title = QStringLiteral("Multi Page");
+        notebook.latexPreamble = QStringLiteral("\\newcommand{\\R}{\\mathbb{R}}");
+        notebook.exportOptions.pdfCellFrames = true;
+        notebook.activePageId = second.id;
+        notebook.pages = {first, second};
+
+        const QByteArray json = NotebookSerializer::toJson(notebook);
+        QVERIFY(json.contains("\"version\": 2"));
+        QVERIFY(json.contains("\"activePageId\": \"page-b\""));
+        QVERIFY(json.contains("\"pages\""));
+        QVERIFY(json.contains("\"title\": \"Introduction\""));
+
+        QString error;
+        QVERIFY2(NotebookSerializer::saveToFile(path, notebook, &error), qPrintable(error));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), json);
+
+        SerializedNotebook loaded;
+        QVERIFY2(NotebookSerializer::loadFromFile(path, &loaded), qPrintable(error));
+        QCOMPARE(loaded.pages.size(), 2);
+        QCOMPARE(loaded.activePageId, QStringLiteral("page-b"));
+        QCOMPARE(loaded.pages.at(0).id, QStringLiteral("page-a"));
+        QCOMPARE(loaded.pages.at(0).title, QStringLiteral("Introduction"));
+        QCOMPARE(loaded.pages.at(0).cells.size(), 2);
+        QCOMPARE(loaded.pages.at(0).cells.at(0).input, QStringLiteral("x : 2"));
+        QCOMPARE(loaded.pages.at(0).cells.at(1).image.data, introImage.image.data);
+        QCOMPARE(loaded.pages.at(1).id, QStringLiteral("page-b"));
+        QCOMPARE(loaded.pages.at(1).title, QStringLiteral("Results"));
+        QCOMPARE(loaded.pages.at(1).cells.at(0).outputLatex, QStringLiteral("4"));
+        QCOMPARE(loaded.allCells().size(), 4);
+
+        // Empty cells arrays and empty page lists keep the streamed output byte-identical.
+        SerializedNotebook empties;
+        empties.title = QStringLiteral("Empty Pages");
+        empties.pages = {{QStringLiteral("p1"), QStringLiteral("Page 1"), {}},
+                         {QStringLiteral("p2"), QStringLiteral("Page 2"), {}}};
+        const QByteArray emptyJson = NotebookSerializer::toJson(empties);
+        QVERIFY(emptyJson.contains("\"cells\": []"));
+        const QString emptyPath = directory.filePath(QStringLiteral("empty.smax"));
+        QVERIFY(NotebookSerializer::saveToFile(emptyPath, empties, &error));
+        QFile emptyFile(emptyPath);
+        QVERIFY(emptyFile.open(QIODevice::ReadOnly));
+        QCOMPARE(emptyFile.readAll(), emptyJson);
+    }
+
+    void testLegacyV1NotebookLoadsAsSinglePage()
+    {
+        const QByteArray legacy = QByteArrayLiteral(
+            "{\n"
+            "    \"format\": \"dk.insanitysmp.smaxplus.notebook\",\n"
+            "    \"title\": \"Legacy\",\n"
+            "    \"version\": 1,\n"
+            "    \"cells\": [\n"
+            "        {\"id\": \"c1\", \"type\": \"math\", \"input\": \"2+2\"}\n"
+            "    ]\n"
+            "}\n");
+        SerializedNotebook loaded;
+        QString error;
+        QVERIFY2(NotebookSerializer::fromJson(legacy, &loaded, &error), qPrintable(error));
+        QCOMPARE(loaded.title, QStringLiteral("Legacy"));
+        QCOMPARE(loaded.pages.size(), 1);
+        QCOMPARE(loaded.pages.at(0).title, QStringLiteral("Page 1"));
+        QVERIFY(!loaded.pages.at(0).id.isEmpty());
+        QCOMPARE(loaded.activePageId, loaded.pages.at(0).id);
+        QCOMPARE(loaded.allCells().size(), 1);
+        QCOMPARE(loaded.allCells().at(0).input, QStringLiteral("2+2"));
+
+        // Missing both "pages" and "cells" is rejected.
+        error.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"title\":\"Broken\"}", &loaded, &error));
+        QVERIFY(!error.isEmpty());
+
+        // A non-array "pages" value is rejected.
+        error.clear();
+        QVERIFY(!NotebookSerializer::fromJson("{\"pages\":\"nope\"}", &loaded, &error));
+        QVERIFY(!error.isEmpty());
+
+        // Empty "pages" still guarantees one page.
+        QVERIFY2(NotebookSerializer::fromJson("{\"title\":\"Empty\",\"pages\":[]}", &loaded, &error), qPrintable(error));
+        QCOMPARE(loaded.pages.size(), 1);
+        QCOMPARE(loaded.pages.at(0).title, QStringLiteral("Page 1"));
+        QCOMPARE(loaded.activePageId, loaded.pages.at(0).id);
     }
 
     void testJsonRoundTrip()
@@ -228,22 +344,24 @@ private Q_SLOTS:
         QCOMPARE(loaded.exportOptions.math2dAsLatex, false);
         QCOMPARE(loaded.exportOptions.pdfCellFrames, true);
         QCOMPARE(loaded.exportOptions.texNumberedHeadings, false);
-        QCOMPARE(loaded.cells.size(), 4);
-        QCOMPARE(loaded.cells.at(0).collapsed, true);
-        QCOMPARE(loaded.cells.at(1).outputLinear, QStringLiteral("x^3/3"));
-        QCOMPARE(loaded.cells.at(2).plot.mode, QStringLiteral("parametric"));
-        QCOMPARE(loaded.cells.at(2).plot.title, QStringLiteral("Unit Circle"));
-        QCOMPARE(loaded.cells.at(2).plot.width, 960);
-        QCOMPARE(loaded.cells.at(2).plot.height, 540);
-        QCOMPARE(loaded.cells.at(2).plot.style, QStringLiteral("breeze_dark"));
-        QCOMPARE(loaded.cells.at(2).plot.exportStyle, QStringLiteral("gnuplot"));
-        QCOMPARE(loaded.cells.at(2).plotCollapsed, true);
-        QCOMPARE(loaded.cells.at(2).boundMathCellId, QStringLiteral("c2"));
-        QCOMPARE(loaded.cells.at(2).boundAutoUpdate, false);
-        QCOMPARE(loaded.cells.at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
-        QCOMPARE(loaded.cells.at(2).plotCustomFields, QStringList({QStringLiteral("title"), QStringLiteral("size")}));
-        QCOMPARE(loaded.cells.at(3).type, CellType::Latex);
-        QCOMPARE(loaded.cells.at(3).input, latex.input);
+        QCOMPARE(loaded.allCells().size(), 4);
+        QCOMPARE(loaded.pages.size(), 1);
+        QCOMPARE(loaded.pages.at(0).title, QStringLiteral("Page 1"));
+        QCOMPARE(loaded.allCells().at(0).collapsed, true);
+        QCOMPARE(loaded.allCells().at(1).outputLinear, QStringLiteral("x^3/3"));
+        QCOMPARE(loaded.allCells().at(2).plot.mode, QStringLiteral("parametric"));
+        QCOMPARE(loaded.allCells().at(2).plot.title, QStringLiteral("Unit Circle"));
+        QCOMPARE(loaded.allCells().at(2).plot.width, 960);
+        QCOMPARE(loaded.allCells().at(2).plot.height, 540);
+        QCOMPARE(loaded.allCells().at(2).plot.style, QStringLiteral("breeze_dark"));
+        QCOMPARE(loaded.allCells().at(2).plot.exportStyle, QStringLiteral("gnuplot"));
+        QCOMPARE(loaded.allCells().at(2).plotCollapsed, true);
+        QCOMPARE(loaded.allCells().at(2).boundMathCellId, QStringLiteral("c2"));
+        QCOMPARE(loaded.allCells().at(2).boundAutoUpdate, false);
+        QCOMPARE(loaded.allCells().at(2).boundPlotScript, QStringLiteral("plot '-' notitle\n0 0\ne"));
+        QCOMPARE(loaded.allCells().at(2).plotCustomFields, QStringList({QStringLiteral("title"), QStringLiteral("size")}));
+        QCOMPARE(loaded.allCells().at(3).type, CellType::Latex);
+        QCOMPARE(loaded.allCells().at(3).input, latex.input);
 
         const QString exportedTex = NotebookExporter::toLatex(QStringLiteral("Physics Lab"), cells, preamble, exportOpts);
         QVERIFY(exportedTex.contains(preamble));
@@ -276,9 +394,10 @@ private Q_SLOTS:
         const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Titled"), cells);
         SerializedNotebook loaded;
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
-        QCOMPARE(loaded.cells.size(), cells.size());
+        const QVector<NotebookCell> loadedCells = loaded.allCells();
+        QCOMPARE(loadedCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(loaded.cells.at(i).title, titles.at(i));
+            QCOMPARE(loadedCells.at(i).title, titles.at(i));
         }
 
         QTemporaryDir directory;
@@ -292,29 +411,34 @@ private Q_SLOTS:
 
         SerializedNotebook fromFile;
         QVERIFY2(NotebookSerializer::loadFromFile(path, &fromFile, &err), qPrintable(err));
-        QCOMPARE(fromFile.cells.size(), cells.size());
+        const QVector<NotebookCell> fileCells = fromFile.allCells();
+        QCOMPARE(fileCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(fromFile.cells.at(i).title, titles.at(i));
+            QCOMPARE(fileCells.at(i).title, titles.at(i));
         }
 
         // Recovery copies stream through the same serializer and keep titles.
         const QString recoveryPath = directory.filePath(QStringLiteral("titled.recovery.smax"));
         SerializedNotebook recovery;
         recovery.title = QStringLiteral("Titled");
-        recovery.cells = cells;
+        recovery.activePageId = QStringLiteral("page-1");
+        recovery.pages.append(SerializedPage{QStringLiteral("page-1"), QStringLiteral("Page 1"), cells});
         QVERIFY2(NotebookSerializer::saveRecovery(recoveryPath, recovery, QStringLiteral("original.smax"), &err),
                  qPrintable(err));
         SerializedNotebook fromRecovery;
         QVERIFY2(NotebookSerializer::loadFromFile(recoveryPath, &fromRecovery, &err), qPrintable(err));
-        QCOMPARE(fromRecovery.cells.size(), cells.size());
+        const QVector<NotebookCell> recoveryCells = fromRecovery.allCells();
+        QCOMPARE(recoveryCells.size(), cells.size());
         for (qsizetype i = 0; i < cells.size(); ++i) {
-            QCOMPARE(fromRecovery.cells.at(i).title, titles.at(i));
+            QCOMPARE(recoveryCells.at(i).title, titles.at(i));
         }
 
         // Untitled cells omit the "title" key entirely.
         const QVector<NotebookCell> untitled = {CellModel::createDefaultCell(CellType::Math)};
         const QJsonDocument untitledDoc = QJsonDocument::fromJson(NotebookSerializer::toJson(QStringLiteral("Untitled"), untitled));
-        const QJsonArray untitledCells = untitledDoc.object().value(QStringLiteral("cells")).toArray();
+        const QJsonArray untitledPages = untitledDoc.object().value(QStringLiteral("pages")).toArray();
+        QCOMPARE(untitledPages.size(), 1);
+        const QJsonArray untitledCells = untitledPages.first().toObject().value(QStringLiteral("cells")).toArray();
         QCOMPARE(untitledCells.size(), 1);
         QVERIFY(!untitledCells.first().toObject().contains(QStringLiteral("title")));
 
@@ -328,9 +452,10 @@ private Q_SLOTS:
         })";
         SerializedNotebook legacyLoaded;
         QVERIFY2(NotebookSerializer::fromJson(legacy, &legacyLoaded, &err), qPrintable(err));
-        QCOMPARE(legacyLoaded.cells.size(), 2);
-        QVERIFY(legacyLoaded.cells.at(0).title.isEmpty());
-        QVERIFY(legacyLoaded.cells.at(1).title.isEmpty());
+        const QVector<NotebookCell> legacyCells = legacyLoaded.allCells();
+        QCOMPARE(legacyCells.size(), 2);
+        QVERIFY(legacyCells.at(0).title.isEmpty());
+        QVERIFY(legacyCells.at(1).title.isEmpty());
     }
 
     void testMaximaPlotBindingLifecycle()
@@ -498,6 +623,92 @@ private Q_SLOTS:
 
         const QString mac = NotebookExporter::toMaximaScript(QStringLiteral("Export Test"), cells);
         QVERIFY(mac.contains(QStringLiteral("diff(sin(x), x);")));
+    }
+
+    void testMultiPageExports()
+    {
+        ExportPage first;
+        first.title = QStringLiteral("Introduction");
+        NotebookCell math;
+        math.id = QStringLiteral("m1");
+        math.type = CellType::Math;
+        math.input = QStringLiteral("diff(sin(x), x)");
+        math.outputLatex = QStringLiteral("\\cos x");
+        math.outputLinear = QStringLiteral("cos(x)");
+        math.outputViewMode = QStringLiteral("math2d");
+        first.cells.append(math);
+
+        ExportPage second;
+        second.title = QStringLiteral("Results");
+        NotebookCell markdown;
+        markdown.id = QStringLiteral("md1");
+        markdown.type = CellType::Markdown;
+        markdown.input = QStringLiteral("## Findings\n\nAll good.");
+        second.cells.append(markdown);
+        NotebookCell unevaluated;
+        unevaluated.id = QStringLiteral("m2");
+        unevaluated.type = CellType::Math;
+        unevaluated.input = QStringLiteral("integrate(x, x)");
+        second.cells.append(unevaluated);
+
+        const QVector<ExportPage> pages{first, second};
+        QCOMPARE(NotebookExporter::countUnevaluatedMathCells(pages), 1);
+
+        const QString md = NotebookExporter::toMarkdown(QStringLiteral("Book"), pages);
+        QVERIFY(md.contains(QStringLiteral("## Introduction")));
+        QVERIFY(md.contains(QStringLiteral("## Results")));
+        QVERIFY(md.contains(QStringLiteral("---\n\n## Results")));
+
+        const QString tex = NotebookExporter::toLatex(QStringLiteral("Book"), pages);
+        QVERIFY(tex.contains(QStringLiteral("\\section{Introduction}")));
+        QVERIFY(tex.contains(QStringLiteral("\\clearpage")));
+        QVERIFY(tex.contains(QStringLiteral("\\section{Results}")));
+        QVERIFY(tex.indexOf(QStringLiteral("\\section{Introduction}")) < tex.indexOf(QStringLiteral("\\clearpage")));
+        QVERIFY(tex.indexOf(QStringLiteral("\\clearpage")) < tex.indexOf(QStringLiteral("\\section{Results}")));
+
+        const QString mac = NotebookExporter::toMaximaScript(QStringLiteral("Book"), pages);
+        QVERIFY(mac.contains(QStringLiteral("/* ===== Page: Introduction ===== */")));
+        QVERIFY(mac.contains(QStringLiteral("/* ===== Page: Results ===== */")));
+
+        const QString html = NotebookExporter::buildPdfHtml(QStringLiteral("Book"), pages);
+        QVERIFY(html.contains(QStringLiteral("page-heading")));
+        QVERIFY(html.contains(QStringLiteral("page-break")));
+        QVERIFY(html.contains(QStringLiteral("Introduction")));
+        QVERIFY(html.contains(QStringLiteral("Results")));
+
+        // A single page exports exactly as before: no page headings or breaks.
+        const QVector<ExportPage> single{first};
+        const QString mdSingle = NotebookExporter::toMarkdown(QStringLiteral("Book"), single);
+        QVERIFY(!mdSingle.contains(QStringLiteral("## Introduction")));
+        QVERIFY(!mdSingle.contains(QStringLiteral("\n---\n")));
+        const QString texSingle = NotebookExporter::toLatex(QStringLiteral("Book"), single);
+        QVERIFY(!texSingle.contains(QStringLiteral("\\clearpage")));
+        QVERIFY(!texSingle.contains(QStringLiteral("\\section{Introduction}")));
+        const QString macSingle = NotebookExporter::toMaximaScript(QStringLiteral("Book"), single);
+        QVERIFY(!macSingle.contains(QStringLiteral("===== Page:")));
+        const QString htmlSingle = NotebookExporter::buildPdfHtml(QStringLiteral("Book"), single);
+        QVERIFY(!htmlSingle.contains(QStringLiteral("page-heading")));
+        QVERIFY(!htmlSingle.contains(QStringLiteral("page-break")));
+
+        // File exports write the page-aware content.
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QString error;
+        const QString mdPath = directory.filePath(QStringLiteral("book.md"));
+        const QString texPath = directory.filePath(QStringLiteral("book.tex"));
+        const QString macPath = directory.filePath(QStringLiteral("book.mac"));
+        const QString pdfPath = directory.filePath(QStringLiteral("book.pdf"));
+        QVERIFY2(NotebookExporter::exportMarkdown(mdPath, QStringLiteral("Book"), pages, &error), qPrintable(error));
+        QVERIFY2(NotebookExporter::exportLatex(texPath, QStringLiteral("Book"), pages, &error), qPrintable(error));
+        QVERIFY2(NotebookExporter::exportMaximaScript(macPath, QStringLiteral("Book"), pages, &error), qPrintable(error));
+        QVERIFY2(NotebookExporter::exportPdf(pdfPath, QStringLiteral("Book"), pages, &error), qPrintable(error));
+        for (const QString &path : {mdPath, texPath, macPath, pdfPath}) {
+            QVERIFY2(QFileInfo::exists(path), qPrintable(path));
+            QVERIFY(QFileInfo(path).size() > 0);
+        }
+        QFile mdFile(mdPath);
+        QVERIFY(mdFile.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(mdFile.readAll()).contains(QStringLiteral("## Results")));
     }
 
     void testMarkdownToLatexConversion()
@@ -848,18 +1059,22 @@ private Q_SLOTS:
         AppSettings settings;
         settings.resetPanelLayout();
 
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
         QCOMPARE(settings.visibleRightPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("symbols")}));
         QVERIFY(settings.isViewShown(QStringLiteral("palette")));
+        QVERIFY(settings.isViewShown(QStringLiteral("pages")));
         QVERIFY(settings.isViewShown(QStringLiteral("inspector")));
 
         // Reorder tabs within the same left panel
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("outline"), QStringLiteral("palette")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("outline"), QStringLiteral("palette"), QStringLiteral("pages")}));
         QCOMPARE(settings.activeLeftView(), QStringLiteral("palette"));
 
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 0);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
 
         // Reorder tabs within the right panel while "reference" is hidden
         settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("right"), 1);
@@ -870,15 +1085,18 @@ private Q_SLOTS:
         // Move "inspector" tab from right panel to left panel at visible index 1 (between palette and outline)
         settings.moveViewToPanel(QStringLiteral("inspector"), QStringLiteral("left"), 1);
         QCOMPARE(settings.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("pages")}));
         QVERIFY(!settings.visibleRightPanelViews().contains(QStringLiteral("inspector")));
         QCOMPARE(settings.activeLeftView(), QStringLiteral("inspector"));
 
-        // Reorder a 3-tab panel: move first to last and last to middle
+        // Reorder a multi-tab panel: move first to last and last to middle
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 2);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("palette")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("palette"), QStringLiteral("pages")}));
         settings.moveViewToPanel(QStringLiteral("palette"), QStringLiteral("left"), 1);
-        QCOMPARE(settings.visibleLeftPanelViews(), QStringList({QStringLiteral("inspector"), QStringLiteral("palette"), QStringLiteral("outline")}));
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("inspector"), QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
 
         // Toggle "symbols" off -> right panel becomes empty and auto-hides
         settings.toggleView(QStringLiteral("symbols"));
@@ -907,7 +1125,7 @@ private Q_SLOTS:
             AppSettings migrated;
             QCOMPARE(migrated.panelForView(QStringLiteral("inspector")), QStringLiteral("left"));
             QCOMPARE(migrated.visibleLeftPanelViews(),
-                     QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline")}));
+                     QStringList({QStringLiteral("palette"), QStringLiteral("inspector"), QStringLiteral("outline"), QStringLiteral("pages")}));
             QCOMPARE(migrated.activeLeftView(), QStringLiteral("inspector"));
             migrated.resetPanelLayout();
         }
@@ -1668,7 +1886,10 @@ private Q_SLOTS:
         err.clear();
         QVERIFY2(NotebookSerializer::fromJson("{\"title\":\"Empty\",\"cells\":[]}", &out, &err), qPrintable(err));
         QCOMPARE(out.title, QStringLiteral("Empty"));
-        QCOMPARE(out.cells.size(), 0);
+        QCOMPARE(out.allCells().size(), 0);
+        QCOMPARE(out.pages.size(), 1);
+        QCOMPARE(out.pages.at(0).title, QStringLiteral("Page 1"));
+        QCOMPARE(out.activePageId, out.pages.at(0).id);
 
         // Export write error handling (non-existent directory)
         QTemporaryDir dir;
@@ -2004,11 +2225,11 @@ private Q_SLOTS:
         SerializedNotebook loaded;
         QString err;
         QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
-        QCOMPARE(loaded.cells.size(), 1);
-        QCOMPARE(loaded.cells.at(0).plot.xMinExpr, QStringLiteral("-${a}"));
-        QCOMPARE(loaded.cells.at(0).plot.xMaxExpr, QStringLiteral("${a}"));
-        QCOMPARE(loaded.cells.at(0).plot.yMinExpr, QStringLiteral("-${a}"));
-        QCOMPARE(loaded.cells.at(0).plot.yMaxExpr, QStringLiteral("${a}"));
+        QCOMPARE(loaded.allCells().size(), 1);
+        QCOMPARE(loaded.allCells().at(0).plot.xMinExpr, QStringLiteral("-${a}"));
+        QCOMPARE(loaded.allCells().at(0).plot.xMaxExpr, QStringLiteral("${a}"));
+        QCOMPARE(loaded.allCells().at(0).plot.yMinExpr, QStringLiteral("-${a}"));
+        QCOMPARE(loaded.allCells().at(0).plot.yMaxExpr, QStringLiteral("${a}"));
 
         // Zooming clears range expressions and zooms from the resolved numeric range [-5, 5] -> [-2.5, 2.5]
         doc.zoomPlotCell(plotRow, 0.5);

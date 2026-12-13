@@ -481,6 +481,22 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(page.get(), "scrollToCell", Q_ARG(QVariant, QVariant(0)));
         QCOMPARE(page->property("activeCellId").toString(), mathId.toString());
 
+        // Multi-page notebooks append the active page title.
+        const QString firstPageId = doc->pageAt(0)->id;
+        doc->addPage();
+        QTRY_COMPARE(page->property("title").toString(),
+                     QStringLiteral("%1 — Page 2").arg(doc->title()));
+        QCOMPARE(doc->pageCount(), 2);
+        QCOMPARE(doc->activePageIndex(), 1);
+        QMetaObject::invokeMethod(page.get(), "selectPageAndScrollToCell",
+                                  Q_ARG(QVariant, QVariant(firstPageId)),
+                                  Q_ARG(QVariant, QVariant(2)));
+        QTRY_COMPARE(doc->activePageIndex(), 0);
+        QTRY_COMPARE(page->property("activeCellId").toString(), mdId.toString());
+        doc->removePage(1);
+        QTRY_COMPARE(page->property("title").toString(), doc->title());
+
+        page->setProperty("activeCellId", mathId.toString());
         doc->removeCell(0);
         QMetaObject::invokeMethod(page.get(), "clearMissingActiveCell");
         QCOMPARE(page->property("activeCellId").toString(), QString());
@@ -572,6 +588,18 @@ private Q_SLOTS:
         QVariant shown;
         QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
                                   Q_ARG(QVariant, QVariant(QStringLiteral("palette"))));
+        QVERIFY(shown.toBool());
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("pages"))));
+        QVERIFY(shown.toBool());
+        settings.toggleView(QStringLiteral("pages"));
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("pages"))));
+        QVERIFY(!shown.toBool());
+        settings.showAndFocusView(QStringLiteral("pages"));
+        QTRY_VERIFY(windowObject->property("leftPanelShown").toBool());
+        QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, QVariant(QStringLiteral("pages"))));
         QVERIFY(shown.toBool());
         QMetaObject::invokeMethod(windowObject.get(), "isViewCurrentlyShown", Q_RETURN_ARG(QVariant, shown),
                                   Q_ARG(QVariant, QVariant(QStringLiteral("reference"))));

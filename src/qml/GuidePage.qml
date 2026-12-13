@@ -70,6 +70,10 @@ Kirigami.ScrollablePage {
                     "- **Reorder Cells**: Drag the grip at the right of a cell's header to move it elsewhere in the notebook, or use its up and down arrows. Moves can be undone.\n\n" +
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "- **Cell Titles & Outline**: Click the rename button in any cell header (or its header text) to set a custom title. Press **Enter** to save, **Escape** to cancel, or clear the field to return to the automatic summary. Custom titles appear in both the cell header and the **Outline** dock, and title edits can be undone.\n\n" +
+                    "### Notebook Pages\n" +
+                    "- Split a long notebook into named pages that share one Maxima session. Add a page with **Notebook → New Page** (`Ctrl+Shift+T`) or the **New Page** button in the **Pages** and **Outline** panels. Rename by double-clicking a page title, reorder by dragging its grip, and duplicate or delete from the page's **Page actions** menu.\n" +
+                    "- Switch pages from the **Pages** panel, the collapsible **Outline**, or **Notebook → Previous Page / Next Page** (`Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown`). Switching pages does not mark the notebook dirty.\n" +
+                    "- **Cell → Evaluate Page** (`Ctrl+Alt+Return`) runs only the active page; **Evaluate All** (`Ctrl+Shift+Enter`) runs every page in order. Export only the active page with **File → Export → Export Current Page**.\n\n" +
                     "### Interactive variables\n" +
                     "Choose **Cell → Add Slider…** to control a variable across Math and Plot cells. See **Sliders and tracing** in the Gnuplot Guide for an example.\n\n" +
                     "### Recovering Unsaved Work\n" +
@@ -77,14 +81,16 @@ Kirigami.ScrollablePage {
                     "After an unexpected exit, choose **Recover** to open a copy in a new tab. You can also return to **File → Recover Notebooks…** later. Review the copy and use **Save As** to keep it. If the original file changed elsewhere, choose a different filename to preserve both versions.\n\n" +
                     "### Dockable Panels & Views\n" +
                     "- Both the **Left** and **Right** panels can be resized using the vertical split handles or hidden from the **View** menu or each panel's collapse button.\n" +
-                    "- Reorder tool views (**Palette**, **Outline**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
+                    "- Reorder tool views (**Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, **Reference**) within a panel or move them between the Left and Right panels by **dragging a tab**, right-clicking a tab, clicking the arrow button in the panel header, or via **View → Move View to Panel**.\n\n" +
                     "In narrow panels, dock tabs and Reference category filters scroll horizontally, with their scrollbar below the buttons. In narrow notebook panes, insertion buttons wrap onto additional lines and plot action groups move to separate lines while keeping their controls together. Plot controls stay vertically centered with consistent spacing. Completion can open above the cursor when there is little room below. On the first save, the filename is suggested from the notebook title and can be edited in the dialog. Notebook exports and plot exports or copies run in the background. The notebook shows a message when they finish.\n\n" +
                     "### Keyboard Shortcuts\n" +
                     "- **Ctrl+Tab** moves focus out of a cell editor. **Shift+Tab** moves focus backward. In Notebook Settings, **Tab** leaves the LaTeX preamble editor.\n" +
                     "- **Alt** and the underlined menu letter open a menu. Press an underlined letter in the open menu to run its action.\n" +
                     "- `Ctrl+Z` / `Ctrl+Shift+Z` — Undo / Redo notebook edits (typing, adding/deleting/moving cells, plot changes, clearing outputs)\n" +
                     "- `Shift+Enter` — Evaluate active cell; in a Plot X/t or Y range field, commit the value and render the plot\n" +
-                    "- `Ctrl+Shift+Enter` — Evaluate all cells\n" +
+                    "- `Ctrl+Shift+Enter` — Evaluate all cells on all pages\n" +
+                    "- `Ctrl+Alt+Return` — Evaluate the active page\n" +
+                    "- `Ctrl+Shift+T` — New page; `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` — Previous / next page\n" +
                     "- `Ctrl+Shift+M` / `Ctrl+Shift+G` / `Ctrl+Shift+N` / `Ctrl+Shift+L` / `Ctrl+Shift+I` — Insert Math cell / Gnuplot cell / Markdown note / LaTeX cell / Image cell\n" +
                     "- `Ctrl+Shift+,` — Notebook Settings (title, PDF/TeX export options, and custom LaTeX preamble)\n" +
                     "- `Tab` / `Ctrl+Space` — Accept inline ghost-text completion / open Maxima completion list\n" +

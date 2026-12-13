@@ -10,6 +10,7 @@ Kirigami.AbstractCard {
     id: card
 
     required property NotebookDocument document
+    required property string cellId
     required property int cellRow
     required property string cellInput
     required property bool cellEditing
@@ -135,6 +136,11 @@ Kirigami.AbstractCard {
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: i18n("Render LaTeX cell (Shift+Enter)")
                 onClicked: card.renderCell()
+            }
+
+            CellPageMoveButton {
+                document: card.document
+                cellId: card.cellId
             }
 
             CellDragHandle {

@@ -2,6 +2,9 @@
 
 #include "AppSettings.h"
 #include "CellModel.h"
+#include "NotebookSerializer.h"
+#include "OutlineModel.h"
+#include "PageModel.h"
 #include "SliderSettings.h"
 #include "engine/PlotTrace.h"
 #include "engine/GnuplotEngine.h"
@@ -21,6 +24,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 struct PlotExport {
     PlotSpec spec;
@@ -30,6 +34,22 @@ struct PlotExport {
     QHash<QString, QString> resolvedPlaceholders;
 
     bool render(GnuplotEngine &engine, const QString &path, const QString &format, QString *errorOut) const;
+};
+
+struct NotebookPage {
+    QString id;
+    QString title;
+    bool outlineCollapsed = false;
+    std::unique_ptr<CellModel> cells;
+};
+
+struct CellLocation {
+    int pageIndex = -1;
+    int row = -1;
+    QString pageId;
+    CellModel *model = nullptr;
+    NotebookCell *cell = nullptr;
+    explicit operator bool() const { return model != nullptr && cell != nullptr && row >= 0; }
 };
 
 class NotebookDocument : public QObject
@@ -47,7 +67,13 @@ class NotebookDocument : public QObject
     Q_PROPERTY(bool exportTexNumberedHeadings READ exportTexNumberedHeadings WRITE setExportTexNumberedHeadings NOTIFY exportOptionsChanged)
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
-    Q_PROPERTY(CellModel *cells READ cellModel CONSTANT)
+    Q_PROPERTY(CellModel *cells READ cellModel NOTIFY activePageChanged)
+    Q_PROPERTY(PageModel *pages READ pageModel CONSTANT)
+    Q_PROPERTY(OutlineModel *outline READ outlineModel CONSTANT)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY pagesChanged)
+    Q_PROPERTY(int activePageIndex READ activePageIndex WRITE setActivePageIndex NOTIFY activePageChanged)
+    Q_PROPERTY(QString activePageId READ activePageId NOTIFY activePageChanged)
+    Q_PROPERTY(QString activePageTitle READ activePageTitle NOTIFY activePageTitleChanged)
     Q_PROPERTY(bool maximaRunning READ maximaRunning NOTIFY sessionStateChanged)
     Q_PROPERTY(bool maximaBusy READ maximaBusy NOTIFY sessionStateChanged)
     Q_PROPERTY(QString sessionStatus READ sessionStatus NOTIFY sessionStateChanged)
@@ -111,6 +137,62 @@ public:
     CellModel *cellModel();
     const CellModel *cellModel() const;
 
+    // Page model & queries
+    PageModel *pageModel();
+    const PageModel *pageModel() const;
+    OutlineModel *outlineModel();
+    const OutlineModel *outlineModel() const;
+
+    int pageCount() const;
+    int activePageIndex() const;
+    QString activePageId() const;
+    QString activePageTitle() const;
+    const NotebookPage *pageAt(int index) const;
+    NotebookPage *mutablePageAt(int index);
+    int pageIndexOfId(const QString &pageId) const;
+    CellModel *cellModelForPage(int pageIndex);
+    const CellModel *cellModelForPage(int pageIndex) const;
+    CellModel *cellModelForPageId(const QString &pageId);
+
+    CellLocation findCellById(const QString &cellId);
+    const NotebookCell *findCellConstById(const QString &cellId, int *pageIndexOut = nullptr, int *rowOut = nullptr) const;
+    QString findLinkedPlotCellId(const QString &mathCellId) const;
+    int totalCellCount() const;
+
+    Q_INVOKABLE void setActivePageIndex(int index);
+    Q_INVOKABLE bool setActivePageById(const QString &pageId);
+    Q_INVOKABLE void selectNextPage();
+    Q_INVOKABLE void selectPreviousPage();
+    Q_INVOKABLE QString addPage(const QString &title = QString(), int insertIndex = -1,
+                                bool addInitialMathCell = true, bool switchToNew = true);
+    Q_INVOKABLE bool renamePage(int index, const QString &newTitle);
+    Q_INVOKABLE bool renamePageById(const QString &pageId, const QString &newTitle);
+    Q_INVOKABLE bool removePage(int index);
+    Q_INVOKABLE bool removePageById(const QString &pageId);
+    Q_INVOKABLE bool movePage(int fromIndex, int toIndex);
+    Q_INVOKABLE bool movePageUp(int index);
+    Q_INVOKABLE bool movePageDown(int index);
+    Q_INVOKABLE QString duplicatePage(int index);
+    Q_INVOKABLE bool moveCellToPage(const QString &cellId, const QString &targetPageId, int targetRow = -1);
+    Q_INVOKABLE void setPageOutlineCollapsed(const QString &pageId, bool collapsed);
+    Q_INVOKABLE void togglePageOutlineCollapsed(const QString &pageId);
+    Q_INVOKABLE QString pageIdOfCell(const QString &cellId) const;
+    Q_INVOKABLE int rowOfCellInPage(const QString &pageId, const QString &cellId) const;
+
+    Q_INVOKABLE void evaluatePage(int pageIndex = -1);
+    void evaluatePageForRequest(int pageIndex, const QString &requestId);
+
+    // Direct (undo-command-invoked) helpers.
+    void insertPageDirect(int index, QString id, QString title, QVector<NotebookCell> cells,
+                          bool outlineCollapsed, bool activate);
+    void removePageDirect(int index);
+    void renamePageDirect(const QString &pageId, const QString &newTitle);
+    void movePageDirect(int fromIndex, int toIndex);
+    bool moveCellToPageDirect(const QString &cellId, const QString &targetPageId, int targetRow);
+    void removeCellDirect(const QString &pageId, int row);
+    void loadPages(QVector<SerializedPage> pages, const QString &activePageId);
+    QVector<SerializedPage> snapshotPages() const;
+
     bool maximaRunning() const;
     bool maximaBusy() const;
     QString sessionStatus() const;
@@ -156,6 +238,8 @@ public:
     Q_INVOKABLE void renderPlotCell(int row);
     Q_INVOKABLE void redrawPlotCell(int row);
     Q_INVOKABLE void renderPlotCellById(const QString &cellId);
+    Q_INVOKABLE void redrawPlotCellById(const QString &cellId);
+    Q_INVOKABLE void refreshImageCellById(const QString &cellId);
     Q_INVOKABLE void renderLatexCell(int row, bool closeEditorOnSuccess = true);
     Q_INVOKABLE void renderAllLatexCells();
     Q_INVOKABLE QString latexFallbackText(const QString &source) const;
@@ -166,6 +250,7 @@ public:
     Q_INVOKABLE QString extractMaximaPlotToCell(int mathRow);
     Q_INVOKABLE void unbindPlotCell(int row);
     std::optional<PlotExport> plotExport(int row) const;
+    std::optional<PlotExport> plotExportForCell(const NotebookCell &cell) const;
     std::shared_ptr<const QTemporaryDir> temporaryAssets() const;
     Q_INVOKABLE bool exportPlotImage(int row, const QString &filePath, const QString &format);
 
@@ -217,6 +302,11 @@ Q_SIGNALS:
     void helpLookupRequested(const QString &query, bool exact);
     void undoStateChanged();
     void undoRedoPerformed();
+    void pagesChanged();
+    void activePageChanged();
+    void activePageTitleChanged();
+    void contentModified();
+    void notificationRequested(const QString &text, int type);
     // Emitted when a Math cell evaluation has completed (successfully or not), or was
     // redirected to the Reference panel (help query).
     void cellEvaluationFinished(const QString &cellId, const QString &requestId, bool success);
@@ -227,6 +317,22 @@ Q_SIGNALS:
 private:
     void sliderChanged(const QString &name, bool valueChanged);
     void recalculateOutdated();
+    void configurePage(NotebookPage &page);
+    void notifyActivePageChanged(int oldIndex, int newIndex);
+    void refreshOutline();
+    CellLocation findBoundPlotLocation(const QString &mathCellId);
+    void detachCrossPagePlotsForMathCell(const QString &mathCellId,
+                                         const QString &excludePageId = QString());
+    QString nextDefaultPageTitle() const;
+    void cancelPendingJobsForCell(const QString &cellId);
+
+    void evaluateCellInPageForRequest(int pageIndex, int row, const QString &requestId);
+    void renderPlotInPage(int pageIndex, int row, bool evaluatePlaceholders);
+    void startGnuplotPlotRenderInPage(int pageIndex, int row);
+    void renderLatexInPage(int pageIndex, int row, bool closeEditorOnSuccess);
+    void refreshImageInPage(int pageIndex, int row);
+    void removeCellInPageDirect(int pageIndex, int row);
+
     void handleMaximaFinished(const MaximaEvalResult &result);
     void handleGnuplotFinished(const QString &requestId,
                                const QString &outputPath,
@@ -248,9 +354,9 @@ private:
                                           const QString &rawMaximaGp,
                                           bool preserveCustom);
     void setLastError(const QString &err);
-    void handleCellInputEdit(int row, const QString &oldText, const QString &newText);
-    void handlePlotFieldEdit(int row, const QString &field, const QVariant &value);
-    void handleCellTitleEdit(int row, const QString &oldTitle, const QString &newTitle);
+    void handleCellInputEdit(CellModel *model, int row, const QString &oldText, const QString &newText);
+    void handlePlotFieldEdit(CellModel *model, int row, const QString &field, const QVariant &value);
+    void handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle);
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
@@ -269,7 +375,10 @@ private:
     NotebookExportOptions m_exportOptions;
     QString m_filePath;
     bool m_dirty = false;
-    CellModel m_cells;
+    std::vector<NotebookPage> m_pages;
+    int m_activePageIndex = 0;
+    PageModel m_pageModel;
+    OutlineModel m_outlineModel;
     QUndoStack m_undoStack;
     MaximaSession m_maxima;
     GnuplotEngine m_gnuplot;

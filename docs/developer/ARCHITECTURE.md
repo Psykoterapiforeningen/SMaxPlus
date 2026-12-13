@@ -108,12 +108,14 @@ SMaxPlus/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
 │   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
-│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (CellModel + QUndoStack + Maxima + Gnuplot)
+│   │   ├── PageModel.h / .cpp           # QAbstractListModel projecting a notebook's ordered pages
+│   │   ├── OutlineModel.h / .cpp        # Flattened page headers + nested cells for the Outline view
+│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Gnuplot)
 │   │   ├── NotebookSliders.cpp          # Slider changes and pending updates for each notebook
 │   │   ├── SliderSettings.h / .cpp      # Slider validation, Maxima bindings and dependency detection
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
-│   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v1 read/write
+│   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v2 (pages) read/write + legacy v1 loading
 │   │   ├── NotebookExporter.h / .cpp    # Export to Markdown, LaTeX, Maxima script, and PDF
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
 │   ├── engine/
@@ -147,9 +149,11 @@ SMaxPlus/
 │       ├── ImageCellCard.qml            # Collapsible Image cell (embedded/linked, drop/paste, caption/width/alignment preview)
 │       ├── CellDragHandle.qml           # Drag grip in each cell header for drag-and-drop cell reordering
 │       ├── CellTitleEditor.qml          # Inline cell-title display and rename editor shared by all cell headers
+│       ├── CellPageMoveButton.qml       # Compact "Move cell to another page" menu in cell headers
 │       ├── DockPanel.qml                # Symmetric Left/Right dock panel with draggable/reorderable tabs
 │       ├── PaletteView.qml              # Greek symbols, calculus, algebra & matrix quick-insert
-│       ├── OutlineView.qml              # Live cell navigation outline
+│       ├── OutlineView.qml              # Collapsible page headers with nested cell navigation
+│       ├── PagesView.qml                # Page list, inline rename, reorder, duplicate/delete, New Page
 │       ├── InspectorView.qml            # Context-sensitive cell inspector (plot configuration/export & image display/storage options)
 │       ├── SymbolsView.qml              # Live Maxima variables & functions inspector
 │       ├── ReferenceView.qml            # Dockable Maxima manual & symbol reference browser
@@ -177,6 +181,7 @@ SMaxPlus/
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
     ├── tst_toolinstaller.cpp            # Package selection, detection, progress and retries
     ├── tst_notebookdocument.cpp         # Plot view transforms, images, LaTeX, help queries
+    ├── tst_pages.cpp                    # Page CRUD, PageModel/OutlineModel, page undo, cross-page evaluation
     ├── QmlTestHelper.h                  # Shared QML test harness helpers
     ├── tst_qml_cells.cpp                # Cell cards, EditorFocus.js, CellDragHandle
     ├── tst_qml_dockviews.cpp            # DockPanel and dock tool views
@@ -211,7 +216,7 @@ The notebook and Settings share a `ToolInstaller` that runs the system package m
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
-- **`NotebookDocument`** owns one `CellModel`, one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, coalesced text edits, plot configuration/view edits, Maxima plot extract/unbind, and clear outputs), one dedicated `MaximaSession`, one `GnuplotEngine`, one `LatexEngine`, and a per-document `QTemporaryDir` for plot, LaTeX, and embedded image previews. It orchestrates cell evaluation, sequential `evaluateAll()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart.
+- **`NotebookDocument`** owns an ordered list of pages (`std::vector<NotebookPage>`), each with its own `CellModel`; `cellModel()` returns the active page's model. It owns one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, add/rename/move/remove/duplicate page, move cell between pages, coalesced text and title edits, plot configuration/view edits, Maxima plot extract/unbind, and clear outputs), one dedicated `MaximaSession` shared by all pages, one `GnuplotEngine`, one `LatexEngine`, and a per-document `QTemporaryDir` for plot, LaTeX, and embedded image previews. It orchestrates cell evaluation, `evaluateAll()` across pages in order, `evaluatePage()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with cross-page auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart. `PageModel` projects the page list for the **Pages** view, and `OutlineModel` flattens pages and their cells for the collapsible **Outline**.
 - **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), `CellType::Markdown`, `CellType::Latex` (with preview and fallback state), and `CellType::Image` (with `ImageSpec` and preview state), plus cell add/remove/reorder (header buttons or drag-and-drop via `CellDragHandle`), optional per-cell titles (`title` / `TitleRole`, editable via `CellTitleEditor` and undoable through `EditCellTitleCommand`), and summary generation for the Document Outline and cell headers with custom-title precedence.
 
 Notebook and plot exports run on QtConcurrent workers using snapshots of the cells, export settings, and resolved plot styles. The snapshot keeps temporary preview assets available when the tab closes. Workspace notifications and clipboard updates run on the GUI thread. Each notebook’s LaTeX preview engine processes at most two jobs at a time and replaces queued requests for the same cell.
@@ -271,7 +276,7 @@ Automatic replay requires the same Math input or Plot placeholder list already s
 - File saves write one cell at a time to `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading still parses a complete JSON document.
 - `WorkspaceManager` owns `NotebookRecovery`. GUI startup scans local recovery files and offers unlocked copies through `RecoveryDialog.qml`. A timer schedules one background write at a time for modified tabs. Only a successful save, a return to the clean state, or an explicit discard retires a copy. See [Persistence](PERSISTENCE.md#56-autosave-and-recovery).
 - Before replacing the original file, the serializer checks its SHA-256 against the version opened or saved by that tab. A conflict keeps the tab dirty and offers guidance to save elsewhere.
-- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 1`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), cell order, inputs, optional per-cell `title`, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`).
+- **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 2`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), the ordered `pages` array (`id`, `title`, `cells`), the `activePageId`, cell order, inputs, optional per-cell `title`, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`). Legacy v1 files with a top-level `cells` array load as a single `"Page 1"`. Streamed saves remain byte-identical to `toJson()`.
 - **Exporters (`NotebookExporter`)**:
   - **Markdown (`.md`)**: Report-style Markdown following each Math cell's selected output format (`math2d` as `$$...$$` or companion PNG, `unicode2d` as preformatted 2D ASCII/Unicode code block, `linear` as plaintext, `latex` as fenced `latex` block, `maxima` as fenced `maxima` block) with rendered plot PNGs in `<name>_assets/`.
   - **LaTeX (`.tex`)**: Standalone report-style `article` document using `amsmath`/`amssymb`/`graphicx`/`hyperref` with full Markdown-to-TeX conversion (`markdownToLatex`, configurable numbered vs unnumbered headings, preserving `$...$`/`$$...$$` math), per-cell Math output formatting (hiding Maxima input unless set to `maxima`, and suppressing Maxima's temporary `maxima_plot.gp` return artifact; `math2d` exported as proper LaTeX by default via `math2dAsLatex` or as companion high-DPI PNGs in `<name>_assets/`; `unicode2d` as aligned 2D ASCII/Unicode `verbatim`; `linear` as plaintext; `latex` as raw TeX verbatim), and rendered Plot PNGs included via `\includegraphics`.
@@ -291,7 +296,7 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   - First-save dialogs are seeded from their target document: unsaved notebooks use a safe `.smax` filename derived from the title in the dialog's current folder, while saved notebooks retain their existing filename for **Save As**.
 - **Symmetric Dockable Side Panels (`Main.qml`, `DockPanel.qml`)**:
   - Central `Kirigami.Page` hosts a horizontal `Controls.SplitView` containing `[Left DockPanel | NotebookPage | Right DockPanel]` with Breeze-styled split handles and debounced width persistence to `AppSettings`.
-  - Five standalone tool views—`PaletteView`, `OutlineView`, `InspectorView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**.
+  - Six standalone tool views—`PaletteView`, `OutlineView`, `PagesView`, `InspectorView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**. The **Pages** view is docked in the left panel and visible by default; existing configurations gain it on load.
   - Dock tabs and Reference category filters scroll horizontally in narrow panels; their scrollbars occupy a lane below the buttons only while the row overflows.
 - **Inspector (`InspectorView.qml`)**:
   - Context-sensitive cell inspector supporting both **Plot / Inline Maxima Plot cells** (top **Copy SVG / Copy PNG** and **Export SVG / Export PNG** buttons, contextual Maxima link controls, live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** with Editor/Export styles, size, titles, ranges, Grid/Legend, Samples, 3D angles, **Auto-update**, and **Gnuplot Script** viewer) and **Image cells** (Copy/Save/Replace/Paste actions, image metadata, Display options for caption/width/alignment, and Storage options for switching between Embedded and Linked modes).
@@ -329,7 +334,7 @@ flowchart LR
 - **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if MCP is enabled and no server is listening, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
 - **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), caps incoming buffers, detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
 - **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
-- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, cell CRUD (addressed by stable `notebook_id` / `cell_id`, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression`), Gnuplot rendering (returning PNG `image` content), session inspection, export, Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, page management (`list_pages`, `add_page`, `rename_page`, `delete_page`, `move_page`, `select_page`, `move_cell_to_page`), cell CRUD (addressed by stable `notebook_id` / `cell_id` and resolved across pages, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression` and per-page `evaluate_all`), Gnuplot rendering (returning PNG `image` content), session inspection, export (all pages or the current page), Maxima reference lookup, and preference settings (with executable paths permanently read-only).
 
 ---
 
@@ -362,7 +367,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 | `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, clear outputs, macros, and clean/dirty state sync |
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
-| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, and live Gnuplot PNG image rendering |
+| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, undo delegation |
@@ -370,7 +375,8 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
 | `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
 | `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, cell title editor, drag handle |
-| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the five dock tool views |
+| `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel (including multi-row `dataChanged` fan-out), page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
+| `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages, the collapsible Outline, its Move to Page filtering/one-page guard, and inline-rename reset |
 | `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |
 
 ---

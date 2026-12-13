@@ -74,8 +74,7 @@ void NotebookRecovery::track(NotebookDocument *doc)
 {
     if (m_directory.isEmpty()) return;
     auto changed = [this, doc]() { m_changed.insert(doc); };
-    connect(doc->cellModel(), &CellModel::cellsModified, this, changed);
-    connect(doc->cellModel(), &CellModel::dataChanged, this, changed);
+    connect(doc, &NotebookDocument::contentModified, this, changed);
     connect(doc, &NotebookDocument::titleChanged, this, changed);
     connect(doc, &NotebookDocument::latexPreambleChanged, this, changed);
     connect(doc, &NotebookDocument::exportOptionsChanged, this, changed);
@@ -104,7 +103,6 @@ void NotebookRecovery::clearSnapshot(NotebookDocument *doc)
 void NotebookRecovery::forget(NotebookDocument *doc)
 {
     doc->disconnect(this);
-    doc->cellModel()->disconnect(this);
     clearSnapshot(doc);
 }
 
@@ -180,7 +178,8 @@ void NotebookRecovery::writeNext()
             m_active.insert(doc, file);
         }
 
-        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(), doc->cellModel()->cells(), doc->sliderSettings()};
+        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(),
+                                     doc->activePageId(), doc->snapshotPages(), doc->sliderSettings()};
         const QString source = doc->filePath().isEmpty()
             ? file->preview.value(QStringLiteral("source")).toString()
             : QFileInfo(doc->filePath()).absoluteFilePath();
@@ -188,11 +187,13 @@ void NotebookRecovery::writeNext()
         m_worker.setFuture(QtConcurrent::run([path = file->path, source, snapshot = std::move(snapshot)]() mutable {
             // A recovered document has no save destination. Resolve links while
             // their original base directory is known.
-            for (qsizetype i = 0; i < snapshot.cells.size(); ++i) {
-                const auto &cell = snapshot.cells.at(i);
-                if (cell.type == CellType::Image && !cell.image.filePath.isEmpty()) {
-                    const auto absolute = NotebookDocument::resolveImagePath(cell.image.filePath, source);
-                    snapshot.cells[i].image.filePath = absolute;
+            for (SerializedPage &page : snapshot.pages) {
+                for (qsizetype i = 0; i < page.cells.size(); ++i) {
+                    const auto &cell = page.cells.at(i);
+                    if (cell.type == CellType::Image && !cell.image.filePath.isEmpty()) {
+                        const auto absolute = NotebookDocument::resolveImagePath(cell.image.filePath, source);
+                        page.cells[i].image.filePath = absolute;
+                    }
                 }
             }
             QString detail;

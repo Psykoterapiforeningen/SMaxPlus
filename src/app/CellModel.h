@@ -7,6 +7,7 @@
 #include <QVariantMap>
 #include <QVector>
 #include <functional>
+#include <optional>
 
 enum class CellType {
     Math = 0,
@@ -241,6 +242,8 @@ public:
     static NotebookCell createDefaultCell(CellType type, const QString &defaultOutputView = QStringLiteral("math2d"));
     QString insertCell(NotebookCell cell, int insertRow = -1);
     bool removeCell(int row);
+    // Removes a cell without detaching any cross-page boundMathCellId references.
+    std::optional<NotebookCell> takeCell(int row);
     bool moveCell(int fromRow, int toRow);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
     void notifyOutputsChanged(int firstRow, int lastRow);
@@ -252,6 +255,10 @@ public:
     void setUndoHandlers(InputEditHandler onInputEdit,
                          PlotFieldEditHandler onPlotFieldEdit,
                          TitleEditHandler onTitleEdit = {});
+
+    // Resolves the bound Plot cell for a Math cell across all pages of a notebook.
+    using LinkedPlotResolver = std::function<QString(const QString &mathCellId)>;
+    void setLinkedPlotResolver(LinkedPlotResolver resolver);
 
     void applyInputDirect(int row, const QString &text);
     void applyTitleDirect(int row, const QString &title);
@@ -289,4 +296,5 @@ private:
     InputEditHandler m_inputEditHandler;
     PlotFieldEditHandler m_plotFieldEditHandler;
     TitleEditHandler m_titleEditHandler;
+    LinkedPlotResolver m_linkedPlotResolver;
 };

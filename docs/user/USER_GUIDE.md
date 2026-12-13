@@ -96,6 +96,24 @@ New notebooks are called **Notebook 1**, **Notebook 2**, and so on, and start wi
 
 **Renaming.** Set the title in **Notebook → Notebook Settings…** (`Ctrl+Shift+,`); it changes the tab and window title, and seeds the filename for the next first save.
 
+### Notebook pages
+
+Long notebooks can be split into named pages. All pages in a notebook share one Maxima session, so a variable or function defined on an earlier page remains available on later pages. A new notebook starts with **Page 1**; a page always exists and the last remaining page cannot be deleted.
+
+| Action | Where | Shortcut |
+| --- | --- | --- |
+| New page | **Notebook → New Page**, the **Pages** panel's **New Page** button, or the **Outline** panel's **New Page** button | `Ctrl+Shift+T` |
+| Previous / next page | **Notebook → Previous Page** / **Next Page** | `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` |
+| Duplicate the current page | **Notebook → Duplicate Current Page**, or a page's **Page actions** menu | — |
+| Delete the current page | **Notebook → Delete Current Page**, or a page's **Page actions** menu | — |
+| Rename a page | Double-click its title in the **Pages** or **Outline** panel, or choose **Rename Page** | — |
+| Reorder pages | Drag the grip in the **Pages** panel, or use **Move Page Up** / **Move Page Down** | — |
+| Move a cell to another page | The **Move cell to another page** button in any cell header, or **Move to Page** in the **Outline** cell menu | — |
+
+When a notebook has more than one page, the notebook page title shows **<Notebook> — <Page>**; the tab and window title show the notebook title, and the active page is highlighted in the **Pages** panel and the **Outline**. Switching pages does not mark the notebook dirty or add an undo step. Page operations themselves are undoable with `Ctrl+Z`.
+
+**Saving and recovery** store every page and the active page. **Export Current Page** (under **File → Export** and the notebook's **Export** menu) writes only the active page; the normal export commands write all pages in order.
+
 ---
 
 ## 4. The five cell types
@@ -129,7 +147,8 @@ Reordering by drag or by the arrow buttons can be undone, like most edits.
 ## 5. Evaluating
 
 - **Evaluate one cell:** press `Shift+Enter` in a Math cell, or click **Evaluate**. Markdown notes use `Shift+Enter` to render, and LaTeX cells use `Shift+Enter` to render. Plot cells use **Plot**; pressing `Enter` in the expressions or title field also renders, and `Shift+Enter` in a range field commits the value and renders.
-- **Evaluate All:** **Cell → Evaluate All** or `Ctrl+Shift+Enter`. SMaxPlus walks the notebook from top to bottom: it evaluates every non-empty Math cell, re-renders Plot cells and LaTeX cells, and leaves editing mode for Markdown notes. Because each tab has one Maxima session, calculations run in order.
+- **Evaluate All:** **Cell → Evaluate All** or `Ctrl+Shift+Enter`. SMaxPlus walks the notebook from top to bottom: it evaluates every non-empty Math cell on every page in page order, re-renders Plot cells and LaTeX cells, and leaves editing mode for Markdown notes. Because each tab has one Maxima session, calculations run in order and definitions from earlier pages carry over.
+- **Evaluate Page:** **Cell → Evaluate Page** or `Ctrl+Alt+Return`. Runs only the active page, in cell order.
 - **Interrupt:** press `Esc` or choose **Maxima → Interrupt Evaluation** while a calculation is running. The session remains usable.
 - **Start over:** **Maxima → Restart Maxima Kernel** replaces the session and clears its variables, functions, and history.
 
@@ -304,12 +323,13 @@ The window has two symmetric side panels — **Left** and **Right** — around t
 | View | What it is for |
 | --- | --- |
 | **Palette** | Quick-insert **Constants & Greek**, **Calculus**, and **Algebra & Matrices** snippets into the active Math cell |
-| **Outline** | Numbered list of every cell with its custom title or summary; click to jump |
+| **Outline** | Collapsible page headers with numbered cell custom titles or summaries; click a cell to switch to its page and jump to it; **New Page** at the bottom |
+| **Pages** | Page list with active-page highlighting, inline rename, duplicate/delete/move actions, and **New Page** at the bottom |
 | **Inspector** | Plot and image configuration, preview, and export |
 | **Symbols** | **Variables** and **Functions** defined in the current Maxima session; click to insert a name, or use the help button to inspect it |
 | **Reference** | Searchable Maxima reference with categories, signatures, examples, **See Also**, and the live **Maxima Manual**; **Insert** and **Try** |
 
-By default the Left panel shows **Palette** and **Outline**, and the Right panel shows **Inspector** and **Symbols**. **Reference** is docked on the right but hidden until you turn it on from **View → Maxima Reference** (or press `F1` in a Math cell, which opens it automatically).
+By default the Left panel shows **Palette**, **Outline**, and **Pages**, and the Right panel shows **Inspector** and **Symbols**. **Reference** is docked on the right but hidden until you turn it on from **View → Maxima Reference** (or press `F1` in a Math cell, which opens it automatically). Existing configurations gain **Pages** as a visible left-panel tab.
 
 You can rearrange everything:
 
@@ -344,7 +364,7 @@ The preamble is saved inside the `.smax` file, so the notebook travels with its 
 
 ## 13. Export formats
 
-Use **File → Export** (or the notebook page's **Export** menu) to produce a finished report. Exports run in the background; a message appears in the notebook when they finish.
+Use **File → Export** (or the notebook page's **Export** menu) to produce a finished report. Exports run in the background; a message appears in the notebook when they finish. **File → Export → Export Current Page** (and **Export Current Page** in the notebook's **Export** menu) exports only the active page; when a notebook has two or more pages, full exports add page headings and page breaks in PDF, LaTeX, and Markdown, and page banners in Maxima scripts.
 
 | Format | Menu item | Extension | What you get |
 | --- | --- | --- | --- |
@@ -370,7 +390,7 @@ Full format-by-format details: [Multi-Format Notebook Export](../developer/EXPOR
 
 ## 14. Connect an AI assistant (MCP)
 
-SMaxPlus includes an optional local **Model Context Protocol (MCP)** server that lets a compatible AI assistant read, edit, evaluate, plot, and export your **open** notebooks. It is **off by default**.
+SMaxPlus includes an optional local **Model Context Protocol (MCP)** server that lets a compatible AI assistant read, edit, evaluate, plot, and export your **open** notebooks, including their pages. It is **off by default**.
 
 1. Open **Settings → AI / MCP Server** (`Ctrl+,`) and enable **Enable local MCP server**.
 2. Optionally enable **Allow MCP clients to change preferences**. Executable paths remain read-only.
@@ -410,6 +430,8 @@ For tool names, protocol details, and guard rails, see [Embedded MCP Server](../
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z` | Redo |
 | `Ctrl+Shift+,` | Notebook Settings |
+| `Ctrl+Shift+T` | New page |
+| `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` | Previous / next page |
 | `Ctrl+,` | Configure SMaxPlus (Settings) |
 | `Alt` + underlined letter | Open a menu (for example `Alt+H` for Help in English) |
 
@@ -418,7 +440,8 @@ For tool names, protocol details, and guard rails, see [Embedded MCP Server](../
 | Shortcut | Action |
 | --- | --- |
 | `Shift+Enter` | Evaluate the active Math cell; render a Markdown note or LaTeX cell; commit a plot range field and render |
-| `Ctrl+Shift+Enter` | Evaluate All (the **Cell** menu displays this as `Ctrl+Shift+Return` — the same key) |
+| `Ctrl+Shift+Enter` | Evaluate All pages (the **Cell** menu displays this as `Ctrl+Shift+Return` — the same key) |
+| `Ctrl+Alt+Return` | Evaluate the active page |
 | `Ctrl+Shift+M` | Insert Math cell |
 | `Ctrl+Shift+G` | Insert Gnuplot cell |
 | `Ctrl+Shift+N` | Insert Markdown note |

@@ -327,6 +327,11 @@ Kirigami.AbstractCard {
                 onClicked: card.document.evaluateCell(card.cellRow)
             }
 
+            CellPageMoveButton {
+                document: card.document
+                cellId: card.cellId
+            }
+
             CellDragHandle {
                 document: card.document
                 cellRow: card.cellRow

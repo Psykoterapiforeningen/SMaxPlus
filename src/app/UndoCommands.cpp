@@ -2,7 +2,9 @@
 #include "NotebookDocument.h"
 
 #include <QDateTime>
+#include <QSet>
 #include <QtMath>
+#include <limits>
 
 namespace {
 constexpr qint64 kMergeWindowMs = 1000;
@@ -24,6 +26,13 @@ void resetRuntimeBusyFlags(NotebookCell &cell)
     cell.plotBusy = false;
     cell.latexBusy = false;
 }
+
+void activatePage(NotebookDocument *doc, const QString &pageId)
+{
+    if (doc && !pageId.isEmpty()) {
+        doc->setActivePageById(pageId);
+    }
+}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -41,6 +50,7 @@ InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
     , m_cell(std::move(cell))
     , m_row(row)
     , m_renderPlotAfterInsert(renderPlotAfterInsert)
+    , m_pageId(doc ? doc->activePageId() : QString())
 {
     resetRuntimeBusyFlags(m_cell);
 }
@@ -48,7 +58,9 @@ InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
 void InsertCellCommand::undo()
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
+    activatePage(m_doc, m_pageId);
+    CellModel *model = m_doc->cellModelForPageId(m_pageId);
+    if (!model) return;
     const int row = model->indexOfId(m_cell.id);
     if (row < 0) return;
 
@@ -57,17 +69,20 @@ void InsertCellCommand::undo()
         resetRuntimeBusyFlags(m_cell);
     }
     m_row = row;
-    m_doc->removeCellDirect(row);
+    m_doc->removeCellDirect(m_pageId, row);
 }
 
 void InsertCellCommand::redo()
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
+    activatePage(m_doc, m_pageId);
+    CellModel *model = m_doc->cellModelForPageId(m_pageId);
+    if (!model) return;
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_cell);
     model->insertCell(m_cell, insertAt);
     m_row = insertAt;
+    m_firstRedo = false;
 
     if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
         m_doc->redrawPlotCell(insertAt);
@@ -87,37 +102,47 @@ RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
     : QUndoCommand(text, parent)
     , m_doc(doc)
     , m_row(row)
+    , m_pageId(doc ? doc->activePageId() : QString())
 {
     if (!m_doc) return;
-    const CellModel *model = m_doc->cellModel();
-    if (const NotebookCell *cell = model->cellAt(row)) {
-        m_removedCell = *cell;
-        resetRuntimeBusyFlags(m_removedCell);
+    const CellModel *model = m_doc->cellModelForPageId(m_pageId);
+    if (model) {
+        if (const NotebookCell *cell = model->cellAt(row)) {
+            m_removedCell = *cell;
+            resetRuntimeBusyFlags(m_removedCell);
+        }
     }
 }
 
 void RemoveCellCommand::undo()
 {
     if (!m_doc || m_removedCell.id.isEmpty()) return;
-    CellModel *model = m_doc->cellModel();
+    activatePage(m_doc, m_pageId);
+    CellModel *model = m_doc->cellModelForPageId(m_pageId);
+    if (!model) return;
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_removedCell);
     model->insertCell(m_removedCell, insertAt);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
-        const int plotRow = model->indexOfId(state.plotCellId);
-        if (NotebookCell *plotCell = model->mutableCellAt(plotRow)) {
-            plotCell->boundMathCellId = state.boundMathCellId;
-            plotCell->boundPlotScript = state.boundPlotScript;
-            plotCell->plot.mode = state.plotMode;
-            plotCell->plot.rawScript = state.plotRawScript;
-            model->notifyCellChanged(plotRow, {
-                CellModel::BoundMathCellIdRole,
-                CellModel::BoundPlotScriptRole,
-                CellModel::PlotModeRole,
-                CellModel::PlotRawScriptRole,
-                CellModel::SummaryRole,
-            });
+        const CellLocation plotLoc = m_doc->findCellById(state.plotCellId);
+        if (!plotLoc) {
+            continue;
+        }
+        plotLoc.cell->boundMathCellId = state.boundMathCellId;
+        plotLoc.cell->boundPlotScript = state.boundPlotScript;
+        plotLoc.cell->plot.mode = state.plotMode;
+        plotLoc.cell->plot.rawScript = state.plotRawScript;
+        plotLoc.model->notifyCellChanged(plotLoc.row, {
+            CellModel::BoundMathCellIdRole,
+            CellModel::BoundPlotScriptRole,
+            CellModel::PlotModeRole,
+            CellModel::PlotRawScriptRole,
+            CellModel::SummaryRole,
+        });
+        const CellLocation mathLoc = m_doc->findCellById(state.boundMathCellId);
+        if (mathLoc) {
+            mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
         }
     }
     if (!m_detachedPlots.isEmpty()) {
@@ -131,29 +156,37 @@ void RemoveCellCommand::undo()
 void RemoveCellCommand::redo()
 {
     if (!m_doc || m_removedCell.id.isEmpty()) return;
-    CellModel *model = m_doc->cellModel();
+    activatePage(m_doc, m_pageId);
+    CellModel *model = m_doc->cellModelForPageId(m_pageId);
+    if (!model) return;
     const int row = model->indexOfId(m_removedCell.id);
     if (row < 0) return;
     if (const NotebookCell *current = model->cellAt(row)) {
         m_removedCell = *current;
         m_detachedPlots.clear();
-        if (m_removedCell.type == CellType::Math && model->findBoundPlotRow(m_removedCell.id) >= 0) {
-            const auto &allCells = model->cells();
-            for (const NotebookCell &other : allCells) {
-                if (other.type == CellType::Plot && other.boundMathCellId == m_removedCell.id) {
+        if (m_removedCell.type == CellType::Math) {
+            for (int pageIndex = 0; pageIndex < m_doc->pageCount(); ++pageIndex) {
+                const CellModel *pageModel = m_doc->cellModelForPage(pageIndex);
+                if (!pageModel) continue;
+                for (int otherRow = 0; otherRow < pageModel->rowCount(); ++otherRow) {
+                    const NotebookCell *other = pageModel->cellAt(otherRow);
+                    if (!other || other->type != CellType::Plot
+                        || other->boundMathCellId != m_removedCell.id) {
+                        continue;
+                    }
                     DetachedPlotState state;
-                    state.plotCellId = other.id;
-                    state.boundMathCellId = other.boundMathCellId;
-                    state.boundPlotScript = other.boundPlotScript;
-                    state.plotMode = other.plot.mode;
-                    state.plotRawScript = other.plot.rawScript;
+                    state.plotCellId = other->id;
+                    state.boundMathCellId = other->boundMathCellId;
+                    state.boundPlotScript = other->boundPlotScript;
+                    state.plotMode = other->plot.mode;
+                    state.plotRawScript = other->plot.rawScript;
                     m_detachedPlots.append(std::move(state));
                 }
             }
         }
     }
     m_row = row;
-    m_doc->removeCellDirect(row);
+    m_doc->removeCellDirect(m_pageId, row);
 }
 
 // ---------------------------------------------------------------------------
@@ -161,12 +194,14 @@ void RemoveCellCommand::redo()
 // ---------------------------------------------------------------------------
 
 MoveCellCommand::MoveCellCommand(NotebookDocument *doc,
+                                 const QString &pageId,
                                  int fromRow,
                                  int toRow,
                                  const QString &text,
                                  QUndoCommand *parent)
     : QUndoCommand(text, parent)
     , m_doc(doc)
+    , m_pageId(pageId)
     , m_fromRow(fromRow)
     , m_toRow(toRow)
 {
@@ -175,13 +210,19 @@ MoveCellCommand::MoveCellCommand(NotebookDocument *doc,
 void MoveCellCommand::undo()
 {
     if (!m_doc) return;
-    m_doc->cellModel()->moveCell(m_toRow, m_fromRow);
+    activatePage(m_doc, m_pageId);
+    if (CellModel *model = m_doc->cellModelForPageId(m_pageId)) {
+        model->moveCell(m_toRow, m_fromRow);
+    }
 }
 
 void MoveCellCommand::redo()
 {
     if (!m_doc) return;
-    m_doc->cellModel()->moveCell(m_fromRow, m_toRow);
+    activatePage(m_doc, m_pageId);
+    if (CellModel *model = m_doc->cellModelForPageId(m_pageId)) {
+        model->moveCell(m_fromRow, m_toRow);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -227,19 +268,22 @@ bool EditCellInputCommand::mergeWith(const QUndoCommand *other)
 void EditCellInputCommand::undo()
 {
     if (!m_doc) return;
-    const int row = m_doc->cellModel()->indexOfId(m_cellId);
-    if (row >= 0) {
-        m_doc->cellModel()->applyInputDirect(row, m_oldText);
-    }
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    activatePage(m_doc, loc.pageId);
+    loc.model->applyInputDirect(loc.row, m_oldText);
 }
 
 void EditCellInputCommand::redo()
 {
     if (!m_doc) return;
-    const int row = m_doc->cellModel()->indexOfId(m_cellId);
-    if (row >= 0) {
-        m_doc->cellModel()->applyInputDirect(row, m_newText);
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    if (!m_firstRedo) {
+        activatePage(m_doc, loc.pageId);
     }
+    m_firstRedo = false;
+    loc.model->applyInputDirect(loc.row, m_newText);
 }
 
 // ---------------------------------------------------------------------------
@@ -285,19 +329,22 @@ bool EditCellTitleCommand::mergeWith(const QUndoCommand *other)
 void EditCellTitleCommand::undo()
 {
     if (!m_doc) return;
-    const int row = m_doc->cellModel()->indexOfId(m_cellId);
-    if (row >= 0) {
-        m_doc->cellModel()->applyTitleDirect(row, m_oldTitle);
-    }
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    activatePage(m_doc, loc.pageId);
+    loc.model->applyTitleDirect(loc.row, m_oldTitle);
 }
 
 void EditCellTitleCommand::redo()
 {
     if (!m_doc) return;
-    const int row = m_doc->cellModel()->indexOfId(m_cellId);
-    if (row >= 0) {
-        m_doc->cellModel()->applyTitleDirect(row, m_newTitle);
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    if (!m_firstRedo) {
+        activatePage(m_doc, loc.pageId);
     }
+    m_firstRedo = false;
+    loc.model->applyTitleDirect(loc.row, m_newTitle);
 }
 
 // ---------------------------------------------------------------------------
@@ -359,35 +406,36 @@ bool EditPlotStateCommand::mergeWith(const QUndoCommand *other)
 void EditPlotStateCommand::applyState(const PlotSpec &spec,
                                       const QStringList &customFields,
                                       bool boundAutoUpdate,
-                                      bool triggerRender)
+                                      bool triggerRender,
+                                      bool activate)
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
-    const int row = model->indexOfId(m_cellId);
-    if (row < 0) return;
-
-    model->restorePlotState(row, spec, customFields, boundAutoUpdate);
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    if (activate) {
+        activatePage(m_doc, loc.pageId);
+    }
+    loc.model->restorePlotState(loc.row, spec, customFields, boundAutoUpdate);
 
     if (triggerRender) {
-        if (const NotebookCell *cell = model->cellAt(row)) {
-            const bool hasRenderedPlot = !cell->plotSvgPath.isEmpty() || !cell->capturedPlotSvgPath.isEmpty();
-            if (m_renderOnInitialRedo || hasRenderedPlot) {
-                m_doc->redrawPlotCell(row);
-            }
+        const bool hasRenderedPlot = !loc.cell->plotSvgPath.isEmpty() || !loc.cell->capturedPlotSvgPath.isEmpty();
+        if (m_renderOnInitialRedo || hasRenderedPlot) {
+            m_doc->redrawPlotCellById(m_cellId);
         }
     }
 }
 
 void EditPlotStateCommand::undo()
 {
-    applyState(m_beforePlot, m_beforeCustomFields, m_beforeBoundAutoUpdate, true);
+    applyState(m_beforePlot, m_beforeCustomFields, m_beforeBoundAutoUpdate, true, true);
 }
 
 void EditPlotStateCommand::redo()
 {
     const bool shouldRender = m_firstRedo ? m_renderOnInitialRedo : true;
+    const bool activate = !m_firstRedo;
     m_firstRedo = false;
-    applyState(m_afterPlot, m_afterCustomFields, m_afterBoundAutoUpdate, shouldRender);
+    applyState(m_afterPlot, m_afterCustomFields, m_afterBoundAutoUpdate, shouldRender, activate);
 }
 
 // ---------------------------------------------------------------------------
@@ -426,46 +474,45 @@ UnbindPlotCellCommand::UnbindPlotCellCommand(NotebookDocument *doc,
 void UnbindPlotCellCommand::undo()
 {
     if (!m_doc || m_plotCellId.isEmpty()) return;
-    CellModel *model = m_doc->cellModel();
-    const int row = model->indexOfId(m_plotCellId);
-    NotebookCell *cell = model->mutableCellAt(row);
-    if (!cell) return;
+    const CellLocation loc = m_doc->findCellById(m_plotCellId);
+    if (!loc) return;
+    activatePage(m_doc, loc.pageId);
+    loc.cell->boundMathCellId = m_beforeBoundMathCellId;
+    loc.cell->boundPlotScript = m_beforeBoundPlotScript;
+    loc.cell->plot.mode = m_beforePlotMode;
+    loc.cell->plot.rawScript = m_beforeRawScript;
 
-    cell->boundMathCellId = m_beforeBoundMathCellId;
-    cell->boundPlotScript = m_beforeBoundPlotScript;
-    cell->plot.mode = m_beforePlotMode;
-    cell->plot.rawScript = m_beforeRawScript;
-
-    model->notifyCellChanged(row, {
+    loc.model->notifyCellChanged(loc.row, {
         CellModel::BoundMathCellIdRole,
         CellModel::BoundPlotScriptRole,
         CellModel::PlotModeRole,
         CellModel::PlotRawScriptRole,
         CellModel::SummaryRole,
     });
-    const int mathRow = model->indexOfId(m_beforeBoundMathCellId);
-    if (mathRow >= 0) {
-        model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
+    const CellLocation mathLoc = m_doc->findCellById(m_beforeBoundMathCellId);
+    if (mathLoc) {
+        mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
     }
-    if (!cell->plotSvgPath.isEmpty()) {
-        m_doc->redrawPlotCell(row);
+    if (!loc.cell->plotSvgPath.isEmpty()) {
+        m_doc->redrawPlotCellById(m_plotCellId);
     }
 }
 
 void UnbindPlotCellCommand::redo()
 {
     if (!m_doc || m_plotCellId.isEmpty()) return;
-    CellModel *model = m_doc->cellModel();
-    const int row = model->indexOfId(m_plotCellId);
-    NotebookCell *cell = model->mutableCellAt(row);
-    if (!cell) return;
+    const CellLocation loc = m_doc->findCellById(m_plotCellId);
+    if (!loc) return;
+    if (!m_firstRedo) {
+        activatePage(m_doc, loc.pageId);
+    }
+    m_firstRedo = false;
+    loc.cell->boundMathCellId.clear();
+    loc.cell->boundPlotScript.clear();
+    loc.cell->plot.mode = m_afterPlotMode;
+    loc.cell->plot.rawScript = m_afterRawScript;
 
-    cell->boundMathCellId.clear();
-    cell->boundPlotScript.clear();
-    cell->plot.mode = m_afterPlotMode;
-    cell->plot.rawScript = m_afterRawScript;
-
-    model->notifyCellChanged(row, {
+    loc.model->notifyCellChanged(loc.row, {
         CellModel::BoundMathCellIdRole,
         CellModel::BoundPlotScriptRole,
         CellModel::PlotModeRole,
@@ -473,16 +520,14 @@ void UnbindPlotCellCommand::redo()
         CellModel::SummaryRole,
     });
 
-    const int mathRow = model->indexOfId(m_beforeBoundMathCellId);
-    if (mathRow >= 0) {
-        model->notifyCellChanged(mathRow, {CellModel::LinkedPlotCellIdRole});
-        if (const NotebookCell *mathCell = model->cellAt(mathRow)) {
-            if (!mathCell->capturedPlotScript.isEmpty() && mathCell->capturedPlotSvgPath.isEmpty()) {
-                m_doc->redrawPlotCell(mathRow);
-            }
+    const CellLocation mathLoc = m_doc->findCellById(m_beforeBoundMathCellId);
+    if (mathLoc) {
+        mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
+        if (!mathLoc.cell->capturedPlotScript.isEmpty() && mathLoc.cell->capturedPlotSvgPath.isEmpty()) {
+            m_doc->redrawPlotCellById(mathLoc.cell->id);
         }
     }
-    m_doc->redrawPlotCell(row);
+    m_doc->redrawPlotCellById(m_plotCellId);
 }
 
 // ---------------------------------------------------------------------------
@@ -512,15 +557,17 @@ void ClearOutputsCommand::redo()
 void ClearOutputsCommand::apply(bool restore)
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
     const CellOutputSnapshot empty;
-    int first = model->rowCount();
-    int last = -1;
+    struct Range {
+        int first = std::numeric_limits<int>::max();
+        int last = -1;
+    };
+    QHash<CellModel *, Range> ranges;
     for (const CellOutputSnapshot &snap : std::as_const(m_snapshots)) {
-        const int row = model->indexOfId(snap.cellId);
-        NotebookCell *c = model->mutableCellAt(row);
-        if (!c) continue;
+        const CellLocation loc = m_doc->findCellById(snap.cellId);
+        if (!loc) continue;
         const auto &state = restore ? snap : empty;
+        NotebookCell *c = loc.cell;
         c->executionCount = state.executionCount;
         c->outputLatex = state.outputLatex;
         c->outputLinear = state.outputLinear;
@@ -536,10 +583,15 @@ void ClearOutputsCommand::apply(bool restore)
         c->outdated = state.outdated;
         c->plotSvgPath = state.plotSvgPath;
         c->plotError = state.plotError;
-        first = std::min(first, row);
-        last = std::max(last, row);
+        Range &range = ranges[loc.model];
+        range.first = std::min(range.first, loc.row);
+        range.last = std::max(range.last, loc.row);
     }
-    model->notifyOutputsChanged(first, last);
+    for (auto it = ranges.cbegin(); it != ranges.cend(); ++it) {
+        if (it.value().last >= it.value().first) {
+            it.key()->notifyOutputsChanged(it.value().first, it.value().last);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -586,36 +638,38 @@ bool EditImageStateCommand::mergeWith(const QUndoCommand *other)
     return true;
 }
 
-void EditImageStateCommand::applyState(const ImageSpec &spec, const QString &absPath)
+void EditImageStateCommand::applyState(const ImageSpec &spec, const QString &absPath, bool activate)
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
-    const int row = model->indexOfId(m_cellId);
-    if (row < 0) return;
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    if (activate) {
+        activatePage(m_doc, loc.pageId);
+    }
     ImageSpec applied = spec;
     if (!absPath.isEmpty()) {
         applied.filePath = NotebookDocument::makeStoredImagePath(absPath, m_doc->filePath());
     }
-    const NotebookCell *cell = model->cellAt(row);
-    const bool sourceChanged = !cell
-        || cell->image.embedded != applied.embedded
-        || cell->image.data != applied.data
-        || cell->image.mimeType != applied.mimeType
-        || cell->image.filePath != applied.filePath;
-    model->restoreImageState(row, applied);
+    const bool sourceChanged = loc.cell->image.embedded != applied.embedded
+        || loc.cell->image.data != applied.data
+        || loc.cell->image.mimeType != applied.mimeType
+        || loc.cell->image.filePath != applied.filePath;
+    loc.model->restoreImageState(loc.row, applied);
     if (sourceChanged) {
-        m_doc->refreshImageCell(row);
+        m_doc->refreshImageCellById(m_cellId);
     }
 }
 
 void EditImageStateCommand::undo()
 {
-    applyState(m_beforeImage, m_beforeAbsPath);
+    applyState(m_beforeImage, m_beforeAbsPath, true);
 }
 
 void EditImageStateCommand::redo()
 {
-    applyState(m_afterImage, m_afterAbsPath);
+    const bool activate = !m_firstRedo;
+    m_firstRedo = false;
+    applyState(m_afterImage, m_afterAbsPath, activate);
 }
 
 // ---------------------------------------------------------------------------
@@ -659,21 +713,288 @@ bool EditImageMetadataCommand::mergeWith(const QUndoCommand *other)
     return true;
 }
 
-void EditImageMetadataCommand::applyMetadata(const ImageMetadata &meta)
+void EditImageMetadataCommand::applyMetadata(const ImageMetadata &meta, bool activate)
 {
     if (!m_doc) return;
-    CellModel *model = m_doc->cellModel();
-    const int row = model->indexOfId(m_cellId);
-    if (row < 0) return;
-    model->restoreImageMetadata(row, meta.caption, meta.widthPercent, meta.alignment);
+    const CellLocation loc = m_doc->findCellById(m_cellId);
+    if (!loc) return;
+    if (activate) {
+        activatePage(m_doc, loc.pageId);
+    }
+    loc.model->restoreImageMetadata(loc.row, meta.caption, meta.widthPercent, meta.alignment);
 }
 
 void EditImageMetadataCommand::undo()
 {
-    applyMetadata(m_before);
+    applyMetadata(m_before, true);
 }
 
 void EditImageMetadataCommand::redo()
 {
-    applyMetadata(m_after);
+    const bool activate = !m_firstRedo;
+    m_firstRedo = false;
+    applyMetadata(m_after, activate);
+}
+
+// ---------------------------------------------------------------------------
+// AddPageCommand
+// ---------------------------------------------------------------------------
+
+AddPageCommand::AddPageCommand(NotebookDocument *doc,
+                               int pageIndex,
+                               QString pageId,
+                               QString title,
+                               QVector<NotebookCell> initialCells,
+                               bool outlineCollapsed,
+                               bool switchToNew,
+                               const QString &text,
+                               QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_pageIndex(pageIndex)
+    , m_pageId(std::move(pageId))
+    , m_title(std::move(title))
+    , m_initialCells(std::move(initialCells))
+    , m_outlineCollapsed(outlineCollapsed)
+    , m_switchToNew(switchToNew)
+    , m_previousActivePageId(doc ? doc->activePageId() : QString())
+{
+}
+
+void AddPageCommand::undo()
+{
+    if (!m_doc) return;
+    const int index = m_doc->pageIndexOfId(m_pageId);
+    if (index < 0) return;
+    if (const NotebookPage *page = m_doc->pageAt(index)) {
+        if (page->cells) {
+            m_initialCells = page->cells->cells();
+        }
+        m_title = page->title;
+        m_outlineCollapsed = page->outlineCollapsed;
+    }
+    m_pageIndex = index;
+    m_doc->removePageDirect(index);
+    if (!m_previousActivePageId.isEmpty() && m_doc->pageIndexOfId(m_previousActivePageId) >= 0) {
+        m_doc->setActivePageById(m_previousActivePageId);
+    }
+}
+
+void AddPageCommand::redo()
+{
+    if (!m_doc) return;
+    m_doc->insertPageDirect(m_pageIndex, m_pageId, m_title, m_initialCells, m_outlineCollapsed, m_switchToNew);
+}
+
+// ---------------------------------------------------------------------------
+// RemovePageCommand
+// ---------------------------------------------------------------------------
+
+RemovePageCommand::RemovePageCommand(NotebookDocument *doc,
+                                     int pageIndex,
+                                     const QString &text,
+                                     QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_pageIndex(pageIndex)
+    , m_previousActivePageId(doc ? doc->activePageId() : QString())
+{
+    if (!m_doc) return;
+    if (const NotebookPage *page = m_doc->pageAt(pageIndex)) {
+        m_pageId = page->id;
+        m_title = page->title;
+        m_outlineCollapsed = page->outlineCollapsed;
+        if (page->cells) {
+            m_removedCells = page->cells->cells();
+        }
+    }
+}
+
+void RemovePageCommand::redo()
+{
+    if (!m_doc) return;
+    const int index = m_doc->pageIndexOfId(m_pageId);
+    if (index < 0) return;
+    m_pageIndex = index;
+    if (const NotebookPage *page = m_doc->pageAt(index)) {
+        m_title = page->title;
+        m_outlineCollapsed = page->outlineCollapsed;
+        if (page->cells) {
+            m_removedCells = page->cells->cells();
+        }
+    }
+    m_detachedPlots.clear();
+    QSet<QString> mathIds;
+    if (const NotebookPage *page = m_doc->pageAt(index)) {
+        if (page->cells) {
+            for (int row = 0; row < page->cells->rowCount(); ++row) {
+                if (const NotebookCell *cell = page->cells->cellAt(row)) {
+                    if (cell->type == CellType::Math) {
+                        mathIds.insert(cell->id);
+                    }
+                }
+            }
+        }
+    }
+    for (int pageIndex = 0; pageIndex < m_doc->pageCount(); ++pageIndex) {
+        if (pageIndex == index) continue;
+        const CellModel *model = m_doc->cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (!cell || cell->type != CellType::Plot
+                || !mathIds.contains(cell->boundMathCellId)) {
+                continue;
+            }
+            RemoveCellCommand::DetachedPlotState state;
+            state.plotCellId = cell->id;
+            state.boundMathCellId = cell->boundMathCellId;
+            state.boundPlotScript = cell->boundPlotScript;
+            state.plotMode = cell->plot.mode;
+            state.plotRawScript = cell->plot.rawScript;
+            m_detachedPlots.append(std::move(state));
+        }
+    }
+    m_doc->removePageDirect(index);
+}
+
+void RemovePageCommand::undo()
+{
+    if (!m_doc) return;
+    m_doc->insertPageDirect(m_pageIndex, m_pageId, m_title, m_removedCells, m_outlineCollapsed, true);
+    for (const RemoveCellCommand::DetachedPlotState &state : std::as_const(m_detachedPlots)) {
+        const CellLocation plotLoc = m_doc->findCellById(state.plotCellId);
+        if (!plotLoc) {
+            continue;
+        }
+        plotLoc.cell->boundMathCellId = state.boundMathCellId;
+        plotLoc.cell->boundPlotScript = state.boundPlotScript;
+        plotLoc.cell->plot.mode = state.plotMode;
+        plotLoc.cell->plot.rawScript = state.plotRawScript;
+        plotLoc.model->notifyCellChanged(plotLoc.row, {
+            CellModel::BoundMathCellIdRole,
+            CellModel::BoundPlotScriptRole,
+            CellModel::PlotModeRole,
+            CellModel::PlotRawScriptRole,
+            CellModel::SummaryRole,
+        });
+        const CellLocation mathLoc = m_doc->findCellById(state.boundMathCellId);
+        if (mathLoc) {
+            mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
+        }
+    }
+    if (CellModel *model = m_doc->cellModelForPageId(m_pageId)) {
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (!cell) continue;
+            if (cell->type == CellType::Image) {
+                m_doc->refreshImageCell(row);
+            } else if (cell->type == CellType::Latex) {
+                m_doc->renderLatexCell(row, false);
+            } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
+                const CellLocation mathLoc = m_doc->findCellById(cell->boundMathCellId);
+                if (mathLoc) {
+                    mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
+                }
+            }
+        }
+    }
+    m_doc->setActivePageById(m_pageId);
+}
+
+// ---------------------------------------------------------------------------
+// RenamePageCommand
+// ---------------------------------------------------------------------------
+
+RenamePageCommand::RenamePageCommand(NotebookDocument *doc,
+                                     QString pageId,
+                                     QString oldTitle,
+                                     QString newTitle,
+                                     const QString &text,
+                                     QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_pageId(std::move(pageId))
+    , m_oldTitle(std::move(oldTitle))
+    , m_newTitle(std::move(newTitle))
+{
+}
+
+void RenamePageCommand::undo()
+{
+    if (m_doc) {
+        m_doc->renamePageDirect(m_pageId, m_oldTitle);
+    }
+}
+
+void RenamePageCommand::redo()
+{
+    if (m_doc) {
+        m_doc->renamePageDirect(m_pageId, m_newTitle);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MovePageCommand
+// ---------------------------------------------------------------------------
+
+MovePageCommand::MovePageCommand(NotebookDocument *doc,
+                                 int fromIndex,
+                                 int toIndex,
+                                 const QString &text,
+                                 QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_fromIndex(fromIndex)
+    , m_toIndex(toIndex)
+{
+}
+
+void MovePageCommand::undo()
+{
+    if (m_doc) {
+        m_doc->movePageDirect(m_toIndex, m_fromIndex);
+    }
+}
+
+void MovePageCommand::redo()
+{
+    if (m_doc) {
+        m_doc->movePageDirect(m_fromIndex, m_toIndex);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MoveCellToPageCommand
+// ---------------------------------------------------------------------------
+
+MoveCellToPageCommand::MoveCellToPageCommand(NotebookDocument *doc,
+                                             QString cellId,
+                                             QString sourcePageId,
+                                             int sourceRow,
+                                             QString targetPageId,
+                                             int targetRow,
+                                             const QString &text,
+                                             QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_sourcePageId(std::move(sourcePageId))
+    , m_sourceRow(sourceRow)
+    , m_targetPageId(std::move(targetPageId))
+    , m_targetRow(targetRow)
+{
+}
+
+void MoveCellToPageCommand::undo()
+{
+    if (!m_doc) return;
+    m_doc->moveCellToPageDirect(m_cellId, m_sourcePageId, m_sourceRow);
+    m_doc->setActivePageById(m_sourcePageId);
+}
+
+void MoveCellToPageCommand::redo()
+{
+    if (!m_doc) return;
+    m_doc->moveCellToPageDirect(m_cellId, m_targetPageId, m_targetRow);
 }

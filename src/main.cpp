@@ -112,6 +112,8 @@ int main(int argc, char *argv[])
 
     qmlRegisterType<MathFormulaItem>("dk.insanitysmp.smaxplus", 1, 0, "MathFormulaItem");
     qmlRegisterUncreatableType<CellModel>("dk.insanitysmp.smaxplus", 1, 0, "CellModel", QStringLiteral("Owned by NotebookDocument"));
+    qmlRegisterUncreatableType<PageModel>("dk.insanitysmp.smaxplus", 1, 0, "PageModel", QStringLiteral("Owned by NotebookDocument"));
+    qmlRegisterUncreatableType<OutlineModel>("dk.insanitysmp.smaxplus", 1, 0, "OutlineModel", QStringLiteral("Owned by NotebookDocument"));
     qmlRegisterUncreatableType<NotebookDocument>("dk.insanitysmp.smaxplus", 1, 0, "NotebookDocument", QStringLiteral("Owned by WorkspaceManager"));
 
     QQmlApplicationEngine engine;
