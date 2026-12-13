@@ -16,12 +16,16 @@ struct SerializedNotebook {
     QString title;
     QString latexPreamble;
     NotebookExportOptions exportOptions;
-    QVector<NotebookCell> cells;
+    QString activePageId;
+    QVector<SerializedPage> pages;
+
+    QVector<NotebookCell> allCells() const;
 };
 
 class NotebookSerializer
 {
 public:
+    static QByteArray toJson(const SerializedNotebook &notebook);
     static QByteArray toJson(const QString &title,
                              const QVector<NotebookCell> &cells,
                              const QString &latexPreamble = QString(),
@@ -30,6 +34,10 @@ public:
 
     // With a non-empty fileHash, check the original immediately before commit.
     // On success return the SHA-256 of the bytes actually written in fileHash.
+    static bool saveToFile(const QString &filePath,
+                           const SerializedNotebook &notebook,
+                           QString *errorOut = nullptr,
+                           QByteArray *fileHash = nullptr);
     static bool saveToFile(const QString &filePath,
                            const QString &title,
                            const QVector<NotebookCell> &cells,
