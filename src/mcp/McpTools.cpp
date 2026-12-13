@@ -227,8 +227,25 @@ QString cellTypeString(CellType type)
         return QStringLiteral("latex");
     case CellType::Image:
         return QStringLiteral("image");
+    case CellType::Lua:
+        return QStringLiteral("lua");
     }
     return QStringLiteral("math");
+}
+
+QJsonArray symbolsToJsonArray(const QVariantList &list)
+{
+    QJsonArray arr;
+    for (const QVariant &entry : list) {
+        const QVariantMap map = entry.toMap();
+        arr.append(QJsonObject{
+            {QStringLiteral("name"), map.value(QStringLiteral("name")).toString()},
+            {QStringLiteral("value"), map.value(QStringLiteral("value")).toString()},
+            {QStringLiteral("origin"), map.value(QStringLiteral("origin")).toString()},
+            {QStringLiteral("owner_cell_id"), map.value(QStringLiteral("ownerCellId")).toString()},
+        });
+    }
+    return arr;
 }
 
 } // namespace
@@ -446,6 +463,8 @@ QJsonObject McpTools::notebookSummary(NotebookDocument *doc) const
         {QStringLiteral("pages"), pages},
         {QStringLiteral("maxima_running"), doc->maximaRunning()},
         {QStringLiteral("maxima_busy"), doc->maximaBusy()},
+        {QStringLiteral("lua_running"), doc->luaRunning()},
+        {QStringLiteral("lua_busy"), doc->luaBusy()},
         {QStringLiteral("session_status"), doc->sessionStatus()},
         {QStringLiteral("can_undo"), doc->canUndo()},
         {QStringLiteral("can_redo"), doc->canRedo()},
@@ -517,6 +536,7 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int pageIndex, int row, 
         obj.insert(QStringLiteral("output_view"), c->outputViewMode);
         obj.insert(QStringLiteral("execution_count"), c->executionCount);
         obj.insert(QStringLiteral("busy"), c->busy);
+        obj.insert(QStringLiteral("symbols"), symbolsToJsonArray(doc->symbolsForCell(c->id)));
         if (includeOutputs) {
             obj.insert(QStringLiteral("output_linear"), c->outputLinear);
             obj.insert(QStringLiteral("output_latex"), c->outputLatex);
@@ -534,6 +554,16 @@ QJsonObject McpTools::cellToJson(NotebookDocument *doc, int pageIndex, int row, 
             obj.insert(QStringLiteral("has_rendered_plot"), !c->plotSvgPath.isEmpty());
             obj.insert(QStringLiteral("error"), c->plotError);
             obj.insert(QStringLiteral("revision"), c->plotRevision);
+        }
+    } else if (c->type == CellType::Lua) {
+        obj.insert(QStringLiteral("input"), c->input);
+        obj.insert(QStringLiteral("execution_count"), c->executionCount);
+        obj.insert(QStringLiteral("busy"), c->busy);
+        obj.insert(QStringLiteral("symbols"), symbolsToJsonArray(doc->symbolsForCell(c->id)));
+        if (includeOutputs) {
+            obj.insert(QStringLiteral("output"), c->luaOutput);
+            obj.insert(QStringLiteral("has_value"), c->luaHasValue);
+            obj.insert(QStringLiteral("error"), c->errorMessage);
         }
     } else if (c->type == CellType::Markdown) {
         obj.insert(QStringLiteral("input"), c->input);
@@ -873,6 +903,7 @@ void McpTools::registerWorkspaceTools()
                 pagesArr.append(pageObj);
             }
             out.insert(QStringLiteral("pages"), pagesArr);
+            out.insert(QStringLiteral("symbols"), symbolsToJsonArray(doc->sharedSymbols()));
             QJsonArray cells;
             const CellModel *model = doc->cellModelForPage(pageIndex);
             for (int i = 0; model && i < model->rowCount(); ++i) {
@@ -1200,13 +1231,13 @@ void McpTools::registerCellTools()
     addTool({
         QStringLiteral("add_cell"),
         QStringLiteral("Add Cell"),
-        QStringLiteral("Insert a new math, plot, markdown, latex, or image cell into a notebook."),
+        QStringLiteral("Insert a new math, plot, markdown, latex, lua, or image cell into a notebook."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("page_id"), pageIdProp()},
-            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex"), QStringLiteral("image")},
+            {QStringLiteral("type"), schemaEnum({QStringLiteral("math"), QStringLiteral("plot"), QStringLiteral("markdown"), QStringLiteral("latex"), QStringLiteral("lua"), QStringLiteral("image")},
                                                 QStringLiteral("Cell type to add."))},
-            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, or latex cells)."))},
+            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("Initial input text (for math, markdown, latex, or lua cells)."))},
             {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional cell title shown in the header and outline."))},
             {QStringLiteral("position"), schemaProp(QStringLiteral("integer"), QStringLiteral("0-based insertion index. Omit to append at the end."))},
             {QStringLiteral("after_cell_id"), schemaProp(QStringLiteral("string"), QStringLiteral("Insert immediately after this cell ID (alternative to position)."))},
@@ -1232,8 +1263,9 @@ void McpTools::registerCellTools()
                 && typeStr != QStringLiteral("plot")
                 && typeStr != QStringLiteral("markdown")
                 && typeStr != QStringLiteral("latex")
+                && typeStr != QStringLiteral("lua")
                 && typeStr != QStringLiteral("image")) {
-                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, markdown, latex, or image).").arg(typeStr)));
+                done(errorResult(QStringLiteral("Invalid cell type: %1 (expected math, plot, markdown, latex, lua, or image).").arg(typeStr)));
                 return;
             }
             if (args.contains(QStringLiteral("output_view"))) {
@@ -1330,6 +1362,8 @@ void McpTools::registerCellTools()
                 newId = doc->addPlotCell(insertRow);
             } else if (typeStr == QStringLiteral("latex")) {
                 newId = doc->addLatexCell(insertRow);
+            } else if (typeStr == QStringLiteral("lua")) {
+                newId = doc->addLuaCell(insertRow);
             } else if (typeStr == QStringLiteral("image")) {
                 newId = doc->addImageCell(insertRow, std::move(imageSpec));
             } else {
@@ -1371,7 +1405,7 @@ void McpTools::registerCellTools()
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
             {QStringLiteral("cell_id"), cellIdProp()},
-            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, markdown, or latex cells)."))},
+            {QStringLiteral("input"), schemaProp(QStringLiteral("string"), QStringLiteral("New input text (math, lua, markdown, or latex cells)."))},
             {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("New cell title (pass an empty string to clear and fall back to the expression/summary)."))},
             {QStringLiteral("plot"), plotSpecSchema()},
             {QStringLiteral("image"), imageSpecSchema()},
@@ -1894,7 +1928,7 @@ void McpTools::registerEvaluationTools()
     addTool({
         QStringLiteral("evaluate_cell"),
         QStringLiteral("Evaluate Cell"),
-        i18n("Evaluate a Math cell in Maxima, render a Plot or LaTeX cell, finish editing a Markdown cell, "
+        i18n("Evaluate a Math or Lua cell, render a Plot or LaTeX cell, finish editing a Markdown cell, "
              "or refresh an Image cell. On timeout, returns the cell's still-running state."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
@@ -1994,7 +2028,7 @@ void McpTools::registerEvaluationTools()
                 doc->renderLatexCell(row, true);
                 return;
             }
-            if (cell->type != CellType::Math) {
+            if (cell->type != CellType::Math && cell->type != CellType::Lua) {
                 done(errorResult(QStringLiteral("Unsupported cell type for evaluation.")));
                 return;
             }
@@ -2025,12 +2059,12 @@ void McpTools::registerEvaluationTools()
                     done(errorResult(QStringLiteral("Notebook was closed during evaluation.")));
                     return;
                 }
-                const int curRow = safeDoc->cellModel()->indexOfId(cellId);
-                if (curRow < 0) {
+                const CellLocation curLoc = safeDoc->findCellById(cellId);
+                if (!curLoc) {
                     done(errorResult(QStringLiteral("Cell was deleted during evaluation.")));
                     return;
                 }
-                QJsonObject out = cellToJson(safeDoc.data(), curRow, true);
+                QJsonObject out = cellToJson(safeDoc.data(), curLoc.pageIndex, curLoc.row, true);
                 out.insert(QStringLiteral("notebook_id"), safeDoc->id());
                 out.insert(QStringLiteral("timed_out"), timedOut);
                 if (timedOut) {
@@ -2068,7 +2102,7 @@ void McpTools::registerEvaluationTools()
     addTool({
         QStringLiteral("evaluate_all"),
         QStringLiteral("Evaluate All Cells"),
-        i18n("Evaluate nonempty Math cells in notebook order, render Plot and LaTeX cells, and finish editing Markdown cells. "
+        i18n("Evaluate nonempty Math and Lua cells in notebook order, render Plot and LaTeX cells, and finish editing Markdown cells. "
              "Waits for the evaluations and renders to complete. Pass page_id to evaluate only one page."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
@@ -2120,8 +2154,10 @@ void McpTools::registerEvaluationTools()
                 for (int i = 0; i < model->rowCount(); ++i) {
                     const NotebookCell *c = model->cellAt(i);
                     if (!c) continue;
-                    if (c->type == CellType::Math && !c->input.trimmed().isEmpty()) {
-                        state->pendingMath.insert(c->id);
+                    if (c->type == CellType::Math || c->type == CellType::Lua) {
+                        if (!c->input.trimmed().isEmpty()) {
+                            state->pendingMath.insert(c->id);
+                        }
                     } else if (c->type == CellType::Plot) {
                         state->pendingPlot.insert(c->id);
                     } else if (c->type == CellType::Latex) {
@@ -2653,6 +2689,8 @@ void McpTools::registerSessionTools()
                 {QStringLiteral("notebook_id"), doc->id()},
                 {QStringLiteral("maxima_running"), doc->maximaRunning()},
                 {QStringLiteral("maxima_busy"), doc->maximaBusy()},
+                {QStringLiteral("lua_running"), doc->luaRunning()},
+                {QStringLiteral("lua_busy"), doc->luaBusy()},
                 {QStringLiteral("session_status"), doc->sessionStatus()},
                 {QStringLiteral("last_error"), doc->lastError()},
             }));
@@ -2662,7 +2700,7 @@ void McpTools::registerSessionTools()
     addTool({
         QStringLiteral("get_symbols"),
         QStringLiteral("Get Session Symbols"),
-        QStringLiteral("Return user-defined Maxima variables, functions, and discovered session symbols for a notebook."),
+        QStringLiteral("Return user-defined Maxima variables, functions, discovered session symbols, and shared Maxima/Lua symbols for a notebook."),
         makeObjectSchema({
             {QStringLiteral("notebook_id"), notebookIdProp()},
         }),
@@ -2681,6 +2719,7 @@ void McpTools::registerSessionTools()
                 {QStringLiteral("variables"), QJsonArray::fromVariantList(doc->variables())},
                 {QStringLiteral("functions"), QJsonArray::fromVariantList(doc->functions())},
                 {QStringLiteral("session_symbols"), QJsonArray::fromStringList(doc->sessionSymbols())},
+                {QStringLiteral("shared_symbols"), symbolsToJsonArray(doc->sharedSymbols())},
             }));
         },
     });
