@@ -243,6 +243,64 @@ void EditCellInputCommand::redo()
 }
 
 // ---------------------------------------------------------------------------
+// EditCellTitleCommand
+// ---------------------------------------------------------------------------
+
+EditCellTitleCommand::EditCellTitleCommand(NotebookDocument *doc,
+                                           QString cellId,
+                                           QString oldTitle,
+                                           QString newTitle,
+                                           const QString &text,
+                                           QUndoCommand *parent)
+    : QUndoCommand(text, parent)
+    , m_doc(doc)
+    , m_cellId(std::move(cellId))
+    , m_oldTitle(std::move(oldTitle))
+    , m_newTitle(std::move(newTitle))
+    , m_mergeable(isSingleStepTextChange(m_oldTitle, m_newTitle))
+    , m_timestampMs(QDateTime::currentMSecsSinceEpoch())
+{
+}
+
+bool EditCellTitleCommand::mergeWith(const QUndoCommand *other)
+{
+    if (other->id() != id() || !m_mergeable) {
+        return false;
+    }
+    const auto *next = static_cast<const EditCellTitleCommand *>(other);
+    if (!next->m_mergeable || next->m_cellId != m_cellId) {
+        return false;
+    }
+    if ((next->m_timestampMs - m_timestampMs) > kMergeWindowMs) {
+        return false;
+    }
+    m_newTitle = next->m_newTitle;
+    m_timestampMs = next->m_timestampMs;
+    if (m_newTitle == m_oldTitle) {
+        setObsolete(true);
+    }
+    return true;
+}
+
+void EditCellTitleCommand::undo()
+{
+    if (!m_doc) return;
+    const int row = m_doc->cellModel()->indexOfId(m_cellId);
+    if (row >= 0) {
+        m_doc->cellModel()->applyTitleDirect(row, m_oldTitle);
+    }
+}
+
+void EditCellTitleCommand::redo()
+{
+    if (!m_doc) return;
+    const int row = m_doc->cellModel()->indexOfId(m_cellId);
+    if (row >= 0) {
+        m_doc->cellModel()->applyTitleDirect(row, m_newTitle);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // EditPlotStateCommand
 // ---------------------------------------------------------------------------
 

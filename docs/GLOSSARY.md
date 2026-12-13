@@ -59,7 +59,8 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | **Image cell** | `CellType::Image` (`4`). Holds an `ImageSpec` and a runtime preview. | `../src/app/CellModel.h` |
 | **Cell ID** | A UUID string (`QUuid::…toString(QUuid::WithoutBraces)`) uniquely identifying a cell. Stable across insert, move, and delete of other cells; persisted as the cell's `id` in `.smax` and regenerated on load if missing. MCP tools address it as `cell_id`. | `../src/app/CellModel.cpp` (`createDefaultCell`, `insertCell`), `../src/app/NotebookSerializer.cpp` |
 | **Cell row** | The 0-based index in `CellModel`. QML and MCP-facing document methods take rows for positional operations; rows shift when cells are inserted or moved, IDs do not. Convert with `indexOfId()` / `rowOfId()`. | `../src/app/CellModel.h` |
-| **Cell summary** | The one-line text shown in the collapsed header and the Document Outline: plot title or expressions, image caption or filename, otherwise the first input line (Markdown heading markers stripped), truncated to 42 characters. | `../src/app/CellModel.cpp` (`SummaryRole`) |
+| **Cell title** | Optional user-set label stored in `NotebookCell::title`. Shown in the cell header (expanded and collapsed) and in the Document Outline. When empty or whitespace-only, the **cell summary** fallback is used. Distinct from a Plot cell's Gnuplot canvas `plot.title`. | `../src/app/CellModel.h`, `../src/qml/CellTitleEditor.qml` |
+| **Cell summary** | The one-line text shown in the cell header and the Document Outline. A custom **cell title** wins; otherwise plot title or expressions, image caption or filename, or the first input line (Markdown heading markers stripped), truncated to 42 characters. | `../src/app/CellModel.cpp` (`SummaryRole`) |
 | **Cell collapse** | Hiding a whole cell down to its header (`NotebookCell::collapsed`). Distinct from **plot collapse**. | `../src/app/CellModel.h`, `../src/qml/MathCellCard.qml` |
 | **Plot collapse** | Hiding only the rendered plot image while keeping inputs and controls visible (`NotebookCell::plotCollapsed`). Applies to Plot cells and captured Maxima plots. | `../src/app/CellModel.h`, `../src/qml/GuidePage.qml` |
 | **Execution count** | Per-Math-cell number assigned when an evaluation is submitted and displayed as `[N]`. Exposed as `executionCount`; the session's counter restarts with the session. | `../src/app/CellModel.h`, `../src/engine/MaximaSession.cpp`, `../src/qml/MathCellCard.qml` |
@@ -70,6 +71,7 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | --- | --- | --- |
 | `id` | Cell ID (UUID string). | empty until inserted |
 | `type` | `CellType`. | `CellType::Math` |
+| `title` | Optional user-set cell title; falls back to the cell summary when empty. | empty |
 | `input` | Cell source text. | empty |
 | `executionCount` / `busy` | Math evaluation counter / in-flight flag. | `0` / `false` |
 | `outputLatex`, `outputLinear`, `output2D` | Cached text forms of the last result. | empty |
@@ -320,12 +322,13 @@ Q_INVOKABLE QVariantMap CellModel::getCellMap(int row) const;
 Q_INVOKABLE int CellModel::rowOfId(const QString &id) const;
 Q_INVOKABLE int CellModel::findInspectableRow(int preferredRow) const;
 Q_INVOKABLE void CellModel::updateOutputViewMode(int row, const QString &mode);
+Q_INVOKABLE void CellModel::updateTitle(int row, const QString &title);
 Q_INVOKABLE void CellModel::setCollapsed(int row, bool collapsed);
 Q_INVOKABLE void CellModel::updatePlotField(int row, const QString &field, const QVariant &value);
 ```
 
 QML role names relevant to this glossary: `cellId`, `cellType`, `cellTypeName`,
-`cellInput`, `outputViewMode`, `capturedPlotScript`, `linkedPlotCellId`,
+`cellInput`, `cellTitle`, `outputViewMode`, `capturedPlotScript`, `linkedPlotCellId`,
 `boundMathCellId`, `boundAutoUpdate`, `plotCollapsed`, `cellSummary`, `collapsed`.
 
 ### 12.2 `NotebookDocument.h`

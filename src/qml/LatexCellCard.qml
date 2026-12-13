@@ -15,6 +15,7 @@ Kirigami.AbstractCard {
     required property bool cellEditing
     required property bool cellCollapsed
     required property string cellSummary
+    required property string cellTitle
     required property string latexSvgPath
     required property string latexError
     required property bool latexBusy
@@ -103,15 +104,14 @@ Kirigami.AbstractCard {
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
 
-            Controls.Label {
-                visible: card.cellCollapsed
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                color: Kirigami.Theme.disabledTextColor
-                text: card.cellSummary
+            CellTitleEditor {
+                document: card.document
+                cellRow: card.cellRow
+                cellTitle: card.cellTitle
+                cellSummary: card.cellSummary
+                cellCollapsed: card.cellCollapsed
+                onActivated: card.activated()
             }
-
-            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
                 visible: !card.cellCollapsed

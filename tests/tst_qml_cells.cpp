@@ -142,6 +142,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("cellEditing"), false);
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("Heading"));
+        props.insert(QStringLiteral("cellTitle"), QString());
         auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("MarkdownCellCard.qml"), props);
         QVERIFY(cardObject);
         auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 700, 500);
@@ -214,6 +215,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("cellEditing"), true);
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("LaTeX"));
+        props.insert(QStringLiteral("cellTitle"), QString());
         props.insert(QStringLiteral("latexSvgPath"), QString());
         props.insert(QStringLiteral("latexError"), QString());
         props.insert(QStringLiteral("latexBusy"), false);
@@ -286,6 +288,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("imageHasContent"), false);
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("Image Cell"));
+        props.insert(QStringLiteral("cellTitle"), QString());
         props.insert(QStringLiteral("stableCardWidth"), 600.0);
         auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("ImageCellCard.qml"), props);
         QVERIFY(cardObject);
@@ -372,6 +375,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("plotCollapsed"), false);
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("Empty Math Cell"));
+        props.insert(QStringLiteral("cellTitle"), QString());
         auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("MathCellCard.qml"), props);
         QVERIFY(cardObject);
         auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 800, 700);
@@ -460,6 +464,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("plotCollapsed"), false);
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("sin(x)"));
+        props.insert(QStringLiteral("cellTitle"), QString());
         props.insert(QStringLiteral("boundMathCellId"), QString());
         props.insert(QStringLiteral("boundAutoUpdate"), true);
         props.insert(QStringLiteral("boundPlotScript"), QString());
@@ -481,6 +486,91 @@ private Q_SLOTS:
         card->setProperty("boundMathCellId", QStringLiteral("math-1"));
         QTRY_VERIFY(card->property("isBoundToMaxima").toBool());
 
+    }
+
+    void testCellTitleEditor()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        const QString id = doc->addMathCell();
+        const int row = doc->cellModel()->indexOfId(id);
+        doc->clearUndoStack();
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        auto props = baseProps(*doc, row);
+        props.insert(QStringLiteral("cellId"), id);
+        props.insert(QStringLiteral("cellCollapsed"), false);
+        props.insert(QStringLiteral("cellSummary"), QStringLiteral("Empty Math Cell"));
+        props.insert(QStringLiteral("cellTitle"), QString());
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("MathCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 800, 700);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        // The header offers an add-title action which opens an inline editor.
+        QQuickItem *addButton = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Add cell title"));
+        QVERIFY(addButton);
+        QVERIFY(QMetaObject::invokeMethod(addButton, "click"));
+
+        QQuickItem *field = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Cell title"));
+        QVERIFY(field);
+        QTRY_VERIFY(field->isVisible());
+        QTRY_VERIFY(field->hasActiveFocus());
+
+        // Committing trims whitespace and pushes an undoable title edit.
+        field->setProperty("text", QStringLiteral("  Quadratic  "));
+        QmlTestHelper::sendKey(field, Qt::Key_Return);
+        QTRY_COMPARE(doc->cellModel()->cellAt(row)->title, QStringLiteral("Quadratic"));
+        QTRY_VERIFY(!field->isVisible());
+        QCOMPARE(doc->undoText(), QStringLiteral("Edit Cell Title"));
+
+        // A custom title is displayed in the header, expanded and collapsed.
+        card->setProperty("cellTitle", QStringLiteral("Quadratic"));
+        QQuickItem *expandedTitle = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Quadratic"), true);
+        QVERIFY(expandedTitle);
+        card->setProperty("cellCollapsed", true);
+        QQuickItem *collapsedTitle = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Quadratic"), true);
+        QVERIFY(collapsedTitle);
+        card->setProperty("cellCollapsed", false);
+
+        // Programmatic multiline and padded titles stay single-line and trimmed in the header.
+        card->setProperty("cellTitle", QStringLiteral("  First line\nSecond line  "));
+        QQuickItem *normalizedTitle = QmlTestHelper::findItemByText(card.get(), QStringLiteral("First line"), true);
+        QVERIFY(normalizedTitle);
+        QVERIFY(!QmlTestHelper::findItemByText(card.get(), QStringLiteral("  First line\nSecond line  "), true));
+
+        // Escape cancels the edit without changing the title or adding an undo step.
+        QQuickItem *editButton = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Edit cell title"));
+        QVERIFY(editButton);
+        QVERIFY(QMetaObject::invokeMethod(editButton, "click"));
+        QTRY_VERIFY(field->isVisible());
+        field->setProperty("text", QStringLiteral("Temporary"));
+        QmlTestHelper::sendKey(field, Qt::Key_Escape);
+        QTRY_VERIFY(!field->isVisible());
+        QCOMPARE(doc->cellModel()->cellAt(row)->title, QStringLiteral("Quadratic"));
+        doc->undo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->title, QString());
+        QVERIFY(!doc->canUndo());
+        doc->redo();
+        QCOMPARE(doc->cellModel()->cellAt(row)->title, QStringLiteral("Quadratic"));
+
+        // Clearing the title removes it so the collapsed header falls back to the summary.
+        editButton = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Edit cell title"));
+        QVERIFY(editButton);
+        QVERIFY(QMetaObject::invokeMethod(editButton, "click"));
+        QTRY_VERIFY(field->isVisible());
+        field->setProperty("text", QString());
+        QmlTestHelper::sendKey(field, Qt::Key_Return);
+        QTRY_COMPARE(doc->cellModel()->cellAt(row)->title, QString());
+        card->setProperty("cellTitle", QString());
+        card->setProperty("cellCollapsed", true);
+        QQuickItem *summary = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Empty Math Cell"), true);
+        QVERIFY(summary);
     }
 
     void testCellDragHandle()

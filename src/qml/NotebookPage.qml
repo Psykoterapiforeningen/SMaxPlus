@@ -444,6 +444,7 @@ Kirigami.ScrollablePage {
             required property bool imageHasContent
             required property bool cellCollapsed
             required property string cellSummary
+            required property string cellTitle
 
             function focusCellEditor() {
                 if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
@@ -498,6 +499,7 @@ Kirigami.ScrollablePage {
                     plotCollapsed: cellWrapper.plotCollapsed
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
                     stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellId === cellWrapper.cellId
                     onFocusedEditorChanged: (editorItem) => {
@@ -565,6 +567,7 @@ Kirigami.ScrollablePage {
                     plotCollapsed: cellWrapper.plotCollapsed
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
                     boundMathCellId: cellWrapper.boundMathCellId
                     boundAutoUpdate: cellWrapper.boundAutoUpdate
                     boundPlotScript: cellWrapper.boundPlotScript
@@ -594,6 +597,7 @@ Kirigami.ScrollablePage {
                     cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
                     isActive: page.activeCellId === cellWrapper.cellId
                     onActivated: page.activeCellId = cellWrapper.cellId
                 }
@@ -608,6 +612,7 @@ Kirigami.ScrollablePage {
                     cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
                     latexSvgPath: cellWrapper.latexSvgPath
                     latexError: cellWrapper.latexError
                     latexBusy: cellWrapper.latexBusy
@@ -640,6 +645,7 @@ Kirigami.ScrollablePage {
                     imageHasContent: cellWrapper.imageHasContent
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
                     stableCardWidth: page.stableCardWidth
                     isActive: page.activeCellId === cellWrapper.cellId
                     onActivated: {

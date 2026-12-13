@@ -125,6 +125,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case ImageByteSizeRole: return static_cast<qint64>(c.image.data.size());
     case ImageHasContentRole: return c.image.embedded ? !c.image.data.isEmpty() : !c.image.filePath.trimmed().isEmpty();
     case CollapsedRole: return c.collapsed;
+    case TitleRole: return c.title;
     case SummaryRole: {
         auto firstLine = [](const QString &text) {
             const auto trimmed = QStringView(text).trimmed();
@@ -132,7 +133,9 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
             return nl >= 0 ? trimmed.first(nl) : trimmed;
         };
         QString s;
-        if (c.type == CellType::Plot) {
+        if (const auto customTitle = firstLine(c.title); !customTitle.isEmpty()) {
+            s = customTitle.toString();
+        } else if (c.type == CellType::Plot) {
             s = !c.plot.title.trimmed().isEmpty()
                     ? c.plot.title.trimmed()
                     : (c.plot.mode == QStringLiteral("script") ? i18n("Custom Gnuplot") : c.plot.expressions.trimmed());
@@ -200,6 +203,17 @@ bool CellModel::setData(const QModelIndex &index, const QVariant &value, int rol
         Q_EMIT dataChanged(index, index, {CollapsedRole});
         Q_EMIT nonUndoableStateChanged();
         return true;
+    case TitleRole: {
+        const QString newTitle = value.toString();
+        if (c.title == newTitle) return false;
+        if (m_titleEditHandler) {
+            const QString oldTitle = c.title;
+            m_titleEditHandler(index.row(), oldTitle, newTitle);
+            return true;
+        }
+        applyTitleDirect(index.row(), newTitle);
+        return true;
+    }
     default:
         return false;
     }
@@ -284,6 +298,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {ImageByteSizeRole, "imageByteSize"},
         {ImageHasContentRole, "imageHasContent"},
         {CollapsedRole, "cellCollapsed"},
+        {TitleRole, "cellTitle"},
         {SummaryRole, "cellSummary"},
     };
     return names;
@@ -547,6 +562,11 @@ void CellModel::updateInput(int row, const QString &text)
     setData(index(row), text, InputRole);
 }
 
+void CellModel::updateTitle(int row, const QString &title)
+{
+    setData(index(row), title, TitleRole);
+}
+
 void CellModel::updateOutputViewMode(int row, const QString &mode)
 {
     setData(index(row), mode, OutputViewModeRole);
@@ -562,10 +582,13 @@ void CellModel::setCollapsed(int row, bool collapsed)
     setData(index(row), collapsed, CollapsedRole);
 }
 
-void CellModel::setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit)
+void CellModel::setUndoHandlers(InputEditHandler onInputEdit,
+                                PlotFieldEditHandler onPlotFieldEdit,
+                                TitleEditHandler onTitleEdit)
 {
     m_inputEditHandler = std::move(onInputEdit);
     m_plotFieldEditHandler = std::move(onPlotFieldEdit);
+    m_titleEditHandler = std::move(onTitleEdit);
 }
 
 void CellModel::applyInputDirect(int row, const QString &text)
@@ -580,6 +603,21 @@ void CellModel::applyInputDirect(int row, const QString &text)
     c.input = text;
     const QModelIndex idx = index(row);
     Q_EMIT dataChanged(idx, idx, {InputRole, SummaryRole});
+    Q_EMIT cellsModified();
+}
+
+void CellModel::applyTitleDirect(int row, const QString &title)
+{
+    if (row < 0 || row >= m_cells.size()) {
+        return;
+    }
+    NotebookCell &c = m_cells[row];
+    if (c.title == title) {
+        return;
+    }
+    c.title = title;
+    const QModelIndex idx = index(row);
+    Q_EMIT dataChanged(idx, idx, {TitleRole, SummaryRole});
     Q_EMIT cellsModified();
 }
 

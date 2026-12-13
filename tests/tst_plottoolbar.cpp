@@ -226,7 +226,7 @@ private Q_SLOTS:
         for (const auto *name : {"cellId", "cellInput", "executionCount", "cellBusy", "errorMessage",
                                  "capturedPlotScript", "capturedPlotSvgPath", "capturedPlotError", "capturedPlotRevision",
                                  "linkedPlotCellId", "plotWidth", "plotHeight", "plotStyle", "plotCollapsed",
-                                 "cellCollapsed", "cellSummary"}) {
+                                 "cellCollapsed", "cellSummary", "cellTitle"}) {
             props.insert(QString::fromLatin1(name), values.value(QString::fromLatin1(name)));
         }
         props.insert(QStringLiteral("document"), QVariant::fromValue(&doc));
@@ -339,6 +339,7 @@ private Q_SLOTS:
                     plotCollapsed: false
                     cellCollapsed: false
                     cellSummary: ""
+                    cellTitle: ""
                     boundMathCellId: ""
                     boundAutoUpdate: false
                     boundPlotScript: ""
@@ -522,6 +523,7 @@ private Q_SLOTS:
                     plotCollapsed: false
                     cellCollapsed: false
                     cellSummary: ""
+                    cellTitle: ""
                     boundMathCellId: ""
                     boundAutoUpdate: false
                     boundPlotScript: ""

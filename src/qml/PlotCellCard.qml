@@ -49,6 +49,7 @@ Kirigami.AbstractCard {
     required property bool plotCollapsed
     required property bool cellCollapsed
     required property string cellSummary
+    required property string cellTitle
     required property string boundMathCellId
     required property bool boundAutoUpdate
     required property string boundPlotScript
@@ -283,12 +284,13 @@ Kirigami.AbstractCard {
                 }
             }
 
-            Controls.Label {
-                visible: card.cellCollapsed
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                color: Kirigami.Theme.disabledTextColor
-                text: card.cellSummary
+            CellTitleEditor {
+                document: card.document
+                cellRow: card.cellRow
+                cellTitle: card.cellTitle
+                cellSummary: card.cellSummary
+                cellCollapsed: card.cellCollapsed
+                onActivated: card.activated()
             }
 
             Controls.BusyIndicator {
@@ -297,8 +299,6 @@ Kirigami.AbstractCard {
                 implicitWidth: Kirigami.Units.iconSizes.small
                 implicitHeight: Kirigami.Units.iconSizes.small
             }
-
-            Item { Layout.fillWidth: true; visible: !card.cellCollapsed }
 
             Controls.ToolButton {
                 icon.name: "media-playback-start"

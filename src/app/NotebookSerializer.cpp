@@ -210,6 +210,9 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
     QJsonObject obj;
     obj.insert(QStringLiteral("id"), c.id);
     obj.insert(QStringLiteral("type"), typeToJsonString(c.type));
+    if (!c.title.isEmpty()) {
+        obj.insert(QStringLiteral("title"), c.title);
+    }
     obj.insert(QStringLiteral("input"), c.input);
     if (c.collapsed) {
         obj.insert(QStringLiteral("collapsed"), true);
@@ -435,6 +438,7 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
             c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         }
         c.type = typeFromJsonString(obj.value(QStringLiteral("type")).toString());
+        c.title = obj.value(QStringLiteral("title")).toString();
         c.input = obj.value(QStringLiteral("input")).toString();
         c.collapsed = obj.value(QStringLiteral("collapsed")).toBool(false);
 

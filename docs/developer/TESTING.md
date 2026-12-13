@@ -191,18 +191,18 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 2 | `tst_maximasymbolformatter` | [`tests/tst_maximasymbolformatter.cpp`](../../tests/tst_maximasymbolformatter.cpp) | `TestMaximaSymbolFormatter` | 6 | — | `math/MaximaSymbolFormatter.h` |
 | 3 | `tst_latexengine` | [`tests/tst_latexengine.cpp`](../../tests/tst_latexengine.cpp) | `TestLatexEngine` | 12 | `pdflatex` + `dvisvgm` (5 live slots) | `engine/LatexEngine.h`, `app/AppSettings.h`, `app/NotebookDocument.h` |
 | 4 | `tst_gnuplotengine` | [`tests/tst_gnuplotengine.cpp`](../../tests/tst_gnuplotengine.cpp) | `TestGnuplotEngine` | 23 | `gnuplot` (3 live slots) | `engine/GnuplotEngine.h` |
-| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 30 | `gnuplot` (4 slots), `maxima` (1 slot) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer` |
+| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 34 | `gnuplot` (4 slots), `maxima` (1 slot) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer` |
 | 6 | `tst_maximasession` | [`tests/tst_maximasession.cpp`](../../tests/tst_maximasession.cpp) | `TestMaximaSession` | 15 | `maxima` (5 live slots) | `engine/MaximaSession.h` |
 | 7 | `tst_maximareference` | [`tests/tst_maximareference.cpp`](../../tests/tst_maximareference.cpp) | `TestMaximaReference` | 16 | `maxima` (1 live slot); `maxima-doc` for manual assertions | `engine/MaximaReference.h` |
-| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 16 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
+| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 17 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
 | 9 | `tst_mcpprotocol` | [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) | `TestMcpProtocol` | 4 | — | `mcp/McpProtocol.h`, `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference` |
-| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 16 | `maxima` (3 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
+| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 17 | `maxima` (3 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
 | 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 4 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
 | 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_URL` |
-| 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 8 | — | `app/CellModel.h` |
+| 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 9 | — | `app/CellModel.h` |
 | 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 7 | — | `app/AppSettings.h` (uses KConfig test mode) |
 | 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
-| 16 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 7 | — | `EditorFocus.js`, `CellDragHandle.qml`, cell cards; `SMAXPLUS_QML_URL` |
+| 16 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 8 | — | `EditorFocus.js`, `CellDragHandle.qml`, cell cards; `SMAXPLUS_QML_URL` |
 | 17 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 7 | `maxima` (live symbols slot) | `DockPanel.qml`, dock tool views; `SMAXPLUS_QML_URL` |
 | 18 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 6 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 19 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
@@ -295,6 +295,7 @@ image cells, and settings ([`tests/tst_notebookio.cpp`](../../tests/tst_notebook
 - `testBackgroundPdfWithRenderedPlot` — PDF export with a rendered plot and LaTeX cell produces a non-trivial `%PDF` (skips without `gnuplot`).
 - `testLatexTrustIsPerOpenNotebook` — opened notebooks are untrusted/fallback; trust lasts only for the open document.
 - `testJsonRoundTrip` — `.smax` JSON round-trip for title, preamble, export options, math/plot/LaTeX cells, plotting config, binding, collapse, and custom fields; TeX/Markdown export smoke checks.
+- `testCellTitleSerializationRoundTrip` — optional cell `title` round-trips through `toJson()`/`saveToFile()`/`loadFromFile()`/`saveRecovery()` for all five cell types; untitled cells omit the key; legacy files without `title` load with an empty title; streamed saves match `toJson()` byte-for-byte.
 - `testMaximaPlotBindingLifecycle` — extract to bound Plot cell, linked ID, auto-update, style/size edits, unbind, discrete-script fallback, delete-detach.
 - `testExportPlotUsesExportStyle` — export uses `gnuplot` while the editor uses `breeze_dark` (skips without `gnuplot`).
 - `testWorkspaceExportsCapturedPlotAsPng` — workspace exports a captured plot as a PNG signature (skips without `gnuplot`).
@@ -369,6 +370,7 @@ Covers the per-notebook `QUndoStack` and dirty tracking
 - `testMoveCellToUndoRedo` — drag moves and no-op/invalid moves.
 - `testAddRemoveMoveCellUndoRedo` — add/move/delete undo/redo, input restoration.
 - `testTextEditAndCoalescing` — character coalescing, newline/paste boundaries, undo/redo.
+- `testCellTitleUndoRedoAndCoalescing` — title edits are undoable/redoable, single-character typing coalesces, returning to the original title restores the clean state, clearing/deleting/moving preserve titles, and `clearOutputs()` leaves titles untouched.
 - `testPlotFieldAndViewUndoRedo` — plot-collapse is not undoable; title/zoom undo/redo; `plotCustomFields`.
 - `testBoundPlotExtractUnbindAndDeleteUndoRedo` — extract/bind/unbind/delete restore linked IDs and scripts.
 - `testClearOutputsUndoRedo` — clears and restores outputs/execution count.
@@ -398,6 +400,7 @@ Covers the MCP tool registry against live workspace objects
 
 - `initTestCase` — `QStandardPaths::setTestModeEnabled(true)`.
 - `testWorkspaceAndCellCrud` — notebook create/switch, add/get/update/move/undo/redo, save/close/open, reference lookup, settings update when allowed.
+- `testCellTitleMcpTools` — `add_cell`/`update_cell` set and clear `title` across cell types, non-string titles are rejected without inserting or mutating, and `get_cell`/`list_cells` expose `title`.
 - `testUndoCellMoves` — MCP move participates in the document undo stack.
 - `testFailedCellEditsAreAtomic` — unknown plot fields and missing image files fail without partial changes or undo entries.
 - `testSettingsSymbolFormatAndRequiredNotebookId` — missing `notebook_id` errors; symbol-format setting toggles when allowed.
@@ -431,7 +434,7 @@ through `SMAXPLUS_QML_URL` ([`tests/tst_plottoolbar.cpp`](../../tests/tst_plotto
 
 #### 3.2.13 `tst_cellmodel` — `TestCellModel`
 
-Pure `CellModel` coverage: default cells for all five types, role/`data()`/`setData()` behavior, insert/remove/move index integrity, bound-plot lookup, `findInspectableRow()` fallbacks, every `applyPlotFieldToCell()` field and clamp, summary text for all cell types, `getCellMap()`/restore helpers, and undo-handler delegation.
+Pure `CellModel` coverage: default cells for all five types, role/`data()`/`setData()` behavior, cell-title role/`updateTitle()`/`applyTitleDirect()` and summary precedence/fallback for custom titles, insert/remove/move index integrity, bound-plot lookup, `findInspectableRow()` fallbacks, every `applyPlotFieldToCell()` field and clamp, summary text for all cell types, `getCellMap()`/restore helpers, and undo-handler delegation (including the `TitleEditHandler`).
 
 #### 3.2.14 `tst_appsettings` — `TestAppSettings`
 
@@ -443,11 +446,11 @@ Plot zoom/pan/rotate/reset with undo, image MIME/path static helpers, image erro
 
 #### 3.2.16 `tst_qml_cells` — `TestQmlCells`
 
-`EditorFocus.js` tab/backtab behavior, Markdown/LaTeX/Image/Math/Plot cell cards (editing, collapse, header actions, JS formatting helpers, ghost completion and calltips, style colors and bound state), and `CellDragHandle.findList()` plus undoable moves.
+`EditorFocus.js` tab/backtab behavior, Markdown/LaTeX/Image/Math/Plot cell cards (editing, collapse, header actions, JS formatting helpers, ghost completion and calltips, style colors and bound state), `CellTitleEditor` (add/rename via button, Enter commit with trimming, Escape cancel without an undo step, clearing to the summary fallback, and single-line display of multiline/padded titles), and `CellDragHandle.findList()` plus undoable moves.
 
 #### 3.2.17 `tst_qml_dockviews` — `TestQmlDockViews`
 
-`DockPanel` titles/icons/opposite side/loader tabs/hide signal, `PaletteView` snippet insertion, `OutlineView` empty and populated navigation, `SymbolsView` empty-state counters/hints (`testSymbolsViewEmptyState`) and live variables/functions with delegate click and Reference-panel inspection (`testSymbolsViewLiveMaxima`, requires `maxima`), `ReferenceView` search/categories/topics/insertion/workspace requests, and `InspectorView` target selection, formatting helpers, role filters, and apply/render.
+`DockPanel` titles/icons/opposite side/loader tabs/hide signal, `PaletteView` snippet insertion, `OutlineView` empty and populated navigation including custom cell titles and expression/plot-title fallback when a title is cleared, `SymbolsView` empty-state counters/hints (`testSymbolsViewEmptyState`) and live variables/functions with delegate click and Reference-panel inspection (`testSymbolsViewLiveMaxima`, requires `maxima`), `ReferenceView` search/categories/topics/insertion/workspace requests, and `InspectorView` target selection, formatting helpers, role filters, and apply/render.
 
 #### 3.2.18 `tst_qml_app` — `TestQmlApp`
 

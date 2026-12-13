@@ -13,6 +13,9 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMimeData>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -248,6 +251,86 @@ private Q_SLOTS:
         QVERIFY(exportedTex.contains(QStringLiteral("\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]")));
         const QString exportedMd = NotebookExporter::toMarkdown(QStringLiteral("Physics Lab"), cells);
         QVERIFY(exportedMd.contains(QStringLiteral("$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$")));
+    }
+
+    void testCellTitleSerializationRoundTrip()
+    {
+        QVector<NotebookCell> cells;
+        const QStringList titles = {
+            QStringLiteral("Math Title"),
+            QStringLiteral("Plot Title"),
+            QStringLiteral("Markdown Title"),
+            QStringLiteral("LaTeX Title"),
+            QStringLiteral("Image Title"),
+        };
+        const QVector<CellType> types = {
+            CellType::Math, CellType::Plot, CellType::Markdown, CellType::Latex, CellType::Image,
+        };
+        for (const CellType type : types) {
+            auto cell = CellModel::createDefaultCell(type);
+            cell.title = titles.at(cells.size());
+            cells.append(cell);
+        }
+
+        QString err;
+        const QByteArray json = NotebookSerializer::toJson(QStringLiteral("Titled"), cells);
+        SerializedNotebook loaded;
+        QVERIFY2(NotebookSerializer::fromJson(json, &loaded, &err), qPrintable(err));
+        QCOMPARE(loaded.cells.size(), cells.size());
+        for (qsizetype i = 0; i < cells.size(); ++i) {
+            QCOMPARE(loaded.cells.at(i).title, titles.at(i));
+        }
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("titled.smax"));
+        QVERIFY2(NotebookSerializer::saveToFile(path, QStringLiteral("Titled"), cells, &err), qPrintable(err));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), json);
+        file.close();
+
+        SerializedNotebook fromFile;
+        QVERIFY2(NotebookSerializer::loadFromFile(path, &fromFile, &err), qPrintable(err));
+        QCOMPARE(fromFile.cells.size(), cells.size());
+        for (qsizetype i = 0; i < cells.size(); ++i) {
+            QCOMPARE(fromFile.cells.at(i).title, titles.at(i));
+        }
+
+        // Recovery copies stream through the same serializer and keep titles.
+        const QString recoveryPath = directory.filePath(QStringLiteral("titled.recovery.smax"));
+        SerializedNotebook recovery;
+        recovery.title = QStringLiteral("Titled");
+        recovery.cells = cells;
+        QVERIFY2(NotebookSerializer::saveRecovery(recoveryPath, recovery, QStringLiteral("original.smax"), &err),
+                 qPrintable(err));
+        SerializedNotebook fromRecovery;
+        QVERIFY2(NotebookSerializer::loadFromFile(recoveryPath, &fromRecovery, &err), qPrintable(err));
+        QCOMPARE(fromRecovery.cells.size(), cells.size());
+        for (qsizetype i = 0; i < cells.size(); ++i) {
+            QCOMPARE(fromRecovery.cells.at(i).title, titles.at(i));
+        }
+
+        // Untitled cells omit the "title" key entirely.
+        const QVector<NotebookCell> untitled = {CellModel::createDefaultCell(CellType::Math)};
+        const QJsonDocument untitledDoc = QJsonDocument::fromJson(NotebookSerializer::toJson(QStringLiteral("Untitled"), untitled));
+        const QJsonArray untitledCells = untitledDoc.object().value(QStringLiteral("cells")).toArray();
+        QCOMPARE(untitledCells.size(), 1);
+        QVERIFY(!untitledCells.first().toObject().contains(QStringLiteral("title")));
+
+        // Legacy notebooks without a "title" key load with an empty cell title.
+        const QByteArray legacy = R"({
+            "title": "Legacy",
+            "cells": [
+                {"id": "legacy-1", "type": "math", "input": "1+1"},
+                {"id": "legacy-2", "type": "image", "image": {"embedded": true}}
+            ]
+        })";
+        SerializedNotebook legacyLoaded;
+        QVERIFY2(NotebookSerializer::fromJson(legacy, &legacyLoaded, &err), qPrintable(err));
+        QCOMPARE(legacyLoaded.cells.size(), 2);
+        QVERIFY(legacyLoaded.cells.at(0).title.isEmpty());
+        QVERIFY(legacyLoaded.cells.at(1).title.isEmpty());
     }
 
     void testMaximaPlotBindingLifecycle()

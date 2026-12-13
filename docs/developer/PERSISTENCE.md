@@ -222,10 +222,15 @@ Every cell object, regardless of type:
 | --- | --- | --- | --- | --- |
 | `id` | `string` | always (may be `""`) | fresh UUID without braces | Stable cell ID; an empty value is replaced with a new UUID on load |
 | `type` | `string` | always | `math` | Exactly `math`, `plot`, `markdown`, `latex`, `image`; unknown → `math` |
+| `title` | `string` | only when non-empty | `""` | Optional user-set cell title shown in the header and Document Outline; empty falls back to the derived summary |
 | `input` | `string` | always | `""` | Source text (Math/Markdown/LaTeX) |
 | `collapsed` | `bool` | only when `true` | `false` | Whole-cell collapse |
 
 If a `cells` element is not a JSON object it is skipped silently.
+
+`saveToFile()` and `saveRecovery()` stream each cell through the same `cellToJson()`
+writer used by `toJson()`, so cell titles are preserved identically in saved notebooks and
+recovery drafts.
 
 ### 3.4 `math` cells
 

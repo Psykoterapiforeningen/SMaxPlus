@@ -164,7 +164,8 @@ private Q_SLOTS:
         QVERIFY(placeholder);
         QTRY_VERIFY(placeholder->isVisible());
 
-        doc.addMathCell();
+        const QString mathId = doc.addMathCell();
+        doc.cellModel()->updateInput(doc.cellModel()->indexOfId(mathId), QStringLiteral("integrate(x^2, x)"));
         doc.addPlotCell();
         doc.addMarkdownCell();
         doc.addLatexCell();
@@ -178,6 +179,20 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(third, "click"));
         QCOMPARE(selectSpy.count(), 1);
         QCOMPARE(selectSpy.first().at(0).toInt(), 2);
+
+        // The outline shows a custom cell title and falls back to the expression when cleared.
+        QQuickItem *mathItem = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((mathItem = QmlTestHelper::findItemByText(view.get(), QStringLiteral("1. integrate(x^2, x)"))) != nullptr, 3000);
+        doc.cellModel()->updateTitle(0, QStringLiteral("Integral Example"));
+        QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("1. Integral Example")) != nullptr, 3000);
+        doc.cellModel()->updateTitle(0, QString());
+        QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("1. integrate(x^2, x)")) != nullptr, 3000);
+
+        // Plot cells prefer their notebook title, then fall back to the Gnuplot title.
+        doc.cellModel()->updateTitle(1, QStringLiteral("Custom Wave Cell"));
+        QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("2. Custom Wave Cell")) != nullptr, 3000);
+        doc.cellModel()->updateTitle(1, QString());
+        QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("2. Trigonometric Waves")) != nullptr, 3000);
 
     }
 

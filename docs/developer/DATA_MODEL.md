@@ -142,6 +142,7 @@ when a notebook is loaded.
 | --- | --- | --- | --- | --- |
 | `id` | `QString` | empty | yes | UUID without braces; generated on creation/insert if empty |
 | `type` | `CellType` | `CellType::Math` | yes | Determines which other fields are meaningful |
+| `title` | `QString` | empty | only when non-empty | Optional user-set cell title shown in the header and Document Outline; empty falls back to the derived summary |
 | `input` | `QString` | empty | yes | Source text for Math/Markdown/LaTeX; unused by Plot/Image |
 | `collapsed` | `bool` | `false` | only when `true` | Whole-cell collapse |
 
@@ -262,8 +263,10 @@ file specifies), so its `expressions` is empty if the file omits the key.
 | --- | --- | --- |
 | `using InputEditHandler = std::function<void(int row, const QString &oldText, const QString &newText)>` | — | Type alias |
 | `using PlotFieldEditHandler = std::function<void(int row, const QString &field, const QVariant &value)>` | — | Type alias |
-| `void setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit)` | — | Installed by `NotebookDocument` |
+| `using TitleEditHandler = std::function<void(int row, const QString &oldTitle, const QString &newTitle)>` | — | Type alias |
+| `void setUndoHandlers(InputEditHandler onInputEdit, PlotFieldEditHandler onPlotFieldEdit, TitleEditHandler onTitleEdit = {})` | — | Installed by `NotebookDocument` |
 | `void applyInputDirect(int row, const QString &text)` | — | Writes `input`, emits `InputRole`/`SummaryRole` and `cellsModified` |
+| `void applyTitleDirect(int row, const QString &title)` | — | Writes `title`, emits `TitleRole`/`SummaryRole` and `cellsModified` |
 | `bool applyPlotFieldDirect(int row, const QString &field, const QVariant &value)` | `bool` changed | Applies one plot field and notifies |
 | `static bool applyPlotFieldToCell(NotebookCell &cell, const QString &field, const QVariant &value, QVector<int> *rolesOut = nullptr)` | `bool` changed | Pure field application used both directly and to build undo previews |
 | `void restorePlotState(int row, const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate)` | — | Whole-plot state restore used by undo/redo |
@@ -286,6 +289,7 @@ Setting `xMin` or `xMax` also sets `autoX = false`.
 | `int rowOfId(const QString &id) const` | row or `-1` | ID lookup |
 | `int findInspectableRow(int preferredRow) const` | row or `-1` | Inspector fallback: preferred row if it is a Plot/Image cell or a Math cell with a captured plot; else the first Plot/Image cell; else an unbound captured Math cell; else an earlier bound one |
 | `void updateInput(int row, const QString &text)` | — | `setData(InputRole)` |
+| `void updateTitle(int row, const QString &title)` | — | `setData(TitleRole)`; routes through `m_titleEditHandler` when installed |
 | `void updateOutputViewMode(int row, const QString &mode)` | — | `setData(OutputViewModeRole)` |
 | `void setEditing(int row, bool editing)` | — | `setData(EditingRole)` |
 | `void setCollapsed(int row, bool collapsed)` | — | `setData(CollapsedRole)` |
@@ -398,10 +402,11 @@ Setting `xMin` or `xMax` also sets `autoX = false`.
 | 324 | `ImageByteSizeRole` | `imageByteSize` | `qint64` (QML `real`) | `image.data.size()` |
 | 325 | `ImageHasContentRole` | `imageHasContent` | `bool` | Embedded: non-empty `data`; linked: non-empty trimmed `filePath` |
 | 326 | `CollapsedRole` | `cellCollapsed` | `bool` | `collapsed` (writable via `setData`) |
-| 327 | `SummaryRole` | `cellSummary` | `QString` | Derived summary (§2.8) |
+| 327 | `TitleRole` | `cellTitle` | `QString` | `title` (writable via `setData`) |
+| 328 | `SummaryRole` | `cellSummary` | `QString` | Derived summary (§2.8) |
 
-Only four roles are writable through `setData()`: `cellInput`, `outputViewMode`,
-`cellEditing`, and `cellCollapsed`. Plot fields are written through
+Only five roles are writable through `setData()`: `cellInput`, `cellTitle`,
+`outputViewMode`, `cellEditing`, and `cellCollapsed`. Plot fields are written through
 `updatePlotField()`; everything else is written by `NotebookDocument` (engine results,
 image operations) or by undo commands through the model's restore/direct APIs.
 
@@ -410,8 +415,13 @@ image operations) or by undo commands through the model's restore/direct APIs.
 `SummaryRole` is computed on demand in `CellModel::data()`; it is not stored in
 `NotebookCell`.
 
+A non-empty custom `NotebookCell::title` takes precedence for every cell type. Only its
+first line is used (trimmed), so multiline titles never break single-line headers or the
+Outline. When the title is empty or whitespace-only, the type-specific source below is used.
+
 | Cell type | Summary source | Fallback when source is empty |
 | --- | --- | --- |
+| all | Custom cell `title` (first line) | falls through to the type-specific source |
 | `Plot` | Trimmed `plot.title`; if empty and `mode == "script"`, the localized `Custom Gnuplot`; otherwise trimmed `plot.expressions` | `Plot Cell` |
 | `Image` | First line of `image.caption`; if empty, the filename part of `image.filePath` | `Image Cell` |
 | `Math` | First line of trimmed `input` | `Empty Math Cell` |
@@ -431,7 +441,8 @@ current).
 
 **Merge IDs** (`enum UndoCommandId`): `EditInputCommandId = 1001`,
 `EditPlotStateCommandId = 1002`, `EditImageStateCommandId = 1003`,
-`EditImageMetadataCommandId = 1004`. The merge window is `kMergeWindowMs = 1000` ms.
+`EditImageMetadataCommandId = 1004`, `EditCellTitleCommandId = 1005`.
+The merge window is `kMergeWindowMs = 1000` ms.
 
 | Command | Constructor signature | Undo / redo behavior |
 | --- | --- | --- |
@@ -439,6 +450,7 @@ current).
 | `RemoveCellCommand` | `(NotebookDocument *doc, int row, const QString &text, QUndoCommand *parent = nullptr)` | Constructor snapshots the cell and any bound Plot cells (`DetachedPlotState`). Redo re-snapshots the current cell and removes it. Undo reinserts and restores each detached Plot cell's `boundMathCellId`, `boundPlotScript`, `plot.mode`, and `plot.rawScript`, notifying the relevant roles. |
 | `MoveCellCommand` | `(NotebookDocument *doc, int fromRow, int toRow, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCell(fromRow, toRow)`; undo `moveCell(toRow, fromRow)`. No-op moves are rejected by `NotebookDocument::moveCell()` before the command is pushed. |
 | `EditCellInputCommand` | `(NotebookDocument *doc, QString cellId, QString oldText, QString newText, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyInputDirect()`. Merges single-character typing (size delta 1 and unchanged newline count) for the same cell within the window; becomes obsolete if the merged text returns to the original. |
+| `EditCellTitleCommand` | `(NotebookDocument *doc, QString cellId, QString oldTitle, QString newTitle, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyTitleDirect()`, which updates `TitleRole` and `SummaryRole`. Merges single-character title typing for the same cell within the window; becomes obsolete if the merged title returns to the original. Pushed by `NotebookDocument::handleCellTitleEdit()` with the label `Edit Cell Title`. |
 | `EditPlotStateCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, PlotSpec beforePlot, QStringList beforeCustomFields, bool beforeBoundAutoUpdate, PlotSpec afterPlot, QStringList afterCustomFields, bool afterBoundAutoUpdate, bool renderOnInitialRedo, const QString &text, QUndoCommand *parent = nullptr)` | Restores the whole plot state. Undo always triggers a render when appropriate; the first redo renders according to `renderOnInitialRedo`, later redos render if the cell already had a rendered plot. Merges by `(cellId, mergeKey)` within the window and becomes obsolete if it returns to the before state. |
 | `UnbindPlotCellCommand` | `(NotebookDocument *doc, int row, const QString &text, QUndoCommand *parent = nullptr)` | Redo clears `boundMathCellId`/`boundPlotScript` and installs the cleaned Maxima script (when a bound script exists) as `plot.rawScript`, switching to `script` mode when expressions are empty; undo restores the previous binding and modes. Re-renders the affected Math/Plot cells. |
 | `ClearOutputsCommand` | `(NotebookDocument *doc, QVector<CellOutputSnapshot> snapshots, const QString &text, QUndoCommand *parent = nullptr)` | Redo zeroes `executionCount` and clears the cached math/plot output fields per snapshot; undo restores them. |
@@ -575,8 +587,8 @@ static bool loadFromFile(const QString &filePath, SerializedNotebook *out, QStri
 (only when different from defaults), and `cells` (always an array). `saveToFile()` writes
 through `QSaveFile`, so a failed write never truncates the existing file.
 
-**Per-cell persistence.** Always written: `id`, `type`, `input`; `collapsed` only when
-`true`. Then by type:
+**Per-cell persistence.** Always written: `id`, `type`, `input`; `title` only when
+non-empty; `collapsed` only when `true`. Then by type:
 
 | Type | Additional JSON keys |
 | --- | --- |
@@ -676,6 +688,10 @@ flowchart TD
    `mergeKey = "plotField:" + field`. The command's redo calls `restorePlotState()`.
 4. `outputViewMode`, `collapsed`, and `plotCollapsed` bypass undo by design and emit
    `nonUndoableStateChanged()`, which still marks the notebook dirty.
+5. Cell title edits call `cells.updateTitle(row, title)`, which routes to
+   `handleCellTitleEdit()`. It pushes `EditCellTitleCommand` (label `Edit Cell Title`);
+   the command's redo calls `applyTitleDirect()`, emitting `TitleRole`/`SummaryRole` and
+   `cellsModified`.
 
 ### 3.2 Add, remove, and move
 
@@ -888,6 +904,7 @@ ListView {
         required property string cellInput
         required property bool cellCollapsed
         required property string cellSummary
+        required property string cellTitle
 
         // Resolve a row again by stable ID, e.g. after rows were inserted:
         // document.cells.rowOfId(cellId)

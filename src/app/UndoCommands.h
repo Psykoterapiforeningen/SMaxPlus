@@ -14,6 +14,7 @@ enum UndoCommandId {
     EditPlotStateCommandId = 1002,
     EditImageStateCommandId = 1003,
     EditImageMetadataCommandId = 1004,
+    EditCellTitleCommandId = 1005,
 };
 
 class InsertCellCommand : public QUndoCommand
@@ -100,6 +101,30 @@ private:
     QString m_cellId;
     QString m_oldText;
     QString m_newText;
+    bool m_mergeable = false;
+    qint64 m_timestampMs = 0;
+};
+
+class EditCellTitleCommand : public QUndoCommand
+{
+public:
+    EditCellTitleCommand(NotebookDocument *doc,
+                         QString cellId,
+                         QString oldTitle,
+                         QString newTitle,
+                         const QString &text,
+                         QUndoCommand *parent = nullptr);
+
+    int id() const override { return EditCellTitleCommandId; }
+    bool mergeWith(const QUndoCommand *other) override;
+    void undo() override;
+    void redo() override;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_oldTitle;
+    QString m_newTitle;
     bool m_mergeable = false;
     qint64 m_timestampMs = 0;
 };
