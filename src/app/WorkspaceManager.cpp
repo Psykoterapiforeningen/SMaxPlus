@@ -484,6 +484,7 @@ NotebookDocument *WorkspaceManager::addLoadedNotebook(SerializedNotebook &&loade
     }
     doc->loadLatexPreamble(loaded.latexPreamble);
     doc->loadExportOptions(loaded.exportOptions);
+    doc->loadSliderSettings(loaded.sliders);
     doc->applyTheme(m_currentTheme);
     doc->loadPages(std::move(loaded.pages), loaded.activePageId);
     doc->clearUndoStack();
@@ -539,6 +540,7 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
     snapshot.exportOptions = doc->exportOptions();
     snapshot.activePageId = doc->activePageId();
     snapshot.pages = doc->snapshotPages();
+    snapshot.sliders = doc->sliderSettings();
     if (changingPath) {
         for (SerializedPage &page : snapshot.pages) {
             for (qsizetype i = 0; i < page.cells.size(); ++i) {

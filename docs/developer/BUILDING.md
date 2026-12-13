@@ -51,7 +51,9 @@ QT_QPA_PLATFORM=offscreen QML_IMPORT_PATH="$PWD/build" ctest --test-dir build -R
 
 For repeatable Linux timing and memory measurements, see the [performance audit](PERFORMANCE.md). The optional benchmark target is excluded from normal builds and CTest.
 
-To test Maxima expressions in Plot cells, put both `maxima` and `gnuplot` on `PATH`. Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R 'tst_(gnuplotengine|maximasession|notebookio|plottoolbar)' --output-on-failure`. The live cases cover notebook order, preservation of `%`, and navigation from expression bounds. The toolbar test checks `Shift+Enter` with numeric and expression input. Live cases skip when their executables are unavailable.
+To test Maxima expressions in Plot cells, put both `maxima` and `gnuplot` on `PATH`. Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R 'tst_(gnuplotengine|maximasession|notebookio|plottoolbar|interactivemath|qml_app)' --output-on-failure`. The live cases cover notebook order, preservation of `%`, navigation from expression bounds, slider changes and curve tracing. The toolbar test checks `Shift+Enter` with numeric and expression input. Live cases skip when their executables are unavailable.
+
+For a manual check, follow the [slider example](../../README.md#explore-a-graph-with-sliders). Animate two sliders together and pause both. Check that the final graph matches their displayed values. Disable **Auto-recalculate**, drag one slider and verify that **Outdated** stays visible until evaluation. Save, reopen and confirm that playback is paused.
 
 To check the first-save filename suggestion manually, create an unsaved notebook, set its title in **Notebook → Notebook Settings…**, and use **Save** (or close the unsaved notebook and choose **Save**). The save dialog should suggest `<title>.smax` in its current folder; the filename remains editable. **Save As** on an already saved notebook should continue to start with that notebook's current filename.
 

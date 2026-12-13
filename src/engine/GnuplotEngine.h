@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/CellModel.h"
+#include "PlotTrace.h"
 
 #include <QColor>
 #include <QHash>
@@ -96,6 +97,7 @@ public:
                                            int height = 440,
                                            const PlotSpec *overrideSpec = nullptr);
 
+    bool isRendering() const { return !m_activeProcesses.isEmpty() || !m_renderQueue.isEmpty(); }
     void cancelRender(const QString &requestId);
     void renderScriptAsync(const QString &requestId,
                            const QString &script,
@@ -111,7 +113,8 @@ Q_SIGNALS:
                         const QString &outputPath,
                         const QString &script,
                         const QString &errorMessage,
-                        const QRectF &bounds = {});
+                        const QRectF &bounds = {},
+                        const PlotTrace &trace = {});
 
 private:
     static QString buildTerminalHeader(const GnuplotTheme &theme,

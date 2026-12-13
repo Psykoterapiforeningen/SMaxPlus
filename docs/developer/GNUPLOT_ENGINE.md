@@ -157,7 +157,8 @@ Q_SIGNALS:
                         const QString &outputPath,
                         const QString &script,
                         const QString &errorMessage,
-                        const QRectF &bounds = {});
+                        const QRectF &bounds = {},
+                        const PlotTrace &trace = {});
 
 private:
     static QString buildTerminalHeader(const GnuplotTheme &theme,
@@ -197,7 +198,7 @@ private:
 | `cancelRender(requestId)` | instance | request ID | — | Removes and asynchronously kills the process for that ID. Emits **no** `renderFinished`. |
 | `renderScriptAsync(requestId, script, outputPath, captureBounds = false)` | instance | request ID, script, absolute output path | — | Validates, starts `gnuplot`, writes the script to stdin, and emits `renderFinished` exactly once. See §8.1. |
 | `renderScriptSync(script, outputPath, errorOut = nullptr)` | instance | script, absolute output path, error sink | `bool` | Blocking render for export. See §8.2. |
-| `renderFinished(requestId, outputPath, script, errorMessage, bounds = {})` | signal | — | — | Result of one async render. On success `outputPath` is set and `errorMessage` is empty; on failure `outputPath` is empty and `errorMessage` explains why. `script` always echoes the submitted script. |
+| `renderFinished(requestId, outputPath, script, errorMessage, bounds = {}, trace = {})` | signal | — | — | Successful previews return the output path and optional plot geometry. Failures return an empty path and an error message. The signal includes the submitted script. |
 
 Note: `buildTerminalHeader()` is private; it is described in §4.1 because its output is part
 of the observable script contract.
@@ -819,11 +820,12 @@ Used for the in-app cell image. Sequence:
    process under `requestId`, and start `m_executable` with the single argument `-d`
    (skips Gnuplot's per-user startup file; see
    [ARCHITECTURE.md §4.5](ARCHITECTURE.md#45-gnuplot-rendering-engine-gnuplotengine)).
-6. Write `script.toUtf8()` to stdin and close the write channel.
-7. On normal exit with code 0 and a non-empty output file, emit
-   `renderFinished(requestId, outputPath, script, "")`; otherwise emit the appropriate error
-   (§9).
+6. Write `script.toUtf8()` to stdin. When capturing bounds, append an internal command to report the axis ranges and terminal coordinates from the same render. Close the write channel.
+7. On normal exit with code 0 and a non-empty output file, finish any trace analysis and emit
+   `renderFinished(requestId, outputPath, script, "", bounds, trace)`. Report failures as described in §9.
 8. The timeout kills the process and emits `Gnuplot timed out.`
+
+For Cartesian previews, `PlotTrace` reads Gnuplot's SVG paths on a worker thread while retaining the render slot. It maps the drawn line segments to the reported axes and estimates roots, extrema and intersections. Analysis skips SVGs over 8 MiB and limits markers to 128. Hover events interpolate in memory. Estimates can miss features between samples or be misleading around discontinuities. The overlay appears only in the notebook and Inspector, leaving exported images unchanged.
 
 Each request ID has at most one live process; starting the same ID again supersedes the old
 job. `tests/tst_gnuplotengine.cpp` verifies a single emission per request

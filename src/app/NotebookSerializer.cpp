@@ -217,6 +217,7 @@ QJsonObject cellToJson(const NotebookCell &c, bool streamImage = false)
         obj.insert(QStringLiteral("title"), c.title);
     }
     obj.insert(QStringLiteral("input"), c.input);
+    if (c.outdated) obj.insert(QStringLiteral("outdated"), true);
     if (c.collapsed) {
         obj.insert(QStringLiteral("collapsed"), true);
     }
@@ -279,6 +280,7 @@ void parseCells(const QJsonArray &arr, QVector<NotebookCell> *out)
         c.type = typeFromJsonString(obj.value(QStringLiteral("type")).toString());
         c.title = obj.value(QStringLiteral("title")).toString();
         c.input = obj.value(QStringLiteral("input")).toString();
+        c.outdated = obj.value(QStringLiteral("outdated")).toBool();
         c.collapsed = obj.value(QStringLiteral("collapsed")).toBool(false);
 
         if (c.type == CellType::Math) {
@@ -363,6 +365,16 @@ bool writeNotebook(QIODevice &file,
         before.insert(QStringLiteral("latexPreamble"), notebook.latexPreamble);
     }
     QJsonObject after;
+    if (!notebook.sliders.items.isEmpty()) {
+        QJsonArray items;
+        for (const auto &slider : notebook.sliders.items) {
+            items.append(QJsonObject::fromVariantMap(slider.toMap()));
+        }
+        after.insert(QStringLiteral("sliders"), items);
+    }
+    if (!notebook.sliders.autoRecalculate) {
+        after.insert(QStringLiteral("sliderAutoRecalculate"), false);
+    }
     after.insert(QStringLiteral("title"), notebook.title);
     after.insert(QStringLiteral("version"), 2);
 
@@ -499,12 +511,14 @@ QByteArray NotebookSerializer::toJson(const SerializedNotebook &notebook)
 QByteArray NotebookSerializer::toJson(const QString &title,
                                       const QVector<NotebookCell> &cells,
                                       const QString &latexPreamble,
-                                      const NotebookExportOptions &exportOptions)
+                                      const NotebookExportOptions &exportOptions,
+                                      const SliderSettings &sliders)
 {
     SerializedNotebook notebook;
     notebook.title = title;
     notebook.latexPreamble = latexPreamble;
     notebook.exportOptions = exportOptions;
+    notebook.sliders = sliders;
     notebook.activePageId = QStringLiteral("page-1");
     notebook.pages.append(SerializedPage{QStringLiteral("page-1"), i18n("Page 1"), cells});
     return toJson(notebook);
@@ -533,6 +547,17 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
     const QJsonObject root = doc.object();
     out->title = root.value(QStringLiteral("title")).toString(i18n("Untitled Notebook"));
     out->latexPreamble = root.value(QStringLiteral("latexPreamble")).toString();
+    out->sliders = {};
+    out->sliders.autoRecalculate = root.value(QStringLiteral("sliderAutoRecalculate")).toBool(true);
+    for (const auto &entry : root.value(QStringLiteral("sliders")).toArray()) {
+        const auto item = entry.toObject();
+        out->sliders.configure({item.value(QStringLiteral("name")).toString(),
+                                item.value(QStringLiteral("minimum")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("maximum")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("step")).toDouble(),
+                                item.value(QStringLiteral("value")).toDouble(qQNaN()),
+                                item.value(QStringLiteral("speed")).toInt(10)});
+    }
     out->exportOptions = exportOptionsFromJson(root);
     out->pages.clear();
     out->activePageId.clear();
@@ -658,12 +683,14 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     QString *errorOut,
                                     const QString &latexPreamble,
                                     const NotebookExportOptions &exportOptions,
-                                    QByteArray *fileHash)
+                                    QByteArray *fileHash,
+                                    const SliderSettings &sliders)
 {
     SerializedNotebook notebook;
     notebook.title = title;
     notebook.latexPreamble = latexPreamble;
     notebook.exportOptions = exportOptions;
+    notebook.sliders = sliders;
     notebook.activePageId = QStringLiteral("page-1");
     notebook.pages.append(SerializedPage{QStringLiteral("page-1"), i18n("Page 1"), cells});
     return saveToFile(filePath, notebook, errorOut, fileHash);

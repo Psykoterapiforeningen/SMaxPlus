@@ -78,6 +78,7 @@ void NotebookRecovery::track(NotebookDocument *doc)
     connect(doc, &NotebookDocument::titleChanged, this, changed);
     connect(doc, &NotebookDocument::latexPreambleChanged, this, changed);
     connect(doc, &NotebookDocument::exportOptionsChanged, this, changed);
+    connect(doc, &NotebookDocument::slidersChanged, this, changed);
     connect(doc, &NotebookDocument::dirtyChanged, this, [this, doc]() {
         if (doc->isDirty()) m_changed.insert(doc);
         else clearSnapshot(doc);
@@ -178,7 +179,7 @@ void NotebookRecovery::writeNext()
         }
 
         SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(),
-                                     doc->activePageId(), doc->snapshotPages()};
+                                     doc->activePageId(), doc->snapshotPages(), doc->sliderSettings()};
         const QString source = doc->filePath().isEmpty()
             ? file->preview.value(QStringLiteral("source")).toString()
             : QFileInfo(doc->filePath()).absoluteFilePath();

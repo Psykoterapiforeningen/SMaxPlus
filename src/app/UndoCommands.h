@@ -215,6 +215,7 @@ public:
         QString plotGeneratedScript;
         QHash<QString, QString> plotResolvedPlaceholders;
         QRectF plotRenderedBounds;
+        bool outdated = false;
         QString plotSvgPath;
         QString plotError;
     };

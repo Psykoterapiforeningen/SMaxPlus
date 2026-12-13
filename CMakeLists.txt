@@ -64,12 +64,15 @@ add_library(smaxplus_core STATIC
     src/app/ToolInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
+    src/app/SliderSettings.h
+    src/app/SliderSettings.cpp
     src/app/PageModel.h
     src/app/PageModel.cpp
     src/app/OutlineModel.h
     src/app/OutlineModel.cpp
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
+    src/app/NotebookSliders.cpp
     src/app/NotebookSerializer.h
     src/app/NotebookSerializer.cpp
     src/app/UndoCommands.h
@@ -86,6 +89,8 @@ add_library(smaxplus_core STATIC
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h
     src/engine/GnuplotEngine.cpp
+    src/engine/PlotTrace.h
+    src/engine/PlotTrace.cpp
     src/engine/LatexEngine.h
     src/engine/LatexEngine.cpp
     src/math/MathAst.h
@@ -146,6 +151,8 @@ set(SMAX_QML_FILES
     src/qml/MathCellCard.qml
     src/qml/PlotCellCard.qml
     src/qml/PlotToolbar.qml
+    src/qml/PlotTraceOverlay.qml
+    src/qml/SliderPanel.qml
     src/qml/MarkdownCellCard.qml
     src/qml/LatexCellCard.qml
     src/qml/ImageCellCard.qml

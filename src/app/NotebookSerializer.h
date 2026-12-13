@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CellModel.h"
+#include "SliderSettings.h"
 
 #include <QByteArray>
 #include <QString>
@@ -18,6 +19,7 @@ struct SerializedNotebook {
     NotebookExportOptions exportOptions;
     QString activePageId;
     QVector<SerializedPage> pages;
+    SliderSettings sliders;
 
     QVector<NotebookCell> allCells() const;
 };
@@ -29,7 +31,8 @@ public:
     static QByteArray toJson(const QString &title,
                              const QVector<NotebookCell> &cells,
                              const QString &latexPreamble = QString(),
-                             const NotebookExportOptions &exportOptions = {});
+                             const NotebookExportOptions &exportOptions = {},
+                             const SliderSettings &sliders = {});
     static bool fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut = nullptr);
 
     // With a non-empty fileHash, check the original immediately before commit.
@@ -44,7 +47,8 @@ public:
                            QString *errorOut = nullptr,
                            const QString &latexPreamble = QString(),
                            const NotebookExportOptions &exportOptions = {},
-                           QByteArray *fileHash = nullptr);
+                           QByteArray *fileHash = nullptr,
+                           const SliderSettings &sliders = {});
 
     static bool saveRecovery(const QString &path, const SerializedNotebook &notebook,
                              const QString &source, QString *errorOut);

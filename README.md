@@ -55,6 +55,16 @@ smaxplus
 
 Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Organize longer notebooks into named pages with the **Pages** panel, and evaluate a single page or every page in order. Use the **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, navigate, customize plots, or browse Maxima documentation, and export finished notebooks — or just the current page — to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
 
+### Explore a graph with sliders
+
+1. Choose **Cell → Add Slider…** and create sliders named `a`, `b`, and `c`. Start with the default range and step.
+2. Enter `f(x) := a*sin(b*x) + c;` in a Math cell. Add a 2D Plot cell below it and enter `${f(x)}` in **Expressions**.
+3. Choose **Evaluate All**. Move **a** to change the amplitude, **b** to change the frequency, or **c** to shift the curve vertically. Use **Play** and **Pause** to animate a value. Edit a slider to set its range, step, value, and steps per second.
+
+Hover over a 2D Cartesian plot to trace the nearest curve. Move close to a marker to see an estimated root, intersection, minimum, or maximum. These estimates use the visible line segments. Zoom in or increase **Samples** to check a close crossing or a sharp turn.
+
+**Auto-recalculate** reruns dependent cells in notebook order. Turn it off to keep previous results marked **Outdated** until you run the cells again. Sliders temporarily override Maxima variables of the same name. The notebook saves their settings and current values. Playback starts paused, and only cells you have run in the current session can update automatically. Run edited cells again to include them.
+
 ### Recover unsaved work
 
 SMaxPlus keeps one local recovery copy per changed notebook, including notebooks you have never saved. The default interval is 30 seconds. Change it in **Settings → Notebook Recovery** or set it to **0** to stop new copies. Edits since the last completed autosave can still be lost. Use **Save** to update your original file.

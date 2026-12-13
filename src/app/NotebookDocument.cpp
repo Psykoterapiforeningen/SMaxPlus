@@ -49,6 +49,10 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         setDirty(!clean);
     });
 
+    m_sliderTimer.setSingleShot(true);
+    m_sliderTimer.setInterval(80);
+    connect(&m_sliderTimer, &QTimer::timeout, this, &NotebookDocument::recalculateOutdated);
+
     connect(&m_maxima, &MaximaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::statusTextChanged, this, &NotebookDocument::sessionStateChanged);
@@ -92,7 +96,19 @@ void NotebookDocument::configurePage(NotebookPage &page)
     model->setLinkedPlotResolver([this](const QString &mathCellId) {
         return findLinkedPlotCellId(mathCellId);
     });
+    connect(model, &QAbstractItemModel::modelAboutToBeReset, this, [this, model]() {
+        m_sliderTimer.stop();
+        m_sliderDependencies.clear();
+        for (int row = 0; row < model->rowCount(); ++row) {
+            if (const NotebookCell *cell = model->cellAt(row)) {
+                m_pendingUpdates.remove(cell->id);
+                m_evaluatedSources.remove(cell->id);
+                m_plotTraces.remove(cell->id);
+            }
+        }
+    });
     connect(model, &CellModel::cellsModified, this, [this]() {
+        m_sliderDependencies.clear();
         setDirty(true);
         Q_EMIT contentModified();
     });
@@ -907,6 +923,9 @@ void NotebookDocument::removePageDirect(int index)
             const NotebookCell *cell = page.cells->cellAt(row);
             if (!cell) continue;
             cancelPendingJobsForCell(cell->id);
+            m_pendingUpdates.remove(cell->id);
+            m_evaluatedSources.remove(cell->id);
+            m_plotTraces.remove(cell->id);
             if (cell->type == CellType::Math) {
                 detachCrossPagePlotsForMathCell(cell->id, pageId);
             } else if (cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty()) {
@@ -1065,6 +1084,11 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
             }
         }
     }
+    m_sliderTimer.stop();
+    m_sliderDependencies.clear();
+    m_pendingUpdates.clear();
+    m_evaluatedSources.clear();
+    m_plotTraces.clear();
 
     m_pageModel.notifyReset([&] {
         m_pages.clear();
@@ -1231,6 +1255,9 @@ void NotebookDocument::removeCellInPageDirect(int pageIndex, int row)
     if (type == CellType::Math) {
         detachCrossPagePlotsForMathCell(cellId, QString());
     }
+    m_pendingUpdates.remove(cellId);
+    m_evaluatedSources.remove(cellId);
+    m_plotTraces.remove(cellId);
     model->removeCell(row);
     Q_EMIT cellRemoved(cellId);
     if (!linkedMathId.isEmpty()) {
@@ -1358,6 +1385,8 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
 
     syncToolPaths();
     clearLastError();
+    m_evaluatedSources.insert(cellId, {input});
+    m_pendingUpdates.remove(cellId);
     m_pendingCellEvaluations[cellId].insert(requestId);
     cell->busy = true;
     cell->errorMessage.clear();
@@ -1367,7 +1396,7 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     if (m_pendingCellEvaluations.value(cellId).contains(requestId)) {
-        m_maxima.evaluate(cellId, input, preferFloat, precision, requestId);
+        m_maxima.evaluate(cellId, m_sliders.bind(input), preferFloat, precision, requestId);
     }
 }
 
@@ -1520,7 +1549,7 @@ void NotebookDocument::evaluateExpression(const QString &requestId, const QStrin
     const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
-    m_maxima.evaluate(requestId, code, preferFloat, precision);
+    m_maxima.evaluate(requestId, m_sliders.bind(code), preferFloat, precision);
 }
 
 bool NotebookDocument::isExpressionRequestId(const QString &id)
@@ -1538,6 +1567,16 @@ void NotebookDocument::redrawPlotCell(int row)
     renderPlotInPage(m_activePageIndex, row, false);
 }
 
+// Alternate two files so QML can still read the displayed frame while
+// Gnuplot writes its replacement, even during continuous slider playback.
+static QString previewFileName(const NotebookCell &cell)
+{
+    const bool captured = cell.type == CellType::Math;
+    return QStringLiteral("%1_%2_%3.svg")
+        .arg(captured ? QStringLiteral("cap") : QStringLiteral("plot"), cell.id)
+        .arg((captured ? cell.capturedPlotRevision : cell.plotRevision) % 2);
+}
+
 void NotebookDocument::renderPlot(int row, bool evaluatePlaceholders)
 {
     renderPlotInPage(m_activePageIndex, row, evaluatePlaceholders);
@@ -1553,7 +1592,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
     if (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()) {
         const QSize sz = resolvedSizeForPlot(cell->plot);
         const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
-        const QString outPath = m_plotTempDir->filePath(QStringLiteral("cap_%1.svg").arg(cell->id));
+        const QString outPath = m_plotTempDir->filePath(previewFileName(*cell));
         const QString script = GnuplotEngine::restyleMaximaPlotScript(
             cell->capturedPlotScript, effectiveTheme, outPath, QStringLiteral("svg"),
             sz.width(), sz.height(), &cell->plot);
@@ -1563,7 +1602,8 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             CellModel::CapturedPlotGeneratedScriptRole,
             CellModel::CapturedPlotErrorRole,
         });
-        m_gnuplot.renderScriptAsync(QStringLiteral("cap:%1").arg(cell->id), script, outPath);
+        m_gnuplot.renderScriptAsync(QStringLiteral("cap:%1").arg(cell->id), script, outPath,
+                                    cell->plot.mode == QStringLiteral("plot2d"));
         return;
     }
 
@@ -1589,6 +1629,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
         const CellLocation src = findCellById(cell->boundMathCellId);
         if (src && src.cell->type == CellType::Math) {
             if (!src.cell->capturedPlotScript.isEmpty() && src.cell->capturedPlotScript != cell->boundPlotScript) {
+                if (!src.cell->outdated) m_pendingUpdates.remove(cell->id);
                 cell->boundPlotScript = src.cell->capturedPlotScript;
                 applyMaximaMetadataToCell(cell, src.cell->input, src.cell->capturedPlotScript, true);
                 model->notifyPlotMetadataChanged(row);
@@ -1601,7 +1642,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             handleGnuplotFinished(requestId, {}, {}, i18n("Run the linked Math cell before plotting."));
             return;
         }
-        const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
+        const QString outPath = m_plotTempDir->filePath(previewFileName(*cell));
         const QSize updatedSz = resolvedSizeForPlot(cell->plot);
         const GnuplotTheme updatedTheme = resolvedThemeForPlot(cell->plot);
         const QString script = GnuplotEngine::restyleMaximaPlotScript(
@@ -1615,7 +1656,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             CellModel::PlotBusyRole,
             CellModel::PlotErrorRole,
         });
-        m_gnuplot.renderScriptAsync(requestId, script, outPath);
+        m_gnuplot.renderScriptAsync(requestId, script, outPath, cell->plot.mode == QStringLiteral("plot2d"));
         return;
     }
 
@@ -1625,6 +1666,8 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
     }
     cell->plotResolvedPlaceholders.clear();
     const QStringList placeholders = GnuplotEngine::extractPlotSpecPlaceholders(cell->plot);
+    m_evaluatedSources.insert(cell->id, placeholders);
+    m_pendingUpdates.remove(cell->id);
     if (!placeholders.isEmpty()) {
         const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
         const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
@@ -1647,7 +1690,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
         const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
         const int precision = m_settings ? m_settings->numericPrecision() : 16;
         m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
-        m_maxima.evaluate(plotPhCellId, batchExpr, preferFloat, precision, reqId, true);
+        m_maxima.evaluate(plotPhCellId, m_sliders.bind(batchExpr), preferFloat, precision, reqId, true);
         return;
     }
 
@@ -1669,7 +1712,7 @@ void NotebookDocument::startGnuplotPlotRenderInPage(int pageIndex, int row)
 
     const QSize sz = resolvedSizeForPlot(cell->plot);
     const GnuplotTheme effectiveTheme = resolvedThemeForPlot(cell->plot);
-    const QString outPath = m_plotTempDir->filePath(QStringLiteral("plot_%1.svg").arg(cell->id));
+    const QString outPath = m_plotTempDir->filePath(previewFileName(*cell));
     const QString requestId = QStringLiteral("plot:%1").arg(cell->id);
     QString error;
     const QString script = GnuplotEngine::buildScript(
@@ -1693,7 +1736,7 @@ void NotebookDocument::startGnuplotPlotRenderInPage(int pageIndex, int row)
         CellModel::PlotBusyRole,
         CellModel::PlotErrorRole,
     });
-    m_gnuplot.renderScriptAsync(requestId, script, outPath, captureBounds);
+    m_gnuplot.renderScriptAsync(requestId, script, outPath, captureBounds || spec.mode == QStringLiteral("plot2d"));
 }
 
 void NotebookDocument::renderPlotCellById(const QString &cellId)
@@ -2033,6 +2076,7 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
 
 void NotebookDocument::interruptMaxima()
 {
+    m_sliderTimer.stop();
     m_maxima.interrupt();
 }
 
@@ -2041,6 +2085,8 @@ void NotebookDocument::restartMaxima()
     syncToolPaths();
     // MaximaSession reports cancellation for each pending evaluation. Leave
     // unrelated Gnuplot jobs and the last successful export snapshots intact.
+    m_sliderTimer.stop();
+    m_evaluatedSources.clear();
     m_maxima.restart();
     m_variables.clear();
     m_functions.clear();
@@ -2085,12 +2131,14 @@ void NotebookDocument::clearOutputs()
             snap.plotGeneratedScript = c->plotGeneratedScript;
             snap.plotResolvedPlaceholders = c->plotResolvedPlaceholders;
             snap.plotRenderedBounds = c->plotRenderedBounds;
+            snap.outdated = c->outdated;
             snap.plotSvgPath = c->plotSvgPath;
             snap.plotError = c->plotError;
             snapshots.append(std::move(snap));
         }
     }
     if (snapshots.isEmpty()) return;
+    m_pendingUpdates.clear();
     m_undoStack.push(new ClearOutputsCommand(this, std::move(snapshots), i18n("Clear Outputs")));
 }
 
@@ -2166,6 +2214,10 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             cell->busy = stillBusy;
             cell->executionCount = result.executionCount;
             if (result.success) {
+                if (!stillBusy && cell->outdated && !m_pendingUpdates.contains(cell->id)) {
+                    cell->outdated = false;
+                    roles << CellModel::OutdatedRole;
+                }
                 roles.append({CellModel::OutputLatexRole, CellModel::OutputLinearRole, CellModel::Output2DRole});
                 if (!cell->capturedPlotScript.isEmpty() || !result.capturedPlotScript.isEmpty()
                     || !cell->capturedPlotGeneratedScript.isEmpty() || !cell->capturedPlotSvgPath.isEmpty()
@@ -2179,6 +2231,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 cell->errorMessage.clear();
                 cell->capturedPlotScript = result.capturedPlotScript;
                 if (result.capturedPlotScript.isEmpty()) {
+                    m_plotTraces.remove(cell->id);
                     cell->capturedPlotGeneratedScript.clear();
                     cell->capturedPlotSvgPath.clear();
                     cell->capturedPlotError.clear();
@@ -2201,6 +2254,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 const CellLocation bound = findBoundPlotLocation(cell->id);
                 if (bound) {
                     if (bound.cell->boundAutoUpdate) {
+                        if (!cell->outdated) m_pendingUpdates.remove(bound.cell->id);
                         bound.cell->boundPlotScript = result.capturedPlotScript;
                         applyMaximaMetadataToCell(bound.cell, cell->input, result.capturedPlotScript, true);
                         bound.model->notifyPlotMetadataChanged(bound.row);
@@ -2225,11 +2279,22 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
     }
 }
 
+QVariantList NotebookDocument::plotMarkers(const QString &id) const
+{
+    return m_plotTraces.value(id).markers();
+}
+
+QVariantMap NotebookDocument::tracePlot(const QString &id, double u, double v) const
+{
+    return m_plotTraces.value(id).at(u, v);
+}
+
 void NotebookDocument::handleGnuplotFinished(const QString &requestId,
                                              const QString &outputPath,
                                              const QString &script,
                                              const QString &errorMessage,
-                                             const QRectF &bounds)
+                                             const QRectF &bounds,
+                                             const PlotTrace &trace)
 {
     const bool isCaptured = requestId.startsWith(QStringLiteral("cap:"));
     const QString cellId = requestId.mid(isCaptured ? 4 : 5);
@@ -2238,6 +2303,11 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
     NotebookCell *cell = loc.cell;
     CellModel *model = loc.model;
 
+    if (cell->plot.mode == QStringLiteral("plot2d") && errorMessage.isEmpty()) {
+        m_plotTraces.insert(cellId, trace);
+    } else {
+        m_plotTraces.remove(cellId);
+    }
     if (isCaptured) {
         cell->capturedPlotGeneratedScript = script;
         cell->capturedPlotSvgPath = outputPath;
@@ -2251,6 +2321,7 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         });
     } else {
         cell->plotBusy = false;
+        if (errorMessage.isEmpty() && !m_pendingUpdates.contains(cellId)) cell->outdated = false;
         cell->plotRenderedBounds = bounds;
         if (!errorMessage.isEmpty()) cell->plotResolvedPlaceholders.clear();
         cell->plotGeneratedScript = script;
@@ -2258,6 +2329,7 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         cell->plotError = errorMessage;
         cell->plotRevision++;
         model->notifyCellChanged(loc.row, {
+            CellModel::OutdatedRole,
             CellModel::PlotBusyRole,
             CellModel::PlotGeneratedScriptRole,
             CellModel::PlotSvgPathRole,

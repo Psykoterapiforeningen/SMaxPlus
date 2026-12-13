@@ -81,6 +81,7 @@ struct NotebookCell {
     // Math cell state
     int executionCount = 0;
     bool busy = false;
+    bool outdated = false;
     QString outputLatex;
     QString outputLinear;
     QString output2D;
@@ -218,6 +219,7 @@ public:
         CollapsedRole,
         TitleRole,
         SummaryRole,
+        OutdatedRole,
     };
     Q_ENUM(Roles)
 

@@ -40,6 +40,7 @@ smax_add_test(tst_cellmodel tst_cellmodel.cpp)
 smax_add_test(tst_appsettings tst_appsettings.cpp)
 smax_add_test(tst_toolinstaller tst_toolinstaller.cpp)
 smax_add_test(tst_notebookdocument tst_notebookdocument.cpp)
+smax_add_test(tst_interactivemath tst_interactivemath.cpp)
 smax_add_test(tst_pages tst_pages.cpp)
 
 smax_add_test(tst_plottoolbar tst_plottoolbar.cpp)

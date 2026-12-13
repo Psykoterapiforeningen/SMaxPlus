@@ -129,6 +129,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case ImageHasContentRole: return c.image.embedded ? !c.image.data.isEmpty() : !c.image.filePath.trimmed().isEmpty();
     case CollapsedRole: return c.collapsed;
     case TitleRole: return c.title;
+    case OutdatedRole: return c.outdated;
     case SummaryRole: {
         auto firstLine = [](const QString &text) {
             const auto trimmed = QStringView(text).trimmed();
@@ -303,6 +304,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {CollapsedRole, "cellCollapsed"},
         {TitleRole, "cellTitle"},
         {SummaryRole, "cellSummary"},
+        {OutdatedRole, "outdated"},
     };
     return names;
 }
@@ -565,7 +567,7 @@ void CellModel::notifyOutputsChanged(int firstRow, int lastRow)
         return;
     }
     static const QVector<int> roles = {
-        ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
+        OutdatedRole, ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
         CapturedPlotScriptRole, CapturedPlotGeneratedScriptRole, CapturedPlotSvgPathRole,
         CapturedPlotErrorRole, PlotSvgPathRole, PlotGeneratedScriptRole, PlotErrorRole,
     };

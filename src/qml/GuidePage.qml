@@ -74,6 +74,8 @@ Kirigami.ScrollablePage {
                     "- Split a long notebook into named pages that share one Maxima session. Add a page with **Notebook → New Page** (`Ctrl+Shift+T`) or the **New Page** button in the **Pages** and **Outline** panels. Rename by double-clicking a page title, reorder by dragging its grip, and duplicate or delete from the page's **Page actions** menu.\n" +
                     "- Switch pages from the **Pages** panel, the collapsible **Outline**, or **Notebook → Previous Page / Next Page** (`Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown`). Switching pages does not mark the notebook dirty.\n" +
                     "- **Cell → Evaluate Page** (`Ctrl+Alt+Return`) runs only the active page; **Evaluate All** (`Ctrl+Shift+Enter`) runs every page in order. Export only the active page with **File → Export → Export Current Page**.\n\n" +
+                    "### Interactive variables\n" +
+                    "Choose **Cell → Add Slider…** to control a variable across Math and Plot cells. See **Sliders and tracing** in the Gnuplot Guide for an example.\n\n" +
                     "### Recovering Unsaved Work\n" +
                     "Every 30 seconds, SMaxPlus saves a local recovery copy of changed notebooks, including new ones. Adjust the interval in **Settings → Notebook Recovery** or set it to 0 to turn autosave off. Use **Save** to update your original file.\n\n" +
                     "After an unexpected exit, choose **Recover** to open a copy in a new tab. You can also return to **File → Recover Notebooks…** later. Review the copy and use **Save As** to keep it. If the original file changed elsewhere, choose a different filename to preserve both versions.\n\n" +
@@ -245,6 +247,10 @@ Kirigami.ScrollablePage {
                     "### Using Maxima Variables & Functions in Plots\n" +
                     "In a Math cell, evaluate `a: 3`. In a standalone 2D Plot cell, enter `${a}*sin(x)` in **Expressions**, `Amplitude = ${a}` in **Title**, and `-${a}` and `${a}` in **X Range**. Press **Shift+Enter** in a range field to plot. You can also use `${f(x)}` or `${diff(f(x), x)}` after defining `f`.\n\n" +
                     "The same syntax works in 3D, parametric and polar plots, including axis labels and active range fields. **Plot** and **Run All** evaluate the expressions in Maxima. Appearance changes and image exports reuse the last values. After reopening a notebook, run the definitions and plot again before exporting.\n\n" +
+                    "### Sliders and tracing\n" +
+                    "Use **Cell → Add Slider…** to create sliders named `a`, `b`, and `c`. Enter `f(x) := a*sin(b*x) + c;` in a Math cell and `${f(x)}` in the next 2D Plot cell. Choose **Evaluate All** and drag a slider or press **Play**. Edit a slider to change its range, step, value, or steps per second.\n\n" +
+                    "Turn off **Auto-recalculate** to keep earlier results marked **Outdated**. Sliders temporarily override variables with the same name. Each notebook saves its slider settings. After opening a notebook or editing cells, run the cells once to enable live updates.\n\n" +
+                    "Hover over a 2D Cartesian graph to trace a curve. Move near a marker to read a root, intersection, minimum, or maximum. The values are estimates from the drawn lines. Increase **Samples** or zoom in to check the result.\n\n" +
                     "### Built-in Gnuplot Math Functions\n" +
                     "`sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `sinh(x)`, `cosh(x)`, `tanh(x)`, `exp(x)`, `log(x)`, `log10(x)`, `sqrt(x)`, `abs(x)`, `besj0(x)`, `erf(x)`, `gamma(x)`, `pi`")
             }

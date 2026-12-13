@@ -553,6 +553,12 @@ Kirigami.ApplicationWindow {
                             onTriggered: if (notebookPage) notebookPage.insertPlotCell(false)
                         }
                         Controls.Action {
+                            text: i18n("Add &Slider…")
+                            icon.name: "configure"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: if (notebookPage) notebookPage.addSlider()
+                        }
+                        Controls.Action {
                             text: i18n("Insert Markdown &Note")
                             icon.name: "document-edit"
                             shortcut: "Ctrl+Shift+N"
