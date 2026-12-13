@@ -2085,12 +2085,13 @@ void McpTools::registerEvaluationTools()
                 done(errorResult(err));
                 return;
             }
-            int targetPage = -1;
+            QString targetPageId;
+            int initialTargetPage = -1;
             if (args.contains(QStringLiteral("page_id"))) {
-                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
-                targetPage = doc->pageIndexOfId(requestedPageId);
-                if (targetPage < 0) {
-                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
+                targetPageId = args.value(QStringLiteral("page_id")).toString();
+                initialTargetPage = doc->pageIndexOfId(targetPageId);
+                if (initialTargetPage < 0) {
+                    done(errorResult(QStringLiteral("Page not found: %1").arg(targetPageId)));
                     return;
                 }
             }
@@ -2098,6 +2099,7 @@ void McpTools::registerEvaluationTools()
 
             struct AllWait {
                 bool finished = false;
+                bool targetPageRemoving = false;
                 QSet<QString> pendingMath;
                 QSet<QString> pendingPlot;
                 QSet<QString> pendingLatex;
@@ -2127,17 +2129,21 @@ void McpTools::registerEvaluationTools()
                     }
                 }
             };
-            if (targetPage >= 0) {
-                collectPendingForPage(doc, targetPage);
+            if (initialTargetPage >= 0) {
+                collectPendingForPage(doc, initialTargetPage);
             } else {
                 for (int p = 0; p < doc->pageCount(); ++p) {
                     collectPendingForPage(doc, p);
                 }
             }
 
-            auto collectCells = [this](NotebookDocument *document, int pageIndex) {
+            auto collectCells = [this](NotebookDocument *document, const QString &pageId) {
                 QJsonArray cells;
-                if (pageIndex >= 0) {
+                if (!pageId.isEmpty()) {
+                    const int pageIndex = document->pageIndexOfId(pageId);
+                    if (pageIndex < 0) {
+                        return cells;
+                    }
                     const CellModel *model = document->cellModelForPage(pageIndex);
                     for (int i = 0; model && i < model->rowCount(); ++i) {
                         cells.append(cellToJson(document, pageIndex, i, true));
@@ -2154,25 +2160,25 @@ void McpTools::registerEvaluationTools()
             };
 
             if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                if (targetPage >= 0) {
-                    doc->evaluatePage(targetPage);
+                if (initialTargetPage >= 0) {
+                    doc->evaluatePage(initialTargetPage);
                 } else {
                     doc->evaluateAll();
                 }
                 QJsonObject out{
                     {QStringLiteral("notebook_id"), doc->id()},
                     {QStringLiteral("timed_out"), false},
-                    {QStringLiteral("cells"), collectCells(doc, targetPage)},
+                    {QStringLiteral("cells"), collectCells(doc, targetPageId)},
                 };
-                if (targetPage >= 0 && doc->pageAt(targetPage)) {
-                    out.insert(QStringLiteral("page_id"), doc->pageAt(targetPage)->id);
+                if (!targetPageId.isEmpty()) {
+                    out.insert(QStringLiteral("page_id"), targetPageId);
                 }
                 done(jsonResult(out));
                 return;
             }
 
             QPointer<NotebookDocument> safeDoc(doc);
-            auto finish = [this, state, safeDoc, done, targetPage, collectCells](bool timedOut) {
+            auto finish = [this, state, safeDoc, done, targetPageId, collectCells](bool timedOut) {
                 if (state->finished) return;
                 state->finished = true;
                 QObject::disconnect(state->evalConn);
@@ -2189,13 +2195,18 @@ void McpTools::registerEvaluationTools()
                     done(errorResult(QStringLiteral("Notebook was closed during evaluate_all.")));
                     return;
                 }
+                if (state->targetPageRemoving
+                    || (!targetPageId.isEmpty() && safeDoc->pageIndexOfId(targetPageId) < 0)) {
+                    done(errorResult(QStringLiteral("Page was removed during evaluate_all.")));
+                    return;
+                }
                 QJsonObject out{
                     {QStringLiteral("notebook_id"), safeDoc->id()},
                     {QStringLiteral("timed_out"), timedOut},
-                    {QStringLiteral("cells"), collectCells(safeDoc.data(), targetPage)},
+                    {QStringLiteral("cells"), collectCells(safeDoc.data(), targetPageId)},
                 };
-                if (targetPage >= 0 && safeDoc->pageAt(targetPage)) {
-                    out.insert(QStringLiteral("page_id"), safeDoc->pageAt(targetPage)->id);
+                if (!targetPageId.isEmpty()) {
+                    out.insert(QStringLiteral("page_id"), targetPageId);
                 }
                 if (timedOut) {
                     out.insert(QStringLiteral("still_running"), true);
@@ -2227,7 +2238,22 @@ void McpTools::registerEvaluationTools()
                                            finishWhenReady();
                                        });
             state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                         [state, finishWhenReady](const QString &cellId) {
+                                         [state, finishWhenReady, doc, targetPageId](const QString &cellId) {
+                                             if (!targetPageId.isEmpty()) {
+                                                 // Page removal emits cellRemoved before the page is
+                                                 // erased, so a cell that is still present in the
+                                                 // target page means the whole page is going away.
+                                                 const int pageIndex = doc->pageIndexOfId(targetPageId);
+                                                 const CellModel *model = pageIndex >= 0
+                                                     ? doc->cellModelForPage(pageIndex) : nullptr;
+                                                 for (int i = 0; model && i < model->rowCount(); ++i) {
+                                                     const NotebookCell *cell = model->cellAt(i);
+                                                     if (cell && cell->id == cellId) {
+                                                         state->targetPageRemoving = true;
+                                                         break;
+                                                     }
+                                                 }
+                                             }
                                              state->pendingMath.remove(cellId);
                                              state->pendingPlot.remove(cellId);
                                              state->pendingLatex.remove(cellId);
@@ -2243,8 +2269,8 @@ void McpTools::registerEvaluationTools()
             });
             state->timer->start(timeoutMs);
 
-            if (targetPage >= 0) {
-                doc->evaluatePageForRequest(targetPage, requestId);
+            if (initialTargetPage >= 0) {
+                doc->evaluatePageForRequest(initialTargetPage, requestId);
             } else {
                 doc->evaluateAllForRequest(requestId);
             }

@@ -140,6 +140,7 @@ ColumnLayout {
                     Keys.onEscapePressed: root.cancelRename()
                     onVisibleChanged: {
                         if (visible) {
+                            text = outlineDelegate.pageTitle
                             forceActiveFocus()
                             selectAll()
                         }
@@ -171,7 +172,13 @@ ColumnLayout {
 
             TapHandler {
                 acceptedButtons: Qt.RightButton
-                onTapped: outlineDelegate.isPage ? pageMenu.popup() : cellMenu.popup()
+                onTapped: {
+                    if (outlineDelegate.isPage) {
+                        pageMenu.popup()
+                    } else if (root.document && root.document.pageCount > 1) {
+                        cellMenu.popup()
+                    }
+                }
             }
 
             DropArea {
@@ -245,7 +252,7 @@ ColumnLayout {
                         delegate: Controls.MenuItem {
                             required property string pageId
                             required property string pageTitle
-                            visible: pageId !== root.document.activePageId
+                            visible: pageId !== outlineDelegate.pageId
                             text: pageTitle
                             height: visible ? implicitHeight : 0
                             onTriggered: {

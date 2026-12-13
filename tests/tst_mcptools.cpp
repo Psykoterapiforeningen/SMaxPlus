@@ -1195,6 +1195,135 @@ private Q_SLOTS:
         QVERIFY2(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("12")),
                  qPrintable(cells.at(2).toObject().value(QStringLiteral("output_linear")).toString()));
     }
+
+    void testEvaluateAllPageIdStableAcrossReorder()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        const QString page2CellId = doc->cellModel()->cellAt(0)->id;
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Reorder while the evaluation is in flight: Page 2 is now at index 0.
+        QVERIFY(doc->movePage(1, 0));
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY2(!result.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(result).value(QStringLiteral("error")).toString()));
+        const QJsonObject payload = payloadOf(result);
+        QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        const QJsonArray cells = payload.value(QStringLiteral("cells")).toArray();
+        QCOMPARE(cells.size(), 1);
+        QCOMPARE(cells.first().toObject().value(QStringLiteral("cell_id")).toString(), page2CellId);
+        QVERIFY2(cells.first().toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("4")),
+                 qPrintable(cells.first().toObject().value(QStringLiteral("output_linear")).toString()));
+    }
+
+    void testEvaluateAllPageIdSurvivesCellRemoval()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        const QString remainingCellId = doc->addMathCell();
+        doc->cellModel()->updateInput(1, QStringLiteral("3 + 3"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Removing one cell from the target page must not be confused with
+        // removing the page itself.
+        doc->removeCell(0);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY2(!result.value(QStringLiteral("isError")).toBool(),
+                 qPrintable(payloadOf(result).value(QStringLiteral("error")).toString()));
+        const QJsonObject payload = payloadOf(result);
+        QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        const QJsonArray cells = payload.value(QStringLiteral("cells")).toArray();
+        QCOMPARE(cells.size(), 1);
+        QCOMPARE(cells.first().toObject().value(QStringLiteral("cell_id")).toString(), remainingCellId);
+        QVERIFY2(cells.first().toObject().value(QStringLiteral("output_linear")).toString().contains(QStringLiteral("6")),
+                 qPrintable(cells.first().toObject().value(QStringLiteral("output_linear")).toString()));
+    }
+
+    void testEvaluateAllPageIdRemovedDuringRun()
+    {
+        const QString maxima = QStandardPaths::findExecutable(QStringLiteral("maxima"));
+        if (maxima.isEmpty()) {
+            QSKIP("maxima binary not found in PATH");
+        }
+        AppSettings settings;
+        settings.setMaximaPath(maxima);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        doc->cellModel()->updateInput(0, QStringLiteral("1 + 1"));
+        const QString page2Id = doc->addPage();
+        doc->cellModel()->updateInput(0, QStringLiteral("2 + 2"));
+        QCOMPARE(doc->activePageId(), page2Id);
+
+        QList<QJsonObject> results;
+        const auto appendResult = [&results](const QJsonObject &result) { results.append(result); };
+        tools.callTool(QStringLiteral("evaluate_all"), QJsonObject{
+            {QStringLiteral("notebook_id"), doc->id()},
+            {QStringLiteral("page_id"), page2Id},
+            {QStringLiteral("timeout_ms"), 30000},
+        }, appendResult);
+
+        // Deleting the target page completes the wait through cellRemoved; the
+        // result must report the removed page instead of silently returning
+        // whatever page now occupies the old index.
+        QVERIFY(doc->removePage(1));
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 1, 30000);
+
+        const QJsonObject result = results.first();
+        QVERIFY(result.value(QStringLiteral("isError")).toBool());
+        const QJsonArray content = result.value(QStringLiteral("content")).toArray();
+        QVERIFY(!content.isEmpty());
+        QVERIFY2(content.first().toObject().value(QStringLiteral("text")).toString()
+                     .contains(QStringLiteral("Page was removed during evaluate_all.")),
+                 qPrintable(content.first().toObject().value(QStringLiteral("text")).toString()));
+    }
 };
 
 QTEST_MAIN(TestMcpTools)

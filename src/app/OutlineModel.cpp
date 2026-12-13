@@ -137,12 +137,15 @@ void OutlineModel::connectCellModels()
         }
         CellModel *model = page->cells.get();
         m_connections.append(connect(model, &QAbstractItemModel::dataChanged, this,
-                                     [this, model](const QModelIndex &topLeft, const QModelIndex &, const QVector<int> &) {
+                                     [this, model](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &) {
                                          if (!topLeft.isValid()) {
                                              return;
                                          }
-                                         if (const NotebookCell *cell = model->cellAt(topLeft.row())) {
-                                             notifyCellRowChanged(cell->id);
+                                         const int lastRow = bottomRight.isValid() ? bottomRight.row() : topLeft.row();
+                                         for (int row = topLeft.row(); row <= lastRow; ++row) {
+                                             if (const NotebookCell *cell = model->cellAt(row)) {
+                                                 notifyCellRowChanged(cell->id);
+                                             }
                                          }
                                      }));
         m_connections.append(connect(model, &QAbstractItemModel::rowsInserted, this,

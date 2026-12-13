@@ -5,6 +5,7 @@
 #include "app/PageModel.h"
 #include "engine/MaximaSession.h"
 
+#include <QSet>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QtTest>
@@ -253,6 +254,31 @@ private Q_SLOTS:
         // Moving a page updates the flattened ordering.
         QVERIFY(doc.movePage(1, 0));
         QCOMPARE(dataAt(outline, 0, OutlineModel::PageIdRole).toString(), secondPageId);
+    }
+
+    void testOutlineModelMultiRowDataChanged()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addMathCell();
+        doc.addMathCell();
+        doc.addMathCell();
+        OutlineModel *outline = doc.outlineModel();
+        QCOMPARE(outline->rowCount(), 4); // Page header plus three cells.
+
+        QSignalSpy dataSpy(outline, &QAbstractItemModel::dataChanged);
+        doc.cellModel()->notifyOutputsChanged(0, 2);
+        QCOMPARE(dataSpy.count(), 3);
+
+        QSet<int> rows;
+        for (const QList<QVariant> &args : dataSpy) {
+            const QModelIndex topLeft = args.at(0).value<QModelIndex>();
+            const QModelIndex bottomRight = args.at(1).value<QModelIndex>();
+            QVERIFY(topLeft.isValid());
+            QCOMPARE(bottomRight.row(), topLeft.row());
+            rows.insert(topLeft.row());
+        }
+        QCOMPARE(rows, (QSet<int>{1, 2, 3}));
     }
 
     void testRenamePageValidation()

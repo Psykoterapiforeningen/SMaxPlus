@@ -178,6 +178,7 @@ ColumnLayout {
                     Keys.onEscapePressed: root.cancelRename()
                     onVisibleChanged: {
                         if (visible) {
+                            text = pageDelegate.pageTitle
                             forceActiveFocus()
                             selectAll()
                         }

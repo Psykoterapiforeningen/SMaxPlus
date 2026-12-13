@@ -49,6 +49,55 @@ private:
         return nullptr;
     }
 
+    static QQuickItem *findCellDelegate(QObject *root, const QString &cellId)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (!obj->inherits("QQuickListView")) {
+                continue;
+            }
+            auto *list = qobject_cast<QQuickItem *>(obj);
+            auto *content = list ? list->property("contentItem").value<QQuickItem *>() : nullptr;
+            QList<QQuickItem *> items;
+            QmlTestHelper::collectVisualItems(content, items);
+            for (QQuickItem *item : items) {
+                if (item->property("cellId").toString() == cellId) {
+                    return item;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    static QObject *findMenu(QObject *root, const QString &title)
+    {
+        for (QObject *obj : root->findChildren<QObject *>()) {
+            if (obj->inherits("QQuickMenu") && obj->property("title").toString() == title) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static QObject *findCellMenu(QObject *delegate)
+    {
+        for (QObject *obj : delegate->findChildren<QObject *>()) {
+            if (!obj->inherits("QQuickMenu") || !obj->property("title").toString().isEmpty()) {
+                continue;
+            }
+            if (findMenu(obj, QStringLiteral("Move to Page"))) {
+                return obj;
+            }
+        }
+        return nullptr;
+    }
+
+    static void rightClick(QQuickWindow *window, QQuickItem *item)
+    {
+        const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, center.toPoint());
+        QTest::qWait(50);
+    }
+
     static QVariant invokeArg(QObject *obj, const char *method, const QVariant &arg)
     {
         QVariant result;
@@ -175,6 +224,24 @@ private Q_SLOTS:
         QCOMPARE(view->property("count").toInt(), 1);
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Page 1")));
 
+        // Escape cancels an inline rename; reopening it shows the current title
+        // rather than the abandoned text.
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *renameField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((renameField = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QTRY_VERIFY(renameField->hasActiveFocus());
+        renameField->setProperty("text", QStringLiteral("Abandoned"));
+        QmlTestHelper::sendKey(renameField, Qt::Key_Escape);
+        QTRY_COMPARE(view->property("renamingPageId").toString(), QString());
+        QCOMPARE(doc.pageAt(0)->title, QStringLiteral("Page 1"));
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *reopenedField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((reopenedField = findFieldWithText(view.get(), QStringLiteral("Page 1"))) != nullptr, 3000);
+        QCOMPARE(reopenedField->property("text").toString(), QStringLiteral("Page 1"));
+        QMetaObject::invokeMethod(view.get(), "cancelRename");
+
         const QString mathId = doc.addMathCell();
         doc.cellModel()->updateInput(doc.cellModel()->indexOfId(mathId), QStringLiteral("integrate(x^2, x)"));
         doc.addPlotCell();
@@ -249,6 +316,64 @@ private Q_SLOTS:
         QCOMPARE(doc.pageCount(), 3);
     }
 
+    void testOutlineMoveToPageMenuForInactivePage()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("OutlineView.qml"),
+                                                  {{QStringLiteral("document"), QVariant::fromValue(&doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        const QString firstPageId = doc.activePageId();
+        const QString firstCellId = doc.addMathCell();
+        doc.cellModel()->updateInput(0, QStringLiteral("first page math"));
+
+        QQuickItem *firstDelegate = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((firstDelegate = findCellDelegate(view.get(), firstCellId)) != nullptr, 3000);
+        QObject *onePageMenu = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((onePageMenu = findCellMenu(firstDelegate)) != nullptr, 3000);
+        rightClick(host.window.get(), firstDelegate);
+        QVERIFY2(!onePageMenu->property("visible").toBool(),
+                 "The cell context menu must stay closed for a single-page notebook");
+
+        const QString secondPageId = doc.addPage();
+        QCOMPARE(doc.pageAt(1)->id, secondPageId);
+        const QString secondCellId = doc.addMathCell();
+        doc.cellModel()->updateInput(0, QStringLiteral("second page math"));
+        doc.setActivePageIndex(0);
+        QCOMPARE(doc.activePageId(), firstPageId);
+
+        QQuickItem *secondDelegate = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((secondDelegate = findCellDelegate(view.get(), secondCellId)) != nullptr, 3000);
+        QObject *cellMenu = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((cellMenu = findCellMenu(secondDelegate)) != nullptr, 3000);
+        rightClick(host.window.get(), secondDelegate);
+        QTRY_VERIFY(cellMenu->property("visible").toBool());
+
+        QObject *moveMenu = findMenu(cellMenu, QStringLiteral("Move to Page"));
+        QVERIFY(moveMenu);
+        QVERIFY(QMetaObject::invokeMethod(moveMenu, "open"));
+        QTRY_VERIFY(moveMenu->property("visible").toBool());
+
+        auto *moveContent = moveMenu->property("contentItem").value<QQuickItem *>();
+        QVERIFY(moveContent);
+        QQuickItem *page1Item = QmlTestHelper::findItemByText(moveContent, QStringLiteral("Page 1"));
+        QQuickItem *page2Item = QmlTestHelper::findItemByText(moveContent, QStringLiteral("Page 2"));
+        QVERIFY(page1Item);
+        QVERIFY(page2Item);
+        QTRY_COMPARE(page1Item->property("visible").toBool(), true);
+        QCOMPARE(page2Item->property("visible").toBool(), false);
+
+        QVERIFY(QMetaObject::invokeMethod(page1Item, "triggered"));
+        QTRY_COMPARE(doc.findCellById(secondCellId).pageId, firstPageId);
+        QCOMPARE(doc.activePageId(), firstPageId);
+    }
+
     void testPagesView()
     {
         AppSettings settings;
@@ -293,6 +418,24 @@ private Q_SLOTS:
         field->setProperty("text", QStringLiteral("Intro"));
         QMetaObject::invokeMethod(field, "accepted");
         QTRY_COMPARE(doc.pageAt(0)->title, QStringLiteral("Intro"));
+        QMetaObject::invokeMethod(view.get(), "cancelRename");
+
+        // Escape cancels an inline rename; reopening it shows the current title
+        // rather than the abandoned text.
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *cancelField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((cancelField = findFieldWithText(view.get(), QStringLiteral("Intro"))) != nullptr, 3000);
+        QTRY_VERIFY(cancelField->hasActiveFocus());
+        cancelField->setProperty("text", QStringLiteral("Abandoned"));
+        QmlTestHelper::sendKey(cancelField, Qt::Key_Escape);
+        QTRY_COMPARE(view->property("renamingPageId").toString(), QString());
+        QCOMPARE(doc.pageAt(0)->title, QStringLiteral("Intro"));
+        QVERIFY(QMetaObject::invokeMethod(view.get(), "beginRename", Q_ARG(QVariant, QVariant(doc.activePageId()))));
+        QTRY_COMPARE(view->property("renamingPageId").toString(), doc.activePageId());
+        QQuickItem *reopenedPageField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((reopenedPageField = findFieldWithText(view.get(), QStringLiteral("Intro"))) != nullptr, 3000);
+        QCOMPARE(reopenedPageField->property("text").toString(), QStringLiteral("Intro"));
         QMetaObject::invokeMethod(view.get(), "cancelRename");
 
         // The delete guard rejects removing the final page.
