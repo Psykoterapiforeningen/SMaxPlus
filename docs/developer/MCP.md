@@ -482,7 +482,7 @@ evaluation 6, plot 5, session 2, export 2, reference 1, settings 2). "R/D" is
 | Tool | R/D | Arguments (required in **bold**) | Side effects / notes |
 | --- | --- | --- | --- |
 | `list_notebooks` | `T/F` | — | Returns `notebooks[]` summaries and `active_notebook_id`. No mutation. |
-| `get_notebook` | `T/F` | `notebook_id`?, `page_id`? | Summary (`page_count`, `active_page_id`, `pages[]`) plus a `pages[]` array where each page includes its cells, and a top-level `cells` array for the active (or requested) page. |
+| `get_notebook` | `T/F` | `notebook_id`?, `page_id`? | Summary (`page_count`, `active_page_id`, `pages[]`, `symbols[]`) plus a `pages[]` array where each page includes its cells, and a top-level `cells` array for the active (or requested) page. |
 | `new_notebook` | `F/F` | `title`? | Creates and activates a tab (one blank Math cell), then applies the title with `loadTitle()` (does **not** mark dirty). Returns summary + cells. |
 | `open_notebook` | `F/F` | **`path`** | Absolute `.smax` path; `WorkspaceManager::openNotebookFile()` creates a new untrusted tab (external LaTeX stays off until the user trusts it). Returns summary + cells. |
 | `save_notebook` | `F/F` | `notebook_id`? | Saves in place; fails if the notebook was never saved (`save_notebook_as` required). Clears dirty. |
@@ -497,7 +497,7 @@ evaluation 6, plot 5, session 2, export 2, reference 1, settings 2). "R/D" is
 | --- | --- | --- | --- |
 | `list_cells` | `T/F` | `notebook_id`?, `page_id`?, `include_outputs`? (default `true`) | Returns `notebook_id`, `page_id`, `page_count`, and ordered `cells[]` for the active (or requested) page. |
 | `get_cell` | `T/F` | **`cell_id`**, `notebook_id`? | One cell with outputs, `page_id`, and `notebook_id`; `cell_id` is resolved across all pages without changing the active page. |
-| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`image`), `notebook_id`?, `page_id`?, `input`, `title`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert into the active or requested page (the active page is restored afterward). `after_cell_id` wins over `position`; `position` must be `0..rowCount` of the target page. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. `title` sets the optional cell title and must be a string. Plot/Image objects are validated before insertion. Returns the new cell. |
+| `add_cell` | `F/F` | **`type`** (`math`\|`plot`\|`markdown`\|`latex`\|`lua`\|`image`), `notebook_id`?, `page_id`?, `input`, `title`, `position`, `after_cell_id`, `plot` (object), `image` (object), `output_view` | Undoable insert into the active or requested page (the active page is restored afterward). `after_cell_id` wins over `position`; `position` must be `0..rowCount` of the target page. Markdown input closes the editor; LaTeX input renders; `output_view` applies only to Math. `title` sets the optional cell title and must be a string. Plot/Image objects are validated before insertion. Returns the new cell (including `symbols` for Math/Lua). |
 | `update_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `input`, `title`, `plot`, `image`, `output_view`, `editing` | Undoable. `input` is rejected for Plot/Image cells; `title` must be a string (empty clears it and falls back to the summary); `plot` only for Plot cells; `image` only for Image cells; `editing` applies only to Markdown/LaTeX (silently ignored elsewhere). All validation happens first. Returns the updated cell. |
 | `delete_cell` | `F/T` | **`cell_id`**, `notebook_id`? | Undoable removal; bound Plot cells are detached and restored on undo. Returns `deleted_cell_id` and `cell_count`. |
 | `move_cell` | `F/F` | **`cell_id`**, **`position`** | Undoable move; `position` must be `0..rowCount-1`. A same-row move is accepted but is a no-op (`NotebookDocument::moveCell` rejects it). Returns the cell **without** output fields. |
@@ -520,8 +520,8 @@ evaluation 6, plot 5, session 2, export 2, reference 1, settings 2). "R/D" is
 
 | Tool | R/D | Arguments | Side effects / notes |
 | --- | --- | --- | --- |
-| `evaluate_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `timeout_ms`? | Math: submits with a fresh request UUID and waits for that request. Plot: renders and returns text+PNG. LaTeX: renders and waits for `latexUpdated`. Markdown/Image: completes synchronously (`evaluateCell`). On timeout returns `timed_out:true` (+`still_running`) without cancelling. |
-| `evaluate_all` | `F/F` | `notebook_id`?, `page_id`?, `timeout_ms`? | Pre-scans cells; waits for all non-empty Math, Plot, and LaTeX cells to finish via one shared request ID; removed cells are dropped from the pending sets. With `page_id`, only that page is evaluated; otherwise every page runs in order. The scoped page id is resolved again when the wait completes, so reordering pages does not change the returned page; deleting that page during the run returns an error (`Page was removed during evaluate_all.`). If there is nothing to wait for, calls `evaluatePage()`/`evaluateAll()` and returns immediately. Returns `notebook_id`, `timed_out`, `cells[]` (flattened across pages, or just the requested page), and `page_id` when scoped. |
+| `evaluate_cell` | `F/F` | **`cell_id`**, `notebook_id`?, `timeout_ms`? | Math: submits with a fresh request UUID and waits for that request. Lua: submits to `LuaSession` and waits for the matching request. Plot: renders and returns text+PNG. LaTeX: renders and waits for `latexUpdated`. Markdown/Image: completes synchronously (`evaluateCell`). On timeout returns `timed_out:true` (+`still_running`) without cancelling. The result includes the cell's owned `symbols` for Math/Lua. |
+| `evaluate_all` | `F/F` | `notebook_id`?, `page_id`?, `timeout_ms`? | Pre-scans cells; waits for all non-empty Math and Lua cells, Plot cells, and LaTeX cells to finish via one shared request ID; removed cells are dropped from the pending sets. With `page_id`, only that page is evaluated; otherwise every page runs in order. The scoped page id is resolved again when the wait completes, so reordering pages does not change the returned page; deleting that page during the run returns an error (`Page was removed during evaluate_all.`). If there is nothing to wait for, calls `evaluatePage()`/`evaluateAll()` and returns immediately. Returns `notebook_id`, `timed_out`, `cells[]` (flattened across pages, or just the requested page), and `page_id` when scoped. |
 | `evaluate_expression` | `F/F` | **`code`**, `notebook_id`?, `timeout_ms`? | Ad-hoc evaluation in the tab's live Maxima session using a request ID prefixed `mcp-` (`NotebookDocument::isExpressionRequestId`). No cell is created, but session state (variables, `%`) changes. Returns `success`, `execution_count`, `output_linear`, `output_latex`, `output_2d`, `error`, `timed_out`, and `captured_plot_script` when present. |
 | `interrupt_maxima` | `F/T` | `notebook_id`? | `NotebookDocument::interruptMaxima()` (SIGINT on Unix; `MaximaSession::interrupt()` aborts and restarts the process). The running request fails with `Evaluation interrupted.` and queued requests with `Evaluation cancelled (Maxima was interrupted).`, so MCP waits complete instead of hanging; the suite verifies queued `evaluate_expression` calls. Returns running/busy/status. |
 | `restart_maxima` | `F/T` | `notebook_id`? | Replaces the session process and clears variables/functions/assumptions. `MaximaSession` fails pending/current requests (`Evaluation cancelled (Maxima was restarted)`). Returns running/busy/status. |
@@ -546,8 +546,8 @@ with a captured Maxima plot; the transform tools accept **dedicated Plot cells o
 
 | Tool | R/D | Arguments | Returns |
 | --- | --- | --- | --- |
-| `get_session_state` | `T/F` | `notebook_id`? | `notebook_id`, `maxima_running`, `maxima_busy`, `session_status`, `last_error`. |
-| `get_symbols` | `T/F` | `notebook_id`? | `notebook_id`, `variables[]`, `functions[]`, `session_symbols[]`. |
+| `get_session_state` | `T/F` | `notebook_id`? | `notebook_id`, `maxima_running`, `maxima_busy`, `lua_running`, `lua_busy`, `session_status`, `last_error`. |
+| `get_symbols` | `T/F` | `notebook_id`? | `notebook_id`, `variables[]`, `functions[]`, `session_symbols[]`, `shared_symbols[]` (`name`, `value`, `origin`, `owner_cell_id`). |
 
 #### Export
 
@@ -621,9 +621,11 @@ PNG. It returns an empty byte array if the SVG is missing/invalid.
 Cell JSON (`cellToJson`) fields:
 
 - Common: `cell_id`, `row`, `type`, `title` (empty string when untitled).
-- Math: `input`, `output_view`, `execution_count`, `busy`; with outputs also
+- Math: `input`, `output_view`, `execution_count`, `busy`, `symbols[]`; with outputs also
   `output_linear`, `output_latex`, `output_2d`, `error`, `has_captured_plot`, and
   `captured_plot_error` when non-empty.
+- Lua: `input`, `execution_count`, `busy`, `symbols[]`; with outputs also `output`
+  (`luaOutput`), `has_value`, `error`.
 - Plot: `plot` (full `PlotSpec` object), `busy`; with outputs also `has_rendered_plot`,
   `error`, `revision`.
 - Markdown: `input`, `editing`.
@@ -636,7 +638,9 @@ Cell JSON (`cellToJson`) fields:
 Notebook summary (`notebookSummary`): `notebook_id`, `index`, `active`, `title`,
 `latex_preamble`, `export_math2d_as_latex`, `export_pdf_cell_frames`,
 `export_tex_numbered_headings`, `file_path`, `dirty`, `cell_count`, `maxima_running`,
-`maxima_busy`, `session_status`, `can_undo`, `can_redo`, `undo_text`, `redo_text`.
+`maxima_busy`, `lua_running`, `lua_busy`, `session_status`, `can_undo`, `can_redo`,
+`undo_text`, `redo_text`. `get_notebook` additionally returns `symbols[]` with the
+document-wide shared symbols.
 
 ### 3.9 `update_settings` details
 

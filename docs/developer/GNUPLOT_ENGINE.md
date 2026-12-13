@@ -800,6 +800,26 @@ and directives such as `set format y "%.2e"`. All of this is gated by
 the disabled (`formatSymbols = false`) paths (`testMaximaSymbolFormattingInPlots`,
 `testRestyleContinuedPlotTitles`).
 
+### 7.5 Shared symbol placeholders and the read-only guarantee
+
+`NotebookDocument::renderPlotInPage()` extracts `${...}` keys with
+`GnuplotEngine::extractPlotSpecPlaceholders()` and resolves them in two stages:
+
+1. **Shared registry first.** If `SymbolRegistry` has the key and it is not an active
+   Maxima-origin slider variable, the value is formatted with
+   `SymbolRegistry::formatForGnuplot()` and inserted immediately. A plot whose placeholders
+   are all registry hits never starts Maxima, so Lua → Plot works without a Maxima install.
+2. **Maxima batch for misses.** Remaining keys (Maxima expressions such as `${f(x)}` or
+   `${a + 1}`, and active slider variables) are sent in one `MaximaSession` batch request.
+   The resolved map is merged with the pre-resolved registry values before
+   `startGnuplotPlotRenderInPage()`.
+
+Gnuplot remains strictly read-only: it never calls Maxima or Lua, and neither engine calls
+Gnuplot directly. All value sharing flows through the document registry. Plot cards show
+origin-badged placeholder chips (`lua` / `maxima`) with the value and writer location; a
+chip with a defining cell jumps to that cell across pages. `redrawPlotCell()` and image
+exports reuse the last resolved map without re-running Maxima.
+
 ---
 
 ## 8. Running Gnuplot: Async, Sync, Temp Files, Cancellation

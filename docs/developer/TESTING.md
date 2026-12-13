@@ -177,7 +177,7 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 
 ---
 
-## 3. Registered Suites (21)
+## 3. Registered Suites (24)
 
 The suites are registered in [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
 row is one executable and one CTest test with the same name. “Slots” counts test
@@ -191,23 +191,26 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 2 | `tst_maximasymbolformatter` | [`tests/tst_maximasymbolformatter.cpp`](../../tests/tst_maximasymbolformatter.cpp) | `TestMaximaSymbolFormatter` | 6 | — | `math/MaximaSymbolFormatter.h` |
 | 3 | `tst_latexengine` | [`tests/tst_latexengine.cpp`](../../tests/tst_latexengine.cpp) | `TestLatexEngine` | 12 | `pdflatex` + `dvisvgm` (5 live slots) | `engine/LatexEngine.h`, `app/AppSettings.h`, `app/NotebookDocument.h` |
 | 4 | `tst_gnuplotengine` | [`tests/tst_gnuplotengine.cpp`](../../tests/tst_gnuplotengine.cpp) | `TestGnuplotEngine` | 23 | `gnuplot` (3 live slots) | `engine/GnuplotEngine.h` |
-| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 37 | `gnuplot` (4 slots), `maxima` (1 slot) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer` |
+| 5 | `tst_notebookio` | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | `TestNotebookIO` | 39 | `gnuplot` (5 slots), `maxima` (2 slots) | `AppSettings`, `NotebookDocument`, `NotebookSerializer`, `NotebookExporter`, `WorkspaceManager`, `MathFormulaRenderer`, `SymbolRegistry` |
 | 6 | `tst_maximasession` | [`tests/tst_maximasession.cpp`](../../tests/tst_maximasession.cpp) | `TestMaximaSession` | 15 | `maxima` (5 live slots) | `engine/MaximaSession.h` |
 | 7 | `tst_maximareference` | [`tests/tst_maximareference.cpp`](../../tests/tst_maximareference.cpp) | `TestMaximaReference` | 16 | `maxima` (1 live slot); `maxima-doc` for manual assertions | `engine/MaximaReference.h` |
-| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 17 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel` |
+| 8 | `tst_undo` | [`tests/tst_undo.cpp`](../../tests/tst_undo.cpp) | `TestUndo` | 19 | — | `AppSettings`, `NotebookDocument`, `WorkspaceManager`, `CellModel`, `SymbolRegistry` |
 | 9 | `tst_mcpprotocol` | [`tests/tst_mcpprotocol.cpp`](../../tests/tst_mcpprotocol.cpp) | `TestMcpProtocol` | 4 | — | `mcp/McpProtocol.h`, `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference` |
-| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 20 | `maxima` (7 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument` |
+| 10 | `tst_mcptools` | [`tests/tst_mcptools.cpp`](../../tests/tst_mcptools.cpp) | `TestMcpTools` | 22 | `maxima` (7 slots), `gnuplot` (2 slots) | `mcp/McpTools.h`, `AppSettings`, `WorkspaceManager`, `MaximaReference`, `NotebookDocument`, `LuaSession`, `SymbolRegistry` |
 | 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 4 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
 | 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_URL` |
 | 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 9 | — | `app/CellModel.h` |
 | 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 8 | — | `app/AppSettings.h` (uses KConfig test mode) |
-| 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 6 | `maxima` (optional live slot) | `app/NotebookDocument.h`, `app/CellModel.h` |
-| 16 | `tst_pages` | [`tests/tst_pages.cpp`](../../tests/tst_pages.cpp) | `TestPages` | 23 | `maxima` (shared-session slot) | `app/NotebookDocument.h`, `app/PageModel.h`, `app/OutlineModel.h`, `app/UndoCommands.h` |
-| 17 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 8 | — | `EditorFocus.js`, `CellDragHandle.qml`, `CellTitleEditor.qml`, cell cards; `SMAXPLUS_QML_URL` |
-| 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 9 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
+| 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 15 | `maxima` (3 live slots), `gnuplot` (3 live slots) | `app/NotebookDocument.h`, `app/CellModel.h`, `app/SymbolRegistry.h`, `engine/LuaSession.h` |
+| 16 | `tst_pages` | [`tests/tst_pages.cpp`](../../tests/tst_pages.cpp) | `TestPages` | 24 | `maxima` (shared-session slot) | `app/NotebookDocument.h`, `app/PageModel.h`, `app/OutlineModel.h`, `app/UndoCommands.h`, `engine/LuaSession.h` |
+| 17 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 10 | — | `EditorFocus.js`, `CellDragHandle.qml`, `CellTitleEditor.qml`, cell cards (including `LuaCellCard.qml`), `SymbolRegistry`; `SMAXPLUS_QML_URL` |
+| 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 11 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, `InspectorView.qml`, `SymbolsView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
 | 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 7 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 20 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
 | 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 9 | — | `ToolInstaller`, `AppSettings` |
+| 22 | `tst_symbolregistry` | [`tests/tst_symbolregistry.cpp`](../../tests/tst_symbolregistry.cpp) | `TestSymbolRegistry` | 7 | — | `app/SymbolRegistry.h`, `engine/GnuplotEngine.h` |
+| 23 | `tst_luasession` | [`tests/tst_luasession.cpp`](../../tests/tst_luasession.cpp) | `TestLuaSession` | 12 | — (Lua is bundled) | `engine/LuaSession.h`, `app/SymbolRegistry.h` |
+| 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
 
 ### 3.2 Slot-level inventory
 
@@ -296,7 +299,7 @@ image cells, and settings ([`tests/tst_notebookio.cpp`](../../tests/tst_notebook
 - `testBackgroundPdfWithRenderedPlot` — PDF export with a rendered plot and LaTeX cell produces a non-trivial `%PDF` (skips without `gnuplot`).
 - `testLatexTrustIsPerOpenNotebook` — opened notebooks are untrusted/fallback; trust lasts only for the open document.
 - `testJsonRoundTrip` — `.smax` JSON round-trip for title, preamble, export options, math/plot/LaTeX cells, plotting config, binding, collapse, and custom fields; TeX/Markdown export smoke checks.
-- `testCellTitleSerializationRoundTrip` — optional cell `title` round-trips through `toJson()`/`saveToFile()`/`loadFromFile()`/`saveRecovery()` for all five cell types; untitled cells omit the key; legacy files without `title` load with an empty title; streamed saves match `toJson()` byte-for-byte.
+- `testCellTitleSerializationRoundTrip` — optional cell `title` round-trips through `toJson()`/`saveToFile()`/`loadFromFile()`/`saveRecovery()` for all six cell types; untitled cells omit the key; legacy files without `title` load with an empty title; streamed saves match `toJson()` byte-for-byte.
 - `testMaximaPlotBindingLifecycle` — extract to bound Plot cell, linked ID, auto-update, style/size edits, unbind, discrete-script fallback, delete-detach.
 - `testExportPlotUsesExportStyle` — export uses `gnuplot` while the editor uses `breeze_dark` (skips without `gnuplot`).
 - `testWorkspaceExportsCapturedPlotAsPng` — workspace exports a captured plot as a PNG signature (skips without `gnuplot`).
@@ -439,7 +442,7 @@ through `SMAXPLUS_QML_URL` ([`tests/tst_plottoolbar.cpp`](../../tests/tst_plotto
 
 #### 3.2.13 `tst_cellmodel` — `TestCellModel`
 
-Pure `CellModel` coverage: default cells for all five types, role/`data()`/`setData()` behavior, cell-title role/`updateTitle()`/`applyTitleDirect()` and summary precedence/fallback for custom titles, insert/remove/move index integrity, bound-plot lookup, `findInspectableRow()` fallbacks, every `applyPlotFieldToCell()` field and clamp, summary text for all cell types, `getCellMap()`/restore helpers, and undo-handler delegation (including the `TitleEditHandler`).
+Pure `CellModel` coverage: default cells for all six types, role/`data()`/`setData()` behavior, cell-title role/`updateTitle()`/`applyTitleDirect()` and summary precedence/fallback for custom titles, insert/remove/move index integrity, bound-plot lookup, `findInspectableRow()` fallbacks, every `applyPlotFieldToCell()` field and clamp, summary text for all cell types, `getCellMap()`/restore helpers, and undo-handler delegation (including the `TitleEditHandler`).
 
 #### 3.2.14 `tst_appsettings` — `TestAppSettings`
 
@@ -472,6 +475,23 @@ Uses temporary directories and a child process to check recovery after forced te
 #### 3.2.20 `tst_toolinstaller` — `TestToolInstaller`
 
 Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries. The suite runs its own executable as a fake installer and creates temporary files. It never invokes a system package manager.
+
+#### 3.2.22 `tst_symbolregistry` — `TestSymbolRegistry`
+
+Covers identifier validation, per-cell staging and fallback, last-writer-wins across Maxima and
+Lua origins, remove/snapshot/restore/clearOrigin/removeSymbol, deterministic `describe()` output,
+`formatForMaxima()` / `formatForGnuplot()`, and `${...}` substitution (escape, comments, unknown,
+empty, invalid, and unclosed placeholders). No external tools are needed.
+
+#### 3.2.23 `tst_luasession` — `TestLuaSession`
+
+Covers the bundled Lua 5.4 runtime: lazy start, plain-text formatting (numbers, strings,
+booleans, nil, multiple returns, sequence/map/cyclic tables, functions), output capture
+(`print`, `io.write`, `io.stdout`, `io.stderr`), expression-first evaluation, exact `line N:`
+errors, withheld `debug`, non-blocking `io.read` / `io.stdin` / `io.lines`, `os.exit` rejection,
+`smax.get` / `smax.set` / `smax.origin`, bare-global staging, `local`/function exclusion, error
+discard, queued cancellation, restart, and interrupt-and-reuse. Lua is bundled, so this suite
+never skips.
 
 ## 4. Key Data Flows & Dependencies
 
@@ -964,7 +984,7 @@ documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 21 suites. | — |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 24 suites. | — |
 | Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |

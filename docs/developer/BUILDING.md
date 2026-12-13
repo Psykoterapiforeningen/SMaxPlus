@@ -14,6 +14,19 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 ### Libraries
 - **Qt 6**: Core, Concurrent, Gui, Network, Widgets, Qml, Quick, QuickControls2, QuickDialogs2, Svg, PrintSupport, Test
 - **KDE Frameworks 6**: CoreAddons, I18n, Config, IconThemes, Kirigami, QQC2DesktopStyle, SyntaxHighlighting, Breeze Icons
+- **Lua 5.4.9** — bundled automatically by `cmake/BundleLua.cmake`; no system Lua package is required. The MIT notice is in [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).
+
+### Offline builds and bundled Lua
+
+The default configure downloads the Lua 5.4.9 source tarball from `lua.org` with a pinned SHA-256 hash and builds it into the static `smaxplus_lua` target. For offline or mirrored builds, point CMake at an extracted Lua source tree instead:
+
+```bash
+cmake -B build -G Ninja -DSMAX_LUA_SOURCE_DIR=/path/to/lua-5.4.9
+# or point at its src/ directory:
+cmake -B build -G Ninja -DSMAX_LUA_SOURCE_DIR=/path/to/lua-5.4.9/src
+```
+
+The directory must contain `lua.h` (root) or `src/lua.h`. `LUA_USE_POSIX` is enabled on Unix without pulling in readline; on Windows the Lua headers detect `_WIN32`. Lua cells and `tst_luasession` therefore work headless on both Linux and Windows without any external Lua installation.
 
 ### Runtime Tools
 - `maxima` — symbolic computer algebra engine
@@ -38,7 +51,7 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, exporting a captured Maxima plot as PNG through `WorkspaceManager`, and comparing streamed saves against the in-memory JSON representation. The plot toolbar tests check responsive wrapping, consistent control heights, spacing, and math output visibility.
+The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, exporting a captured Maxima plot as PNG through `WorkspaceManager`, and comparing streamed saves against the in-memory JSON representation. The plot toolbar tests check responsive wrapping, consistent control heights, spacing, and math output visibility. `tst_symbolregistry` and `tst_luasession` cover the shared symbol registry and the bundled Lua runtime; they never skip because Lua is built in. Add `-R 'tst_(symbolregistry|luasession)'` to run just those suites.
 
 Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R '^tst_(recovery|qml_app|maximasession)$' --output-on-failure` for the recovery and failed-calculation checks. The recovery suite uses temporary directories and ends a separate test process after its first autosave. The QML suite opens the startup prompt and recovers a draft.
 

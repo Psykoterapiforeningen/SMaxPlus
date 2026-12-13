@@ -257,9 +257,9 @@ Every cell object, regardless of type:
 | Key | Type | Written | Load default | Notes |
 | --- | --- | --- | --- | --- |
 | `id` | `string` | always (may be `""`) | fresh UUID without braces | Stable cell ID; an empty value is replaced with a new UUID on load |
-| `type` | `string` | always | `math` | Exactly `math`, `plot`, `markdown`, `latex`, `image`; unknown → `math` |
+| `type` | `string` | always | `math` | Exactly `math`, `plot`, `markdown`, `latex`, `image`, `lua`; unknown → `math` |
 | `title` | `string` | only when non-empty | `""` | Optional user-set cell title shown in the header and Document Outline; empty falls back to the derived summary |
-| `input` | `string` | always | `""` | Source text (Math/Markdown/LaTeX) |
+| `input` | `string` | always | `""` | Source text (Math/Markdown/LaTeX/Lua) |
 | `collapsed` | `bool` | only when `true` | `false` | Whole-cell collapse |
 
 If a `cells` element is not a JSON object it is skipped silently.
@@ -361,6 +361,18 @@ The cell's runtime fields are not stored; only the `image` object is:
 `dataBase64` is decoded only when `embedded == true`. A base64 payload on a linked image is
 ignored.
 
+### 3.8a `lua` cells
+
+| Key | Type | Written | Load default | Notes |
+| --- | --- | --- | --- | --- |
+| `executionCount` | `int` | always | `0` | Displayed `[LN]` |
+| `luaOutput` | `string` | always | `""` | Last plain-text output |
+| `luaHasValue` | `bool` | always | `false` | Whether the last evaluation printed or returned something |
+| `errorMessage` | `string` | always | `""` | Last Lua error (`line N: …`) |
+
+Older builds that do not recognize `"type": "lua"` load it as a Math cell and preserve the
+common keys (`id`, `title`, `input`, `collapsed`) plus `executionCount` and `errorMessage`.
+
 ### 3.9 `markdown` and `latex` cells
 
 Only the common keys (`id`, `type`, `input`, optional `collapsed`) are written. `editing` is
@@ -394,6 +406,7 @@ recomputed after load.
 | Identity | `id`, `type`, `input` | — |
 | Collapse | `collapsed`, `plotCollapsed` | — |
 | Math | `executionCount`, `outputLatex`, `outputLinear`, `output2D`, `errorMessage`, `outputViewMode`, `capturedPlotScript`, captured `PlotSpec`, `plotCustomFields` | `busy`, `capturedPlotGeneratedScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision` |
+| Lua | `executionCount`, `luaOutput`, `luaHasValue`, `errorMessage` | `busy` |
 | Plot | `plot` (`PlotSpec`), `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields` | `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision`, `plotResolvedPlaceholders`, `plotRenderedBounds` |
 | Markdown/LaTeX | `input` | `editing`, `latexSvgPath`, `latexError`, `latexBusy`, `latexRevision`, `latexFallback` |
 | Image | `image` (`ImageSpec`) | `imagePreviewPath`, `imageError`, `imageRevision`, `imageNaturalWidth`, `imageNaturalHeight` |

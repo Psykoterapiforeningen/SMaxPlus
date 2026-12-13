@@ -458,10 +458,11 @@ private Q_SLOTS:
             QStringLiteral("Plot Title"),
             QStringLiteral("Markdown Title"),
             QStringLiteral("LaTeX Title"),
+            QStringLiteral("Lua Title"),
             QStringLiteral("Image Title"),
         };
         const QVector<CellType> types = {
-            CellType::Math, CellType::Plot, CellType::Markdown, CellType::Latex, CellType::Image,
+            CellType::Math, CellType::Plot, CellType::Markdown, CellType::Latex, CellType::Lua, CellType::Image,
         };
         for (const CellType type : types) {
             auto cell = CellModel::createDefaultCell(type);
