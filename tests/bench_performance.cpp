@@ -68,7 +68,7 @@ int main(int argc, char **argv)
     } else if (op == u"load") {
         SerializedNotebook notebook;
         if (!NotebookSerializer::loadFromFile(path, &notebook)) return 3;
-        count += notebook.cells.size();
+        count += notebook.allCells().size();
     } else if (op == u"plot") {
         for (int i = 0; i < 3; ++i) {
             count += GnuplotEngine::parseMaximaPlot(QStringLiteral("plot2d(sin(x),[x,0,1])"), script).expressions.size();

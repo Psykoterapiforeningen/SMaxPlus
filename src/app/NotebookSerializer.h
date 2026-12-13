@@ -6,6 +6,12 @@
 #include <QString>
 #include <QVector>
 
+struct SerializedPage {
+    QString id;
+    QString title;
+    QVector<NotebookCell> cells;
+};
+
 struct SerializedNotebook {
     QString title;
     QString latexPreamble;

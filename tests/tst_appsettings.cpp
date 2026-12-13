@@ -122,6 +122,47 @@ private Q_SLOTS:
         QVERIFY(!settings.mcpEnabled());
         QVERIFY(!settings.mcpAllowSettingsChanges());
         QVERIFY(settings.usePdflatex());
+        QVERIFY(settings.leftPanelViews().contains(QStringLiteral("pages")));
+        QVERIFY(settings.isViewShown(QStringLiteral("pages")));
+        QCOMPARE(settings.panelForView(QStringLiteral("pages")), QStringLiteral("left"));
+    }
+
+    void testPagesViewDefaultsAndMigration()
+    {
+        AppSettings settings;
+        settings.resetPanelLayout();
+        QCOMPARE(settings.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
+        QVERIFY(settings.isViewShown(QStringLiteral("pages")));
+        QCOMPARE(settings.panelForView(QStringLiteral("pages")), QStringLiteral("left"));
+
+        // Hiding and re-showing the Pages view works like any other dock view.
+        settings.toggleView(QStringLiteral("pages"));
+        QVERIFY(!settings.isViewShown(QStringLiteral("pages")));
+        settings.showAndFocusView(QStringLiteral("pages"));
+        QVERIFY(settings.isViewShown(QStringLiteral("pages")));
+        QCOMPARE(settings.activeLeftView(), QStringLiteral("pages"));
+
+        // Existing configs that predate the Pages view gain it as a visible left-panel tab.
+        {
+            auto cfg = KSharedConfig::openConfig();
+            KConfigGroup layout = cfg->group(QStringLiteral("PanelLayout"));
+            layout.writeEntry(QStringLiteral("LeftPanelViews"),
+                              QStringList{QStringLiteral("palette"), QStringLiteral("outline")});
+            layout.writeEntry(QStringLiteral("RightPanelViews"),
+                              QStringList{QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")});
+            layout.writeEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")});
+            layout.writeEntry(QStringLiteral("ActiveLeftView"), QStringLiteral("palette"));
+            cfg->sync();
+        }
+        AppSettings migrated;
+        QCOMPARE(migrated.visibleLeftPanelViews(),
+                 QStringList({QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
+        QVERIFY(migrated.isViewShown(QStringLiteral("pages")));
+        QCOMPARE(migrated.panelForView(QStringLiteral("pages")), QStringLiteral("left"));
+
+        migrated.resetToDefaults();
+        migrated.resetPanelLayout();
     }
 
     void testClampingAndValidation()

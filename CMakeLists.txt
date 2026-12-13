@@ -64,6 +64,10 @@ add_library(smaxplus_core STATIC
     src/app/ToolInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
+    src/app/PageModel.h
+    src/app/PageModel.cpp
+    src/app/OutlineModel.h
+    src/app/OutlineModel.cpp
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
     src/app/NotebookSerializer.h
