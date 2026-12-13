@@ -1,8 +1,11 @@
 # Bundle the Lua 5.4 interpreter sources as a static library so Lua cells work
 # out of the box on Linux and Windows without an external Lua installation.
 #
-# Offline builds can point SMAX_LUA_SOURCE_DIR at an extracted Lua source tree
-# (either the tarball root or its src/ directory).
+# The pinned sources are vendored under third_party/lua-5.4.9 so configuration
+# needs no network access. Offline builds can still point SMAX_LUA_SOURCE_DIR at
+# another extracted Lua source tree (either the tarball root or its src/
+# directory). If the vendored tree is removed, the build falls back to
+# FetchContent from lua.org.
 
 include(FetchContent)
 
@@ -18,6 +21,8 @@ if(SMAX_LUA_SOURCE_DIR)
         message(FATAL_ERROR
             "SMAX_LUA_SOURCE_DIR does not contain lua.h or src/lua.h: ${SMAX_LUA_SOURCE_DIR}")
     endif()
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua-5.4.9/src/lua.h")
+    set(SMAX_LUA_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua-5.4.9/src")
 else()
     FetchContent_Declare(lua54
         URL https://www.lua.org/ftp/lua-5.4.9.tar.gz

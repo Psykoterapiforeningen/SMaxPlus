@@ -18,7 +18,9 @@ For an overview of the codebase, subsystems, and CI workflows, see [ARCHITECTURE
 
 ### Offline builds and bundled Lua
 
-The default configure downloads the Lua 5.4.9 source tarball from `lua.org` with a pinned SHA-256 hash and builds it into the static `smaxplus_lua` target. For offline or mirrored builds, point CMake at an extracted Lua source tree instead:
+The pinned Lua 5.4.9 sources are vendored in [`third_party/lua-5.4.9/src`](../../third_party/lua-5.4.9/src) and built into the static `smaxplus_lua` target, so configuration needs no network access. The MIT notice is in [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md). If the vendored tree is removed, CMake falls back to downloading the pinned `lua-5.4.9.tar.gz` with `FetchContent`.
+
+For a different source tree, point CMake at an extracted Lua source directory:
 
 ```bash
 cmake -B build -G Ninja -DSMAX_LUA_SOURCE_DIR=/path/to/lua-5.4.9

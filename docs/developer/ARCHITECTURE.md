@@ -85,7 +85,9 @@ SMaxPlus/
 ├── CMakeLists.txt                       # Qt6/KF6 build, QML module, install rules, CTest hookup
 ├── THIRD_PARTY_LICENSES.md              # Bundled third-party notices (Lua 5.4)
 ├── cmake/
-│   └── BundleLua.cmake                  # Fetches/builds static Lua 5.4.9 (offline override)
+│   └── BundleLua.cmake                  # Builds vendored static Lua 5.4.9 (offline override)
+├── third_party/
+│   └── lua-5.4.9/                       # Vendored Lua 5.4.9 sources + MIT notice reference
 ├── README.md                            # User-facing overview, installation, and quick start
 ├── .gitignore                           # Ignores build/, dist/, artifacts/, .ccache/
 ├── dk.insanitysmp.smaxplus.desktop      # XDG desktop entry
@@ -354,7 +356,7 @@ flowchart LR
 ## 7. Build System & Cross-Platform Details (`CMakeLists.txt`)
 
 - Uses standard Qt6/KF6 CMake `find_package(...)` calls per KF6 framework (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) without requiring Extra CMake Modules (ECM), so it builds cleanly across Arch Linux, Ubuntu 26.04, and Windows MSYS2 UCRT64.
-- `include(cmake/BundleLua.cmake)` builds the bundled Lua 5.4.9 sources into the static `smaxplus_lua` target linked by `smaxplus_core`; `SMAX_LUA_SOURCE_DIR` supports offline builds. The project enables both C and C++ languages for the Lua sources.
+- `include(cmake/BundleLua.cmake)` builds the vendored Lua 5.4.9 sources under `third_party/lua-5.4.9/` into the static `smaxplus_lua` target linked by `smaxplus_core`; `SMAX_LUA_SOURCE_DIR` overrides the source tree and `FetchContent` is a fallback. The project enables both C and C++ languages for the Lua sources.
 - Uses `qt_policy(SET QTP0004 NEW)` and `QT_RESOURCE_ALIAS` so QML files in `src/qml/` register cleanly under the `dk.insanitysmp.smaxplus` QML module root.
 - Windows portability:
   - `WIN32_EXECUTABLE TRUE` suppresses an extra console window on Windows.
