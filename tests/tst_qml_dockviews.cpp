@@ -728,6 +728,46 @@ private Q_SLOTS:
 
     }
 
+    void testInspectorViewLuaDoesNotStackUnrelatedPlot()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const QString plotId = doc->addPlotCell();
+        const QString luaId = doc->addLuaCell();
+        const int luaRow = doc->cellModel()->indexOfId(luaId);
+        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1"));
+        QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
+        doc->evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("InspectorView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)},
+                                                         {QStringLiteral("cellId"), luaId}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 500, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+        workspace.setInspectorCellId(luaId);
+
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("showOwnedSymbols").toBool(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("isSymbolOnlyCell").toBool(), 3000);
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Owned Symbols"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("a"), true));
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("Copy SVG"), true));
+
+        // Selecting the Plot cell hides the symbol-only section and shows the
+        // real Plot Inspector.
+        view->setProperty("cellId", plotId);
+        workspace.setInspectorCellId(plotId);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("isPlotInspectable").toBool(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!view->property("showOwnedSymbols").toBool(), 3000);
+        QTRY_VERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Copy SVG"), true) != nullptr);
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("Owned Symbols"), true));
+    }
+
     void testInspectorViewLuaOwnedSymbols()
     {
         AppSettings settings;

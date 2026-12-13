@@ -97,6 +97,9 @@ Controls.ScrollView {
         if (directCell.cellType === 5) return true
         return directCell.cellType === 0 && ownedSymbols.length > 0
     }
+    readonly property bool isSymbolOnlyCell: showOwnedSymbols
+        && !(directCell && targetCell && directCell.cellId === targetCell.cellId
+             && (isPlotInspectable || isImageCell))
 
     readonly property bool isPlotCell: targetCell !== null && targetCell.cellType === 1
     readonly property bool isImageCell: targetCell !== null && targetCell.cellType === 4
@@ -518,7 +521,7 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.isImageCell
+            visible: root.isImageCell && !root.isSymbolOnlyCell
             spacing: Kirigami.Units.smallSpacing
 
             // Header bar
@@ -867,7 +870,7 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.isPlotInspectable
+            visible: root.isPlotInspectable && !root.isSymbolOnlyCell
             spacing: Kirigami.Units.smallSpacing
 
             // Header bar
