@@ -105,6 +105,8 @@ void AppSettings::ensureValidLayout()
 void AppSettings::load()
 {
     const auto cfg = KSharedConfig::openConfig();
+    const KConfigGroup recovery = cfg->group(QStringLiteral("Recovery"));
+    m_autosaveSeconds = std::clamp(recovery.readEntry(QStringLiteral("AutosaveSeconds"), 30), 0, 3600);
     const KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
     m_maximaPath = engine.readEntry(QStringLiteral("MaximaPath"), QString());
     m_gnuplotPath = engine.readEntry(QStringLiteral("GnuplotPath"), QString());
@@ -207,6 +209,8 @@ void AppSettings::load()
 void AppSettings::save()
 {
     auto cfg = KSharedConfig::openConfig();
+    KConfigGroup recovery = cfg->group(QStringLiteral("Recovery"));
+    recovery.writeEntry(QStringLiteral("AutosaveSeconds"), m_autosaveSeconds);
     KConfigGroup engine = cfg->group(QStringLiteral("Engines"));
     engine.writeEntry(QStringLiteral("MaximaPath"), m_maximaPath);
     engine.writeEntry(QStringLiteral("GnuplotPath"), m_gnuplotPath);
@@ -281,6 +285,7 @@ void AppSettings::resetToDefaults()
     const bool pdflatexPathDiff = !m_pdflatexPath.isEmpty();
     const bool dvisvgmPathDiff = !m_dvisvgmPath.isEmpty();
     const bool usePdflatexDiff = (m_usePdflatex != true);
+    const bool autosaveDiff = m_autosaveSeconds != 30;
     const bool precisionDiff = (m_numericPrecision != 16);
     const bool floatDiff = (m_preferFloatOutput != false);
     const bool fontSizeDiff = (m_editorFontSize != 11);
@@ -305,6 +310,7 @@ void AppSettings::resetToDefaults()
     m_pdflatexPath.clear();
     m_dvisvgmPath.clear();
     m_usePdflatex = true;
+    m_autosaveSeconds = 30;
     m_numericPrecision = 16;
     m_preferFloatOutput = false;
     m_editorFontSize = 11;
@@ -346,6 +352,7 @@ void AppSettings::resetToDefaults()
         Q_EMIT usePdflatexChanged();
         Q_EMIT latexRendererChanged();
     }
+    if (autosaveDiff) Q_EMIT autosaveSecondsChanged();
     if (precisionDiff) Q_EMIT numericPrecisionChanged();
     if (floatDiff) Q_EMIT preferFloatOutputChanged();
     if (fontSizeDiff) Q_EMIT editorFontSizeChanged();
@@ -440,6 +447,16 @@ bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isE
 bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
 bool AppSettings::latexAvailable() const { return pdflatexAvailable() && dvisvgmAvailable(); }
 bool AppSettings::latexPdflatexActive() const { return m_usePdflatex && latexAvailable(); }
+
+int AppSettings::autosaveSeconds() const { return m_autosaveSeconds; }
+void AppSettings::setAutosaveSeconds(int seconds)
+{
+    seconds = std::clamp(seconds, 0, 3600);
+    if (m_autosaveSeconds == seconds) return;
+    m_autosaveSeconds = seconds;
+    save();
+    Q_EMIT autosaveSecondsChanged();
+}
 
 int AppSettings::numericPrecision() const { return m_numericPrecision; }
 void AppSettings::setNumericPrecision(int precision)

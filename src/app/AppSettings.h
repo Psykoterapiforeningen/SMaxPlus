@@ -25,6 +25,7 @@ class AppSettings : public QObject
     Q_PROPERTY(bool latexAvailable READ latexAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(bool latexPdflatexActive READ latexPdflatexActive NOTIFY latexRendererChanged)
 
+    Q_PROPERTY(int autosaveSeconds READ autosaveSeconds WRITE setAutosaveSeconds NOTIFY autosaveSecondsChanged)
     Q_PROPERTY(int numericPrecision READ numericPrecision WRITE setNumericPrecision NOTIFY numericPrecisionChanged)
     Q_PROPERTY(bool preferFloatOutput READ preferFloatOutput WRITE setPreferFloatOutput NOTIFY preferFloatOutputChanged)
     Q_PROPERTY(int editorFontSize READ editorFontSize WRITE setEditorFontSize NOTIFY editorFontSizeChanged)
@@ -93,6 +94,8 @@ public:
     bool latexAvailable() const;
     bool latexPdflatexActive() const;
 
+    int autosaveSeconds() const;
+    void setAutosaveSeconds(int seconds);
     int numericPrecision() const;
     void setNumericPrecision(int precision);
 
@@ -207,6 +210,7 @@ Q_SIGNALS:
     void usePdflatexChanged();
     void latexRendererChanged();
     void toolStatusChanged();
+    void autosaveSecondsChanged();
     void numericPrecisionChanged();
     void preferFloatOutputChanged();
     void editorFontSizeChanged();
@@ -245,6 +249,7 @@ private:
     QString m_resolvedGnuplotPath;
     QString m_resolvedPdflatexPath;
     QString m_resolvedDvisvgmPath;
+    int m_autosaveSeconds = 30;
     int m_numericPrecision = 16;
     bool m_preferFloatOutput = false;
     int m_editorFontSize = 11;

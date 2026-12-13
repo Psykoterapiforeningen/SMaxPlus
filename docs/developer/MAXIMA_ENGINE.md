@@ -553,7 +553,7 @@ crash does not permanently disable the notebook. The test
 
 If the executable is missing, `start()` reports `"Maxima not found"`; a
 `QProcess::FailedToStart` error reports `"Failed to start Maxima"` and fails all pending
-requests. `testStartFailureReleasesAllEvaluations` verifies that both queued evaluations
+requests. Each failure echoes the original request ID so the notebook can release the correct busy cell and retain its last successful output. `testStartFailureReleasesAllEvaluations` verifies that both queued evaluations
 fail and that `isBusy()` becomes `false`.
 
 ### 5.4 Platform guards

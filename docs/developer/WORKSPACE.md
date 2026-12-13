@@ -498,7 +498,7 @@ The full JSON contract and trust consequences are in [PERSISTENCE.md](PERSISTENC
 
 1. `targetPath = path.isEmpty() ? doc->filePath() : path`. Empty target → `"The notebook has
    no file path yet; use Save As."`.
-2. `changingPath` is true only when `path` is non-empty and differs from `filePath()`.
+2. `changingPath` compares the target with the current file. Saves back to the same file check the tab's stored digest immediately before committing. A conflict asks the user to save elsewhere.
 3. Copies `cellModel()->cells()`. When the path changes, every linked/remembered image path is
    resolved against the old notebook path and re-expressed relative to the target.
 4. The stored title is the target filename stem when the document's title is a placeholder and
@@ -510,6 +510,8 @@ The full JSON contract and trust consequences are in [PERSISTENCE.md](PERSISTENC
 
 `saveDocument()` saves in place and returns `false` silently when there is no document or no
 path; `saveDocumentAs()` appends `.smax` first.
+
+**Recovery** uses `startRecovery(directory)` and the read-only `recoveryEntries` list. A selection invokes `recoverNotebook(index)` or, after confirmation, `discardRecovery(index)`. The workspace marks recovered tabs dirty even after undoing their first edit. `finishRecovery()` runs only when the main window accepts the close event. See [Autosave and recovery](PERSISTENCE.md#56-autosave-and-recovery).
 
 **Close** (`closeNotebook(index)`):
 

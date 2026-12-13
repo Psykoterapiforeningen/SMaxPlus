@@ -38,6 +38,8 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 
 The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, exporting a captured Maxima plot as PNG through `WorkspaceManager`, and comparing streamed saves against the in-memory JSON representation. The plot toolbar tests check responsive wrapping, consistent control heights, spacing, and math output visibility.
 
+Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R '^tst_(recovery|qml_app|maximasession)$' --output-on-failure` for the recovery and failed-calculation checks. The recovery suite uses temporary directories and ends a separate test process after its first autosave. The QML suite opens the startup prompt and recovers a draft.
+
 The QML suites (`tst_plottoolbar`, `tst_qml_cells`, `tst_qml_dockviews`, `tst_qml_app`) embed the application's QML and JavaScript from `SMAX_QML_FILES` through `smax_attach_qml_resources`. Rebuild the affected test after editing those files. To exercise the generated module lookup used on Windows, run the following in Bash or MSYS2 from the project root. CTest enables Qt console logging on Windows.
 
 ```bash

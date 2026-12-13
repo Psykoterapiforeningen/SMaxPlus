@@ -88,19 +88,27 @@ static bool NotebookSerializer::saveToFile(
     const QVector<NotebookCell> &cells,
     QString *errorOut = nullptr,
     const QString &latexPreamble = QString(),
-    const NotebookExportOptions &exportOptions = {});
+    const NotebookExportOptions &exportOptions = {},
+    QByteArray *fileHash = nullptr);
 
 static bool NotebookSerializer::loadFromFile(
     const QString &filePath,
     SerializedNotebook *out,
-    QString *errorOut = nullptr);
+    QString *errorOut = nullptr,
+    QByteArray *fileHash = nullptr);
+
+static bool NotebookSerializer::saveRecovery(
+    const QString &path, const SerializedNotebook &notebook,
+    const QString &source, QString *errorOut);
+
+static QVariantMap NotebookSerializer::recoveryPreview(const QString &path);
 ```
 
 | Function | Parameters | Returns | Behavior |
 | --- | --- | --- | --- |
 | `toJson` | `title`, `cells` copy, optional `latexPreamble`, optional `exportOptions` | Pretty-printed UTF-8 JSON (`QJsonDocument::Indented`) | Always writes `format`, `version`, `title`, `cells`; writes `latexPreamble` only when non-empty and `exportOptions` only when it differs from `NotebookExportOptions{}` |
 | `fromJson` | raw bytes, non-null `out`, optional error sink | `true` on success | Parses, validates root object + `cells` array, fills `*out`; on failure returns `false` and (if non-null) sets `*errorOut`; returns `false` immediately if `out == nullptr` |
-| `saveToFile` | target path, title, cells, optional error sink + preamble + options | `true` on commit | Serializes with `toJson()` then writes atomically through `QSaveFile` |
+| `saveToFile` | target path, title, cells, optional error sink + preamble + options | `true` on commit | Streams JSON to `QSaveFile` and checks an optional file hash before commit |
 | `loadFromFile` | path, non-null `out`, optional error sink | `true` on success | Opens the file read-only, then delegates to `fromJson(file.readAll(), out, errorOut)` |
 
 `toJson()` does **not** mutate its arguments. `fromJson()` clears `out->cells` before
@@ -398,6 +406,8 @@ flowchart TD
    (`testRollbackSafeSaveAsAndAtomicSave`).
 5. Success calls `setFilePath()` (if changed) and `setDirty(false)`.
 
+The workspace keeps a SHA-256 digest per saved tab. Loading hashes the input bytes. Saving updates the hash as it streams the new JSON, including base64 image blocks. Immediately before replacing the same file, the serializer reads the on-disk version and compares it with the tab's previous digest. A changed, missing or unreadable file blocks replacement. Save As to a different file starts a new baseline. This check also applies to MCP saves and does not lock out other writers.
+
 ### 5.2 Open
 
 `openNotebookFile()` performs, in order:
@@ -455,6 +465,14 @@ file that contains it, whenever a notebook path is known.**
   user files are never removed.
 - `temporaryAssets()` returns the shared directory so a background export snapshot keeps the
   files alive even if the tab closes mid-export.
+
+### 5.6 Autosave and recovery
+
+The GUI starts `NotebookRecovery` under `QStandardPaths::AppLocalDataLocation/recovery`. Each changed tab gets one `draft-<uuid>.smax` with a separate `QLockFile`. A running instance holds the lock for each active or offered copy. Startup skips live locks, reads only a bounded preview and lists copies newest first. Unix copies have owner-only read and write permissions. Copies contain ordinary notebook data in plain JSON.
+
+Every 30 seconds by default, the timer queues changed tabs. The worker takes one value snapshot at a time, resolves linked image paths to absolute paths and streams a replacement through `QSaveFile`. The extra `recovery` field near the start contains the title, source path and cell count. The original notebook, undo history and dirty flag stay unchanged. Write errors trigger a notification and a retry on a later tick.
+
+**Recover** opens an unsaved tab with external LaTeX disabled and no automatic calculations. The tab keeps the same recovery file across another crash. Saving, undoing to a clean state or explicitly discarding a tab retires the copy after any active write finishes. Closing the recovery dialog, cancelling quit and failed reads or saves preserve pending copies. Confirming quit removes active copies and leaves undecided ones for the next launch.
 
 ---
 

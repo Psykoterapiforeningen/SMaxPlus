@@ -268,6 +268,13 @@ void NotebookDocument::setDirty(bool dirty)
     Q_EMIT dirtyChanged();
 }
 
+void NotebookDocument::markRecovered()
+{
+    // Undoing back to the recovered contents still requires an explicit save.
+    m_undoStack.resetClean();
+    setDirty(true);
+}
+
 bool NotebookDocument::canUndo() const { return m_undoStack.canUndo(); }
 bool NotebookDocument::canRedo() const { return m_undoStack.canRedo(); }
 QString NotebookDocument::undoText() const { return m_undoStack.undoText(); }

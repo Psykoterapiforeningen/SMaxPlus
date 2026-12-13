@@ -131,6 +131,26 @@ Kirigami.Dialog {
 
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Notebook Recovery")
+        }
+
+        Controls.SpinBox {
+            Kirigami.FormData.label: i18n("Autosave interval (seconds):")
+            from: 0
+            to: 3600
+            editable: true
+            value: AppSettings.autosaveSeconds
+            onValueModified: AppSettings.autosaveSeconds = value
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: i18n("Keep a local recovery copy of each changed notebook. Set to 0 to turn off autosave. Use Save to update the original file.")
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
             Kirigami.FormData.label: i18n("Appearance & Plotting")
         }
 
