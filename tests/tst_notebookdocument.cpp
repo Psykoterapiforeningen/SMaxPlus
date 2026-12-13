@@ -144,6 +144,41 @@ private Q_SLOTS:
         QVERIFY(doc.symbolsForCell(luaId).isEmpty());
     }
 
+    void testLuaReevaluationReclaimsSharedSymbol()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString firstId = doc.addLuaCell();
+        const int firstRow = doc.cellModel()->indexOfId(firstId);
+        doc.cellModel()->applyInputDirect(firstRow, QStringLiteral("x = 2"));
+
+        const QString secondId = doc.addLuaCell();
+        const int secondRow = doc.cellModel()->indexOfId(secondId);
+        doc.cellModel()->applyInputDirect(secondRow, QStringLiteral("x = 10"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        auto activeSymbol = [&doc]() -> QVariantMap {
+            const QVariantList symbols = doc.sharedSymbols();
+            return symbols.isEmpty() ? QVariantMap{} : symbols.first().toMap();
+        };
+
+        doc.evaluateCell(firstRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        evalSpy.clear();
+        doc.evaluateCell(secondRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(activeSymbol().value(QStringLiteral("value")).toString(), QStringLiteral("10"));
+        QCOMPARE(activeSymbol().value(QStringLiteral("ownerCellId")).toString(), secondId);
+
+        // Re-evaluating the first cell executes last, so it must become the
+        // active writer even though its value did not change.
+        evalSpy.clear();
+        doc.evaluateCell(firstRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(activeSymbol().value(QStringLiteral("value")).toString(), QStringLiteral("2"));
+        QCOMPARE(activeSymbol().value(QStringLiteral("ownerCellId")).toString(), firstId);
+    }
+
     void testLuaInterruptAndRecovery()
     {
         AppSettings settings;

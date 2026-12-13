@@ -73,11 +73,17 @@ private Q_SLOTS:
         QCOMPARE(registry.lookup(QStringLiteral("x"))->value, QStringLiteral("10"));
         QCOMPARE(registry.lookup(QStringLiteral("x"))->ownerCellId, QStringLiteral("cell-b"));
 
-        // Re-evaluating cell-a without changing x must not steal ownership from cell-b.
-        QVERIFY(!registry.replaceSymbolsForCell(QStringLiteral("cell-a"), SymbolOrigin::Lua, second));
-        QCOMPARE(registry.lookup(QStringLiteral("x"))->value, QStringLiteral("10"));
+        // Re-evaluating cell-a is a new write even though its value did not
+        // change, so it reclaims ownership from the later writer.
+        QVERIFY(registry.replaceSymbolsForCell(QStringLiteral("cell-a"), SymbolOrigin::Lua, second));
+        QCOMPARE(registry.lookup(QStringLiteral("x"))->value, QStringLiteral("2"));
+        QCOMPARE(registry.lookup(QStringLiteral("x"))->ownerCellId, QStringLiteral("cell-a"));
 
-        // A changed value is a new write and takes ownership.
+        // While cell-a is already the active owner, an identical re-evaluation
+        // is a no-op.
+        QVERIFY(!registry.replaceSymbolsForCell(QStringLiteral("cell-a"), SymbolOrigin::Lua, second));
+
+        // A changed value is a new write and keeps ownership.
         QVector<SymbolStagedWrite> changed{
             {QStringLiteral("x"), QStringLiteral("5"), false},
             {QStringLiteral("y"), QStringLiteral("3"), false},
@@ -93,6 +99,15 @@ private Q_SLOTS:
         QVERIFY(registry.replaceSymbolsForCell(QStringLiteral("cell-a"), SymbolOrigin::Lua, onlyY));
         QCOMPARE(registry.lookup(QStringLiteral("x"))->value, QStringLiteral("10"));
         QCOMPARE(registry.lookup(QStringLiteral("x"))->ownerCellId, QStringLiteral("cell-b"));
+
+        // setSymbol() also reclaims ownership when the same value is written
+        // after another cell became the active owner.
+        QVERIFY(registry.setSymbol(QStringLiteral("x"), QStringLiteral("2"), SymbolOrigin::Lua,
+                                   QStringLiteral("cell-a")));
+        QCOMPARE(registry.lookup(QStringLiteral("x"))->value, QStringLiteral("2"));
+        QCOMPARE(registry.lookup(QStringLiteral("x"))->ownerCellId, QStringLiteral("cell-a"));
+        QVERIFY(!registry.setSymbol(QStringLiteral("x"), QStringLiteral("2"), SymbolOrigin::Lua,
+                                    QStringLiteral("cell-a")));
 
         // Invalid identifiers are filtered out and do not resurrect removed symbols.
         QVector<SymbolStagedWrite> invalidOnly{

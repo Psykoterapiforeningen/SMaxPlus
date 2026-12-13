@@ -115,7 +115,10 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
             continue;
         }
         const auto previousIt = previous.constFind(write.name);
+        const auto activeIt = m_active.constFind(write.name);
+        const bool isCurrentOwner = activeIt != m_active.cend() && activeIt->ownerCellId == cellId;
         if (previousIt != previous.cend()
+            && isCurrentOwner
             && previousIt->value == write.value
             && previousIt->origin == origin
             && previousIt->isString == write.isString) {
@@ -155,7 +158,10 @@ bool SymbolRegistry::setSymbol(const QString &name, const QString &value, Symbol
     }
     QHash<QString, SymbolEntry> &cellSymbols = m_cellSymbols[ownerCellId];
     const auto existing = cellSymbols.constFind(name);
+    const auto activeIt = m_active.constFind(name);
+    const bool isCurrentOwner = activeIt != m_active.cend() && activeIt->ownerCellId == ownerCellId;
     if (existing != cellSymbols.cend()
+        && isCurrentOwner
         && existing->value == value
         && existing->origin == origin
         && existing->isString == isString) {
