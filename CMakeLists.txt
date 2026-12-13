@@ -89,6 +89,8 @@ add_library(smaxplus_core STATIC
     src/app/WorkspaceManager.cpp
     src/engine/MaximaSession.h
     src/engine/MaximaSession.cpp
+    src/engine/LuaSession.h
+    src/engine/LuaSession.cpp
     src/engine/MaximaReference.h
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h
