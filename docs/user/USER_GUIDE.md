@@ -151,7 +151,7 @@ Lua cells run the bundled Lua 5.4 interpreter in a background worker. They do no
 - Assign a global (`radius = 2.5`) or call `smax.set("radius", 2.5)` to publish a shared symbol.
 - `local x = 1` stays private; functions and tables are not published automatically.
 - `smax.get("name")` reads a symbol defined by any Lua or Math cell in the notebook; `smax.origin("name")` returns `"lua"`, `"maxima"`, or `nil`.
-- In Math and Plot cells, write `${radius}` to substitute the shared value. Use `\${radius}` for a literal placeholder. Unknown placeholders stop the cell with a clear error before Maxima is called.
+- In Math and Plot cells, write `${radius}` to substitute the shared value. Use `\${radius}` for a literal placeholder. In Math cells, unknown or malformed placeholders stop the cell before Maxima is called; Plot cells resolve registry values first and evaluate the remaining `${...}` expressions in Maxima.
 - The **Symbols** dock has a **Shared Symbols** section, and the **Inspector** lists the symbols owned by the selected Lua or Math cell. Plot placeholder chips show whether a value came from Lua or Maxima and jump to its defining cell.
 
 Lua output is plain text. Print with `print(...)`, `io.write(...)`, or return a value; tables are shown in a readable Lua form. `debug`, `os.exit`, `io.read`, and reading from `io.stdin` are disabled so a cell cannot hang or terminate SMaxPlus.
