@@ -49,3 +49,4 @@ When asked to implement new features:
 - begin by reviewing existing relevant code and tests
 - write comprehensive tests first (expecting that these will initially fail)
 - and then iterate on the implementation until the tests pass.
+- tests should account for both Linux and windows. 
