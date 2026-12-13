@@ -110,6 +110,7 @@ public:
 
     void removeCellDirect(int row);
     void moveCell(int fromRow, int toRow);
+    QString addCell(CellType type, int insertRow, int page = -1, ImageSpec image = {});
     QString addImageCell(int insertRow, ImageSpec image);
     bool loadImageSpecFromFile(const QString &filePath, bool embed, ImageSpec &image, QString &error) const;
 
@@ -118,6 +119,12 @@ public:
 
     void applyTheme(const GnuplotTheme &theme);
     void syncToolPaths();
+
+    Q_INVOKABLE void addPage();
+    Q_INVOKABLE void renamePage(int page, const QString &title);
+    Q_INVOKABLE void movePage(int from, int to);
+    Q_INVOKABLE void removePage(int page);
+    Q_INVOKABLE void moveCellToPage(int row, int page);
 
     Q_INVOKABLE QString addMathCell(int insertRow = -1);
     Q_INVOKABLE QString addPlotCell(int insertRow = -1);

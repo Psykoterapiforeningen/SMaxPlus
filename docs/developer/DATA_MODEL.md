@@ -220,6 +220,23 @@ Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 explicit CellModel(QObject *parent = nullptr);
 ```
 
+#### Notebook pages
+
+`NotebookPages` holds the selected index and a sequence of `NotebookPageInfo` entries
+with a title, cell count and transient Outline collapse state. Each entry describes
+a consecutive range in the same vector, including zero-length ranges. Counts sum to
+`rowCount()`. The selected page covers `[pageStart, pageEnd)`. Call `pageForRow(row)`
+to find a global row's page. `pageTitles` and `pageSizes` feed the Pages panel.
+
+[`NotebookPages.cpp`](../../src/app/NotebookPages.cpp) implements `pageCells`, a
+filtered view for the editor, and `outlineModel`, a list of page headers and visible
+children with summaries read from the underlying cells. Both are owned by `CellModel`.
+Changing pages or collapsing a header leaves the undo stack and dirty flag alone.
+Page commands use the document's undo stack. Deleting a page groups normal cell
+removals and the empty page removal into a single command so undo also restores links.
+Insert, remove and move commands record page indices to resolve ambiguous boundaries
+when adjacent pages are empty or the active page has changed.
+
 #### Structural and lookup API (exact signatures)
 
 | Signature | Returns | Behavior |
@@ -229,7 +246,7 @@ explicit CellModel(QObject *parent = nullptr);
 | `bool setData(const QModelIndex &index, const QVariant &value, int role) override` | `bool` | Writable only for `InputRole`, `OutputViewModeRole`, `EditingRole`, `CollapsedRole`; `false` if invalid, unsupported, or unchanged |
 | `QHash<int, QByteArray> roleNames() const override` | `QHash<int, QByteArray>` | The 71 roles in §2.7 |
 | `const QVector<NotebookCell> &cells() const` | const reference | Internal vector; invalidated by structural changes |
-| `void setCells(QVector<NotebookCell> cells)` | — | Model reset; fills empty IDs with new UUIDs and rebuilds indices |
+| `void setCells(QVector<NotebookCell> cells, NotebookPages pages = {})` | — | Model reset; fills empty IDs with new UUIDs and rebuilds indices |
 | `int indexOfId(const QString &id) const` | row or `-1` | ID→row lookup (empty ID → `-1`) |
 | `Q_INVOKABLE int rowOfId(const QString &id) const` | row or `-1` | Same as `indexOfId`; QML name |
 | `int findBoundPlotRow(const QString &mathCellId) const` | row or `-1` | First Plot cell whose `boundMathCellId` equals the argument |
@@ -237,9 +254,9 @@ explicit CellModel(QObject *parent = nullptr);
 | `NotebookCell *mutableCellAt(int row)` | pointer or `nullptr` | Non-const access; caller must emit notification (see §4) |
 | `QString addCell(CellType type, int insertRow = -1, const QString &defaultOutputView = QStringLiteral("math2d"))` | new cell ID | Builds `createDefaultCell()` then calls `insertCell()` |
 | `static NotebookCell createDefaultCell(CellType type, const QString &defaultOutputView = QStringLiteral("math2d"))` | by value | New UUID plus type-specific seed content (below) |
-| `QString insertCell(NotebookCell cell, int insertRow = -1)` | inserted ID | Clamps an out-of-range row to the end; generates an ID if empty |
+| `QString insertCell(NotebookCell cell, int insertRow = -1, int page = -1)` | inserted ID | Defaults to the selected page’s end and generates an ID if empty |
 | `bool removeCell(int row)` | `bool` | `beginRemoveRows`/`endRemoveRows`; auto-detaches bound Plot cells on Math removal |
-| `bool moveCell(int fromRow, int toRow)` | `bool` | `beginMoveRows`/`endMoveRows`; rejects out-of-range rows and `fromRow == toRow` |
+| `bool moveCell(int fromRow, int toRow, int targetPage = -1)` | `bool` | Moves within a page use row signals. Transfers between pages reset both views even when the absolute row stays the same |
 | `void notifyCellChanged(int row, const QVector<int> &roles = {})` | — | Emits `dataChanged`; rebuilds indices when `roles` is empty or contains `IdRole`/`BoundMathCellIdRole` |
 
 `createDefaultCell()` seeds new cells as follows:
@@ -446,9 +463,9 @@ The merge window is `kMergeWindowMs = 1000` ms.
 
 | Command | Constructor signature | Undo / redo behavior |
 | --- | --- | --- |
-| `InsertCellCommand` | `(NotebookDocument *doc, NotebookCell cell, int row, bool renderPlotAfterInsert, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts at a clamped row; renders the plot or refreshes the image cell when requested. Undo re-snapshots the live cell, then `removeCellDirect(row)`. Busy flags are cleared on construction and before each undo/redo. |
+| `InsertCellCommand` | `(NotebookDocument *doc, NotebookCell cell, int row, int page, bool renderPlotAfterInsert, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts at a clamped row; renders the plot or refreshes the image cell when requested. Undo re-snapshots the live cell, then `removeCellDirect(row)`. Busy flags are cleared on construction and before each undo/redo. |
 | `RemoveCellCommand` | `(NotebookDocument *doc, int row, const QString &text, QUndoCommand *parent = nullptr)` | Constructor snapshots the cell and any bound Plot cells (`DetachedPlotState`). Redo re-snapshots the current cell and removes it. Undo reinserts and restores each detached Plot cell's `boundMathCellId`, `boundPlotScript`, `plot.mode`, and `plot.rawScript`, notifying the relevant roles. |
-| `MoveCellCommand` | `(NotebookDocument *doc, int fromRow, int toRow, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCell(fromRow, toRow)`; undo `moveCell(toRow, fromRow)`. No-op moves are rejected by `NotebookDocument::moveCell()` before the command is pushed. |
+| `MoveCellCommand` | `(NotebookDocument *doc, int fromRow, int toRow, int toPage, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCell(fromRow, toRow)`; undo `moveCell(toRow, fromRow)`. No-op moves are rejected by `NotebookDocument::moveCell()` before the command is pushed. |
 | `EditCellInputCommand` | `(NotebookDocument *doc, QString cellId, QString oldText, QString newText, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyInputDirect()`. Merges single-character typing (size delta 1 and unchanged newline count) for the same cell within the window; becomes obsolete if the merged text returns to the original. |
 | `EditCellTitleCommand` | `(NotebookDocument *doc, QString cellId, QString oldTitle, QString newTitle, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyTitleDirect()`, which updates `TitleRole` and `SummaryRole`. Merges single-character title typing for the same cell within the window; becomes obsolete if the merged title returns to the original. Pushed by `NotebookDocument::handleCellTitleEdit()` with the label `Edit Cell Title`. |
 | `EditPlotStateCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, PlotSpec beforePlot, QStringList beforeCustomFields, bool beforeBoundAutoUpdate, PlotSpec afterPlot, QStringList afterCustomFields, bool afterBoundAutoUpdate, bool renderOnInitialRedo, const QString &text, QUndoCommand *parent = nullptr)` | Restores the whole plot state. Undo always triggers a render when appropriate; the first redo renders according to `renderOnInitialRedo`, later redos render if the cell already had a rendered plot. Merges by `(cellId, mergeKey)` within the window and becomes obsolete if it returns to the before state. |
@@ -517,6 +534,12 @@ explicit NotebookDocument(AppSettings *settings, QObject *parent = nullptr);
 CellModel *cellModel();
 const CellModel *cellModel() const;
 
+Q_INVOKABLE void addPage();
+Q_INVOKABLE void renamePage(int page, const QString &title);
+Q_INVOKABLE void movePage(int from, int to);
+Q_INVOKABLE void removePage(int page);
+Q_INVOKABLE void moveCellToPage(int row, int page);
+
 Q_INVOKABLE QString addMathCell(int insertRow = -1);
 Q_INVOKABLE QString addPlotCell(int insertRow = -1);
 Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
@@ -566,25 +589,30 @@ struct SerializedNotebook {
     QString latexPreamble;
     NotebookExportOptions exportOptions;
     QVector<NotebookCell> cells;
+    NotebookPages pages;
 };
 
 static QByteArray toJson(const QString &title,
                          const QVector<NotebookCell> &cells,
                          const QString &latexPreamble = QString(),
-                         const NotebookExportOptions &exportOptions = {});
+                         const NotebookExportOptions &exportOptions = {},
+                         const NotebookPages &pages = {});
 static bool fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut = nullptr);
 static bool saveToFile(const QString &filePath,
                        const QString &title,
                        const QVector<NotebookCell> &cells,
                        QString *errorOut = nullptr,
                        const QString &latexPreamble = QString(),
-                       const NotebookExportOptions &exportOptions = {});
-static bool loadFromFile(const QString &filePath, SerializedNotebook *out, QString *errorOut = nullptr);
+                       const NotebookExportOptions &exportOptions = {},
+                       QByteArray *fileHash = nullptr,
+                       const NotebookPages &pages = {});
+static bool loadFromFile(const QString &filePath, SerializedNotebook *out, QString *errorOut = nullptr,
+                         QByteArray *fileHash = nullptr);
 ```
 
 **File shape.** Root object: `format` (`"dk.insanitysmp.smaxplus.notebook"`), `version`
 (`1`), `title`, optional `latexPreamble` (only when non-empty), optional `exportOptions`
-(only when different from defaults), and `cells` (always an array). `saveToFile()` writes
+(only when different from defaults), optional `pages` and `pageIndex` (see [Persistence](PERSISTENCE.md) §3.1), and `cells` (always an array). `saveToFile()` writes
 through `QSaveFile`, so a failed write never truncates the existing file.
 
 **Per-cell persistence.** Always written: `id`, `type`, `input`; `title` only when
@@ -696,9 +724,9 @@ flowchart TD
 ### 3.2 Add, remove, and move
 
 - `addMathCell()` / `addPlotCell()` / `addMarkdownCell()` / `addLatexCell()` /
-  `addImageCell()` each build a default cell, capture its ID, clamp the insertion row, and
-  push an `InsertCellCommand` with a localized label. They return the new ID immediately;
-  the insertion happens during the command's first `redo()`.
+  `addImageCell()` call `addCell()` to create the requested type on the selected page
+  and push an `InsertCellCommand`. MCP uses notebook-wide positions. Its `after_cell_id`
+  keeps the new cell on the anchor's page and an omitted position appends to the last page.
 - `removeCell(row)` pushes `RemoveCellCommand`. Direct model removal
   (`cellModel()->removeCell`) is not undoable and is used by `removeCellDirect()` during
   command redo.

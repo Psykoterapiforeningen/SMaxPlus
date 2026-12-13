@@ -38,6 +38,8 @@ Run the QtTest suite headless:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
+The `tst_notebookpages` suite covers page ranges, Outline updates, cross-page links, undo, evaluation, file compatibility, and recovery. The evaluation case skips when Maxima is unavailable. To check the UI manually, create pages from both **Outline** and **Pages**, collapse one page, move a cell to another, then delete and undo a page. Save and reopen the notebook and check the page order, empty pages, and selected tab.
+
 The notebook tests cover copying a plot as SVG and pasting it into an Image cell while preserving the original vector data, exporting a captured Maxima plot as PNG through `WorkspaceManager`, and comparing streamed saves against the in-memory JSON representation. The plot toolbar tests check responsive wrapping, consistent control heights, spacing, and math output visibility.
 
 Run `QT_QPA_PLATFORM=offscreen ctest --test-dir build -R '^tst_(recovery|qml_app|maximasession)$' --output-on-failure` for the recovery and failed-calculation checks. The recovery suite uses temporary directories and ends a separate test process after its first autosave. The QML suite opens the startup prompt and recovers a draft.

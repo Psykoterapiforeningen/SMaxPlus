@@ -186,12 +186,21 @@ QStringList stringListFromJson(const QJsonArray &arr)
 }
 
 QJsonObject notebookMetadata(const QString &title, const QString &latexPreamble,
-                             const NotebookExportOptions &exportOptions)
+                             const NotebookExportOptions &exportOptions, const NotebookPages &pages)
 {
     QJsonObject root;
     root.insert(QStringLiteral("format"), QStringLiteral("dk.insanitysmp.smaxplus.notebook"));
     root.insert(QStringLiteral("version"), 1);
     root.insert(QStringLiteral("title"), title);
+    if (pages.entries.size() > 1 || (!pages.entries.isEmpty() && pages.entries.first().title != i18n("Page %1", 1))) {
+        QJsonArray entries;
+        for (const auto &page : pages.entries) {
+            entries.append(QJsonObject{{QStringLiteral("title"), page.title},
+                                       {QStringLiteral("cellCount"), page.cellCount}});
+        }
+        root.insert(QStringLiteral("pages"), entries);
+        root.insert(QStringLiteral("pageIndex"), pages.current);
+    }
     if (!latexPreamble.isEmpty()) {
         root.insert(QStringLiteral("latexPreamble"), latexPreamble);
     }
@@ -372,9 +381,10 @@ bool writeNotebook(QIODevice &file,
 QByteArray NotebookSerializer::toJson(const QString &title,
                                       const QVector<NotebookCell> &cells,
                                       const QString &latexPreamble,
-                                      const NotebookExportOptions &exportOptions)
+                                      const NotebookExportOptions &exportOptions,
+                                      const NotebookPages &pages)
 {
-    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions);
+    QJsonObject root = notebookMetadata(title, latexPreamble, exportOptions, pages);
     QJsonArray arr;
     for (const NotebookCell &c : cells) {
         arr.append(cellToJson(c));
@@ -421,6 +431,14 @@ bool NotebookSerializer::fromJson(const QByteArray &data, SerializedNotebook *ou
         out->exportOptions.math2dAsLatex = expObj.value(QStringLiteral("math2dAsLatex")).toBool(true);
         out->exportOptions.pdfCellFrames = expObj.value(QStringLiteral("pdfCellFrames")).toBool(false);
         out->exportOptions.texNumberedHeadings = expObj.value(QStringLiteral("texNumberedHeadings")).toBool(true);
+    }
+    out->pages = {};
+    out->pages.current = root.value(QStringLiteral("pageIndex")).toInt();
+    const auto pages = root.value(QStringLiteral("pages")).toArray();
+    for (const auto &entry : pages) {
+        const auto page = entry.toObject();
+        out->pages.entries.append({page.value(QStringLiteral("title")).toString().trimmed(),
+                                   page.value(QStringLiteral("cellCount")).toInt(-1)});
     }
     out->cells.clear();
 
@@ -481,7 +499,8 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
                                     QString *errorOut,
                                     const QString &latexPreamble,
                                     const NotebookExportOptions &exportOptions,
-                                    QByteArray *fileHash)
+                                    QByteArray *fileHash,
+                                    const NotebookPages &pages)
 {
     QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -492,7 +511,7 @@ bool NotebookSerializer::saveToFile(const QString &filePath,
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);
     QString internalError;
-    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions), cells, &internalError,
+    if (!writeNotebook(file, notebookMetadata(title, latexPreamble, exportOptions, pages), cells, &internalError,
                        fileHash ? &hash : nullptr)) {
         file.cancelWriting();
         if (errorOut) {
@@ -536,7 +555,7 @@ bool NotebookSerializer::saveRecovery(const QString &path, const SerializedNoteb
 #ifdef Q_OS_UNIX
         || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
 #endif
-        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions),
+        || !writeNotebook(file, notebookMetadata(notebook.title, notebook.latexPreamble, notebook.exportOptions, notebook.pages),
                           notebook.cells, &detail, nullptr, QJsonDocument(preview).toJson(QJsonDocument::Compact))
         || !file.commit()) {
         if (errorOut) *errorOut = detail.isEmpty() ? file.errorString() : detail;

@@ -277,7 +277,7 @@ private:
     bool m_mcpEnabled = false;
     bool m_mcpAllowSettingsChanges = false;
 
-    QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    QStringList m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")};
     QStringList m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     QStringList m_hiddenViews = {QStringLiteral("reference")};
     bool m_leftPanelVisible = true;

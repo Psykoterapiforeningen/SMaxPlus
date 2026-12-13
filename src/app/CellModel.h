@@ -71,6 +71,19 @@ struct NotebookExportOptions {
     bool operator==(const NotebookExportOptions &) const = default;
 };
 
+// Pages partition the flat cell vector into consecutive ranges. Empty pages
+// have their own entry even when several share the same starting row.
+struct NotebookPageInfo {
+    QString title;
+    int cellCount = 0;
+    bool collapsed = false; // Outline only, never persisted.
+};
+
+struct NotebookPages {
+    QVector<NotebookPageInfo> entries;
+    int current = 0;
+};
+
 struct NotebookCell {
     QString id;
     CellType type = CellType::Math;
@@ -136,6 +149,13 @@ class CellModel : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(QStringList pageTitles READ pageTitles NOTIFY pagesChanged)
+    Q_PROPERTY(QList<int> pageSizes READ pageSizes NOTIFY pageRangeChanged)
+    Q_PROPERTY(int currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
+    Q_PROPERTY(int pageStart READ pageStart NOTIFY pageRangeChanged)
+    Q_PROPERTY(int pageEnd READ pageEnd NOTIFY pageRangeChanged)
+    Q_PROPERTY(QAbstractItemModel *pageCells READ pageCells CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *outlineModel READ outlineModel CONSTANT)
 
 public:
     enum Roles {
@@ -228,7 +248,23 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     const QVector<NotebookCell> &cells() const;
-    void setCells(QVector<NotebookCell> cells);
+    void setCells(QVector<NotebookCell> cells, NotebookPages pages = {});
+
+    const NotebookPages &pageLayout() const { return m_pages; }
+    QStringList pageTitles() const;
+    QList<int> pageSizes() const;
+    int currentPage() const { return m_pages.current; }
+    void setCurrentPage(int page);
+    int pageStart() const { return m_pageStart; }
+    int pageEnd() const { return m_pageStart + m_pages.entries.at(currentPage()).cellCount; }
+    int pageOffset(int page) const;
+    int insertionPage(int row) const;
+    Q_INVOKABLE int pageForRow(int row) const;
+    Q_INVOKABLE int pageSize(int page) const;
+    Q_INVOKABLE void togglePage(int page);
+    Q_INVOKABLE int outlineIndex(int page) const;
+    QAbstractItemModel *pageCells() const { return m_pageCells; }
+    QAbstractItemModel *outlineModel() const;
 
     int indexOfId(const QString &id) const;
     int findBoundPlotRow(const QString &mathCellId) const;
@@ -237,9 +273,9 @@ public:
 
     QString addCell(CellType type, int insertRow = -1, const QString &defaultOutputView = QStringLiteral("math2d"));
     static NotebookCell createDefaultCell(CellType type, const QString &defaultOutputView = QStringLiteral("math2d"));
-    QString insertCell(NotebookCell cell, int insertRow = -1);
+    QString insertCell(NotebookCell cell, int insertRow = -1, int page = -1);
     bool removeCell(int row);
-    bool moveCell(int fromRow, int toRow);
+    bool moveCell(int fromRow, int toRow, int targetPage = -1);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
     void notifyOutputsChanged(int firstRow, int lastRow);
     void notifyPlotMetadataChanged(int row, QVector<int> extraRoles = {});
@@ -274,10 +310,29 @@ public:
 
 Q_SIGNALS:
     void countChanged();
+    void pagesChanged();
+    void currentPageChanged();
+    void pageRangeChanged();
     void cellsModified();
     void nonUndoableStateChanged();
 
 private:
+    friend class NotebookDocument;
+    void initPages();
+    void resetPages(NotebookPages pages);
+    void renamePage(int page, const QString &title);
+    void insertPage(int page, const NotebookPageInfo &info, int current);
+    void removeEmptyPage(int page, int current);
+    void movePage(int from, int to);
+    void finishPageChange(int current);
+
+    NotebookPages m_pages;
+    int m_pageStart = 0;
+    QAbstractItemModel *m_pageCells = nullptr;
+    class OutlineModel;
+    OutlineModel *m_outline = nullptr;
+    void beginOutlineChange(int page, int row, bool inserting);
+    void endOutlineChange(int page, bool inserting);
     static QString cellTypeToString(CellType type);
     void indexCell(int row);
     void rebuildIndices();

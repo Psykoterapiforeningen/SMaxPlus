@@ -66,6 +66,7 @@ add_library(smaxplus_core STATIC
     src/app/CellModel.cpp
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
+    src/app/NotebookPages.cpp
     src/app/NotebookSerializer.h
     src/app/NotebookSerializer.cpp
     src/app/UndoCommands.h
@@ -151,6 +152,7 @@ set(SMAX_QML_FILES
     src/qml/DockPanel.qml
     src/qml/PaletteView.qml
     src/qml/OutlineView.qml
+    src/qml/PagesView.qml
     src/qml/InspectorView.qml
     src/qml/SymbolsView.qml
     src/qml/ReferenceView.qml

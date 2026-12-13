@@ -55,6 +55,35 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
     }
 
+    void testAddAtPageBoundary()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        McpTools tools(&workspace, &settings, &ref);
+        auto *doc = workspace.createNotebook();
+        auto *cells = doc->cellModel();
+        const QString anchor = cells->cellAt(0)->id;
+        doc->addPage();
+        const QString next = doc->addMarkdownCell();
+        auto added = callSync(tools, QStringLiteral("add_cell"), {
+            {QStringLiteral("type"), QStringLiteral("math")},
+            {QStringLiteral("after_cell_id"), anchor},
+        });
+        QVERIFY(!added.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(cells->pageForRow(1), 0);
+        QCOMPARE(cells->currentPage(), 1);
+        QCOMPARE(cells->indexOfId(next), 2);
+        doc->undo();
+        QCOMPARE(cells->indexOfId(next), 1);
+        doc->redo();
+        QCOMPARE(cells->pageForRow(1), 0);
+        cells->setCurrentPage(0);
+        added = callSync(tools, QStringLiteral("add_cell"), {{QStringLiteral("type"), QStringLiteral("latex")}});
+        QCOMPARE(payloadOf(added).value(QStringLiteral("row")).toInt(), 3);
+        QCOMPARE(cells->pageForRow(3), 1);
+    }
+
     void testWorkspaceAndCellCrud()
     {
         AppSettings settings;

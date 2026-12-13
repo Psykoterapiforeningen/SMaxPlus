@@ -69,7 +69,9 @@ Kirigami.ScrollablePage {
         }
     }
 
-    onDocumentChanged: {
+    onDocumentChanged: resetSelection()
+
+    function resetSelection() {
         activeCellId = ""
         activeEditorItem = null
         pendingFocusCellId = ""
@@ -86,10 +88,14 @@ Kirigami.ScrollablePage {
         target: page.document ? page.document.cells : null
         function onRowsRemoved() { page.clearMissingActiveCell() }
         function onModelReset() { page.clearMissingActiveCell() }
+        function onCurrentPageChanged() {
+            page.resetSelection()
+            cellListView.positionViewAtBeginning()
+        }
     }
 
     function clearMissingActiveCell() {
-        if (document && activeCellId.length > 0 && document.cells.rowOfId(activeCellId) < 0) {
+        if (document && activeCellId.length > 0 && document.cells.pageForRow(document.cells.rowOfId(activeCellId)) !== document.cells.currentPage) {
             activeCellId = ""
         }
     }
@@ -112,7 +118,7 @@ Kirigami.ScrollablePage {
         if (!document) return ""
         const model = document.cells
         const activeRow = model.rowOfId(activeCellId)
-        const insertRow = !appendToEnd && activeRow >= 0 ? activeRow + 1 : model.count
+        const insertRow = !appendToEnd && activeRow >= 0 ? activeRow + 1 : model.pageEnd
         let newId = ""
         if (cellType === "math") {
             newId = document.addMathCell(insertRow)
@@ -133,8 +139,8 @@ Kirigami.ScrollablePage {
         pendingFocusCellId = newId
         Qt.callLater(function() {
             if (page.pendingFocusCellId !== newId || !page.document) return
-            const row = page.document.cells.rowOfId(newId)
-            if (row >= 0) {
+            const row = page.document.cells.rowOfId(newId) - page.document.cells.pageStart
+            if (row >= 0 && row < cellListView.count) {
                 cellListView.positionViewAtIndex(row, ListView.Contain)
                 const delegateItem = cellListView.itemAtIndex(row)
                 if (delegateItem && page.pendingFocusCellId === newId) {
@@ -190,10 +196,13 @@ Kirigami.ScrollablePage {
     }
 
     function scrollToCell(row) {
-        if (document && row >= 0 && row < cellListView.count) {
-            cellListView.positionViewAtIndex(row, ListView.Contain)
-            activeCellId = document.cells.getCellMap(row).cellId
-        }
+        if (!document || row < 0 || row >= document.cells.count) return
+        const cells = document.cells
+        cells.currentPage = cells.pageForRow(row)
+        activeCellId = cells.getCellMap(row).cellId
+        if (cells.findInspectableRow(row) === row) Workspace.setInspectorCellId(activeCellId)
+        cellListView.forceLayout()
+        cellListView.positionViewAtIndex(row - cells.pageStart, ListView.Contain)
     }
 
     actions: [
@@ -346,9 +355,57 @@ Kirigami.ScrollablePage {
         }
     }
 
+    footer: Controls.ToolBar {
+        visible: page.document && page.document.cells.pageTitles.length > 1
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.TabBar {
+                id: pageTabs
+                Layout.fillWidth: true
+                clip: true
+                readonly property var names: page.document ? page.document.cells.pageTitles : []
+                readonly property int selectedPage: page.document ? page.document.cells.currentPage : -1
+                Accessible.name: i18n("Notebook pages")
+                // Repeater can change the bar's current index when tabs are rebuilt.
+                function syncSelection() { setCurrentIndex(selectedPage) }
+                onSelectedPageChanged: syncSelection()
+                onCountChanged: Qt.callLater(syncSelection)
+                Repeater {
+                    model: pageTabs.names.length
+                    delegate: Controls.TabButton {
+                        id: pageTab
+                        required property int index
+                        text: pageTabs.names[index] || ""
+                        Accessible.name: text
+                        contentItem: Controls.Label {
+                            text: pageTab.text
+                            textFormat: Text.PlainText
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Keys.onLeftPressed: page.document.cells.currentPage = Math.max(0, index - 1)
+                        Keys.onRightPressed: page.document.cells.currentPage = Math.min(pageTabs.count - 1, index + 1)
+                        width: Math.min(implicitWidth + Kirigami.Units.largeSpacing, Kirigami.Units.gridUnit * 14)
+                        Controls.ToolTip.visible: hovered && width < implicitWidth
+                        Controls.ToolTip.text: text
+                        onClicked: page.document.cells.currentPage = index
+                    }
+                }
+            }
+            Controls.ToolButton {
+                icon.name: "list-add"
+                Accessible.name: i18n("New Page")
+                Controls.ToolTip.visible: hovered || visualFocus
+                Controls.ToolTip.text: Accessible.name
+                onClicked: page.document.addPage()
+            }
+        }
+    }
+
     ListView {
         id: cellListView
-        model: page.document ? page.document.cells : null
+        model: page.document ? page.document.cells.pageCells : null
         spacing: Kirigami.Units.largeSpacing
         reuseItems: false
 
@@ -357,7 +414,7 @@ Kirigami.ScrollablePage {
             width: parent.width - Kirigami.Units.largeSpacing * 4
             visible: cellListView.count === 0
             icon.name: "accessories-calculator"
-            text: i18n("Empty Notebook")
+            text: page.document && page.document.cells.pageTitles.length > 1 ? i18n("Empty Page") : i18n("Empty Notebook")
             explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, a LaTeX cell, or an Image cell.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
@@ -369,6 +426,7 @@ Kirigami.ScrollablePage {
         delegate: Item {
             id: cellWrapper
             required property int index
+            readonly property int sourceRow: page.document && index >= 0 ? page.document.cells.pageStart + index : -1
             required property string cellId
             required property int cellType
             required property string cellInput
@@ -478,7 +536,7 @@ Kirigami.ScrollablePage {
                 id: mathCellComponent
                 MathCellCard {
                     document: page.document
-                    cellRow: cellWrapper.index
+                    cellRow: cellWrapper.sourceRow
                     cellId: cellWrapper.cellId
                     cellInput: cellWrapper.cellInput
                     executionCount: cellWrapper.executionCount
@@ -528,7 +586,7 @@ Kirigami.ScrollablePage {
                 id: plotCellComponent
                 PlotCellCard {
                     document: page.document
-                    cellRow: cellWrapper.index
+                    cellRow: cellWrapper.sourceRow
                     cellId: cellWrapper.cellId
                     plotMode: cellWrapper.plotMode
                     plotExpressions: cellWrapper.plotExpressions
@@ -592,7 +650,7 @@ Kirigami.ScrollablePage {
                 id: markdownCellComponent
                 MarkdownCellCard {
                     document: page.document
-                    cellRow: cellWrapper.index
+                    cellRow: cellWrapper.sourceRow
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
@@ -607,7 +665,7 @@ Kirigami.ScrollablePage {
                 id: latexCellComponent
                 LatexCellCard {
                     document: page.document
-                    cellRow: cellWrapper.index
+                    cellRow: cellWrapper.sourceRow
                     cellInput: cellWrapper.cellInput
                     cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
@@ -628,7 +686,7 @@ Kirigami.ScrollablePage {
                 id: imageCellComponent
                 ImageCellCard {
                     document: page.document
-                    cellRow: cellWrapper.index
+                    cellRow: cellWrapper.sourceRow
                     cellId: cellWrapper.cellId
                     imageEmbedded: cellWrapper.imageEmbedded
                     imageMimeType: cellWrapper.imageMimeType

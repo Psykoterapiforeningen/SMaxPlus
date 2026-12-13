@@ -398,56 +398,59 @@ void NotebookDocument::syncToolPaths()
     m_latex.setDvisvgmExecutable(m_settings->resolvedDvisvgmPath());
 }
 
+QString NotebookDocument::addCell(CellType type, int insertRow, int page, ImageSpec image)
+{
+    if (page < 0) page = m_cells.insertionPage(insertRow);
+    const int first = m_cells.pageOffset(page);
+    const int end = first + m_cells.pageSize(page);
+    if (insertRow < 0 || insertRow > m_cells.rowCount()) insertRow = end;
+    if (first < 0 || insertRow < first || insertRow > end) return {};
+
+    QString label;
+    switch (type) {
+    case CellType::Math: label = i18n("Add Math Cell"); break;
+    case CellType::Plot: label = i18n("Add Plot Cell"); break;
+    case CellType::Markdown: label = i18n("Add Note"); break;
+    case CellType::Latex: label = i18n("Add LaTeX Cell"); break;
+    case CellType::Image: label = i18n("Add Image Cell"); break;
+    }
+
+    const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
+    NotebookCell cell = CellModel::createDefaultCell(type, view);
+    if (type == CellType::Image) cell.image = std::move(image);
+    const QString newId = cell.id;
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), insertRow, page, false, label));
+    return newId;
+}
+
 QString NotebookDocument::addMathCell(int insertRow)
 {
-    const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Math, view);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Math Cell")));
-    return newId;
+    return addCell(CellType::Math, insertRow);
 }
 
 QString NotebookDocument::addPlotCell(int insertRow)
 {
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Plot);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Plot Cell")));
-    return newId;
+    return addCell(CellType::Plot, insertRow);
 }
 
 QString NotebookDocument::addMarkdownCell(int insertRow)
 {
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Markdown);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Note")));
-    return newId;
+    return addCell(CellType::Markdown, insertRow);
 }
 
 QString NotebookDocument::addLatexCell(int insertRow)
 {
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Latex);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add LaTeX Cell")));
-    return newId;
+    return addCell(CellType::Latex, insertRow);
 }
 
 QString NotebookDocument::addImageCell(int insertRow)
 {
-    return addImageCell(insertRow, {});
+    return addCell(CellType::Image, insertRow);
 }
 
 QString NotebookDocument::addImageCell(int insertRow, ImageSpec image)
 {
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Image);
-    cell.image = std::move(image);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > m_cells.rowCount()) ? m_cells.rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Image Cell")));
-    return newId;
+    return addCell(CellType::Image, insertRow, -1, std::move(image));
 }
 
 void NotebookDocument::removeCellDirect(int row)
@@ -510,24 +513,24 @@ void NotebookDocument::moveCell(int fromRow, int toRow)
     } else if (toRow == fromRow + 1) {
         label = i18n("Move Cell Down");
     }
-    m_undoStack.push(new MoveCellCommand(this, fromRow, toRow, label));
+    m_undoStack.push(new MoveCellCommand(this, fromRow, toRow, m_cells.pageForRow(toRow), label));
 }
 
 void NotebookDocument::moveCellUp(int row)
 {
-    if (row > 0) {
+    if (row > 0 && m_cells.pageForRow(row) == m_cells.pageForRow(row - 1)) {
         moveCell(row, row - 1);
     }
 }
 
 void NotebookDocument::moveCellTo(int fromRow, int toRow)
 {
-    moveCell(fromRow, toRow);
+    if (m_cells.pageForRow(fromRow) == m_cells.pageForRow(toRow)) moveCell(fromRow, toRow);
 }
 
 void NotebookDocument::moveCellDown(int row)
 {
-    if (row >= 0 && row < m_cells.rowCount() - 1) {
+    if (row >= 0 && row < m_cells.rowCount() - 1 && m_cells.pageForRow(row) == m_cells.pageForRow(row + 1)) {
         moveCell(row, row + 1);
     }
 }
@@ -1103,7 +1106,8 @@ QString NotebookDocument::extractMaximaPlotToCell(int mathRow)
 
     const QString newId = plotCell.id;
     const int insertAt = mathRow + 1;
-    m_undoStack.push(new InsertCellCommand(this, std::move(plotCell), insertAt, true, i18n("Extract Plot Cell")));
+    m_undoStack.push(new InsertCellCommand(this, std::move(plotCell), insertAt, m_cells.pageForRow(mathRow),
+                                           true, i18n("Extract Plot Cell")));
     return newId;
 }
 

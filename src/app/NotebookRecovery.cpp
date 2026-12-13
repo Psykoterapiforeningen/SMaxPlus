@@ -179,7 +179,8 @@ void NotebookRecovery::writeNext()
             m_active.insert(doc, file);
         }
 
-        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(), doc->cellModel()->cells()};
+        SerializedNotebook snapshot{doc->title(), doc->latexPreamble(), doc->exportOptions(),
+                                    doc->cellModel()->cells(), doc->cellModel()->pageLayout()};
         const QString source = doc->filePath().isEmpty()
             ? file->preview.value(QStringLiteral("source")).toString()
             : QFileInfo(doc->filePath()).absoluteFilePath();

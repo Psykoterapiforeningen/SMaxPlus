@@ -324,7 +324,7 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-up"
                 display: Controls.AbstractButton.IconOnly
-                enabled: card.cellRow > 0
+                enabled: card.document && card.cellRow > card.document.cells.pageStart
                 Accessible.name: Controls.ToolTip.text
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell up")
@@ -334,7 +334,7 @@ Kirigami.AbstractCard {
             Controls.ToolButton {
                 icon.name: "go-down"
                 display: Controls.AbstractButton.IconOnly
-                enabled: card.document && card.cellRow + 1 < card.document.cells.count
+                enabled: card.document && card.cellRow + 1 < card.document.cells.pageEnd
                 Accessible.name: Controls.ToolTip.text
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell down")

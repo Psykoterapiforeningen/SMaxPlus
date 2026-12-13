@@ -402,6 +402,62 @@ private Q_SLOTS:
 
     }
 
+    void testNotebookPageSwitching()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        MaximaReference ref;
+        NotebookDocument *doc = workspace.createNotebook();
+        auto *cells = doc->cellModel();
+        const auto firstId = cells->cellAt(0)->id;
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
+        auto host = QmlTestHelper::hostInWindow(QmlTestHelper::createFromFile(engine, QStringLiteral("NotebookPage.qml"),
+                                                 {{QStringLiteral("document"), QVariant::fromValue(doc)}}), 800, 700);
+        QVERIFY(host);
+        auto *page = host.root.get();
+        page->setProperty("activeCellId", firstId);
+        doc->addPage();
+        QCOMPARE(page->property("activeCellId").toString(), QString());
+        QTRY_VERIFY(QmlTestHelper::findItemByText(page, QStringLiteral("Empty Page"), true));
+        const auto noteId = invokeWithBool(page, "insertMarkdownCell").toString();
+        QTRY_COMPARE(page->property("activeCellId").toString(), noteId);
+        auto *tab = QmlTestHelper::findItemByText(page, QStringLiteral("Page 1"), true);
+        QVERIFY(tab);
+        QVERIFY(QMetaObject::invokeMethod(tab, "click"));
+        QCOMPARE(cells->currentPage(), 0);
+        const auto mathId = invokeWithBool(page, "insertMathCell").toString();
+        QCOMPARE(cells->indexOfId(mathId), 1);
+        QCOMPARE(cells->indexOfId(noteId), 2);
+        QMetaObject::invokeMethod(page, "scrollToCell", Q_ARG(QVariant, QVariant(2)));
+        QCOMPARE(cells->currentPage(), 1);
+        QCOMPARE(page->property("activeCellId").toString(), noteId);
+        QMetaObject::invokeMethod(page, "insertIntoActiveCell", Q_ARG(QVariant, QVariant(QStringLiteral("x:42"))));
+        QCOMPARE(cells->cellAt(3)->input, QStringLiteral("x:42"));
+        QCOMPARE(cells->cellAt(1)->input, QString());
+        QCOMPARE(cells->pageEnd(), 4);
+        doc->renamePage(1, QStringLiteral("Examples"));
+        QTRY_VERIFY(QmlTestHelper::findItemByText(page, QStringLiteral("Examples"), true));
+        auto *examples = QmlTestHelper::findItemByText(page, QStringLiteral("Examples"), true);
+        QTRY_VERIFY(examples->property("checked").toBool());
+        examples->forceActiveFocus();
+        QTest::keyClick(host.window.get(), Qt::Key_Left);
+        QTRY_COMPARE(cells->currentPage(), 0);
+        QTest::keyClick(host.window.get(), Qt::Key_Right);
+        QTRY_COMPARE_WITH_TIMEOUT(cells->currentPage(), 1, 1500);
+
+        auto *other = workspace.createNotebook();
+        page->setProperty("document", QVariant::fromValue(other));
+        QTRY_VERIFY(!QmlTestHelper::findItemByText(page, QStringLiteral("Examples"), true));
+        invokeWithBool(page, "insertMathCell");
+        QCOMPARE(other->cellModel()->pageSize(0), 2);
+        page->setProperty("document", QVariant::fromValue(doc));
+        QCOMPARE(cells->currentPage(), 1);
+        QCOMPARE(cells->pageSize(1), 2);
+        QTRY_VERIFY(QmlTestHelper::findItemByText(page, QStringLiteral("Examples"), true));
+        QTRY_VERIFY(QmlTestHelper::findItemByText(page, QStringLiteral("Examples"), true)->property("checked").toBool());
+    }
+
     void testRecoveryPrompt()
     {
         QTemporaryDir directory;

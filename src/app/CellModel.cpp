@@ -9,6 +9,7 @@
 CellModel::CellModel(QObject *parent)
     : QAbstractListModel(parent)
 {
+    initPages();
 }
 
 int CellModel::rowCount(const QModelIndex &parent) const
@@ -328,10 +329,11 @@ void CellModel::rebuildIndices()
     }
 }
 
-void CellModel::setCells(QVector<NotebookCell> cells)
+void CellModel::setCells(QVector<NotebookCell> cells, NotebookPages pages)
 {
     beginResetModel();
     m_cells = std::move(cells);
+    resetPages(std::move(pages));
     for (auto &c : m_cells) {
         if (c.id.isEmpty()) {
             c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -339,6 +341,9 @@ void CellModel::setCells(QVector<NotebookCell> cells)
     }
     rebuildIndices();
     endResetModel();
+    Q_EMIT pagesChanged();
+    Q_EMIT currentPageChanged();
+    Q_EMIT pageRangeChanged();
     Q_EMIT countChanged();
 }
 
@@ -365,7 +370,7 @@ int CellModel::findBoundPlotRow(const QString &mathCellId) const
 
 int CellModel::findInspectableRow(int preferredRow) const
 {
-    if (preferredRow >= 0 && preferredRow < m_cells.size()) {
+    if (preferredRow >= pageStart() && preferredRow < pageEnd()) {
         const NotebookCell &selected = m_cells.at(preferredRow);
         if (selected.type == CellType::Plot
             || selected.type == CellType::Image
@@ -374,7 +379,7 @@ int CellModel::findInspectableRow(int preferredRow) const
         }
     }
     int fallbackMathRow = -1;
-    for (int i = 0; i < m_cells.size(); ++i) {
+    for (int i = pageStart(); i < pageEnd(); ++i) {
         const NotebookCell &c = m_cells.at(i);
         if (c.type == CellType::Plot || c.type == CellType::Image) {
             return i;
@@ -433,24 +438,32 @@ QString CellModel::addCell(CellType type, int insertRow, const QString &defaultO
     return insertCell(createDefaultCell(type, defaultOutputView), insertRow);
 }
 
-QString CellModel::insertCell(NotebookCell cell, int insertRow)
+QString CellModel::insertCell(NotebookCell cell, int insertRow, int page)
 {
     if (insertRow < 0 || insertRow > m_cells.size()) {
-        insertRow = m_cells.size();
+        insertRow = pageEnd();
     }
+    if (page < 0) page = insertionPage(insertRow);
+    const int start = pageOffset(page);
+    if (start < 0 || insertRow < start || insertRow > start + pageSize(page)) return {};
     if (cell.id.isEmpty()) {
         cell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
     const QString boundMathId = cell.boundMathCellId;
 
+    beginOutlineChange(page, insertRow, true);
     beginInsertRows(QModelIndex(), insertRow, insertRow);
     m_cells.insert(insertRow, std::move(cell));
+    ++m_pages.entries[page].cellCount;
+    if (page < currentPage()) ++m_pageStart;
     if (insertRow == m_cells.size() - 1) {
         indexCell(insertRow);
     } else {
         rebuildIndices();
     }
     endInsertRows();
+    endOutlineChange(page, true);
+    Q_EMIT pageRangeChanged();
     Q_EMIT countChanged();
     if (!boundMathId.isEmpty()) {
         const int mathRow = indexOfId(boundMathId);
@@ -470,10 +483,16 @@ bool CellModel::removeCell(int row)
     const QString removedId = m_cells.at(row).id;
     const QString removedBoundMathId = m_cells.at(row).boundMathCellId;
 
+    const int page = pageForRow(row);
+    beginOutlineChange(page, row, false);
     beginRemoveRows(QModelIndex(), row, row);
+    --m_pages.entries[page].cellCount;
+    if (page < currentPage()) --m_pageStart;
     m_cells.removeAt(row);
     rebuildIndices();
     endRemoveRows();
+    endOutlineChange(page, false);
+    Q_EMIT pageRangeChanged();
     Q_EMIT countChanged();
 
     // If a bound plot cell was removed, notify its source Math cell
@@ -502,11 +521,27 @@ bool CellModel::removeCell(int row)
     return true;
 }
 
-bool CellModel::moveCell(int fromRow, int toRow)
+bool CellModel::moveCell(int fromRow, int toRow, int targetPage)
 {
-    if (fromRow < 0 || fromRow >= m_cells.size() || toRow < 0 || toRow >= m_cells.size() || fromRow == toRow) {
-        return false;
+    const int source = pageForRow(fromRow);
+    if (targetPage < 0) targetPage = pageForRow(toRow);
+    if (source < 0 || targetPage < 0 || targetPage >= m_pages.entries.size()) return false;
+    if (source != targetPage) {
+        const int first = pageOffset(targetPage) - (source < targetPage ? 1 : 0);
+        if (toRow < first || toRow > first + pageSize(targetPage)) return false;
+        // A transfer can change membership without changing the absolute row.
+        beginResetModel();
+        --m_pages.entries[source].cellCount;
+        ++m_pages.entries[targetPage].cellCount;
+        m_pageStart = pageOffset(currentPage());
+        m_cells.move(fromRow, toRow);
+        rebuildIndices();
+        endResetModel();
+        Q_EMIT pageRangeChanged();
+        Q_EMIT cellsModified();
+        return true;
     }
+    if (fromRow == toRow || pageForRow(toRow) != source) return false;
     const int dest = toRow > fromRow ? toRow + 1 : toRow;
     if (!beginMoveRows(QModelIndex(), fromRow, fromRow, QModelIndex(), dest)) {
         return false;

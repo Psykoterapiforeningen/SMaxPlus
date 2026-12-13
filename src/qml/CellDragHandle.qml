@@ -44,10 +44,10 @@ Item {
         if (row < 0) {
             row = pos.y < 0 ? 0 : list.count - 1
         }
-        handle._targetRow = row
+        handle._targetRow = row + (handle.document ? handle.document.cells.pageStart : 0)
         const item = list.itemAtIndex(row)
         if (item) {
-            indicator.y = (row > handle.cellRow ? item.y + item.height : item.y) - indicator.height / 2
+            indicator.y = (handle._targetRow > handle.cellRow ? item.y + item.height : item.y) - indicator.height / 2
             indicator.width = list.width
         }
     }

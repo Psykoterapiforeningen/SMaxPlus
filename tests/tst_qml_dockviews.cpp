@@ -71,7 +71,7 @@ private Q_SLOTS:
         QmlTestHelper::setupContext(engine, &settings, &workspace, &ref);
         QVariantMap props;
         props.insert(QStringLiteral("panelSide"), QStringLiteral("left"));
-        props.insert(QStringLiteral("viewIds"), QVariantList{QStringLiteral("palette"), QStringLiteral("outline"),
+        props.insert(QStringLiteral("viewIds"), QVariantList{QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages"),
                                                              QStringLiteral("inspector"), QStringLiteral("symbols"),
                                                              QStringLiteral("reference")});
         props.insert(QStringLiteral("activeViewId"), QStringLiteral("palette"));
@@ -84,6 +84,7 @@ private Q_SLOTS:
 
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("palette")).toString(), QStringLiteral("Palette"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("outline")).toString(), QStringLiteral("Outline"));
+        QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("pages")).toString(), QStringLiteral("Pages"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("inspector")).toString(), QStringLiteral("Inspector"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("symbols")).toString(), QStringLiteral("Symbols"));
         QCOMPARE(invokeArg(panel.get(), "viewTitle", QStringLiteral("reference")).toString(), QStringLiteral("Reference"));
@@ -98,7 +99,7 @@ private Q_SLOTS:
 
         QObject *loader = findLoader(panel.get());
         QVERIFY(loader);
-        for (const QString &viewId : {QStringLiteral("palette"), QStringLiteral("outline"),
+        for (const QString &viewId : {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages"),
                                       QStringLiteral("inspector"), QStringLiteral("symbols"),
                                       QStringLiteral("reference")}) {
             panel->setProperty("activeViewId", viewId);
@@ -194,6 +195,123 @@ private Q_SLOTS:
         doc.cellModel()->updateTitle(1, QString());
         QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(view.get(), QStringLiteral("2. Trigonometric Waves")) != nullptr, 3000);
 
+    }
+
+    void testPageNavigation()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addMathCell();
+        doc.cellModel()->updateTitle(0, QStringLiteral("Limits"));
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        const QVariantMap props{{QStringLiteral("document"), QVariant::fromValue(&doc)}};
+        auto outline = QmlTestHelper::hostInWindow(
+            QmlTestHelper::createFromFile(engine, QStringLiteral("OutlineView.qml"), props), 265, 400);
+        auto pages = QmlTestHelper::hostInWindow(
+            QmlTestHelper::createFromFile(engine, QStringLiteral("PagesView.qml"), props), 265, 400);
+        QVERIFY(outline && pages);
+        auto find = [](QObject *root, const QString &name) {
+            return QmlTestHelper::findItemByText(root, name, true);
+        };
+        auto click = [](QQuickItem *button) { return button && QMetaObject::invokeMethod(button, "click"); };
+        for (auto *root : {outline.root.get(), pages.root.get()}) {
+            QTRY_VERIFY(find(root, QStringLiteral("New Page")));
+            auto *add = find(root, QStringLiteral("New Page"));
+            QVERIFY(add->mapToScene(QPointF()).y() > 300);
+            QVERIFY(click(add));
+        }
+        QCOMPARE(doc.cellModel()->currentPage(), 2);
+        doc.addMarkdownCell();
+        doc.cellModel()->updateTitle(1, QStringLiteral("End"));
+        QTRY_VERIFY(find(outline.root.get(), QStringLiteral("1. End")));
+        QVERIFY(!find(pages.root.get(), QStringLiteral("1. End")));
+        QTRY_VERIFY(find(pages.root.get(), QStringLiteral("Page 2")));
+        QVERIFY(click(find(pages.root.get(), QStringLiteral("Page 2"))));
+        QCOMPARE(doc.cellModel()->currentPage(), 1);
+        QVERIFY(click(QmlTestHelper::findItemByAccessibleName(outline.root.get(), QStringLiteral("Collapse Page 1"))));
+        QTRY_VERIFY(!find(outline.root.get(), QStringLiteral("1. Limits")));
+        QCOMPARE(doc.cellModel()->currentPage(), 1);
+        QVERIFY(click(QmlTestHelper::findItemByAccessibleName(outline.root.get(), QStringLiteral("Expand Page 1"))));
+        QTRY_VERIFY(find(outline.root.get(), QStringLiteral("1. Limits")));
+        QSignalSpy selected(outline.root.get(), SIGNAL(selectCell(int)));
+        QVERIFY(click(find(outline.root.get(), QStringLiteral("1. End"))));
+        QCOMPARE(doc.cellModel()->currentPage(), 2);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.first().first().toInt(), 1);
+        doc.renamePage(2, QStringLiteral("Conclusion"));
+        QTRY_VERIFY(find(pages.root.get(), QStringLiteral("Conclusion")));
+        QTRY_VERIFY(find(outline.root.get(), QStringLiteral("Conclusion")));
+    }
+
+    void testPageMenus()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const auto id = doc.addMathCell();
+        doc.addPage();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto host = QmlTestHelper::hostInWindow(QmlTestHelper::createFromFile(engine, QStringLiteral("OutlineView.qml"),
+                                                {{QStringLiteral("document"), QVariant::fromValue(&doc)}}), 450, 500);
+        QVERIFY(host);
+        auto *content = host.window->contentItem();
+        auto button = [content](const QString &text) {
+            return QmlTestHelper::findItemByText(content, text, true);
+        };
+        auto named = [content](const QString &name) {
+            return QmlTestHelper::findItemByAccessibleName(content, name);
+        };
+        auto click = [](QQuickItem *item) { return item && QMetaObject::invokeMethod(item, "click"); };
+        QTRY_VERIFY(named(QStringLiteral("Options for Page 2")));
+        QVERIFY(click(named(QStringLiteral("Options for Page 2"))));
+        QTRY_VERIFY(button(QStringLiteral("Rename Page…")));
+        QVERIFY(click(button(QStringLiteral("Rename Page…"))));
+        QTRY_VERIFY(named(QStringLiteral("Page name")));
+        auto *field = named(QStringLiteral("Page name"));
+        field->setProperty("text", QStringLiteral("Page 1"));
+        QTRY_VERIFY(button(QStringLiteral("A page with this name already exists.")));
+        QmlTestHelper::sendKey(field, Qt::Key_Return);
+        QCOMPARE(doc.cellModel()->pageTitles().at(1), QStringLiteral("Page 2"));
+        field->setProperty("text", QStringLiteral("Analysis"));
+        QmlTestHelper::sendKey(field, Qt::Key_Return);
+        QTRY_COMPARE(doc.cellModel()->pageTitles().at(1), QStringLiteral("Analysis"));
+
+        QVERIFY(click(named(QStringLiteral("Move cell to another page"))));
+        auto destination = [content]() -> QQuickItem * {
+            QList<QQuickItem *> items;
+            QmlTestHelper::collectVisualItems(content, items);
+            for (auto *item : items) {
+                if (item->isVisible() && item->inherits("QQuickMenuItem")
+                    && item->property("text").toString() == QStringLiteral("Analysis")) return item;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(destination());
+        QVERIFY(click(destination()));
+        QTRY_COMPARE(doc.cellModel()->pageSize(1), 1);
+
+        QTRY_VERIFY(named(QStringLiteral("Options for Analysis")));
+        QVERIFY(click(named(QStringLiteral("Options for Analysis"))));
+        QTRY_VERIFY(button(QStringLiteral("Move Page Up")));
+        QVERIFY(click(button(QStringLiteral("Move Page Up"))));
+        QTRY_COMPARE(doc.cellModel()->currentPage(), 0);
+        QCOMPARE(doc.cellModel()->pageTitles().first(), QStringLiteral("Analysis"));
+
+        for (const auto &action : {QStringLiteral("Cancel"), QStringLiteral("Delete")}) {
+            QTRY_VERIFY(named(QStringLiteral("Options for Analysis")));
+            QVERIFY(click(named(QStringLiteral("Options for Analysis"))));
+            QTRY_VERIFY(button(QStringLiteral("Delete Page…")));
+            QVERIFY(click(button(QStringLiteral("Delete Page…"))));
+            QTRY_VERIFY(button(action));
+            QVERIFY(click(button(action)));
+            QTRY_VERIFY(!button(action));
+            QCOMPARE(doc.cellModel()->rowCount(), action == QStringLiteral("Cancel") ? 1 : 0);
+        }
+        QCOMPARE(doc.cellModel()->pageTitles().size(), 1);
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(0)->id, id);
+        QCOMPARE(doc.cellModel()->pageTitles().first(), QStringLiteral("Analysis"));
     }
 
     void testSymbolsViewEmptyState()

@@ -29,6 +29,7 @@ QStringList AppSettings::allKnownViews()
     return {
         QStringLiteral("palette"),
         QStringLiteral("outline"),
+        QStringLiteral("pages"),
         QStringLiteral("inspector"),
         QStringLiteral("symbols"),
         QStringLiteral("reference"),
@@ -132,7 +133,7 @@ void AppSettings::ensureValidLayout()
     // Ensure every known view belongs to a panel
     for (const QString &v : known) {
         if (!seen.contains(v)) {
-            if (v == QStringLiteral("palette") || v == QStringLiteral("outline")) {
+            if (v == QStringLiteral("palette") || v == QStringLiteral("outline") || v == QStringLiteral("pages")) {
                 m_leftPanelViews.append(v);
             } else {
                 m_rightPanelViews.append(v);
@@ -255,7 +256,7 @@ void AppSettings::load()
         return list;
     };
     m_leftPanelViews = migrateViewList(layout.readEntry(QStringLiteral("LeftPanelViews"),
-                                                        QStringList{QStringLiteral("palette"), QStringLiteral("outline")}));
+                                                        QStringList{QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")}));
     m_rightPanelViews = migrateViewList(layout.readEntry(QStringLiteral("RightPanelViews"),
                                                          QStringList{QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")}));
     m_hiddenViews = migrateViewList(layout.readEntry(QStringLiteral("HiddenViews"), QStringList{QStringLiteral("reference")}));
@@ -394,7 +395,7 @@ void AppSettings::resetToDefaults()
     m_mcpEnabled = false;
     m_mcpAllowSettingsChanges = false;
 
-    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")};
     m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     m_hiddenViews = {QStringLiteral("reference")};
     m_leftPanelVisible = true;
@@ -961,7 +962,7 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
 
 void AppSettings::resetPanelLayout()
 {
-    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline")};
+    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")};
     m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     m_hiddenViews = {QStringLiteral("reference")};
     m_leftPanelVisible = true;

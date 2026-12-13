@@ -145,6 +145,13 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
     connect(doc, &NotebookDocument::helpLookupRequested, this, [this](const QString &query, bool exact) {
         openReference(query, exact);
     });
+    auto clearHiddenSelection = [this, doc] {
+        if (doc != currentDocument() || m_inspectorCellId.isEmpty()) return;
+        const auto *cells = doc->cellModel();
+        if (cells->pageForRow(inspectorCellRow()) != cells->currentPage()) setInspectorCellId({});
+    };
+    connect(doc->cellModel(), &CellModel::currentPageChanged, this, clearHiddenSelection);
+    connect(doc->cellModel(), &QAbstractItemModel::modelReset, this, clearHiddenSelection);
     auto emitInspectorIfActive = [this, doc]() {
         if (doc == currentDocument() && !m_inspectorCellId.isEmpty()) {
             Q_EMIT inspectorCellChanged();
@@ -207,7 +214,8 @@ void WorkspaceManager::createWelcomeNotebook()
         "- **Evaluate**: Press **Shift+Enter** inside any cell (**Ctrl+Shift+Enter** for all cells).\n"
         "- **LaTeX Cells**: Insert rich LaTeX math or prose (**Ctrl+Shift+L**) with optional per-notebook packages and macros in **Notebook Settings…** (**Ctrl+Shift+,**).\n"
         "- **Autocomplete & Reference**: Press **Tab** or **Ctrl+Space** for Maxima completions and parameter hints, and **F1** (or `? topic`) to look up documentation in the **Reference** panel.\n"
-        "- **Dockable Panels**: Arrange **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** across the left and right panels by dragging tabs.\n"
+        "- Choose **New Page** in **Outline** or **Pages** to organize this notebook. All pages share one Maxima session.\n"
+        "- Drag the **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** tabs to arrange the side panels.\n"
         "- **Undo & Collapse**: Use **Ctrl+Z** / **Ctrl+Shift+Z** to undo or redo edits, and click a cell's left chevron to collapse it (plots also have a separate chevron to collapse just the image).\n"
         "- **Themes & AI**: Open **Settings** (**Ctrl+,**) to switch themes and Light/Dark mode, customize plot styles, or enable the optional local **AI / MCP Server**.");
     cells.append(intro);
@@ -465,7 +473,7 @@ NotebookDocument *WorkspaceManager::addLoadedNotebook(SerializedNotebook &&loade
     doc->loadLatexPreamble(loaded.latexPreamble);
     doc->loadExportOptions(loaded.exportOptions);
     doc->applyTheme(m_currentTheme);
-    doc->cellModel()->setCells(std::move(loaded.cells));
+    doc->cellModel()->setCells(std::move(loaded.cells), std::move(loaded.pages));
     doc->clearUndoStack();
     if (recoveryIndex >= 0) {
         doc->markRecovered();
@@ -535,7 +543,8 @@ bool WorkspaceManager::saveNotebook(NotebookDocument *doc, const QString &path, 
                                         &err,
                                         doc->latexPreamble(),
                                         doc->exportOptions(),
-                                        &fileHash)) {
+                                        &fileHash,
+                                        doc->cellModel()->pageLayout())) {
         showNotification(err, 3);
         if (errorOut) *errorOut = err;
         return false;

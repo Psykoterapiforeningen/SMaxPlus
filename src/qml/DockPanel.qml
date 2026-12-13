@@ -30,6 +30,7 @@ Rectangle {
     function viewTitle(id) {
         if (id === "palette") return i18n("Palette")
         if (id === "outline") return i18n("Outline")
+        if (id === "pages") return i18n("Pages")
         if (id === "inspector") return i18n("Inspector")
         if (id === "symbols") return i18n("Symbols")
         if (id === "reference") return i18n("Reference")
@@ -39,6 +40,7 @@ Rectangle {
     function viewIcon(id) {
         if (id === "palette") return "accessories-calculator"
         if (id === "outline") return "view-list-tree"
+        if (id === "pages") return "document-multiple"
         if (id === "inspector") return "document-properties"
         if (id === "symbols") return "code-variable"
         if (id === "reference") return "help-contents"
@@ -85,6 +87,20 @@ Rectangle {
                     flickableDirection: Flickable.HorizontalFlick
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+
+                    function revealActiveTab() {
+                        const tab = tabRepeater.itemAt(panel.viewIds.indexOf(panel.activeViewId))
+                        if (!tab || width <= 0) return
+                        if (tab.x < contentX) contentX = tab.x
+                        else if (tab.x + tab.width > contentX + width)
+                            contentX = Math.min(tab.x, tab.x + tab.width - width)
+                    }
+                    onWidthChanged: Qt.callLater(revealActiveTab)
+                    onContentWidthChanged: Qt.callLater(revealActiveTab)
+                    Connections {
+                        target: panel
+                        function onActiveViewIdChanged() { Qt.callLater(tabFlick.revealActiveTab) }
+                    }
 
                     Controls.ScrollBar.horizontal: Controls.ScrollBar {
                         id: tabScrollBar
@@ -303,6 +319,7 @@ Rectangle {
             sourceComponent: {
                 if (panel.activeViewId === "palette") return paletteComp
                 if (panel.activeViewId === "outline") return outlineComp
+                if (panel.activeViewId === "pages") return pagesComp
                 if (panel.activeViewId === "inspector") return inspectorComp
                 if (panel.activeViewId === "symbols") return symbolsComp
                 if (panel.activeViewId === "reference") return referenceComp
@@ -486,6 +503,11 @@ Rectangle {
         PaletteView {
             onInsertSnippet: (s) => panel.insertSnippet(s)
         }
+    }
+
+    Component {
+        id: pagesComp
+        PagesView { document: panel.document }
     }
 
     Component {

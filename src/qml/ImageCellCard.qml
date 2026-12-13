@@ -186,7 +186,7 @@ Kirigami.AbstractCard {
                 Accessible.name: Controls.ToolTip.text
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell up")
-                enabled: card.cellRow > 0
+                enabled: card.document && card.cellRow > card.document.cells.pageStart
                 onClicked: card.document.moveCellUp(card.cellRow)
             }
 
@@ -196,7 +196,7 @@ Kirigami.AbstractCard {
                 Accessible.name: Controls.ToolTip.text
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Move cell down")
-                enabled: card.document && card.cellRow + 1 < card.document.cells.count
+                enabled: card.document && card.cellRow + 1 < card.document.cells.pageEnd
                 onClicked: card.document.moveCellDown(card.cellRow)
             }
 

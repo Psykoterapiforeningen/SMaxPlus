@@ -198,7 +198,16 @@ take the documented defaults.
 | `title` | `string` | always (may be `""`) | localized `"Untitled Notebook"` | User-visible notebook title |
 | `latexPreamble` | `string` | only when non-empty | `""` | Per-notebook packages/macros for LaTeX cells and TeX export |
 | `exportOptions` | `object` | only when `!= NotebookExportOptions{}` | all defaults | See §3.2 |
+| `pages` | `array` | multiple pages or one renamed page | one page | Each object has a non-empty `title` and a non-negative integer `cellCount` |
+| `pageIndex` | `int` | with `pages` | `0` | Selected page at save time, indexed from zero |
 | `cells` | `array` | always | required | Ordered cells; vector order is notebook order |
+
+Each page takes the next `cellCount` entries of `cells`. Zero preserves an empty page.
+On load, `CellModel` validates that every cell belongs to exactly one page. Missing or
+invalid ranges fall back to a single page with all cells. An invalid selection opens the
+first page. Recovery copies use the same fields. Expanding or collapsing a page in the
+Outline is local to the session. Older readers see the entire cell array in notebook
+order and may discard the page layout if they save the file.
 
 The root object has no `notebookId`, `filePath`, `dirty`, trust state, theme, or panel
 layout. Those are runtime-only or belong to `AppSettings` (see §4).

@@ -308,6 +308,9 @@ Controls.ScrollView {
             root.refreshTick++
         }
         function onCountChanged() { root.refreshTick++ }
+        function onPageRangeChanged() { root.refreshTick++ }
+        function onModelReset() { root.refreshTick++ }
+        function onRowsMoved() { root.refreshTick++ }
     }
 
     FileDialog {

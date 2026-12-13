@@ -53,7 +53,13 @@ Launch SMaxPlus from your application menu or terminal:
 smaxplus
 ```
 
-Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Use the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, customize plots, or browse Maxima documentation, and export finished notebooks to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
+Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Use the **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, customize plots, or browse Maxima documentation, and export finished notebooks to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
+
+### Organize a notebook into pages
+
+Choose **New Page** at the bottom of **Outline** or **Pages**, or use **Notebook → New Page**. Switch pages using the tabs below the editor or select a page in either panel. In **Outline**, expand a page to jump to a particular cell or use the arrow beside a cell to move it to another page.
+
+Use the menu beside a page name to rename, reorder, or delete it. **Undo** restores a deleted page with its cells. All pages share the same Maxima session. **Evaluate All** and exports follow page order, so you can put definitions on the first page and use them throughout the notebook.
 
 ### Recover unsaved work
 
@@ -72,7 +78,7 @@ After an unexpected exit, choose **Recover** to open an unsaved copy in a new ta
   - Use Maxima values in standalone 2D, 3D, parametric and polar plots. Enter `${a}*sin(x)` or `${f(x)}` in **Expressions**, or use `${...}` in titles, axis labels and range bounds. Choose **Plot** or **Run All** to refresh the values.
   - Capture Maxima `plot2d` and `plot3d` outputs inline, export captured plots directly to SVG or PNG, or extract them into linked, editable Plot cells with one click.
   - Customize titles, axis labels, ranges, grid, legend, 3D viewing angles, zoom, and pan in the live **Inspector**, with separate light, dark, or classic themes for editing and exporting.
-- **Customizable Workspace**: Reorder cells by dragging the grip in a cell's header (or with its up/down buttons), collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
+- **Customizable Workspace**: Reorder cells by dragging the grip in a cell's header (or with its up/down buttons), collapse cells or plot previews to stay focused, use full per-notebook **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), and arrange the **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** panels on either side of the window. Choose between **System**, **Light**, and **Dark** color schemes in Settings.
 - **Save & Report Export**: Save notebooks as `.smax` files (including per-notebook export options) and export clean, document-ready reports to **PDF**, **LaTeX (`.tex`)** (with Markdown-to-TeX conversion), **Markdown (`.md`)**, or **Maxima scripts (`.mac`)** using each cell's selected output format. Notebook exports and plot exports or copies run in the background.
 - **Compact Layout**: Plot controls stay vertically centered with consistent spacing. Navigation and linked-cell status stay grouped on the left while plot actions stay on the right; groups wrap onto separate lines as the pane narrows. Full-width images fit inside the notebook, and dock panel tabs and Reference filters scroll horizontally without covering their buttons.
 - **Keyboard Navigation**: Leave an editor with **Ctrl+Tab** or **Shift+Tab**. The notebook tabs and MCP status button are keyboard accessible.

@@ -23,6 +23,7 @@ public:
     InsertCellCommand(NotebookDocument *doc,
                       NotebookCell cell,
                       int row,
+                      int page,
                       bool renderPlotAfterInsert,
                       const QString &text,
                       QUndoCommand *parent = nullptr);
@@ -34,6 +35,7 @@ private:
     NotebookDocument *m_doc = nullptr;
     NotebookCell m_cell;
     int m_row = 0;
+    int m_page = 0;
     bool m_renderPlotAfterInsert = false;
 };
 
@@ -60,6 +62,7 @@ private:
     NotebookDocument *m_doc = nullptr;
     NotebookCell m_removedCell;
     int m_row = 0;
+    int m_page = 0;
     QVector<DetachedPlotState> m_detachedPlots;
 };
 
@@ -69,6 +72,7 @@ public:
     MoveCellCommand(NotebookDocument *doc,
                     int fromRow,
                     int toRow,
+                    int toPage,
                     const QString &text,
                     QUndoCommand *parent = nullptr);
 
@@ -79,6 +83,8 @@ private:
     NotebookDocument *m_doc = nullptr;
     int m_fromRow = 0;
     int m_toRow = 0;
+    int m_fromPage = 0;
+    int m_toPage = 0;
 };
 
 class EditCellInputCommand : public QUndoCommand

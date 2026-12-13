@@ -33,6 +33,7 @@ void resetRuntimeBusyFlags(NotebookCell &cell)
 InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
                                      NotebookCell cell,
                                      int row,
+                                     int page,
                                      bool renderPlotAfterInsert,
                                      const QString &text,
                                      QUndoCommand *parent)
@@ -40,6 +41,7 @@ InsertCellCommand::InsertCellCommand(NotebookDocument *doc,
     , m_doc(doc)
     , m_cell(std::move(cell))
     , m_row(row)
+    , m_page(page)
     , m_renderPlotAfterInsert(renderPlotAfterInsert)
 {
     resetRuntimeBusyFlags(m_cell);
@@ -66,7 +68,7 @@ void InsertCellCommand::redo()
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_cell);
-    model->insertCell(m_cell, insertAt);
+    model->insertCell(m_cell, insertAt, m_page);
     m_row = insertAt;
 
     if (m_renderPlotAfterInsert && m_cell.type == CellType::Plot) {
@@ -87,6 +89,7 @@ RemoveCellCommand::RemoveCellCommand(NotebookDocument *doc,
     : QUndoCommand(text, parent)
     , m_doc(doc)
     , m_row(row)
+    , m_page(doc ? doc->cellModel()->pageForRow(row) : 0)
 {
     if (!m_doc) return;
     const CellModel *model = m_doc->cellModel();
@@ -102,7 +105,7 @@ void RemoveCellCommand::undo()
     CellModel *model = m_doc->cellModel();
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_removedCell);
-    model->insertCell(m_removedCell, insertAt);
+    model->insertCell(m_removedCell, insertAt, m_page);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
         const int plotRow = model->indexOfId(state.plotCellId);
@@ -163,25 +166,28 @@ void RemoveCellCommand::redo()
 MoveCellCommand::MoveCellCommand(NotebookDocument *doc,
                                  int fromRow,
                                  int toRow,
+                                 int toPage,
                                  const QString &text,
                                  QUndoCommand *parent)
     : QUndoCommand(text, parent)
     , m_doc(doc)
     , m_fromRow(fromRow)
     , m_toRow(toRow)
+    , m_fromPage(doc ? doc->cellModel()->pageForRow(fromRow) : 0)
+    , m_toPage(toPage)
 {
 }
 
 void MoveCellCommand::undo()
 {
     if (!m_doc) return;
-    m_doc->cellModel()->moveCell(m_toRow, m_fromRow);
+    m_doc->cellModel()->moveCell(m_toRow, m_fromRow, m_fromPage);
 }
 
 void MoveCellCommand::redo()
 {
     if (!m_doc) return;
-    m_doc->cellModel()->moveCell(m_fromRow, m_toRow);
+    m_doc->cellModel()->moveCell(m_fromRow, m_toRow, m_toPage);
 }
 
 // ---------------------------------------------------------------------------

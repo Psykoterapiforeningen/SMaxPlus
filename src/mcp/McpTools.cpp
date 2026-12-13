@@ -1161,7 +1161,10 @@ void McpTools::registerCellTools()
                 return;
             }
 
-            int insertRow = -1;
+            // MCP positions are notebook-wide, independent of the visible page.
+            auto *cells = doc->cellModel();
+            int insertRow = cells->rowCount();
+            int insertPage = cells->pageLayout().entries.size() - 1;
             const QString afterId = args.value(QStringLiteral("after_cell_id")).toString();
             if (!afterId.isEmpty()) {
                 const int afterRow = doc->cellModel()->indexOfId(afterId);
@@ -1170,6 +1173,7 @@ void McpTools::registerCellTools()
                     return;
                 }
                 insertRow = afterRow + 1;
+                insertPage = cells->pageForRow(afterRow);
             } else if (args.contains(QStringLiteral("position"))) {
                 const int pos = args.value(QStringLiteral("position")).toInt(-1);
                 if (pos < 0 || pos > doc->cellModel()->rowCount()) {
@@ -1177,6 +1181,7 @@ void McpTools::registerCellTools()
                     return;
                 }
                 insertRow = pos;
+                if (pos < cells->rowCount()) insertPage = cells->pageForRow(pos);
             }
 
             const QJsonValue plot = args.value(QStringLiteral("plot"));
@@ -1208,18 +1213,12 @@ void McpTools::registerCellTools()
                 imageSpec.alignment = fields.value(QStringLiteral("alignment")).toString(imageSpec.alignment);
             }
 
-            QString newId;
-            if (typeStr == QStringLiteral("math")) {
-                newId = doc->addMathCell(insertRow);
-            } else if (typeStr == QStringLiteral("plot")) {
-                newId = doc->addPlotCell(insertRow);
-            } else if (typeStr == QStringLiteral("latex")) {
-                newId = doc->addLatexCell(insertRow);
-            } else if (typeStr == QStringLiteral("image")) {
-                newId = doc->addImageCell(insertRow, std::move(imageSpec));
-            } else {
-                newId = doc->addMarkdownCell(insertRow);
-            }
+            const auto type = typeStr == QStringLiteral("math") ? CellType::Math
+                : typeStr == QStringLiteral("plot") ? CellType::Plot
+                : typeStr == QStringLiteral("latex") ? CellType::Latex
+                : typeStr == QStringLiteral("image") ? CellType::Image
+                : CellType::Markdown;
+            const auto newId = doc->addCell(type, insertRow, insertPage, std::move(imageSpec));
 
             const int row = doc->cellModel()->indexOfId(newId);
             if (!input.isUndefined() && typeStr != QStringLiteral("plot") && typeStr != QStringLiteral("image")) {

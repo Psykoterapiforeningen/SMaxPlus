@@ -11,6 +11,7 @@ struct SerializedNotebook {
     QString latexPreamble;
     NotebookExportOptions exportOptions;
     QVector<NotebookCell> cells;
+    NotebookPages pages;
 };
 
 class NotebookSerializer
@@ -19,7 +20,8 @@ public:
     static QByteArray toJson(const QString &title,
                              const QVector<NotebookCell> &cells,
                              const QString &latexPreamble = QString(),
-                             const NotebookExportOptions &exportOptions = {});
+                             const NotebookExportOptions &exportOptions = {},
+                             const NotebookPages &pages = {});
     static bool fromJson(const QByteArray &data, SerializedNotebook *out, QString *errorOut = nullptr);
 
     // With a non-empty fileHash, check the original immediately before commit.
@@ -30,7 +32,8 @@ public:
                            QString *errorOut = nullptr,
                            const QString &latexPreamble = QString(),
                            const NotebookExportOptions &exportOptions = {},
-                           QByteArray *fileHash = nullptr);
+                           QByteArray *fileHash = nullptr,
+                           const NotebookPages &pages = {});
 
     static bool saveRecovery(const QString &path, const SerializedNotebook &notebook,
                              const QString &source, QString *errorOut);

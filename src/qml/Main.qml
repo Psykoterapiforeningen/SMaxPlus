@@ -118,8 +118,8 @@ Kirigami.ApplicationWindow {
         const doc = Workspace.currentDocument
         if (!doc) return
         doc.beginUndoMacro(i18n("Insert Example"))
-        doc.addMathCell()
-        const row = doc.cells.count - 1
+        const id = doc.addMathCell()
+        const row = doc.cells.rowOfId(id)
         doc.cells.updateInput(row, expr)
         doc.endUndoMacro()
         doc.evaluateCell(row)
@@ -131,7 +131,7 @@ Kirigami.ApplicationWindow {
         if (!doc) return
         doc.beginUndoMacro(i18n("Insert Plot Example"))
         const id = doc.addPlotCell()
-        const row = doc.cells.count - 1
+        const row = doc.cells.rowOfId(id)
         doc.cells.updatePlotField(row, "mode", mode)
         doc.cells.updatePlotField(row, "title", title)
         doc.cells.updatePlotField(row, "expressions", expr)
@@ -429,6 +429,12 @@ Kirigami.ApplicationWindow {
                         title: i18n("&Notebook")
 
                         Controls.Action {
+                            text: i18n("New &Page")
+                            icon.name: "list-add"
+                            enabled: root.notebookShortcutsEnabled
+                            onTriggered: Workspace.currentDocument.addPage()
+                        }
+                        Controls.Action {
                             text: i18n("&Notebook Settings…")
                             icon.name: "configure"
                             shortcut: "Ctrl+Shift+,"
@@ -559,6 +565,13 @@ Kirigami.ApplicationWindow {
                             onTriggered: AppSettings.toggleView("outline")
                         }
                         Controls.Action {
+                            text: i18n("Notebook Pa&ges")
+                            icon.name: "document-multiple"
+                            checkable: true
+                            checked: root.isViewCurrentlyShown("pages")
+                            onTriggered: AppSettings.toggleView("pages")
+                        }
+                        Controls.Action {
                             text: i18n("&Inspector")
                             icon.name: "document-properties"
                             checkable: true
@@ -600,6 +613,15 @@ Kirigami.ApplicationWindow {
                             Controls.Action {
                                 text: i18n("Outline → Right Panel")
                                 onTriggered: AppSettings.moveViewToPanel("outline", "right")
+                            }
+                            Controls.MenuSeparator {}
+                            Controls.Action {
+                                text: i18n("Pages → Left Panel")
+                                onTriggered: AppSettings.moveViewToPanel("pages", "left")
+                            }
+                            Controls.Action {
+                                text: i18n("Pages → Right Panel")
+                                onTriggered: AppSettings.moveViewToPanel("pages", "right")
                             }
                             Controls.MenuSeparator {}
                             Controls.Action {
