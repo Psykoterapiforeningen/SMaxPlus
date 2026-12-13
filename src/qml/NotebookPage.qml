@@ -370,26 +370,33 @@ Kirigami.ScrollablePage {
                 function syncSelection() { setCurrentIndex(selectedPage) }
                 onSelectedPageChanged: syncSelection()
                 onCountChanged: Qt.callLater(syncSelection)
+                component PageTab: Controls.TabButton {
+                    id: pageTab
+                    required property int pageIndex
+                    text: pageTabs.names[pageIndex] || ""
+                    Accessible.name: text
+                    contentItem: Controls.Label {
+                        text: pageTab.text
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    Keys.onLeftPressed: page.document.cells.currentPage = Math.max(0, pageIndex - 1)
+                    Keys.onRightPressed: page.document.cells.currentPage = Math.min(pageTabs.count - 1, pageIndex + 1)
+                    width: Math.min(implicitWidth + Kirigami.Units.largeSpacing, Kirigami.Units.gridUnit * 14)
+                    Controls.ToolTip.visible: hovered && width < implicitWidth
+                    Controls.ToolTip.text: text
+                    onClicked: page.document.cells.currentPage = pageIndex
+                }
+                // Keep one tab mounted while the others rebuild. Some styles
+                // measure the first tab to calculate the bar's height.
+                PageTab { pageIndex: 0 }
                 Repeater {
-                    model: pageTabs.names.length
-                    delegate: Controls.TabButton {
-                        id: pageTab
+                    model: Math.max(0, pageTabs.names.length - 1)
+                    delegate: PageTab {
                         required property int index
-                        text: pageTabs.names[index] || ""
-                        Accessible.name: text
-                        contentItem: Controls.Label {
-                            text: pageTab.text
-                            textFormat: Text.PlainText
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                        Keys.onLeftPressed: page.document.cells.currentPage = Math.max(0, index - 1)
-                        Keys.onRightPressed: page.document.cells.currentPage = Math.min(pageTabs.count - 1, index + 1)
-                        width: Math.min(implicitWidth + Kirigami.Units.largeSpacing, Kirigami.Units.gridUnit * 14)
-                        Controls.ToolTip.visible: hovered && width < implicitWidth
-                        Controls.ToolTip.text: text
-                        onClicked: page.document.cells.currentPage = index
+                        pageIndex: index + 1
                     }
                 }
             }

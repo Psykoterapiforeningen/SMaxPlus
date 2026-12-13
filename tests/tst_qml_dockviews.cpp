@@ -277,6 +277,7 @@ private Q_SLOTS:
         QmlTestHelper::sendKey(field, Qt::Key_Return);
         QTRY_COMPARE(doc.cellModel()->pageTitles().at(1), QStringLiteral("Analysis"));
 
+        QTRY_VERIFY(!button(QStringLiteral("Cancel")));
         QVERIFY(click(named(QStringLiteral("Move cell to another page"))));
         auto destination = [content]() -> QQuickItem * {
             QList<QQuickItem *> items;
@@ -290,6 +291,7 @@ private Q_SLOTS:
         QTRY_VERIFY(destination());
         QVERIFY(click(destination()));
         QTRY_COMPARE(doc.cellModel()->pageSize(1), 1);
+        QTRY_VERIFY(!destination());
 
         QTRY_VERIFY(named(QStringLiteral("Options for Analysis")));
         QVERIFY(click(named(QStringLiteral("Options for Analysis"))));
@@ -299,13 +301,14 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->pageTitles().first(), QStringLiteral("Analysis"));
 
         for (const auto &action : {QStringLiteral("Cancel"), QStringLiteral("Delete")}) {
+            QTRY_VERIFY(!button(QStringLiteral("Move Page Up")));
             QTRY_VERIFY(named(QStringLiteral("Options for Analysis")));
             QVERIFY(click(named(QStringLiteral("Options for Analysis"))));
             QTRY_VERIFY(button(QStringLiteral("Delete Page…")));
             QVERIFY(click(button(QStringLiteral("Delete Page…"))));
             QTRY_VERIFY(button(action));
             QVERIFY(click(button(action)));
-            QTRY_VERIFY(!button(action));
+            QTRY_VERIFY2(!button(action), qPrintable(action));
             QCOMPARE(doc.cellModel()->rowCount(), action == QStringLiteral("Cancel") ? 1 : 0);
         }
         QCOMPARE(doc.cellModel()->pageTitles().size(), 1);

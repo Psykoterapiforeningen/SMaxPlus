@@ -115,7 +115,7 @@ ColumnLayout {
                     visible: entry.header && root.showCells
                     icon.name: visible && entry.model.expanded ? "arrow-down" : "arrow-right"
                     icon.width: Kirigami.Units.iconSizes.small
-                    icon.height: icon.width
+                    icon.height: Kirigami.Units.iconSizes.small
                     Accessible.name: visible && entry.model.expanded
                                      ? i18n("Collapse %1", entry.title) : i18n("Expand %1", entry.title)
                     Controls.ToolTip.visible: hovered || visualFocus
@@ -151,7 +151,7 @@ ColumnLayout {
                     visible: entry.header || root.titles.length > 1
                     icon.name: entry.header ? "overflow-menu" : "go-next"
                     icon.width: Kirigami.Units.iconSizes.small
-                    icon.height: icon.width
+                    icon.height: Kirigami.Units.iconSizes.small
                     Accessible.name: entry.header ? i18n("Options for %1", entry.title) : i18n("Move cell to another page")
                     Controls.ToolTip.visible: hovered || visualFocus
                     Controls.ToolTip.text: Accessible.name
