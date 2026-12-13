@@ -57,8 +57,18 @@ Kirigami.AbstractCard {
     property bool isActive: false
     property bool showGeneratedScript: false
     property real stableCardWidth: 0
+    property int symbolsTick: 0
 
     readonly property bool isBoundToMaxima: card.boundMathCellId.length > 0
+    readonly property var placeholderChips: {
+        const deps = [card.plotExpressions, card.plotRawScript,
+                      card.plotXMinExpr, card.plotXMaxExpr,
+                      card.plotYMinExpr, card.plotYMaxExpr,
+                      card.plotTMinExpr, card.plotTMaxExpr,
+                      card.plotRevision, card.symbolsTick]
+        if (!card.document || card.isBoundToMaxima) return []
+        return card.document.plotPlaceholderInfoForCell(card.cellId)
+    }
     readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
                                                  ? AppSettings.defaultPlotStyle
                                                  : card.plotStyle
@@ -230,6 +240,9 @@ Kirigami.AbstractCard {
         target: card.document
         function onUndoRedoPerformed() {
             card.syncRangeFields()
+        }
+        function onSymbolsChanged() {
+            card.symbolsTick++
         }
     }
 
@@ -492,7 +505,7 @@ Kirigami.AbstractCard {
                                     ? "sin(sqrt(x^2+y^2))/sqrt(x^2+y^2)"
                                     : (card.plotMode === "parametric" ? "cos(t), sin(t)" : "sin(x), cos(x)"))
                 Controls.ToolTip.visible: hovered && !card.isBoundToMaxima
-                Controls.ToolTip.text: i18n("Use ${expr} to insert Maxima variables, functions, or expressions (for example: ${a}*sin(x) or ${f(x)})")
+                Controls.ToolTip.text: i18n("Use ${expr} to insert Maxima or Lua shared symbols, or Maxima expressions (for example: ${a}*sin(x) or ${f(x)})")
                 onActiveFocusChanged: if (activeFocus) card.activated()
                 onTextEdited: card.document.cells.updatePlotField(card.cellRow, "expressions", text)
                 onAccepted: card.document.renderPlotCell(card.cellRow)
@@ -588,6 +601,69 @@ Kirigami.AbstractCard {
                     onActiveFocusChanged: if (activeFocus) card.activated()
                     onEditingFinished: card.commitYMax()
                     Keys.onPressed: (event) => card.handleRangeFieldKey(event, card.commitYMax)
+                }
+            }
+        }
+
+        // Placeholder chips with origin badges and jump-to-writer
+        Flow {
+            Layout.fillWidth: true
+            visible: !card.isBoundToMaxima && card.placeholderChips.length > 0
+            spacing: Kirigami.Units.smallSpacing
+
+            Repeater {
+                model: card.placeholderChips
+                delegate: Rectangle {
+                    id: chip
+                    required property var modelData
+                    readonly property bool resolved: Boolean(modelData.found)
+                    readonly property color badgeColor: modelData.origin === "lua"
+                        ? Kirigami.Theme.positiveTextColor
+                        : (modelData.origin === "maxima"
+                           ? Kirigami.Theme.highlightColor
+                           : Kirigami.Theme.disabledTextColor)
+                    implicitWidth: chipRow.implicitWidth + Kirigami.Units.smallSpacing * 2
+                    implicitHeight: chipRow.implicitHeight + 4
+                    radius: height / 2
+                    color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, resolved ? 0.12 : 0.06)
+                    border.width: 1
+                    border.color: Qt.rgba(badgeColor.r, badgeColor.g, badgeColor.b, resolved ? 0.45 : 0.25)
+
+                    RowLayout {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Controls.Label {
+                            text: chip.modelData.placeholder
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
+                            color: Kirigami.Theme.textColor
+                        }
+                        Controls.Label {
+                            visible: chip.modelData.origin.length > 0
+                            text: chip.modelData.origin
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
+                            font.bold: true
+                            color: chip.badgeColor
+                        }
+                    }
+
+                    HoverHandler { id: chipHover }
+                    Controls.ToolTip.visible: chipHover.hovered
+                    Controls.ToolTip.text: chip.modelData.tooltip
+                                            + (chip.resolved ? ("\n" + chip.modelData.value) : "")
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: chip.modelData.ownerCellId.length > 0
+                                     ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                            if (chip.modelData.ownerCellId.length > 0) {
+                                card.jumpToCell(chip.modelData.ownerCellId)
+                            }
+                        }
+                    }
                 }
             }
         }

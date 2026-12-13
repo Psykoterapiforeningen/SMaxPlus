@@ -37,6 +37,32 @@ private Q_SLOTS:
         settings.resetToDefaults();
     }
 
+    void testLuaSymbolsSharedAcrossPages()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString firstLua = doc.addLuaCell();
+        const int firstRow = doc.cellModel()->indexOfId(firstLua);
+        doc.cellModel()->applyInputDirect(firstRow, QStringLiteral("a = 1"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(firstRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        const QString secondPageId = doc.addPage(QStringLiteral("Scripts"), -1, false, true);
+        QVERIFY(doc.setActivePageById(secondPageId));
+        const QString secondLua = doc.addLuaCell();
+        const int secondRow = doc.cellModel()->indexOfId(secondLua);
+        doc.cellModel()->applyInputDirect(secondRow, QStringLiteral("b = 2"));
+        evalSpy.clear();
+        doc.evaluateCell(secondRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        QCOMPARE(doc.sharedSymbols().size(), 2);
+        QCOMPARE(doc.symbolsForCell(firstLua).size(), 1);
+        QCOMPARE(doc.symbolsForCell(secondLua).size(), 1);
+        QCOMPARE(doc.pageIdOfCell(firstLua) != doc.pageIdOfCell(secondLua), true);
+    }
+
     void testDefaultPageInvariant()
     {
         AppSettings settings;

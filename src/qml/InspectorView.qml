@@ -58,6 +58,8 @@ Controls.ScrollView {
                     || r === CellModel.BoundAutoUpdateRole
                     || r === CellModel.BoundPlotScriptRole
                     || r === CellModel.LinkedPlotCellIdRole
+                    || r === CellModel.LuaOutputRole
+                    || r === CellModel.LuaHasValueRole
                     || (r >= CellModel.ImageEmbeddedRole && r <= CellModel.ImageHasContentRole)) {
                 return true
             }
@@ -70,6 +72,34 @@ Controls.ScrollView {
         if (!document || targetRow < 0) return null
         return document.cells.getCellMap(targetRow)
     }
+
+    property int symbolsTick: 0
+    readonly property int directRow: {
+        void(refreshTick)
+        if (!document || cellId.length === 0) return -1
+        return Workspace.inspectorCellRow
+    }
+    readonly property var directCell: (document && directRow >= 0)
+                                        ? document.cells.getCellMap(directRow) : null
+    readonly property var ownedSymbols: {
+        void(refreshTick)
+        void(symbolsTick)
+        if (!document) return []
+        const active = (directCell && (directCell.cellType === 5 || directCell.cellType === 0))
+                       ? directCell : targetCell
+        if (!active || active.cellId === undefined) return []
+        return document.symbolsForCell(active.cellId)
+    }
+    readonly property var ownedSymbolsCell: (directCell && (directCell.cellType === 5 || directCell.cellType === 0))
+                                            ? directCell : targetCell
+    readonly property bool showOwnedSymbols: {
+        if (!directCell) return false
+        if (directCell.cellType === 5) return true
+        return directCell.cellType === 0 && ownedSymbols.length > 0
+    }
+    readonly property bool isSymbolOnlyCell: showOwnedSymbols
+        && !(directCell && targetCell && directCell.cellId === targetCell.cellId
+             && (isPlotInspectable || isImageCell))
 
     readonly property bool isPlotCell: targetCell !== null && targetCell.cellType === 1
     readonly property bool isImageCell: targetCell !== null && targetCell.cellType === 4
@@ -292,6 +322,7 @@ Controls.ScrollView {
         }
         function onPlotUpdated() { root.refreshTick++ }
         function onDirtyChanged() { root.refreshTick++ }
+        function onSymbolsChanged() { root.symbolsTick++ }
     }
 
     Connections {
@@ -367,10 +398,109 @@ Controls.ScrollView {
         width: root.availableWidth
         spacing: Kirigami.Units.mediumSpacing
 
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.smallSpacing
+            visible: root.showOwnedSymbols
+
+            RowLayout {
+                Layout.fillWidth: true
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 4
+                    text: i18n("Owned Symbols")
+                }
+                Controls.Label {
+                    text: root.ownedSymbolsCell && root.ownedSymbolsCell.cellType === 5
+                          ? i18n("Lua Cell") : i18n("Math Cell")
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.disabledTextColor
+                }
+                Controls.Label {
+                    visible: root.ownedSymbolsCell !== null
+                    text: root.ownedSymbolsCell
+                          ? i18n("[%1]", root.ownedSymbolsCell.executionCount > 0
+                                          ? root.ownedSymbolsCell.executionCount : " ")
+                          : ""
+                    font.family: Kirigami.Theme.fixedWidthFont.family
+                    font.bold: true
+                    color: Kirigami.Theme.highlightColor
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: root.ownedSymbols.length === 0
+                wrapMode: Text.WordWrap
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+                text: i18n("No shared symbols defined by this cell yet. Assign a global or call smax.set(name, value).")
+            }
+
+            Repeater {
+                model: root.ownedSymbols
+                delegate: Controls.ItemDelegate {
+                    id: ownedSymbolItem
+                    required property var modelData
+                    Layout.fillWidth: true
+                    onClicked: {
+                        if (root.ownedSymbolsCell) {
+                            Workspace.setInspectorCellId(root.ownedSymbolsCell.cellId)
+                        }
+                    }
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.Label {
+                            text: ownedSymbolItem.modelData.name
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.bold: true
+                            color: Kirigami.Theme.highlightColor
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: "= " + ownedSymbolItem.modelData.value
+                            font.family: Kirigami.Theme.fixedWidthFont.family
+                            font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
+                            elide: Text.ElideRight
+                            color: Kirigami.Theme.textColor
+                        }
+                        Rectangle {
+                            implicitWidth: originLabel.implicitWidth + 8
+                            implicitHeight: originLabel.implicitHeight + 2
+                            radius: 3
+                            color: Qt.rgba((ownedSymbolItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).r,
+                                           (ownedSymbolItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).g,
+                                           (ownedSymbolItem.modelData.origin === "lua"
+                                            ? Kirigami.Theme.positiveTextColor
+                                            : Kirigami.Theme.neutralTextColor).b,
+                                           0.16)
+                            Controls.Label {
+                                id: originLabel
+                                anchors.centerIn: parent
+                                text: ownedSymbolItem.modelData.origin || ""
+                                font.family: Kirigami.Theme.fixedWidthFont.family
+                                font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
+                                color: ownedSymbolItem.modelData.origin === "lua"
+                                       ? Kirigami.Theme.positiveTextColor
+                                       : Kirigami.Theme.neutralTextColor
+                            }
+                        }
+                    }
+                }
+            }
+
+            Kirigami.Separator { Layout.fillWidth: true }
+        }
+
         Kirigami.PlaceholderMessage {
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.gridUnit * 3
-            visible: root.targetCell === null
+            visible: root.targetCell === null && !root.showOwnedSymbols
             icon.name: "document-properties"
             text: i18n("No Cell Selected")
             explanation: i18n("Select a Gnuplot cell, an Image cell, or run plot2d/plot3d in a Math cell to inspect and configure it here.")
@@ -391,7 +521,7 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.isImageCell
+            visible: root.isImageCell && !root.isSymbolOnlyCell
             spacing: Kirigami.Units.smallSpacing
 
             // Header bar
@@ -740,7 +870,7 @@ Controls.ScrollView {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.isPlotInspectable
+            visible: root.isPlotInspectable && !root.isSymbolOnlyCell
             spacing: Kirigami.Units.smallSpacing
 
             // Header bar

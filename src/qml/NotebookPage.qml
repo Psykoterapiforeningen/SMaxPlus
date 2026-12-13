@@ -136,6 +136,9 @@ Kirigami.ScrollablePage {
             newId = document.addMarkdownCell(insertRow)
         } else if (cellType === "latex") {
             newId = document.addLatexCell(insertRow)
+        } else if (cellType === "lua") {
+            newId = document.addLuaCell(insertRow)
+            Workspace.setInspectorCellId(newId)
         } else if (cellType === "image") {
             newId = document.addImageCell(insertRow)
             Workspace.setInspectorCellId(newId)
@@ -173,6 +176,10 @@ Kirigami.ScrollablePage {
 
     function insertLatexCell(appendToEnd) {
         return insertCellOfType("latex", Boolean(appendToEnd))
+    }
+
+    function insertLuaCell(appendToEnd) {
+        return insertCellOfType("lua", Boolean(appendToEnd))
     }
 
     function insertImageCell(appendToEnd) {
@@ -258,15 +265,15 @@ Kirigami.ScrollablePage {
             text: i18n("Evaluate All")
             icon.name: "media-playback-start"
             enabled: page.document !== null
-            tooltip: i18n("Evaluate all Math and Plot cells (Ctrl+Shift+Enter)")
+            tooltip: i18n("Evaluate all Math, Lua, and Plot cells (Ctrl+Shift+Enter)")
             onTriggered: page.document.evaluateAll()
         },
         Kirigami.Action {
             text: i18n("Interrupt")
             icon.name: "media-playback-stop"
-            enabled: page.document !== null && page.document.maximaBusy
-            tooltip: i18n("Interrupt running Maxima calculation (Esc)")
-            onTriggered: page.document.interruptMaxima()
+            enabled: page.document !== null && page.document.anyBusy
+            tooltip: i18n("Interrupt running evaluation (Esc)")
+            onTriggered: page.document.interruptEvaluation()
         },
         Kirigami.Action {
             text: i18n("Restart Kernel")
@@ -309,6 +316,13 @@ Kirigami.ScrollablePage {
             enabled: page.document !== null
             tooltip: i18n("Insert LaTeX cell (Ctrl+Shift+L)")
             onTriggered: page.insertLatexCell(false)
+        },
+        Kirigami.Action {
+            text: i18n("+ Lua")
+            icon.name: "code-context"
+            enabled: page.document !== null
+            tooltip: i18n("Insert Lua cell (Ctrl+Shift+U)")
+            onTriggered: page.insertLuaCell(false)
         },
         Kirigami.Action {
             text: i18n("+ Image")
@@ -434,7 +448,7 @@ Kirigami.ScrollablePage {
             visible: cellListView.count === 0
             icon.name: "accessories-calculator"
             text: page.document && page.document.pageCount > 1 ? i18n("Empty Page") : i18n("Empty Notebook")
-            explanation: i18n("Add a Math cell to compute with Maxima, a Plot cell to graph with Gnuplot, a Markdown note, a LaTeX cell, or an Image cell.")
+            explanation: i18n("Add a Math cell to compute with Maxima, a Lua cell to script shared symbols, a Plot cell to graph with Gnuplot, a Markdown note, a LaTeX cell, or an Image cell.")
             helpfulAction: Kirigami.Action {
                 text: i18n("Add Math Cell")
                 icon.name: "list-add"
@@ -522,6 +536,8 @@ Kirigami.ScrollablePage {
             required property bool cellCollapsed
             required property string cellSummary
             required property string cellTitle
+            required property string luaOutput
+            required property bool luaHasValue
 
             function focusCellEditor() {
                 if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
@@ -542,7 +558,9 @@ Kirigami.ScrollablePage {
                        ? plotCellComponent
                        : (cellWrapper.cellType === 3
                           ? latexCellComponent
-                          : (cellWrapper.cellType === 4 ? imageCellComponent : markdownCellComponent)))
+                          : (cellWrapper.cellType === 4
+                             ? imageCellComponent
+                             : (cellWrapper.cellType === 5 ? luaCellComponent : markdownCellComponent))))
                 onLoaded: {
                     if (page.pendingFocusCellId.length > 0 && cellWrapper.cellId === page.pendingFocusCellId) {
                         page.pendingFocusCellId = ""
@@ -694,6 +712,40 @@ Kirigami.ScrollablePage {
             }
 
             Component {
+                id: luaCellComponent
+                LuaCellCard {
+                    document: page.document
+                    cellId: cellWrapper.cellId
+                    cellRow: cellWrapper.index
+                    cellInput: cellWrapper.cellInput
+                    executionCount: cellWrapper.executionCount
+                    cellBusy: cellWrapper.cellBusy
+                    luaOutput: cellWrapper.luaOutput
+                    luaHasValue: cellWrapper.luaHasValue
+                    errorMessage: cellWrapper.errorMessage
+                    cellCollapsed: cellWrapper.cellCollapsed
+                    cellSummary: cellWrapper.cellSummary
+                    cellTitle: cellWrapper.cellTitle
+                    isActive: page.activeCellId === cellWrapper.cellId
+                    onFocusedEditorChanged: (editorItem) => {
+                        if (!cellCollapsed) {
+                            page.activeCellId = cellWrapper.cellId
+                            page.activeEditorItem = editorItem
+                        }
+                    }
+                    onCellCollapsedChanged: {
+                        if (cellCollapsed && isActive) {
+                            page.activeEditorItem = null
+                        }
+                    }
+                    onActivated: {
+                        page.activeCellId = cellWrapper.cellId
+                        Workspace.setInspectorCellId(cellWrapper.cellId)
+                    }
+                }
+            }
+
+            Component {
                 id: imageCellComponent
                 ImageCellCard {
                     document: page.document
@@ -820,6 +872,14 @@ Kirigami.ScrollablePage {
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add LaTeX cell (Ctrl+Shift+L)")
                     onClicked: page.insertLatexCell(true)
+                }
+                Controls.Button {
+                    width: Math.min(implicitWidth, footerRow.width)
+                    text: i18n("Add Lua Cell")
+                    icon.name: "code-context"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Add Lua cell (Ctrl+Shift+U)")
+                    onClicked: page.insertLuaCell(true)
                 }
                 Controls.Button {
                     width: Math.min(implicitWidth, footerRow.width)

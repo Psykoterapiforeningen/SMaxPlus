@@ -200,6 +200,122 @@ private Q_SLOTS:
 
     }
 
+    void testLuaCellCard()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString id = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(id);
+        doc.cellModel()->updateInput(row, QStringLiteral("a = 1\nprint(a)"));
+
+        QQmlEngine engine;
+        WorkspaceManager workspace(&settings);
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto props = baseProps(doc, row);
+        props.insert(QStringLiteral("cellInput"), doc.cellModel()->cellAt(row)->input);
+        props.insert(QStringLiteral("executionCount"), 0);
+        props.insert(QStringLiteral("cellBusy"), false);
+        props.insert(QStringLiteral("luaOutput"), QString());
+        props.insert(QStringLiteral("luaHasValue"), false);
+        props.insert(QStringLiteral("errorMessage"), QString());
+        props.insert(QStringLiteral("cellCollapsed"), false);
+        props.insert(QStringLiteral("cellSummary"), QStringLiteral("a = 1"));
+        props.insert(QStringLiteral("cellTitle"), QString());
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("LuaCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 700, 500);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        QQuickItem *editor = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Lua cell input"));
+        QVERIFY(editor);
+        QTRY_VERIFY(editor->isVisible());
+        editor->setProperty("text", QStringLiteral("b = 2"));
+        QTRY_COMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("b = 2"));
+
+        // External input changes (Undo/Redo, MCP update_cell) must flow back
+        // into the editor without breaking the current cursor position.
+        card->setProperty("cellInput", QStringLiteral("a = 1"));
+        QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("a = 1"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        QQuickItem *evaluate = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Evaluate"));
+        QVERIFY(evaluate);
+        QVERIFY(QMetaObject::invokeMethod(evaluate, "click"));
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        card->setProperty("luaOutput", QStringLiteral("one\ntwo\nthree\nfour\nfive\n"));
+        card->setProperty("luaHasValue", true);
+        card->setProperty("executionCount", 2);
+        QQuickItem *output = QmlTestHelper::findItemByText(card.get(), QStringLiteral("one\ntwo\nthree\nfour\nfive\n"));
+        QVERIFY(output);
+        QTRY_VERIFY(output->isVisible());
+
+        QQuickItem *outputBox = findVisualItemByName(qobject_cast<QQuickItem *>(card.get()), QStringLiteral("luaOutputBox"));
+        QQuickItem *outputColumn = findVisualItemByName(qobject_cast<QQuickItem *>(card.get()), QStringLiteral("luaOutputColumn"));
+        QVERIFY(outputBox);
+        QVERIFY(outputColumn);
+        QTRY_VERIFY(outputBox->implicitHeight() >= outputColumn->implicitHeight() + 8.0);
+
+        card->setProperty("errorMessage", QStringLiteral("line 1: boom"));
+        QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("line 1: boom")));
+
+        card->setProperty("cellTitle", QStringLiteral("Script setup"));
+        QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("Script setup"), true));
+
+        QQuickItem *collapse = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Collapse cell"));
+        QVERIFY(collapse);
+        QVERIFY(QMetaObject::invokeMethod(collapse, "click"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->collapsed, true);
+    }
+
+    void testPlotPlaceholderChips()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->updateInput(luaRow, QStringLiteral("k = 7"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${k} * x"));
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings);
+        auto props = baseProps(doc, plotRow);
+        props.insert(QStringLiteral("plotExpressions"), QStringLiteral("${k} * x"));
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("PlotCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 800, 600);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        QQuickItem *chipLabel = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((chipLabel = QmlTestHelper::findItemByText(
+                                      card.get(), QStringLiteral("${k}"), true)) != nullptr, 3000);
+        QQuickItem *originBadge = QmlTestHelper::findItemByText(card.get(), QStringLiteral("lua"), true);
+        QVERIFY(originBadge);
+
+        QQuickItem *chip = chipLabel;
+        while (chip && chip->metaObject()->indexOfProperty("modelData") < 0) {
+            chip = chip->parentItem();
+        }
+        QVERIFY(chip);
+
+        QSignalSpy jumpSpy(card.get(), SIGNAL(jumpToCell(QString)));
+        const QPointF center = chip->mapToScene(QPointF(chip->width() / 2.0, chip->height() / 2.0));
+        QTest::mouseClick(host.window.get(), Qt::LeftButton, Qt::NoModifier, center.toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(jumpSpy.count(), 1, 3000);
+        QCOMPARE(jumpSpy.first().at(0).toString(), luaId);
+    }
+
     void testLatexCellCard()
     {
         AppSettings settings;

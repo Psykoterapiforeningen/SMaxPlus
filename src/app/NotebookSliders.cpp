@@ -95,7 +95,7 @@ void NotebookDocument::sliderChanged(const QString &name, bool valueChanged)
 void NotebookDocument::recalculateOutdated()
 {
     if (!autoRecalculate() || m_pendingUpdates.isEmpty()) return;
-    if (m_maxima.isBusy() || m_gnuplot.isRendering()) {
+    if (m_maxima.isBusy() || m_lua.isBusy() || m_gnuplot.isRendering()) {
         m_sliderTimer.start();
         return;
     }

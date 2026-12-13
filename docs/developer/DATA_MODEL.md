@@ -58,6 +58,11 @@ part of the QML contract (`cellType` role, compared against literals such as `0`
 | `CellType::Markdown` | `2` | `markdown` | `markdown` | `MarkdownCellCard.qml` |
 | `CellType::Latex` | `3` | `latex` | `latex` | `LatexCellCard.qml` |
 | `CellType::Image` | `4` | `image` | `image` | `ImageCellCard.qml` |
+| `CellType::Lua` | `5` | `lua` | `lua` | `LuaCellCard.qml` |
+
+`CellType::Lua = 5` was appended so the existing `0..4` values remain stable. Older builds
+that do not recognize `"type": "lua"` load it as `CellType::Math` while preserving `id`,
+`title`, `input`, `executionCount`, `errorMessage`, and `collapsed`.
 
 `CellModel::cellTypeToString()` is the single mapping to the role/QML string;
 `NotebookSerializer.cpp` has its own identical `typeToJsonString()` /
@@ -70,6 +75,7 @@ enum class CellType {
     Markdown = 2,
     Latex = 3,
     Image = 4,
+    Lua = 5,
 };
 ```
 
@@ -143,18 +149,20 @@ when a notebook is loaded.
 | `id` | `QString` | empty | yes | UUID without braces; generated on creation/insert if empty |
 | `type` | `CellType` | `CellType::Math` | yes | Determines which other fields are meaningful |
 | `title` | `QString` | empty | only when non-empty | Optional user-set cell title shown in the header and Document Outline; empty falls back to the derived summary |
-| `input` | `QString` | empty | yes | Source text for Math/Markdown/LaTeX; unused by Plot/Image |
+| `input` | `QString` | empty | yes | Source text for Math/Markdown/LaTeX/Lua; unused by Plot/Image |
 | `collapsed` | `bool` | `false` | only when `true` | Whole-cell collapse |
 
-**Math cell state**
+**Math and Lua cell state**
 
 | Field | Type | Default | Persisted |
 | --- | --- | --- | --- |
 | `executionCount` | `int` | `0` | yes |
 | `busy` | `bool` | `false` | no (runtime) |
-| `outputLatex` / `outputLinear` / `output2D` | `QString` | empty | yes |
+| `outputLatex` / `outputLinear` / `output2D` | `QString` | empty | yes (Math only) |
 | `errorMessage` | `QString` | empty | yes |
-| `outputViewMode` | `QString` | `"math2d"` | yes |
+| `outputViewMode` | `QString` | `"math2d"` | yes (Math only) |
+| `luaOutput` | `QString` | empty | yes (Lua only) |
+| `luaHasValue` | `bool` | `false` | yes (Lua only) |
 
 **Captured Maxima plot (inside a Math cell)**
 
@@ -404,6 +412,9 @@ Setting `xMin` or `xMax` also sets `autoX = false`.
 | 326 | `CollapsedRole` | `cellCollapsed` | `bool` | `collapsed` (writable via `setData`) |
 | 327 | `TitleRole` | `cellTitle` | `QString` | `title` (writable via `setData`) |
 | 328 | `SummaryRole` | `cellSummary` | `QString` | Derived summary (§2.8) |
+| 329 | `OutdatedRole` | `outdated` | `bool` | `outdated` |
+| 330 | `LuaOutputRole` | `luaOutput` | `QString` | `luaOutput` |
+| 331 | `LuaHasValueRole` | `luaHasValue` | `bool` | `luaHasValue` |
 
 Only five roles are writable through `setData()`: `cellInput`, `cellTitle`,
 `outputViewMode`, `cellEditing`, and `cellCollapsed`. Plot fields are written through
@@ -427,6 +438,7 @@ Outline. When the title is empty or whitespace-only, the type-specific source be
 | `Math` | First line of trimmed `input` | `Empty Math Cell` |
 | `Markdown` | First line of trimmed `input`, with leading `#` characters stripped and re-trimmed | `Markdown Note` |
 | `Latex` | First line of trimmed `input` | `LaTeX Cell` |
+| `Lua` | First line of trimmed `input` | `Empty Lua Cell` |
 
 Every non-empty summary is truncated with `QString::left(42)`. Changes that affect the
 summary emit `SummaryRole` together with the underlying role, which is why
@@ -446,8 +458,8 @@ The merge window is `kMergeWindowMs = 1000` ms.
 
 | Command | Constructor signature | Undo / redo behavior |
 | --- | --- | --- |
-| `InsertCellCommand` | `(NotebookDocument *doc, NotebookCell cell, int row, bool renderPlotAfterInsert, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts at a clamped row; renders the plot or refreshes the image cell when requested. Undo re-snapshots the live cell, then `removeCellDirect(row)`. Busy flags are cleared on construction and before each undo/redo. |
-| `RemoveCellCommand` | `(NotebookDocument *doc, int row, const QString &text, QUndoCommand *parent = nullptr)` | Constructor snapshots the cell and any bound Plot cells (`DetachedPlotState`). Redo re-snapshots the current cell and removes it. Undo reinserts and restores each detached Plot cell's `boundMathCellId`, `boundPlotScript`, `plot.mode`, and `plot.rawScript`, notifying the relevant roles. |
+| `InsertCellCommand` | `(NotebookDocument *doc, NotebookCell cell, int row, bool renderPlotAfterInsert, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts at a clamped row; renders the plot or refreshes the image cell when requested; restores the cell's symbol snapshot after an undo. Undo re-snapshots the live cell and its symbols, then `removeCellDirect(row)`. Busy flags are cleared on construction and before each undo/redo. |
+| `RemoveCellCommand` | `(NotebookDocument *doc, int row, const QString &text, QUndoCommand *parent = nullptr)` | Constructor snapshots the cell and any bound Plot cells (`DetachedPlotState`). Redo re-snapshots the current cell and its symbols and removes it. Undo reinserts, restores symbols, and restores each detached Plot cell's `boundMathCellId`, `boundPlotScript`, `plot.mode`, and `plot.rawScript`, notifying the relevant roles. |
 | `MoveCellCommand` | `(NotebookDocument *doc, int fromRow, int toRow, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCell(fromRow, toRow)`; undo `moveCell(toRow, fromRow)`. No-op moves are rejected by `NotebookDocument::moveCell()` before the command is pushed. |
 | `EditCellInputCommand` | `(NotebookDocument *doc, QString cellId, QString oldText, QString newText, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyInputDirect()`. Merges single-character typing (size delta 1 and unchanged newline count) for the same cell within the window; becomes obsolete if the merged text returns to the original. |
 | `EditCellTitleCommand` | `(NotebookDocument *doc, QString cellId, QString oldTitle, QString newTitle, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID and calls `applyTitleDirect()`, which updates `TitleRole` and `SummaryRole`. Merges single-character title typing for the same cell within the window; becomes obsolete if the merged title returns to the original. Pushed by `NotebookDocument::handleCellTitleEdit()` with the label `Edit Cell Title`. |
@@ -456,8 +468,8 @@ The merge window is `kMergeWindowMs = 1000` ms.
 | `ClearOutputsCommand` | `(NotebookDocument *doc, QVector<CellOutputSnapshot> snapshots, const QString &text, QUndoCommand *parent = nullptr)` | Redo zeroes `executionCount` and clears the cached math/plot output fields per snapshot; undo restores them. |
 | `EditImageStateCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, ImageSpec beforeImage, ImageSpec afterImage, const QString &text, QUndoCommand *parent = nullptr)` | Resolves the row by ID, resolves stored paths against the notebook path, restores the `ImageSpec`, and refreshes the preview when the image source changed. Merges by `(cellId, mergeKey)` and becomes obsolete when the image and absolute path return to the before state. |
 | `EditImageMetadataCommand` | `(NotebookDocument *doc, QString cellId, QString mergeKey, ImageMetadata beforeMetadata, ImageMetadata afterMetadata, const QString &text, QUndoCommand *parent = nullptr)` | Restores caption/width/alignment via `restoreImageMetadata()`. Merges by `(cellId, mergeKey)` and becomes obsolete when it returns to the before metadata. |
-| `AddPageCommand` | `(NotebookDocument *doc, int pageIndex, QString pageId, QString title, QVector<NotebookCell> initialCells, bool outlineCollapsed, bool switchToNew, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts the page (activating it when `switchToNew`); undo snapshots the page's current cells/title/collapse state so redo restores edits, removes the page, and restores the previously active page. |
-| `RemovePageCommand` | `(NotebookDocument *doc, int pageIndex, const QString &text, QUndoCommand *parent = nullptr)` | Redo snapshots the page and records `DetachedPlotState` for Plot cells on other pages bound to Math cells on this page, then removes it. Undo reinserts the page, restores cross-page bindings, refreshes images/LaTeX, and activates the restored page. |
+| `AddPageCommand` | `(NotebookDocument *doc, int pageIndex, QString pageId, QString title, QVector<NotebookCell> initialCells, bool outlineCollapsed, bool switchToNew, const QString &text, QUndoCommand *parent = nullptr)` | Redo inserts the page (activating it when `switchToNew`) and restores the page's symbol snapshots after an undo; undo snapshots the page's current cells/title/collapse state and symbols so redo restores edits, removes the page, and restores the previously active page. |
+| `RemovePageCommand` | `(NotebookDocument *doc, int pageIndex, const QString &text, QUndoCommand *parent = nullptr)` | Redo snapshots the page, its cell symbols, and `DetachedPlotState` for Plot cells on other pages bound to Math cells on this page, then removes it. Undo reinserts the page, restores symbols and cross-page bindings, refreshes images/LaTeX, and activates the restored page. |
 | `RenamePageCommand` | `(NotebookDocument *doc, QString pageId, QString oldTitle, QString newTitle, const QString &text, QUndoCommand *parent = nullptr)` | `renamePageDirect()` with the new/old title. |
 | `MovePageCommand` | `(NotebookDocument *doc, int fromIndex, int toIndex, const QString &text, QUndoCommand *parent = nullptr)` | `movePageDirect()`; undo reverses the indices. Keeps the active page ID stable. |
 | `MoveCellToPageCommand` | `(NotebookDocument *doc, QString cellId, QString sourcePageId, int sourceRow, QString targetPageId, int targetRow, const QString &text, QUndoCommand *parent = nullptr)` | Redo `moveCellToPageDirect()`; undo moves back and activates the source page. Bound-plot IDs survive the move. |
@@ -486,6 +498,8 @@ struct ClearOutputsCommand::CellOutputSnapshot {
     QString capturedPlotError;
     QString plotSvgPath;
     QString plotError;
+    QString luaOutput;
+    bool luaHasValue = false;
 };
 
 struct EditImageMetadataCommand::ImageMetadata {
@@ -608,6 +622,25 @@ not undoable and never dirties the document. `contentModified()` fires for any p
 mutation and is what `NotebookRecovery` listens to (it no longer connects directly to a single
 `CellModel`, which would go stale after a page switch).
 
+### 2.10a `SymbolRegistry`
+
+Document-owned registry declared in
+[`../../src/app/SymbolRegistry.h`](../../src/app/SymbolRegistry.h). It is not part of
+`CellModel` or the `.smax` file; it is rebuilt at runtime by evaluating cells.
+
+| Concept | Meaning |
+| --- | --- |
+| `SymbolEntry` | `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString` |
+| `SymbolOrigin` | `Maxima` or `Lua`; serialized as `"maxima"` / `"lua"` |
+| Staging | `replaceSymbolsForCell(cellId, origin, writes)` replaces that cell's owned writes; omitted names are dropped |
+| Last writer wins | Active value per name is the entry with the highest `revision`; removing a cell reveals the next writer |
+| Undo | `snapshotForCell()` / `restoreForCell()` preserve revisions for insert/delete/page commands |
+| Clearing | `clearOrigin(Maxima)` on Maxima restart keeps Lua symbols; `clear()` on notebook load removes all |
+| Placeholders | `substituteMathPlaceholders()` resolves `${name}`, honors `\${`, skips `/* ... */` comments, quotes Lua strings, and fails fast on unknown names |
+
+`NotebookDocument` exposes `sharedSymbols`, `symbolsForCell()`, `snapshotSymbolsForCell()`,
+`restoreSymbolsForCell()`, and `plotPlaceholderInfoForCell()` to QML and MCP.
+
 ### 2.11 `NotebookSerializer`
 
 Stateless static class; it never sees `CellModel` directly and works on
@@ -660,6 +693,7 @@ non-empty; `collapsed` only when `true`. Then by type:
 | `math` | `executionCount`, `outputLatex`, `outputLinear`, `output2D`, `errorMessage`, `outputViewMode`; plus `capturedPlotScript`, `capturedPlotConfig`, optional `plotCollapsed`, optional `plotCustomFields` when a captured plot exists |
 | `plot` | `plot` (full `PlotSpec` object), optional `plotCollapsed`; when bound: `boundMathCellId`, `boundAutoUpdate`, optional `boundPlotScript`, optional `plotCustomFields` |
 | `image` | `image` object (`embedded`, optional `mimeType`, optional base64 `dataBase64`, optional `filePath`, `caption`, `widthPercent`, non-default `alignment`) |
+| `lua` | `executionCount`, `luaOutput`, `luaHasValue`, `errorMessage` |
 | `markdown`, `latex` | No extra keys; `editing` is not persisted |
 
 Runtime-only fields (`busy`, `plotBusy`, `latexBusy`, revisions, SVG/path fields, generated

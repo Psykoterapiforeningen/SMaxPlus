@@ -140,6 +140,7 @@ explicit MaximaSession(QObject *parent = nullptr);
 | Signature | Returns | Behavior |
 | --- | --- | --- |
 | `static QString normalizeExpression(const QString &expr)` | Maxima source | Strips terminators and rewrites multi-statement input (§3.5). |
+| `static QStringList extractAssignedVariableNames(const QString &input)` | variable names | Finds top-level `x : ...` assignment targets outside strings/comments and ignores `:=` function definitions and indexed targets. Used to decide which Maxima variables to stage in `SymbolRegistry`. |
 | `static QString escapeForMaximaString(const QString &str)` | escaped text | Escapes `\` → `\\` and `"` → `\"`; drops `\r`; leaves `\n` intact. |
 | `static QString formatInteractivePromptError(const QString &question)` | guidance text | Wraps an asksign/askinteger/askequal question with an `assume(...)`/`declare(...)` hint (§3.7). |
 | `static QString generateRequestToken()` | 16 lowercase hex chars | `QRandomGenerator::global()->generate64()` rendered as `%016x`. |
@@ -628,14 +629,20 @@ This is how `McpTools` implements `evaluate_expression` without creating a cell.
 4. Store `executionCount`; on success store `outputLatex`, `outputLinear`, `output2D`, and
    `capturedPlotScript`, clear the error, and — when a plot was captured — sync plot
    metadata through `applyMaximaMetadataToCell()`; on failure store `errorMessage`.
-5. Notify the model, reset the undo stack's clean state, and mark the document dirty
+5. On a successful Math cell, stage Maxima variables into `SymbolRegistry`: every variable
+   named by `extractAssignedVariableNames(cell->input)` plus every variable that was added
+   or changed relative to the previous `m_variables` snapshot. Variables absent from the new
+   result are removed with `SymbolRegistry::removeSymbol(name, Maxima)` so `kill(x)` clears
+   the shared symbol. Failed evaluations leave the previous entries untouched.
+6. Notify the model, reset the undo stack's clean state, and mark the document dirty
    (engine output is not undoable).
-6. If a plot was captured:
+7. If a plot was captured:
    - when a bound Plot cell exists for the Math cell and `boundAutoUpdate` is on, update
      `boundPlotScript`, re-apply metadata, and render that Plot cell;
    - otherwise render the captured plot inline in the Math cell.
-7. Emit `cellEvaluationFinished(cellId, requestId, success)`.
-8. On any successful result, replace the document's `variables` and `functions`; when
+8. Emit `cellEvaluationFinished(cellId, requestId, success)` and advance the sequential
+   `evaluateAll`/`evaluatePage` queue when this cell was the active queued item.
+9. On any successful result, replace the document's `variables` and `functions`; when
    `symbolsRefreshed` is set, replace `sessionSymbols` with `discoveredSymbols`, then emit
    `symbolsChanged`.
 
@@ -644,12 +651,30 @@ Symbols therefore come exclusively from the session: `MathCellCard.qml` feeds
 `MaximaRef.ghostCompletion()`/`completions()`/`calltipContext()` for session-aware
 completion.
 
+### 6.4a `${...}` pre-substitution
+
+Before a Math cell is sent to Maxima, `NotebookDocument` calls
+`SymbolRegistry::substituteMathPlaceholders(input)`:
+
+- `${name}` is replaced by the active shared symbol value.
+- `\${name}` emits a literal `${name}` (the backslash is consumed).
+- Text inside nested Maxima `/* ... */` comments is copied unchanged.
+- Lua-origin strings are quoted and escaped (`"..."`); negative Lua numbers are wrapped as
+  `(-3)` so `-${x}^2` keeps mathematical precedence. Maxima-origin values are already valid
+  linear syntax and pass through unchanged.
+- An empty name, invalid identifier, unknown symbol, or unclosed `${` fails the cell
+  immediately with a localized error and never starts Maxima.
+- Substitution runs **before** `m_sliders.bind(...)`, so slider bindings still apply to the
+  resulting expression.
+
 ### 6.5 Restart and interrupt
 
 `restartMaxima()` calls `syncToolPaths()`, `m_maxima.restart()`, clears the cached
-`variables`/`functions`/`sessionSymbols`, and emits `symbolsChanged()`.
+`variables`/`functions`/`sessionSymbols`, clears all `SymbolOrigin::Maxima` entries from
+`SymbolRegistry` (Lua symbols stay), and emits `symbolsChanged()`.
 `interruptMaxima()` simply calls `m_maxima.interrupt()`; the resulting failure results
 flow through the normal `handleMaximaFinished()` path so busy flags and errors clear.
+`interruptEvaluation()` also clears the sequential evaluation queue and interrupts Lua.
 
 ---
 

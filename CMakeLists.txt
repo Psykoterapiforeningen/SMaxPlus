@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(SMaxPlus
     VERSION 0.2.1
     DESCRIPTION "Mathematical notebook powered by Maxima and Gnuplot"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 set(CMAKE_CXX_STANDARD 20)
@@ -57,6 +57,8 @@ if(COMMAND qt_policy)
     qt_policy(SET QTP0004 NEW)
 endif()
 
+include(cmake/BundleLua.cmake)
+
 add_library(smaxplus_core STATIC
     src/app/AppSettings.h
     src/app/AppSettings.cpp
@@ -64,6 +66,8 @@ add_library(smaxplus_core STATIC
     src/app/ToolInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
+    src/app/SymbolRegistry.h
+    src/app/SymbolRegistry.cpp
     src/app/SliderSettings.h
     src/app/SliderSettings.cpp
     src/app/PageModel.h
@@ -85,6 +89,8 @@ add_library(smaxplus_core STATIC
     src/app/WorkspaceManager.cpp
     src/engine/MaximaSession.h
     src/engine/MaximaSession.cpp
+    src/engine/LuaSession.h
+    src/engine/LuaSession.cpp
     src/engine/MaximaReference.h
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h
@@ -138,6 +144,8 @@ target_link_libraries(smaxplus_core PUBLIC
     KF6::IconThemes
     KF6::Kirigami
     KF6::SyntaxHighlighting
+    PRIVATE
+    smaxplus_lua
 )
 
 qt_add_executable(smaxplus
@@ -149,6 +157,7 @@ set(SMAX_QML_FILES
     src/qml/Main.qml
     src/qml/NotebookPage.qml
     src/qml/MathCellCard.qml
+    src/qml/LuaCellCard.qml
     src/qml/PlotCellCard.qml
     src/qml/PlotToolbar.qml
     src/qml/PlotTraceOverlay.qml

@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QStringDecoder>
 #include <QVariantMap>
@@ -508,6 +509,87 @@ QString MaximaSession::normalizeExpression(const QString &expr)
         }
     }
     return QStringLiteral("(") + statements.join(QStringLiteral(", ")) + QStringLiteral(")");
+}
+
+QStringList MaximaSession::extractAssignedVariableNames(const QString &input)
+{
+    QStringList names;
+    QSet<QString> seen;
+    int depth = 0;
+    int commentDepth = 0;
+    bool inString = false;
+    for (int i = 0; i < input.size(); ++i) {
+        const QChar ch = input.at(i);
+        const QChar next = (i + 1 < input.size()) ? input.at(i + 1) : QChar();
+
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++i;
+                ++commentDepth;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                ++i;
+                --commentDepth;
+            }
+            continue;
+        }
+        if (inString) {
+            if (ch == QLatin1Char('\\') && i + 1 < input.size()) {
+                ++i;
+            } else if (ch == QLatin1Char('"')) {
+                inString = false;
+            }
+            continue;
+        }
+
+        if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+            ++i;
+            commentDepth = 1;
+            continue;
+        }
+        if (ch == QLatin1Char('"')) {
+            inString = true;
+            continue;
+        }
+        if (ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{')) {
+            ++depth;
+            continue;
+        }
+        if (ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}')) {
+            depth = qMax(0, depth - 1);
+            continue;
+        }
+        if (depth != 0 || ch != QLatin1Char(':')) {
+            continue;
+        }
+        if (next == QLatin1Char('=')) {
+            ++i; // function definition: f(x) := ...
+            continue;
+        }
+
+        int end = i - 1;
+        while (end >= 0 && input.at(end).isSpace()) {
+            --end;
+        }
+        int start = end;
+        while (start >= 0) {
+            const QChar c = input.at(start);
+            if (!(c.isLetterOrNumber() || c == QLatin1Char('_'))) {
+                break;
+            }
+            --start;
+        }
+        if (end <= start) {
+            continue;
+        }
+        const QString name = input.mid(start + 1, end - start);
+        const QChar first = name.at(0);
+        if (!(first.isLetter() || first == QLatin1Char('_')) || seen.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        names.append(name);
+    }
+    return names;
 }
 
 QString MaximaSession::escapeForMaximaString(const QString &str)

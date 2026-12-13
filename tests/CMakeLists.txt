@@ -37,6 +37,8 @@ smax_add_test(tst_mcptools tst_mcptools.cpp)
 smax_add_test(tst_mcpbridge tst_mcpbridge.cpp)
 
 smax_add_test(tst_cellmodel tst_cellmodel.cpp)
+smax_add_test(tst_symbolregistry tst_symbolregistry.cpp)
+smax_add_test(tst_luasession tst_luasession.cpp)
 smax_add_test(tst_appsettings tst_appsettings.cpp)
 smax_add_test(tst_toolinstaller tst_toolinstaller.cpp)
 smax_add_test(tst_notebookdocument tst_notebookdocument.cpp)

@@ -1,0 +1,1148 @@
+#include "LuaSession.h"
+
+#include <KLocalizedString>
+#include <QElapsedTimer>
+#include <QRegularExpression>
+#include <QSet>
+#include <QThread>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "lua.hpp"
+
+namespace {
+
+constexpr qsizetype kMaxOutputBytes = 4 * 1024 * 1024;
+constexpr int kTimeoutMs = 30000;
+constexpr int kHookInstructionCount = 4096;
+constexpr int kMaxTableDepth = 6;
+constexpr int kMaxTableEntries = 100;
+
+constexpr const char *kBackingGlobalsKey = "SMAX_BACKING_GLOBALS";
+constexpr const char *kCellEnvKey = "SMAX_CELL_ENV";
+
+QString quoteLuaString(const QString &value)
+{
+    QString escaped;
+    escaped.reserve(value.size() + 2);
+    escaped += QLatin1Char('"');
+    for (const QChar ch : value) {
+        switch (ch.unicode()) {
+        case u'\\': escaped += QStringLiteral("\\\\"); break;
+        case u'"': escaped += QStringLiteral("\\\""); break;
+        case u'\n': escaped += QStringLiteral("\\n"); break;
+        case u'\r': escaped += QStringLiteral("\\r"); break;
+        case u'\t': escaped += QStringLiteral("\\t"); break;
+        default:
+            if (ch.unicode() < 0x20) {
+                escaped += QStringLiteral("\\%1").arg(static_cast<int>(ch.unicode()), 3, 10, QLatin1Char('0'));
+            } else {
+                escaped += ch;
+            }
+        }
+    }
+    escaped += QLatin1Char('"');
+    return escaped;
+}
+
+} // namespace
+
+class LuaWorker : public QObject
+{
+public:
+    LuaWorker(LuaSession *session, std::atomic<bool> *interrupt)
+        : m_session(session)
+        , m_interrupt(interrupt)
+    {
+    }
+
+    ~LuaWorker() override
+    {
+        if (m_L) {
+            lua_close(m_L);
+            m_L = nullptr;
+        }
+    }
+
+    LuaEvalResult evaluate(const QString &cellId, const QString &source,
+                           const QHash<QString, SymbolEntry> &snapshot,
+                           const QString &requestId);
+
+    bool interruptRequested() const
+    {
+        return m_interrupt && m_interrupt->load(std::memory_order_acquire);
+    }
+
+    bool timedOut() const
+    {
+        return m_timer.isValid() && m_timer.elapsed() > kTimeoutMs;
+    }
+
+    void appendStdout(const QByteArray &data) { appendOutput(m_stdout, data); }
+    void appendStderr(const QByteArray &data) { appendOutput(m_stderr, data); }
+
+    bool isBuiltin(const QString &name) const { return m_builtinKeys.contains(name); }
+
+    void recordGlobal(const QString &name)
+    {
+        if (!m_writtenGlobalSet.contains(name)) {
+            m_writtenGlobalSet.insert(name);
+            m_writtenGlobals.append(name);
+        }
+    }
+
+    void recordExplicit(const SymbolStagedWrite &write)
+    {
+        m_explicit.insert(write.name, write);
+    }
+
+    bool hasExplicit(const QString &name) const { return m_explicit.contains(name); }
+    std::optional<SymbolEntry> snapshotEntry(const QString &name) const
+    {
+        const auto it = m_snapshot.constFind(name);
+        if (it == m_snapshot.cend()) {
+            return std::nullopt;
+        }
+        return it.value();
+    }
+
+    int pushSymbolValue(lua_State *L, const QString &name)
+    {
+        const auto explicitIt = m_explicit.constFind(name);
+        if (explicitIt != m_explicit.cend()) {
+            pushStringValue(L, explicitIt->value, explicitIt->isString);
+            return 1;
+        }
+        const auto entry = snapshotEntry(name);
+        if (!entry) {
+            lua_pushnil(L);
+            return 1;
+        }
+        pushStringValue(L, entry->value, entry->isString);
+        return 1;
+    }
+
+    bool ensureState();
+
+private:
+    void appendOutput(QByteArray &buffer, const QByteArray &data)
+    {
+        if (data.isEmpty()) {
+            return;
+        }
+        if (buffer.size() >= kMaxOutputBytes) {
+            m_outputTruncated = true;
+            return;
+        }
+        const qsizetype remaining = kMaxOutputBytes - buffer.size();
+        if (data.size() > remaining) {
+            buffer.append(data.constData(), remaining);
+            m_outputTruncated = true;
+        } else {
+            buffer.append(data);
+        }
+    }
+
+    static void pushStringValue(lua_State *L, const QString &value, bool isString)
+    {
+        if (isString) {
+            const QByteArray utf8 = value.toUtf8();
+            lua_pushlstring(L, utf8.constData(), static_cast<size_t>(utf8.size()));
+            return;
+        }
+        if (value == QStringLiteral("true")) {
+            lua_pushboolean(L, 1);
+            return;
+        }
+        if (value == QStringLiteral("false")) {
+            lua_pushboolean(L, 0);
+            return;
+        }
+        bool intOk = false;
+        const qlonglong integer = value.toLongLong(&intOk);
+        if (intOk) {
+            lua_pushinteger(L, static_cast<lua_Integer>(integer));
+            return;
+        }
+        bool doubleOk = false;
+        const double number = value.toDouble(&doubleOk);
+        if (doubleOk && std::isfinite(number)) {
+            lua_pushnumber(L, static_cast<lua_Number>(number));
+            return;
+        }
+        const QByteArray utf8 = value.toUtf8();
+        lua_pushlstring(L, utf8.constData(), static_cast<size_t>(utf8.size()));
+    }
+
+    void installOverrides();
+    void collectBuiltinKeys();
+    QVector<SymbolStagedWrite> collectStagedSymbols();
+    QString formatValue(int index, int depth, QSet<const void *> &visited, bool nested);
+    QString buildOutput(const QStringList &returnValues, bool truncated) const;
+
+    LuaSession *m_session = nullptr;
+    std::atomic<bool> *m_interrupt = nullptr;
+    lua_State *m_L = nullptr;
+    QHash<QString, SymbolEntry> m_snapshot;
+    QSet<QString> m_builtinKeys;
+    QStringList m_writtenGlobals;
+    QSet<QString> m_writtenGlobalSet;
+    QHash<QString, SymbolStagedWrite> m_explicit;
+    QByteArray m_stdout;
+    QByteArray m_stderr;
+    bool m_outputTruncated = false;
+    QElapsedTimer m_timer;
+};
+
+namespace {
+
+LuaWorker *workerFor(lua_State *L)
+{
+    return *static_cast<LuaWorker **>(lua_getextraspace(L));
+}
+
+void setTableFunction(lua_State *L, int tableIndex, const char *name, lua_CFunction fn)
+{
+    const int abs = lua_absindex(L, tableIndex);
+    lua_pushcfunction(L, fn);
+    lua_setfield(L, abs, name);
+}
+
+int l_print(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    const int count = lua_gettop(L);
+    for (int i = 1; i <= count; ++i) {
+        size_t len = 0;
+        const char *text = luaL_tolstring(L, i, &len);
+        if (worker && text) {
+            worker->appendStdout(QByteArray(text, static_cast<int>(len)));
+        }
+        lua_pop(L, 1);
+        if (i < count && worker) {
+            worker->appendStdout(QByteArrayLiteral("\t"));
+        }
+    }
+    if (worker) {
+        worker->appendStdout(QByteArrayLiteral("\n"));
+    }
+    return 0;
+}
+
+int l_io_write(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    const int count = lua_gettop(L);
+    for (int i = 1; i <= count; ++i) {
+        size_t len = 0;
+        const char *text = luaL_tolstring(L, i, &len);
+        if (worker && text) {
+            worker->appendStdout(QByteArray(text, static_cast<int>(len)));
+        }
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
+int l_io_file_write(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    const int stream = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+    // Called as io.stdout:write(...) the stream table is argument 1; as
+    // io.stdout.write(...) it is not. Accept both forms.
+    const bool methodCall = lua_istable(L, 1) || lua_isuserdata(L, 1);
+    const int first = methodCall ? 2 : 1;
+    const int count = lua_gettop(L);
+    for (int i = first; i <= count; ++i) {
+        size_t len = 0;
+        const char *text = luaL_tolstring(L, i, &len);
+        if (worker && text) {
+            if (stream == 2) {
+                worker->appendStderr(QByteArray(text, static_cast<int>(len)));
+            } else {
+                worker->appendStdout(QByteArray(text, static_cast<int>(len)));
+            }
+        }
+        lua_pop(L, 1);
+    }
+    if (methodCall) {
+        // Match Lua's file:write() contract so writes can be chained.
+        lua_pushvalue(L, 1);
+        return 1;
+    }
+    return 0;
+}
+
+int l_io_file_flush(lua_State *L)
+{
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int l_io_read_stub(lua_State *L)
+{
+    return luaL_error(L, "io.read() is not supported in non-interactive SMaxPlus Lua cells");
+}
+
+int l_io_stdin_read_stub(lua_State *L)
+{
+    return luaL_error(L, "io.stdin:read() is not supported in non-interactive SMaxPlus Lua cells");
+}
+
+int l_io_stdin_lines_stub(lua_State *L)
+{
+    return luaL_error(L, "io.stdin:lines() is not supported in non-interactive SMaxPlus Lua cells");
+}
+
+int l_io_lines(lua_State *L)
+{
+    if (lua_isnoneornil(L, 1)) {
+        return luaL_error(L, "io.lines() without a file name is not supported in non-interactive SMaxPlus Lua cells");
+    }
+    const int nargs = lua_gettop(L);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, nargs, LUA_MULTRET);
+    return lua_gettop(L);
+}
+
+int l_os_exit_stub(lua_State *L)
+{
+    return luaL_error(L, "os.exit() is disabled in SMaxPlus Lua cells");
+}
+
+int l_smax_get(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    size_t len = 0;
+    const char *name = luaL_checklstring(L, 1, &len);
+    if (!worker) {
+        lua_pushnil(L);
+        return 1;
+    }
+    return worker->pushSymbolValue(L, QString::fromUtf8(name, static_cast<int>(len)));
+}
+
+int l_smax_set(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    size_t len = 0;
+    const char *name = luaL_checklstring(L, 1, &len);
+    const QString symbol = QString::fromUtf8(name, static_cast<int>(len));
+    if (!SymbolRegistry::isValidIdentifier(symbol)) {
+        return luaL_error(L, "smax.set: invalid symbol name '%s'", name);
+    }
+
+    SymbolStagedWrite write;
+    write.name = symbol;
+    switch (lua_type(L, 2)) {
+    case LUA_TNUMBER:
+        if (lua_isinteger(L, 2)) {
+            write.value = QString::number(static_cast<qlonglong>(lua_tointeger(L, 2)));
+        } else {
+            const double number = static_cast<double>(lua_tonumber(L, 2));
+            if (!std::isfinite(number)) {
+                return luaL_error(L, "smax.set only accepts finite numbers");
+            }
+            write.value = QString::number(number, 'g', 15);
+        }
+        write.isString = false;
+        break;
+    case LUA_TBOOLEAN:
+        write.value = lua_toboolean(L, 2) ? QStringLiteral("true") : QStringLiteral("false");
+        write.isString = false;
+        break;
+    case LUA_TSTRING: {
+        size_t valueLen = 0;
+        const char *value = lua_tolstring(L, 2, &valueLen);
+        write.value = QString::fromUtf8(value, static_cast<int>(valueLen));
+        write.isString = true;
+        break;
+    }
+    default:
+        return luaL_error(L, "smax.set only accepts numbers, booleans, or strings");
+    }
+
+    if (worker) {
+        worker->recordExplicit(write);
+    }
+    return 0;
+}
+
+int l_smax_origin(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    size_t len = 0;
+    const char *name = luaL_checklstring(L, 1, &len);
+    const QString symbol = QString::fromUtf8(name, static_cast<int>(len));
+    if (worker && worker->hasExplicit(symbol)) {
+        lua_pushliteral(L, "lua");
+        return 1;
+    }
+    if (worker) {
+        const auto entry = worker->snapshotEntry(symbol);
+        if (entry) {
+            lua_pushstring(L, SymbolRegistry::originToString(entry->origin).toUtf8().constData());
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+int l_env_newindex(lua_State *L)
+{
+    LuaWorker *worker = workerFor(L);
+    if (worker && lua_type(L, 2) == LUA_TSTRING) {
+        size_t len = 0;
+        const char *key = lua_tolstring(L, 2, &len);
+        const QString name = QString::fromUtf8(key, static_cast<int>(len));
+        if (SymbolRegistry::isValidIdentifier(name) && !worker->isBuiltin(name)) {
+            worker->recordGlobal(name);
+        }
+    }
+    lua_getfield(L, LUA_REGISTRYINDEX, kBackingGlobalsKey);
+    lua_pushvalue(L, 2);
+    lua_pushvalue(L, 3);
+    lua_rawset(L, -3);
+    lua_pop(L, 1);
+    return 0;
+}
+
+int l_env_next(lua_State *L)
+{
+    return lua_next(L, 1);
+}
+
+int l_env_pairs(lua_State *L)
+{
+    lua_pushcfunction(L, l_env_next);
+    lua_getfield(L, LUA_REGISTRYINDEX, kBackingGlobalsKey);
+    lua_pushnil(L);
+    return 3;
+}
+
+void luaInterruptHook(lua_State *L, lua_Debug *)
+{
+    LuaWorker *worker = workerFor(L);
+    if (!worker) {
+        return;
+    }
+    if (worker->interruptRequested()) {
+        luaL_error(L, "__SMAX_INTERRUPTED__");
+    }
+    if (worker->timedOut()) {
+        luaL_error(L, "__SMAX_TIMEOUT__");
+    }
+}
+
+} // namespace
+
+bool LuaWorker::ensureState()
+{
+    if (m_L) {
+        return true;
+    }
+    m_L = luaL_newstate();
+    if (!m_L) {
+        return false;
+    }
+    *static_cast<LuaWorker **>(lua_getextraspace(m_L)) = this;
+
+    // Open standard libraries individually so the debug library is never loaded.
+    luaL_requiref(m_L, LUA_GNAME, luaopen_base, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_LOADLIBNAME, luaopen_package, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_COLIBNAME, luaopen_coroutine, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_TABLIBNAME, luaopen_table, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_IOLIBNAME, luaopen_io, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_OSLIBNAME, luaopen_os, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_STRLIBNAME, luaopen_string, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_UTF8LIBNAME, luaopen_utf8, 1);
+    lua_pop(m_L, 1);
+    luaL_requiref(m_L, LUA_MATHLIBNAME, luaopen_math, 1);
+    lua_pop(m_L, 1);
+
+    // Copy the standard globals into a backing table that survives evaluations.
+    lua_newtable(m_L); // backing at 1
+    lua_pushglobaltable(m_L); // original globals at 2
+    lua_pushnil(m_L);
+    while (lua_next(m_L, 2) != 0) {
+        lua_pushvalue(m_L, 3);
+        lua_pushvalue(m_L, 4);
+        lua_rawset(m_L, 1);
+        lua_pop(m_L, 1);
+    }
+    lua_pop(m_L, 1); // original globals
+
+    lua_pushvalue(m_L, 1);
+    lua_setfield(m_L, 1, "_G");
+    lua_pushvalue(m_L, 1);
+    lua_rawseti(m_L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
+
+    // The persistent cell environment proxy: reads fall through to backing,
+    // writes go to backing and are recorded for symbol staging.
+    lua_newtable(m_L); // proxy at 2
+    lua_newtable(m_L); // metatable at 3
+    lua_pushvalue(m_L, 1);
+    lua_setfield(m_L, 3, "__index");
+    lua_pushcfunction(m_L, l_env_newindex);
+    lua_setfield(m_L, 3, "__newindex");
+    lua_pushcfunction(m_L, l_env_pairs);
+    lua_setfield(m_L, 3, "__pairs");
+    lua_setmetatable(m_L, 2);
+    lua_setfield(m_L, LUA_REGISTRYINDEX, kCellEnvKey);
+    lua_pushvalue(m_L, 1);
+    lua_setfield(m_L, LUA_REGISTRYINDEX, kBackingGlobalsKey);
+
+    installOverrides();
+    collectBuiltinKeys();
+    lua_pop(m_L, 1); // backing
+    return true;
+}
+
+void LuaWorker::installOverrides()
+{
+    setTableFunction(m_L, 1, "print", l_print);
+
+    lua_getfield(m_L, 1, "io"); // io table
+    if (lua_istable(m_L, -1)) {
+        const int ioIndex = lua_absindex(m_L, -1);
+        setTableFunction(m_L, ioIndex, "write", l_io_write);
+        setTableFunction(m_L, ioIndex, "read", l_io_read_stub);
+
+        lua_getfield(m_L, ioIndex, "lines");
+        if (lua_isfunction(m_L, -1)) {
+            lua_pushcclosure(m_L, l_io_lines, 1);
+            lua_setfield(m_L, ioIndex, "lines");
+        } else {
+            lua_pop(m_L, 1);
+        }
+
+        lua_newtable(m_L);
+        lua_pushinteger(m_L, 1);
+        lua_pushcclosure(m_L, l_io_file_write, 1);
+        lua_setfield(m_L, -2, "write");
+        setTableFunction(m_L, -1, "flush", l_io_file_flush);
+        lua_setfield(m_L, ioIndex, "stdout");
+
+        lua_newtable(m_L);
+        lua_pushinteger(m_L, 2);
+        lua_pushcclosure(m_L, l_io_file_write, 1);
+        lua_setfield(m_L, -2, "write");
+        setTableFunction(m_L, -1, "flush", l_io_file_flush);
+        lua_setfield(m_L, ioIndex, "stderr");
+
+        lua_newtable(m_L);
+        setTableFunction(m_L, -1, "read", l_io_stdin_read_stub);
+        setTableFunction(m_L, -1, "lines", l_io_stdin_lines_stub);
+        lua_setfield(m_L, ioIndex, "stdin");
+    }
+    lua_pop(m_L, 1);
+
+    lua_getfield(m_L, 1, "os");
+    if (lua_istable(m_L, -1)) {
+        setTableFunction(m_L, -1, "exit", l_os_exit_stub);
+    }
+    lua_pop(m_L, 1);
+
+    // Explicitly keep the debug library unavailable through require().
+    lua_getfield(m_L, 1, "package");
+    if (lua_istable(m_L, -1)) {
+        const int packageIndex = lua_absindex(m_L, -1);
+        lua_getfield(m_L, packageIndex, "preload");
+        if (lua_istable(m_L, -1)) {
+            lua_pushliteral(m_L, "debug");
+            lua_pushnil(m_L);
+            lua_rawset(m_L, -3);
+        }
+        lua_pop(m_L, 1);
+        lua_getfield(m_L, packageIndex, "loaded");
+        if (lua_istable(m_L, -1)) {
+            lua_pushliteral(m_L, "debug");
+            lua_pushnil(m_L);
+            lua_rawset(m_L, -3);
+        }
+        lua_pop(m_L, 1);
+    }
+    lua_pop(m_L, 1);
+
+    lua_pushnil(m_L);
+    lua_setfield(m_L, 1, "debug");
+
+    lua_newtable(m_L);
+    setTableFunction(m_L, -1, "get", l_smax_get);
+    setTableFunction(m_L, -1, "set", l_smax_set);
+    setTableFunction(m_L, -1, "origin", l_smax_origin);
+    lua_setfield(m_L, 1, "smax");
+}
+
+void LuaWorker::collectBuiltinKeys()
+{
+    m_builtinKeys.clear();
+    lua_pushvalue(m_L, 1);
+    lua_pushnil(m_L);
+    while (lua_next(m_L, -2) != 0) {
+        if (lua_type(m_L, -2) == LUA_TSTRING) {
+            size_t len = 0;
+            const char *key = lua_tolstring(m_L, -2, &len);
+            m_builtinKeys.insert(QString::fromUtf8(key, static_cast<int>(len)));
+        }
+        lua_pop(m_L, 1);
+    }
+    lua_pop(m_L, 1);
+    m_builtinKeys.insert(QStringLiteral("smax"));
+}
+
+QString LuaWorker::formatValue(int index, int depth, QSet<const void *> &visited, bool nested)
+{
+    const int abs = lua_absindex(m_L, index);
+    switch (lua_type(m_L, abs)) {
+    case LUA_TNIL:
+        return QStringLiteral("nil");
+    case LUA_TBOOLEAN:
+        return lua_toboolean(m_L, abs) ? QStringLiteral("true") : QStringLiteral("false");
+    case LUA_TNUMBER:
+        if (lua_isinteger(m_L, abs)) {
+            return QString::number(static_cast<qlonglong>(lua_tointeger(m_L, abs)));
+        } else {
+            const double number = static_cast<double>(lua_tonumber(m_L, abs));
+            if (std::isnan(number)) {
+                return QStringLiteral("nan");
+            }
+            if (std::isinf(number)) {
+                return number < 0 ? QStringLiteral("-inf") : QStringLiteral("inf");
+            }
+            return QString::number(number, 'g', 15);
+        }
+    case LUA_TSTRING: {
+        size_t len = 0;
+        const char *text = lua_tolstring(m_L, abs, &len);
+        const QString value = QString::fromUtf8(text, static_cast<int>(len));
+        return nested ? quoteLuaString(value) : value;
+    }
+    case LUA_TTABLE:
+        break;
+    default: {
+        size_t len = 0;
+        const char *text = luaL_tolstring(m_L, abs, &len);
+        const QString value = text ? QString::fromUtf8(text, static_cast<int>(len)) : QStringLiteral("?");
+        lua_pop(m_L, 1);
+        return value;
+    }
+    }
+
+    const void *pointer = lua_topointer(m_L, abs);
+    if (visited.contains(pointer)) {
+        return QStringLiteral("<cycle>");
+    }
+    if (depth >= kMaxTableDepth) {
+        return QStringLiteral("{...}");
+    }
+
+    visited.insert(pointer);
+    const size_t length = lua_rawlen(m_L, abs);
+    int total = 0;
+    bool sequence = length > 0;
+    lua_pushnil(m_L);
+    while (lua_next(m_L, abs) != 0) {
+        ++total;
+        if (!lua_isinteger(m_L, -2)
+            || lua_tointeger(m_L, -2) < 1
+            || static_cast<size_t>(lua_tointeger(m_L, -2)) > length) {
+            sequence = false;
+        }
+        lua_pop(m_L, 1);
+    }
+
+    QString result;
+    if (total == 0) {
+        result = QStringLiteral("{}");
+    } else if (sequence && total == static_cast<int>(length)) {
+        QStringList parts;
+        const size_t limit = std::min(length, static_cast<size_t>(kMaxTableEntries));
+        parts.reserve(static_cast<int>(limit) + 1);
+        for (size_t i = 1; i <= limit; ++i) {
+            lua_rawgeti(m_L, abs, static_cast<lua_Integer>(i));
+            parts.append(formatValue(-1, depth + 1, visited, true));
+            lua_pop(m_L, 1);
+        }
+        if (length > limit) {
+            parts.append(QStringLiteral("..."));
+        }
+        result = QLatin1Char('{') + parts.join(QStringLiteral(", ")) + QLatin1Char('}');
+    } else {
+        struct MapEntry {
+            int kind = 0; // 0 numeric, 1 string, 2 other
+            double number = 0.0;
+            QString key;
+            QString text;
+        };
+        QVector<MapEntry> entries;
+        int count = 0;
+        lua_pushnil(m_L);
+        while (lua_next(m_L, abs) != 0) {
+            if (count < kMaxTableEntries) {
+                MapEntry entry;
+                if (lua_type(m_L, -2) == LUA_TSTRING) {
+                    size_t len = 0;
+                    const char *key = lua_tolstring(m_L, -2, &len);
+                    const QString keyString = QString::fromUtf8(key, static_cast<int>(len));
+                    entry.kind = 1;
+                    entry.key = SymbolRegistry::isValidIdentifier(keyString)
+                        ? keyString : QStringLiteral("[%1]").arg(quoteLuaString(keyString));
+                } else if (lua_isinteger(m_L, -2)) {
+                    entry.kind = 0;
+                    entry.number = static_cast<double>(lua_tointeger(m_L, -2));
+                    entry.key = QString::number(static_cast<qlonglong>(lua_tointeger(m_L, -2)));
+                } else if (lua_type(m_L, -2) == LUA_TNUMBER) {
+                    entry.kind = 0;
+                    entry.number = static_cast<double>(lua_tonumber(m_L, -2));
+                    entry.key = QString::number(entry.number, 'g', 15);
+                } else {
+                    size_t len = 0;
+                    const char *key = luaL_tolstring(m_L, -2, &len);
+                    entry.kind = 2;
+                    entry.key = key ? QString::fromUtf8(key, static_cast<int>(len)) : QStringLiteral("?");
+                    lua_pop(m_L, 1);
+                }
+                entry.text = formatValue(-1, depth + 1, visited, true);
+                entries.append(std::move(entry));
+            }
+            ++count;
+            lua_pop(m_L, 1);
+        }
+
+        std::sort(entries.begin(), entries.end(), [](const MapEntry &a, const MapEntry &b) {
+            if (a.kind != b.kind) {
+                return a.kind < b.kind;
+            }
+            if (a.kind == 0) {
+                return a.number < b.number;
+            }
+            return a.key < b.key;
+        });
+
+        QStringList parts;
+        parts.reserve(entries.size() + 1);
+        for (const MapEntry &entry : std::as_const(entries)) {
+            parts.append(entry.key + QStringLiteral(" = ") + entry.text);
+        }
+        if (count > kMaxTableEntries) {
+            parts.append(QStringLiteral("..."));
+        }
+        result = QLatin1Char('{') + parts.join(QStringLiteral(", ")) + QLatin1Char('}');
+    }
+
+    visited.remove(pointer);
+    return result;
+}
+
+QVector<SymbolStagedWrite> LuaWorker::collectStagedSymbols()
+{
+    QHash<QString, SymbolStagedWrite> staged;
+    lua_getfield(m_L, LUA_REGISTRYINDEX, kBackingGlobalsKey);
+    const int backing = lua_absindex(m_L, -1);
+    for (const QString &name : std::as_const(m_writtenGlobals)) {
+        const QByteArray utf8 = name.toUtf8();
+        lua_getfield(m_L, backing, utf8.constData());
+        SymbolStagedWrite write;
+        write.name = name;
+        bool valid = false;
+        switch (lua_type(m_L, -1)) {
+        case LUA_TNUMBER:
+            if (lua_isinteger(m_L, -1)) {
+                write.value = QString::number(static_cast<qlonglong>(lua_tointeger(m_L, -1)));
+            } else {
+                const double number = static_cast<double>(lua_tonumber(m_L, -1));
+                if (!std::isfinite(number)) {
+                    break;
+                }
+                write.value = QString::number(number, 'g', 15);
+            }
+            valid = true;
+            break;
+        case LUA_TBOOLEAN:
+            write.value = lua_toboolean(m_L, -1) ? QStringLiteral("true") : QStringLiteral("false");
+            valid = true;
+            break;
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char *text = lua_tolstring(m_L, -1, &len);
+            write.value = QString::fromUtf8(text, static_cast<int>(len));
+            write.isString = true;
+            valid = true;
+            break;
+        }
+        default:
+            break;
+        }
+        lua_pop(m_L, 1);
+        if (valid) {
+            staged.insert(write.name, write);
+        }
+    }
+    lua_pop(m_L, 1);
+
+    for (const SymbolStagedWrite &write : std::as_const(m_explicit)) {
+        staged.insert(write.name, write);
+    }
+
+    QVector<SymbolStagedWrite> result;
+    result.reserve(staged.size());
+    for (const SymbolStagedWrite &write : std::as_const(staged)) {
+        result.append(write);
+    }
+    std::sort(result.begin(), result.end(), [](const SymbolStagedWrite &a, const SymbolStagedWrite &b) {
+        return a.name < b.name;
+    });
+    return result;
+}
+
+QString LuaWorker::buildOutput(const QStringList &returnValues, bool truncated) const
+{
+    QString output = QString::fromUtf8(m_stdout);
+    const QString stderrText = QString::fromUtf8(m_stderr);
+    if (!stderrText.isEmpty()) {
+        if (!output.isEmpty() && !output.endsWith(QLatin1Char('\n'))) {
+            output += QLatin1Char('\n');
+        }
+        output += stderrText;
+    }
+    if (truncated) {
+        if (!output.isEmpty() && !output.endsWith(QLatin1Char('\n'))) {
+            output += QLatin1Char('\n');
+        }
+        output += QStringLiteral("[output truncated]\n");
+    }
+    const QString returns = returnValues.join(QLatin1Char('\t'));
+    if (!returns.isEmpty()) {
+        if (!output.isEmpty() && !output.endsWith(QLatin1Char('\n'))) {
+            output += QLatin1Char('\n');
+        }
+        output += returns;
+    }
+    return output;
+}
+
+LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
+                                  const QHash<QString, SymbolEntry> &snapshot,
+                                  const QString &requestId)
+{
+    LuaEvalResult result;
+    result.cellId = cellId;
+    result.requestId = requestId;
+
+    if (!ensureState()) {
+        result.errorMessage = i18n("Could not initialize the embedded Lua interpreter.");
+        return result;
+    }
+
+    m_snapshot = snapshot;
+    m_writtenGlobals.clear();
+    m_writtenGlobalSet.clear();
+    m_explicit.clear();
+    m_stdout.clear();
+    m_stderr.clear();
+    m_outputTruncated = false;
+    m_timer.start();
+
+    const QByteArray utf8Source = source.toUtf8();
+    QByteArray wrapped = QByteArrayLiteral("return ");
+    wrapped += utf8Source;
+    int status = luaL_loadbufferx(m_L, wrapped.constData(), static_cast<size_t>(wrapped.size()),
+                                  "=cell", nullptr);
+    if (status != LUA_OK) {
+        lua_pop(m_L, 1);
+        status = luaL_loadbufferx(m_L, utf8Source.constData(), static_cast<size_t>(utf8Source.size()),
+                                  "=cell", nullptr);
+    }
+    if (status != LUA_OK) {
+        const char *raw = lua_tostring(m_L, -1);
+        result.errorMessage = LuaSession::formatLuaError(
+            raw ? QString::fromUtf8(raw) : QStringLiteral("Lua syntax error."));
+        lua_pop(m_L, 1);
+        lua_settop(m_L, 0);
+        return result;
+    }
+
+    lua_getfield(m_L, LUA_REGISTRYINDEX, kCellEnvKey);
+    if (!lua_setupvalue(m_L, -2, 1)) {
+        lua_pop(m_L, 1);
+    }
+
+    lua_sethook(m_L, luaInterruptHook, LUA_MASKCOUNT, kHookInstructionCount);
+    status = lua_pcall(m_L, 0, LUA_MULTRET, 0);
+    lua_sethook(m_L, nullptr, 0, 0);
+
+    if (status != LUA_OK) {
+        const char *raw = lua_tostring(m_L, -1);
+        const QString rawError = raw ? QString::fromUtf8(raw) : QStringLiteral("Lua error.");
+        if (rawError.contains(QStringLiteral("__SMAX_INTERRUPTED__"))) {
+            result.interrupted = true;
+            result.errorMessage = i18n("Interrupted.");
+        } else if (rawError.contains(QStringLiteral("__SMAX_TIMEOUT__"))) {
+            result.errorMessage = i18n("Lua evaluation timed out after 30 seconds.");
+        } else {
+            result.errorMessage = LuaSession::formatLuaError(rawError);
+        }
+        lua_settop(m_L, 0);
+        return result;
+    }
+
+    const int resultCount = lua_gettop(m_L);
+    QStringList returnValues;
+    returnValues.reserve(resultCount);
+    QSet<const void *> visited;
+    for (int i = 1; i <= resultCount; ++i) {
+        returnValues.append(formatValue(i, 0, visited, false));
+    }
+    lua_settop(m_L, 0);
+
+    result.success = true;
+    result.stagedSymbols = collectStagedSymbols();
+    result.output = buildOutput(returnValues, m_outputTruncated);
+    result.hasValue = !result.output.isEmpty() || resultCount > 0;
+    return result;
+}
+
+LuaSession::LuaSession(QObject *parent)
+    : QObject(parent)
+{
+    qRegisterMetaType<LuaEvalResult>("LuaEvalResult");
+}
+
+LuaSession::~LuaSession()
+{
+    stopWorker();
+}
+
+bool LuaSession::isRunning() const { return m_running; }
+bool LuaSession::isBusy() const { return m_busy; }
+QString LuaSession::statusText() const { return m_statusText; }
+
+void LuaSession::setStatusText(const QString &text)
+{
+    if (m_statusText == text) {
+        return;
+    }
+    m_statusText = text;
+    Q_EMIT statusTextChanged();
+}
+
+void LuaSession::startWorker()
+{
+    if (m_thread) {
+        return;
+    }
+    ++m_workerGeneration;
+    m_inFlight = false;
+    m_thread = new QThread;
+    m_worker = new LuaWorker(this, &m_interruptRequested);
+    m_worker->moveToThread(m_thread);
+    m_thread->start();
+    m_running = true;
+    setStatusText(i18n("Lua ready"));
+    Q_EMIT runningChanged();
+}
+
+void LuaSession::stopWorker()
+{
+    ++m_workerGeneration;
+    m_inFlight = false;
+    m_interruptRequested.store(true, std::memory_order_release);
+    m_queue.clear();
+    if (m_thread) {
+        QThread *thread = m_thread;
+        LuaWorker *worker = m_worker;
+        m_thread = nullptr;
+        m_worker = nullptr;
+        thread->quit();
+        if (!thread->wait(5000)) {
+            thread->terminate();
+            thread->wait();
+        }
+        delete worker;
+        delete thread;
+    }
+    const bool wasRunning = m_running;
+    const bool wasBusy = m_busy;
+    m_running = false;
+    m_busy = false;
+    setStatusText(i18n("Lua not started"));
+    if (wasRunning) {
+        Q_EMIT runningChanged();
+    }
+    if (wasBusy) {
+        Q_EMIT busyChanged();
+    }
+}
+
+void LuaSession::evaluate(const QString &cellId, const QString &source,
+                          const QHash<QString, SymbolEntry> &registrySnapshot,
+                          const QString &requestId)
+{
+    if (source.trimmed().isEmpty()) {
+        LuaEvalResult result;
+        result.cellId = cellId;
+        result.requestId = requestId;
+        result.success = true;
+        result.executionCount = m_executionCount;
+        QMetaObject::invokeMethod(this, [this, result]() {
+            Q_EMIT evaluationFinished(result);
+        }, Qt::QueuedConnection);
+        return;
+    }
+
+    startWorker();
+    PendingEval pending;
+    pending.cellId = cellId;
+    pending.source = source;
+    pending.requestId = requestId;
+    pending.snapshot = registrySnapshot;
+    m_queue.enqueue(std::move(pending));
+
+    if (!m_inFlight) {
+        if (!m_busy) {
+            m_busy = true;
+            Q_EMIT busyChanged();
+        }
+        setStatusText(i18n("Lua evaluating…"));
+        dispatchNext();
+    } else {
+        setStatusText(i18n("Lua evaluating…"));
+    }
+}
+
+void LuaSession::dispatchNext()
+{
+    if (!m_thread || m_queue.isEmpty() || m_inFlight) {
+        return;
+    }
+    PendingEval pending = m_queue.dequeue();
+    m_inFlight = true;
+    m_interruptRequested.store(false, std::memory_order_release);
+    LuaWorker *worker = m_worker;
+    const quint64 generation = m_workerGeneration;
+    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation]() {
+        const LuaEvalResult result = worker->evaluate(pending.cellId, pending.source,
+                                                      pending.snapshot, pending.requestId);
+        QMetaObject::invokeMethod(this, [this, result, generation]() {
+            handleWorkerResult(result, generation);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation)
+{
+    if (!m_thread || generation != m_workerGeneration) {
+        return;
+    }
+    m_inFlight = false;
+    LuaEvalResult delivered = result;
+    delivered.executionCount = ++m_executionCount;
+
+    if (m_queue.isEmpty()) {
+        m_busy = false;
+        if (delivered.interrupted) {
+            setStatusText(i18n("Lua interrupted"));
+        } else {
+            setStatusText(i18n("Lua ready"));
+        }
+        Q_EMIT busyChanged();
+    }
+
+    Q_EMIT evaluationFinished(delivered);
+
+    if (!m_inFlight && !m_queue.isEmpty()) {
+        dispatchNext();
+    }
+}
+
+void LuaSession::cancelQueued(const QString &cellId)
+{
+    if (cellId.isEmpty() || m_queue.isEmpty()) {
+        return;
+    }
+    QQueue<PendingEval> remaining;
+    while (!m_queue.isEmpty()) {
+        PendingEval pending = m_queue.dequeue();
+        if (pending.cellId != cellId) {
+            remaining.enqueue(std::move(pending));
+        }
+    }
+    m_queue = std::move(remaining);
+}
+
+void LuaSession::interrupt()
+{
+    m_interruptRequested.store(true, std::memory_order_release);
+
+    QVector<PendingEval> cancelled;
+    cancelled.reserve(m_queue.size());
+    while (!m_queue.isEmpty()) {
+        cancelled.append(m_queue.dequeue());
+    }
+    for (const PendingEval &pending : std::as_const(cancelled)) {
+        LuaEvalResult result;
+        result.cellId = pending.cellId;
+        result.requestId = pending.requestId;
+        result.success = false;
+        result.interrupted = true;
+        result.errorMessage = i18n("Interrupted.");
+        QMetaObject::invokeMethod(this, [this, result]() {
+            Q_EMIT evaluationFinished(result);
+        }, Qt::QueuedConnection);
+    }
+
+    if (!m_inFlight) {
+        if (m_busy) {
+            m_busy = false;
+            Q_EMIT busyChanged();
+        }
+        if (m_running) {
+            setStatusText(i18n("Lua interrupted"));
+        }
+    }
+}
+
+void LuaSession::stop()
+{
+    stopWorker();
+}
+
+void LuaSession::restart()
+{
+    stopWorker();
+    m_executionCount = 0;
+}
+
+QString LuaSession::formatLuaError(const QString &rawError)
+{
+    QString text = rawError.trimmed();
+    if (text.isEmpty()) {
+        return text;
+    }
+    static const QRegularExpression locationRe(
+        QStringLiteral(R"(^(?:\[string "[^"]*"\]|[^\s:]+):(\d+):\s*(.*)$)"));
+    QStringList lines = text.split(QLatin1Char('\n'));
+    for (QString &line : lines) {
+        const QRegularExpressionMatch match = locationRe.match(line);
+        if (match.hasMatch()) {
+            line = QStringLiteral("line %1: %2").arg(match.captured(1), match.captured(2));
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+bool LuaSession::isExportableNumber(double n)
+{
+    return std::isfinite(n);
+}

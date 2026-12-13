@@ -50,20 +50,21 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | Term | Definition | Source |
 | --- | --- | --- |
 | **Cell** | One block in a notebook: an input plus its state, outputs, and view settings. Stored as `struct NotebookCell`. | `../src/app/CellModel.h` |
-| **`CellType`** | The five-value enum that classifies a cell. Numeric values are part of the model API (`cellType` role) and are used by QML comparisons. | `../src/app/CellModel.h` |
+| **`CellType`** | The six-value enum that classifies a cell. Numeric values are part of the model API (`cellType` role) and are used by QML comparisons; `Lua = 5` was appended without renumbering `0..4`. | `../src/app/CellModel.h` |
 | **Math cell** | `CellType::Math` (`0`). Holds Maxima input and the last evaluation result. | `../src/app/CellModel.h` |
 | **Plot cell** | `CellType::Plot` (`1`). Holds a `PlotSpec` and rendered Gnuplot output. **Canonical term in code, `ARCHITECTURE.md`, and most UI.** | `../src/app/CellModel.h`, `developer/ARCHITECTURE.md` |
 | **Gnuplot cell** | UI synonym for *Plot cell* used in the **Cell** menu (**Insert Gnuplot Cell**), the SMaxPlus guide (“Gnuplot Cells”), and the “linked Gnuplot cell” status. Same object; the enum value is `Plot`. | `../src/qml/Main.qml` (`Insert &Gnuplot Cell`), `../src/qml/GuidePage.qml` |
 | **Markdown cell** | `CellType::Markdown` (`2`). Editable Markdown note; called **Markdown note** in the **Cell** menu and in the collapsed summary fallback. | `../src/app/CellModel.h`, `../src/qml/Main.qml` (`Insert Markdown &Note`) |
 | **LaTeX cell** | `CellType::Latex` (`3`). LaTeX source rendered to SVG by `pdflatex` + `dvisvgm`, or by the built-in renderer on fallback. | `../src/app/CellModel.h` |
 | **Image cell** | `CellType::Image` (`4`). Holds an `ImageSpec` and a runtime preview. | `../src/app/CellModel.h` |
+| **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes globals and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
 | **Cell ID** | A UUID string (`QUuid::…toString(QUuid::WithoutBraces)`) uniquely identifying a cell. Stable across insert, move, and delete of other cells; persisted as the cell's `id` in `.smax` and regenerated on load if missing. MCP tools address it as `cell_id`. | `../src/app/CellModel.cpp` (`createDefaultCell`, `insertCell`), `../src/app/NotebookSerializer.cpp` |
 | **Cell row** | The 0-based index in `CellModel`. QML and MCP-facing document methods take rows for positional operations; rows shift when cells are inserted or moved, IDs do not. Convert with `indexOfId()` / `rowOfId()`. | `../src/app/CellModel.h` |
 | **Cell title** | Optional user-set label stored in `NotebookCell::title`. Shown in the cell header (expanded and collapsed) and in the Document Outline. When empty or whitespace-only, the **cell summary** fallback is used. Distinct from a Plot cell's Gnuplot canvas `plot.title`. | `../src/app/CellModel.h`, `../src/qml/CellTitleEditor.qml` |
 | **Cell summary** | The one-line text shown in the cell header and the Document Outline. A custom **cell title** wins; otherwise plot title or expressions, image caption or filename, or the first input line (Markdown heading markers stripped), truncated to 42 characters. | `../src/app/CellModel.cpp` (`SummaryRole`) |
 | **Cell collapse** | Hiding a whole cell down to its header (`NotebookCell::collapsed`). Distinct from **plot collapse**. | `../src/app/CellModel.h`, `../src/qml/MathCellCard.qml` |
 | **Plot collapse** | Hiding only the rendered plot image while keeping inputs and controls visible (`NotebookCell::plotCollapsed`). Applies to Plot cells and captured Maxima plots. | `../src/app/CellModel.h`, `../src/qml/GuidePage.qml` |
-| **Execution count** | Per-Math-cell number assigned when an evaluation is submitted and displayed as `[N]`. Exposed as `executionCount`; the session's counter restarts with the session. | `../src/app/CellModel.h`, `../src/engine/MaximaSession.cpp`, `../src/qml/MathCellCard.qml` |
+| **Execution count** | Per-Math-cell and per-Lua-cell number assigned when an evaluation completes and displayed as `[N]` / `[LN]`. Exposed as `executionCount`; the Maxima counter restarts with the session, the Lua counter with `LuaSession::restart()`. | `../src/app/CellModel.h`, `../src/engine/MaximaSession.cpp`, `../src/engine/LuaSession.cpp`, `../src/qml/MathCellCard.qml`, `../src/qml/LuaCellCard.qml` |
 
 ### 3.2 `NotebookCell` fields (canonical state names)
 
@@ -73,9 +74,10 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | `type` | `CellType`. | `CellType::Math` |
 | `title` | Optional user-set cell title; falls back to the cell summary when empty. | empty |
 | `input` | Cell source text. | empty |
-| `executionCount` / `busy` | Math evaluation counter / in-flight flag. | `0` / `false` |
+| `executionCount` / `busy` | Math or Lua evaluation counter / in-flight flag. | `0` / `false` |
 | `outputLatex`, `outputLinear`, `output2D` | Cached text forms of the last result. | empty |
-| `errorMessage` | Last Maxima error for the cell. | empty |
+| `errorMessage` | Last Maxima or Lua error for the cell. | empty |
+| `luaOutput`, `luaHasValue` | Plain-text Lua output and whether the last Lua evaluation produced output or a return value. | empty / `false` |
 | `outputViewMode` | Selected output view; see §4. | `"math2d"` |
 | `capturedPlotScript` | Maxima-generated `.gp` script captured inline (see **captured plot**). | empty |
 | `capturedPlotGeneratedScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision` | Restyled script, rendered SVG path, error, and render generation. | empty / `0` |
@@ -184,6 +186,18 @@ Related terms:
 
 ---
 
+## 7A. Shared Symbol Terms
+
+| Term | Definition | Source |
+| --- | --- | --- |
+| **Shared symbol registry** | Document-owned `SymbolRegistry` shared by every page of one notebook. Tracks each cell's owned symbol writes and exposes the active value per name using last-writer-wins revision order. | `../src/app/SymbolRegistry.h`, `../src/app/NotebookDocument.h` |
+| **Symbol origin** | `SymbolOrigin::Maxima` or `SymbolOrigin::Lua`; serialized as `"maxima"` / `"lua"`. Used to quote Lua strings for Maxima and to clear only one engine's symbols on restart. | `../src/app/SymbolRegistry.h` |
+| **Shared symbol** | A registry entry with `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, and `isString`. Shown in **Symbols → Shared Symbols** and in the **Inspector** owned-symbols list. | `../src/app/SymbolRegistry.h` |
+| **Placeholder (`${...}`)** | Math/Plot substitution syntax resolved before Maxima or Gnuplot sees the text. `\${...}` escapes it; unknown or malformed placeholders fail fast. Math cells quote Lua strings and wrap negative Lua numbers for precedence. | `../src/app/SymbolRegistry.cpp` (`substituteMathPlaceholders`), `../src/app/NotebookDocument.cpp` |
+| **`smax` Lua module** | Lua-side API: `smax.get(name)`, `smax.set(name, value)`, and `smax.origin(name)`. Only numbers, booleans, and strings can be set. | `../src/engine/LuaSession.cpp` |
+
+---
+
 ## 8. LaTeX Terms
 
 | Term | Definition | Source |
@@ -262,6 +276,7 @@ enum class CellType {
     Markdown = 2,
     Latex = 3,
     Image = 4,
+    Lua = 5,
 };
 
 struct ImageSpec {
@@ -333,6 +348,39 @@ QML role names relevant to this glossary: `cellId`, `cellType`, `cellTypeName`,
 `cellInput`, `cellTitle`, `outputViewMode`, `capturedPlotScript`, `linkedPlotCellId`,
 `boundMathCellId`, `boundAutoUpdate`, `plotCollapsed`, `cellSummary`, `collapsed`.
 
+### 12.1a `SymbolRegistry.h` / `LuaSession.h`
+
+```cpp
+enum class SymbolOrigin { Maxima = 0, Lua = 1 };
+
+struct SymbolEntry {
+    QString name;
+    QString value;
+    SymbolOrigin origin = SymbolOrigin::Maxima;
+    QString ownerCellId;
+    quint64 revision = 0;
+    bool isString = false;
+};
+
+struct LuaEvalResult {
+    QString cellId;
+    QString requestId;
+    bool success = false;
+    bool hasValue = false;
+    bool interrupted = false;
+    int executionCount = 0;
+    QString output;
+    QString errorMessage;
+    QVector<SymbolStagedWrite> stagedSymbols;
+};
+```
+
+`SymbolRegistry` exposes `replaceSymbolsForCell`, `setSymbol`, `removeSymbolsForCell`,
+`snapshotForCell` / `restoreForCell`, `clearOrigin`, `clear`, `lookup`, `contains`,
+`entries`, `entriesForCell`, `toVariantList`, `describe`, and
+`substituteMathPlaceholders`. `LuaSession` exposes `evaluate`, `cancelQueued`,
+`interrupt`, `stop`, `restart`, and `evaluationFinished`.
+
 ### 12.2 `NotebookDocument.h`
 
 ```cpp
@@ -381,7 +429,7 @@ static bool NotebookSerializer::loadFromFile(const QString &filePath,
                                              QString *errorOut = nullptr);
 ```
 
-`.smax` cell `type` strings are exactly `math`, `plot`, `markdown`, `latex`, `image`
+`.smax` cell `type` strings are exactly `math`, `plot`, `markdown`, `latex`, `image`, `lua`
 (`NotebookSerializer.cpp`, `typeToJsonString`).
 
 ### 12.4 `GnuplotEngine.h`

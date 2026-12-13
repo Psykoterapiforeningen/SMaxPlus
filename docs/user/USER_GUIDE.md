@@ -12,9 +12,9 @@ This guide is task-oriented: it explains what each part of the window does and h
 
 ## 1. What SMaxPlus does
 
-A **notebook** is an ordered list of **cells**. Each notebook tab runs its own long-lived Maxima session, so variables, functions, assumptions, and `%` (the previous result) stay available from cell to cell until you restart Maxima or close the tab.
+A **notebook** is an ordered list of **cells**. Each notebook tab runs its own long-lived Maxima session, so variables, functions, assumptions, and `%` (the previous result) stay available from cell to cell until you restart Maxima or close the tab. A Lua cell can publish values to the same notebook-wide shared symbol registry, and Math or Plot cells can use them with `${name}`.
 
-There are five cell types:
+There are six cell types:
 
 | Cell type | Shown as | Best for |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ There are five cell types:
 | Plot | **Gnuplot** | Standalone 2D/3D/parametric/polar graphs or raw Gnuplot scripts |
 | Markdown | **Note** | Explanations, headings, bullet lists, links |
 | LaTeX | **LaTeX** | Display math or full LaTeX prose, tables, and environments |
+| Lua | **Lua** | Scripting, data preparation, and publishing shared symbols |
 | Image | **Image** | Screenshots and figures, embedded in the notebook or linked from disk |
 
 The built-in **Help** menu (**Alt+H** in English) opens the **SMaxPlus Guide**, **Maxima Guide**, and **Gnuplot Guide** right inside the app, with **Try in Notebook** and **Add Plot Cell** examples you can run immediately.
@@ -98,7 +99,7 @@ New notebooks are called **Notebook 1**, **Notebook 2**, and so on, and start wi
 
 ### Notebook pages
 
-Long notebooks can be split into named pages. All pages in a notebook share one Maxima session, so a variable or function defined on an earlier page remains available on later pages. A new notebook starts with **Page 1**; a page always exists and the last remaining page cannot be deleted.
+Long notebooks can be split into named pages. All pages in a notebook share one Maxima session and one shared symbol registry, so a variable or function defined on an earlier page remains available on later pages, and Lua or Math cells can use `${symbol}` values from any page. A new notebook starts with **Page 1**; a page always exists and the last remaining page cannot be deleted.
 
 | Action | Where | Shortcut |
 | --- | --- | --- |
@@ -116,9 +117,9 @@ When a notebook has more than one page, the notebook page title shows **<Noteboo
 
 ---
 
-## 4. The five cell types
+## 4. The six cell types
 
-Insert cells from the **Cell** menu, from the footer buttons at the end of the notebook, or with a shortcut. The footer buttons are labelled **Add Math Cell**, **Add Gnuplot Cell**, **Add Markdown Note**, **Add LaTeX Cell**, and **Add Image Cell**.
+Insert cells from the **Cell** menu, from the footer buttons at the end of the notebook, or with a shortcut. The footer buttons are labelled **Add Math Cell**, **Add Gnuplot Cell**, **Add Markdown Note**, **Add LaTeX Cell**, **Add Lua Cell**, and **Add Image Cell**.
 
 | Cell | Menu item | Shortcut | Notes |
 | --- | --- | --- | --- |
@@ -126,31 +127,44 @@ Insert cells from the **Cell** menu, from the footer buttons at the end of the n
 | Plot | **Cell → Insert Gnuplot Cell** | `Ctrl+Shift+G` | A standalone Gnuplot graph |
 | Markdown | **Cell → Insert Markdown Note** | `Ctrl+Shift+N` | Opens in edit mode when inserted |
 | LaTeX | **Cell → Insert LaTeX Cell** | `Ctrl+Shift+L` | Uses `pdflatex` + `dvisvgm` when trusted and available |
+| Lua | **Cell → Insert Lua Cell** | `Ctrl+Shift+U` | Lua 5.4 script; globals and `smax.set` publish shared symbols |
 | Image | **Cell → Insert Image Cell** | `Ctrl+Shift+I` | Choose, drop, or paste an image |
 
 Every cell has a header with:
 
 - a chevron on the left to **collapse** the whole cell down to its one-line summary (hover shows **Collapse cell** / **Expand cell**);
-- a type label (**Maxima**, **Gnuplot**, **Note**, **LaTeX**, or **Image**);
+- a type label (**Maxima**, **Gnuplot**, **Note**, **LaTeX**, **Lua**, or **Image**);
 - a rename button to give the cell a **custom title** (press `Enter` to save, `Escape` to cancel, or clear the field to restore the automatic summary); the title also appears in the **Outline** dock;
 - the main action for that type (**Evaluate**, **Plot**, or **Render**, plus **Edit**/**Done** for notes);
 - a drag grip to reorder the cell, plus **Move cell up** and **Move cell down** buttons;
 - **Delete cell**;
-- for Math cells, an extra **Insert Math cell below** button.
+- for Math and Lua cells, an extra insert button below the cell.
 
 Plot cells and inline Maxima plots have a *second* chevron that collapses only the rendered image (**Collapse plot** / **Expand plot**) while leaving the inputs and controls visible. A collapsed cell still shows its title or summary — for example a custom title, a plot title, or the first line of input. Clearing a custom title makes the header and the **Outline** fall back to that summary automatically.
 
 Reordering by drag or by the arrow buttons can be undone, like most edits.
 
+### Lua cells and shared symbols
+
+Lua cells run the bundled Lua 5.4 interpreter in a background worker. They do not need a separate Lua installation. Press `Shift+Enter` or click **Evaluate** to run the script; **Esc** interrupts a long-running script without closing the notebook.
+
+- Assign a global (`radius = 2.5`) or call `smax.set("radius", 2.5)` to publish a shared symbol.
+- `local x = 1` stays private; functions and tables are not published automatically.
+- `smax.get("name")` reads a symbol defined by any Lua or Math cell in the notebook; `smax.origin("name")` returns `"lua"`, `"maxima"`, or `nil`.
+- In Math and Plot cells, write `${radius}` to substitute the shared value. Use `\${radius}` for a literal placeholder. In Math cells, unknown or malformed placeholders stop the cell before Maxima is called; Plot cells resolve registry values first and evaluate the remaining `${...}` expressions in Maxima.
+- The **Symbols** dock has a **Shared Symbols** section, and the **Inspector** lists the symbols owned by the selected Lua or Math cell. Plot placeholder chips show whether a value came from Lua or Maxima and jump to its defining cell.
+
+Lua output is plain text. Print with `print(...)`, `io.write(...)`, or return a value; tables are shown in a readable Lua form. `debug`, `os.exit`, `io.read`, and reading from `io.stdin` are disabled so a cell cannot hang or terminate SMaxPlus.
+
 ---
 
 ## 5. Evaluating
 
-- **Evaluate one cell:** press `Shift+Enter` in a Math cell, or click **Evaluate**. Markdown notes use `Shift+Enter` to render, and LaTeX cells use `Shift+Enter` to render. Plot cells use **Plot**; pressing `Enter` in the expressions or title field also renders, and `Shift+Enter` in a range field commits the value and renders.
-- **Evaluate All:** **Cell → Evaluate All** or `Ctrl+Shift+Enter`. SMaxPlus walks the notebook from top to bottom: it evaluates every non-empty Math cell on every page in page order, re-renders Plot cells and LaTeX cells, and leaves editing mode for Markdown notes. Because each tab has one Maxima session, calculations run in order and definitions from earlier pages carry over.
+- **Evaluate one cell:** press `Shift+Enter` in a Math or Lua cell, or click **Evaluate**. Markdown notes use `Shift+Enter` to render, and LaTeX cells use `Shift+Enter` to render. Plot cells use **Plot**; pressing `Enter` in the expressions or title field also renders, and `Shift+Enter` in a range field commits the value and renders.
+- **Evaluate All:** **Cell → Evaluate All** or `Ctrl+Shift+Enter`. SMaxPlus walks the notebook from top to bottom: it evaluates every non-empty Math and Lua cell on every page in page order, re-renders Plot cells and LaTeX cells, and leaves editing mode for Markdown notes. Because each tab has one Maxima session and one shared symbol registry, calculations and symbols carry over between pages.
 - **Evaluate Page:** **Cell → Evaluate Page** or `Ctrl+Alt+Return`. Runs only the active page, in cell order.
-- **Interrupt:** press `Esc` or choose **Maxima → Interrupt Evaluation** while a calculation is running. The session remains usable.
-- **Start over:** **Maxima → Restart Maxima Kernel** replaces the session and clears its variables, functions, and history.
+- **Interrupt:** press `Esc` or choose **Maxima → Interrupt Evaluation** while a calculation or Lua script is running. The session remains usable.
+- **Start over:** **Maxima → Restart Maxima Kernel** replaces the Maxima session and clears its variables, functions, history, and Maxima-origin shared symbols. Lua-origin symbols are preserved.
 
 The **Maxima** status dot in the tab strip shows the state of the current notebook's session: it is positive while Maxima is running, neutral while a calculation is busy, and negative if Maxima is missing, failed to start, or crashed. Hover it for the status text.
 
@@ -325,8 +339,8 @@ The window has two symmetric side panels — **Left** and **Right** — around t
 | **Palette** | Quick-insert **Constants & Greek**, **Calculus**, and **Algebra & Matrices** snippets into the active Math cell |
 | **Outline** | Collapsible page headers with numbered cell custom titles or summaries; click a cell to switch to its page and jump to it; **New Page** at the bottom |
 | **Pages** | Page list with active-page highlighting, inline rename, duplicate/delete/move actions, and **New Page** at the bottom |
-| **Inspector** | Plot and image configuration, preview, and export |
-| **Symbols** | **Variables** and **Functions** defined in the current Maxima session; click to insert a name, or use the help button to inspect it |
+| **Inspector** | Plot and image configuration, preview, and export; owned shared symbols for the selected Lua or Math cell |
+| **Symbols** | **Variables**, **Functions**, and **Shared Symbols** from the Maxima session and the notebook-wide symbol registry; click to insert a name, or use the help button to inspect it |
 | **Reference** | Searchable Maxima reference with categories, signatures, examples, **See Also**, and the live **Maxima Manual**; **Insert** and **Try** |
 
 By default the Left panel shows **Palette**, **Outline**, and **Pages**, and the Right panel shows **Inspector** and **Symbols**. **Reference** is docked on the right but hidden until you turn it on from **View → Maxima Reference** (or press `F1` in a Math cell, which opens it automatically). Existing configurations gain **Pages** as a visible left-panel tab.
@@ -379,6 +393,7 @@ Use **File → Export** (or the notebook page's **Export** menu) to produce a fi
 Export notes:
 
 - Each Math cell is exported in *its currently selected output view*. Choose **Maxima** on a cell when you want its plain Maxima code included instead of only the result.
+- Lua cells export their code as a `lua` code block in Markdown, as a verbatim block in LaTeX and PDF, and their plain-text output when present. Maxima script (`.mac`) exports cannot run Lua, so Lua cells are omitted with a comment explaining why.
 - With **2D Math** and **Export 2D Math results as LaTeX** enabled, results are emitted as proper LaTeX; otherwise they are rendered as high-DPI PNGs in the asset folder.
 - Plot **export style** is used for exports, which is why a Breeze-themed preview can still produce a **Classic Gnuplot** figure in the report.
 - PDF embeds graphics directly instead of creating an asset folder.
@@ -439,15 +454,16 @@ For tool names, protocol details, and guard rails, see [Embedded MCP Server](../
 
 | Shortcut | Action |
 | --- | --- |
-| `Shift+Enter` | Evaluate the active Math cell; render a Markdown note or LaTeX cell; commit a plot range field and render |
+| `Shift+Enter` | Evaluate the active Math or Lua cell; render a Markdown note or LaTeX cell; commit a plot range field and render |
 | `Ctrl+Shift+Enter` | Evaluate All pages (the **Cell** menu displays this as `Ctrl+Shift+Return` — the same key) |
 | `Ctrl+Alt+Return` | Evaluate the active page |
 | `Ctrl+Shift+M` | Insert Math cell |
 | `Ctrl+Shift+G` | Insert Gnuplot cell |
 | `Ctrl+Shift+N` | Insert Markdown note |
 | `Ctrl+Shift+L` | Insert LaTeX cell |
+| `Ctrl+Shift+U` | Insert Lua cell |
 | `Ctrl+Shift+I` | Insert Image cell |
-| `Esc` | Dismiss completion, or interrupt a running Maxima evaluation |
+| `Esc` | Dismiss completion, or interrupt a running Maxima or Lua evaluation |
 | `Ctrl+Tab` | Move focus out of a cell editor |
 | `Shift+Tab` | Move focus backward |
 | `Tab` | Accept inline ghost-text completion (and move forward in the preamble) |
@@ -466,6 +482,7 @@ Drag a cell's grip (or use its up/down arrows) to reorder cells. Click a cell's 
 - **Graph a function without Maxima plotting syntax.** Add a Gnuplot cell (`Ctrl+Shift+G`), enter `sin(x), cos(x)`, press **Plot**, then refine ranges, title, and style in the Inspector.
 - **Keep a plot beside its calculation.** Evaluate `plot2d(...)` in a Math cell, click **Extract to Plot Cell**, and leave **Auto-update** on so the graph follows later evaluations.
 - **Include a screenshot.** Add an Image cell (`Ctrl+Shift+I`), paste with `Ctrl+V`, add a caption in the Inspector, and set a width or alignment.
+- **Share a value between engines.** Add a Lua cell (`Ctrl+Shift+U`), write `radius = 2.5`, evaluate it, then use `${radius}` in a Math or Plot cell. The **Symbols** dock shows the value and its **Lua** origin.
 - **Produce a report.** Write Markdown headings and notes, choose each Math cell's output view, then **File → Export → PDF Document (.pdf)…**. Enable cell frames in Notebook Settings if you want the notebook look.
 - **Reuse a notebook as code.** Export **Maxima Script (.mac)** and run the file in Maxima; notes are preserved as comments.
 
@@ -512,4 +529,4 @@ Later, if you edit the original Math cell and press `Shift+Enter`, the bound Plo
 - [Settings](../developer/SETTINGS.md) and [Gnuplot Engine](../developer/GNUPLOT_ENGINE.md) — defaults, styles, and plot internals.
 - [README](../../README.md) — feature overview, installation, and a quick start.
 
-UI labels and shortcut strings in this guide come from `src/qml/Main.qml`, `src/qml/GuidePage.qml`, `src/qml/NotebookPage.qml`, and the five cell cards (`MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`), plus the dock views and dialogs. Where the UI and code vocabulary differ, the [Glossary](../GLOSSARY.md) records both.
+UI labels and shortcut strings in this guide come from `src/qml/Main.qml`, `src/qml/GuidePage.qml`, `src/qml/NotebookPage.qml`, and the six cell cards (`MathCellCard.qml`, `LuaCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`), plus the dock views and dialogs. Where the UI and code vocabulary differ, the [Glossary](../GLOSSARY.md) records both.

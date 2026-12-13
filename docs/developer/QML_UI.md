@@ -18,7 +18,7 @@ only what the QML layer does with them.
 ## 1. Purpose & Responsibility
 
 The QML layer is the entire visible application: window chrome, notebook tabs, the split
-workspace, the five cell-card types, the two symmetric dock panels with their six tool views,
+workspace, the six cell-card types, the two symmetric dock panels with their six tool views,
 the dialogs, and the built-in guides. It is deliberately **thin**:
 
 - It **owns presentation and interaction state** that is not worth persisting: which card is
@@ -123,7 +123,8 @@ plot-image collapse driven by `plotCollapsed`.
 | [`Main.qml`](../../src/qml/Main.qml) | `Kirigami.ApplicationWindow` | Menu bar, notebook tab strip, split view, dock panels, file dialogs, unsaved-changes flow, trust dialog, layers | `engine.loadFromModule("…","Main")` |
 | [`NotebookPage.qml`](../../src/qml/NotebookPage.qml) | `Kirigami.ScrollablePage` | Scrollable cell list, action toolbar, banners, insertion/focus helpers, image file dialogs | `Main.qml` |
 | [`MathCellCard.qml`](../../src/qml/MathCellCard.qml) | `Kirigami.AbstractCard` | Math editor, completion/calltips, five output views, copy, captured Maxima plot + extract | `NotebookPage.qml` `mathCellComponent` |
-| [`PlotCellCard.qml`](../../src/qml/PlotCellCard.qml) | `Kirigami.AbstractCard` | Structured Gnuplot controls, zoom/pan/rotate, export, bound-Maxima banner | `NotebookPage.qml` `plotCellComponent` |
+| [`LuaCellCard.qml`](../../src/qml/LuaCellCard.qml) | `Kirigami.AbstractCard` | Lua editor, execution badge, plain-text output + copy, error banner, owned-symbol inspector link | `NotebookPage.qml` `luaCellComponent` |
+| [`PlotCellCard.qml`](../../src/qml/PlotCellCard.qml) | `Kirigami.AbstractCard` | Structured Gnuplot controls, zoom/pan/rotate, export, bound-Maxima banner, placeholder chips | `NotebookPage.qml` `plotCellComponent` |
 | [`PlotToolbar.qml`](../../src/qml/PlotToolbar.qml) | `Item` | Responsive two-group toolbar with a shared control height | `MathCellCard`, `PlotCellCard`, tests |
 | [`MarkdownCellCard.qml`](../../src/qml/MarkdownCellCard.qml) | `Kirigami.AbstractCard` | Rendered Markdown ⇄ highlighted editor | `NotebookPage.qml` `markdownCellComponent` |
 | [`LatexCellCard.qml`](../../src/qml/LatexCellCard.qml) | `Kirigami.AbstractCard` | LaTeX editor, SVG preview, native-renderer fallback note | `NotebookPage.qml` `latexCellComponent` |
@@ -135,8 +136,8 @@ plot-image collapse driven by `plotCollapsed`.
 | [`PaletteView.qml`](../../src/qml/PaletteView.qml) | `Controls.ScrollView` | Quick-insert Greek/constants, calculus, algebra/matrix snippets | `DockPanel.qml` `paletteComp` |
 | [`OutlineView.qml`](../../src/qml/OutlineView.qml) | `ColumnLayout` | Collapsible page headers with nested cell navigation and a **New Page** button | `DockPanel.qml` `outlineComp` |
 | [`PagesView.qml`](../../src/qml/PagesView.qml) | `ColumnLayout` | Page list with active-page highlighting, inline rename, drag reorder, duplicate/delete actions, and **New Page** | `DockPanel.qml` `pagesComp` |
-| [`InspectorView.qml`](../../src/qml/InspectorView.qml) | `Controls.ScrollView` | Context-sensitive plot/inline-plot/image inspector | `DockPanel.qml` `inspectorComp` |
-| [`SymbolsView.qml`](../../src/qml/SymbolsView.qml) | `Controls.ScrollView` | Live Maxima variables/functions list with insert and reference actions | `DockPanel.qml` `symbolsComp` |
+| [`InspectorView.qml`](../../src/qml/InspectorView.qml) | `Controls.ScrollView` | Context-sensitive plot/inline-plot/image inspector plus owned shared symbols for Lua/Math cells | `DockPanel.qml` `inspectorComp` |
+| [`SymbolsView.qml`](../../src/qml/SymbolsView.qml) | `Controls.ScrollView` | Live Maxima variables/functions plus the notebook-wide **Shared Symbols** list | `DockPanel.qml` `symbolsComp` |
 | [`ReferenceView.qml`](../../src/qml/ReferenceView.qml) | `Item` | Searchable Maxima reference + live manual blocks | `DockPanel.qml` `referenceComp` |
 | [`GuidePage.qml`](../../src/qml/GuidePage.qml) | `Kirigami.ScrollablePage` | Three-tab built-in guides with runnable examples | `Main.qml` `guidePageComponent` |
 | [`RecoveryDialog.qml`](../../src/qml/RecoveryDialog.qml) | `Kirigami.Dialog` | Offers unsaved copies at startup and confirms individual deletions | `Main.qml` |
@@ -181,9 +182,10 @@ and [SETTINGS.md](SETTINGS.md).
 
 | Call | Signature | Used from |
 | --- | --- | --- |
-| Add cells | `addMathCell(int insertRow = -1)`, `addPlotCell(int)`, `addMarkdownCell(int)`, `addLatexCell(int)`, `addImageCell(int)` → `QString` cell ID | `NotebookPage.insertCellOfType`, Math card insert, Inspector placeholder |
+| Add cells | `addMathCell(int insertRow = -1)`, `addPlotCell(int)`, `addMarkdownCell(int)`, `addLatexCell(int)`, `addLuaCell(int)`, `addImageCell(int)` → `QString` cell ID | `NotebookPage.insertCellOfType`, Math card insert, Inspector placeholder |
 | Remove / move | `removeCell(int row)`, `moveCellUp(int)`, `moveCellDown(int)`, `moveCellTo(int fromRow, int toRow)` | Cell headers, `CellDragHandle` |
-| Evaluate | `evaluateCell(int row)`, `evaluateAll()`, `interruptMaxima()`, `restartMaxima()` | Cards, page actions, menus |
+| Evaluate | `evaluateCell(int row)`, `evaluateAll()`, `interruptEvaluation()`, `interruptMaxima()`, `restartMaxima()`, `restartLua()` | Cards, page actions, menus |
+| Symbols | `sharedSymbols`, `symbolsForCell(const QString &)`, `plotPlaceholderInfoForCell(const QString &)`, `luaRunning`, `luaBusy`, `anyBusy` | Symbols/Inspector views, Plot placeholder chips, Interrupt action |
 | Render plot | `renderPlotCell(int)`, `renderPlotCellById(const QString &)`, `zoomPlotCell(int, double)`, `panPlotCell(int, double, double)`, `rotatePlot3D(int, double, double)`, `resetPlotView(int)` | Plot card, Inspector |
 | Extract / unbind | `extractMaximaPlotToCell(int mathRow)` → bound Plot cell ID or empty, `unbindPlotCell(int row)` | Math card, Inspector |
 | LaTeX | `renderLatexCell(int row, bool closeEditorOnSuccess = true)`, `renderAllLatexCells()`, `latexFallbackText(const QString &source)` | LaTeX card, Notebook menu |
@@ -191,7 +193,7 @@ and [SETTINGS.md](SETTINGS.md).
 | Trust | `trustExternalLatex()` | trust dialog |
 | Undo | `undo()`, `redo()`, `beginUndoMacro(const QString &)`, `endUndoMacro()`, `canUndo`, `canRedo`, `undoText`, `redoText` | Menus, editors, Inspector size change, example insertion |
 | Config | `title`, `latexPreamble`, `exportMath2dAsLatex`, `exportPdfCellFrames`, `exportTexNumberedHeadings` (read/write properties) | `NotebookConfigDialog` |
-| Misc | `clearOutputs()`, `clearLastError()`, `suggestedSaveUrl(const QUrl &)`, `dirty`, `filePath`, `sessionStatus`, `maximaRunning`, `maximaBusy`, `variables`, `functions`, `sessionSymbols` | Menus, banners, Symbols view |
+| Misc | `clearOutputs()`, `clearLastError()`, `suggestedSaveUrl(const QUrl &)`, `dirty`, `filePath`, `sessionStatus`, `maximaRunning`, `maximaBusy`, `luaRunning`, `luaBusy`, `anyBusy`, `variables`, `functions`, `sessionSymbols`, `sharedSymbols` | Menus, banners, Symbols view |
 
 **`CellModel` (`document.cells`)**
 
@@ -369,9 +371,9 @@ mnemonics are chosen to be unique **within each English menu** (see §11).
 | | Previous Page / Next Page | `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` |
 | **Cell** | Evaluate All → `evaluateAll()` | `Ctrl+Shift+Return` |
 | | Evaluate Page → `evaluatePage()` | `Ctrl+Alt+Return` |
-| | Insert Math Cell / Gnuplot Cell / Markdown Note / LaTeX Cell / Image Cell | `Ctrl+Shift+M` / `G` / `N` / `L` / `I` |
+| | Insert Math Cell / Gnuplot Cell / Markdown Note / LaTeX Cell / Lua Cell / Image Cell | `Ctrl+Shift+M` / `G` / `N` / `L` / `U` / `I` |
 | | Clear Outputs → `clearOutputs()` | — |
-| **Maxima** | Interrupt Evaluation (enabled while `maximaBusy`) | `Esc` |
+| **Maxima** | Interrupt Evaluation (enabled while `anyBusy`) → `interruptEvaluation()` | `Esc` |
 | | Restart Maxima Kernel → `restartMaxima()` | — |
 | **View** | Show Left Panel / Show Right Panel (checkable) | — |
 | | Math Palette / Document Outline / Notebook Pages / Inspector / Variables && Symbols / Maxima Reference (checkable via `isViewCurrentlyShown`) | — |
@@ -507,7 +509,7 @@ Theme synchronization is set up with `Component.onCompleted` plus four `Connecti
 `actions:` supplies the page toolbar (Kirigami renders it in the header): Undo, Redo, Evaluate
 All, Interrupt (enabled while busy), Restart Kernel, `+ Math`, `+ Plot`, `+ Note`, `+ LaTeX`,
 `+ Image`, Export (PDF/LaTeX/Markdown/Maxima submenu), and Clear Outputs. Icon-only actions carry
-tooltips with their shortcuts (e.g. `"Evaluate all Math and Plot cells (Ctrl+Shift+Enter)"`).
+tooltips with their shortcuts (e.g. `"Evaluate all Math, Lua, and Plot cells (Ctrl+Shift+Enter)"`).
 Clear Outputs uses `displayHint: Kirigami.DisplayHint.AlwaysHide`.
 
 Above the list, three `Kirigami.InlineMessage` banners stack in the page header.
@@ -528,8 +530,8 @@ The delegate `Item` declares ~60 `required property` roles. The complete role li
 in [DATA_MODEL.md](DATA_MODEL.md) §2.7; the QML-visible set includes `cellId`, `cellType`,
 `cellInput`, `executionCount`, `cellBusy`, `output*`, `outputViewMode`, all `capturedPlot*`, the
 `plot*` roles except `plotExportStyle` (the Inspector reads that one through `getCellMap()`),
-`bound*`, `linkedPlotCellId`, `cellEditing`, `latex*`, `image*`, `cellCollapsed`, and
-`cellSummary`. It exposes one method:
+`bound*`, `linkedPlotCellId`, `cellEditing`, `latex*`, `image*`, `luaOutput`, `luaHasValue`,
+`cellCollapsed`, and `cellSummary`. It exposes one method:
 
 ```qml
 function focusCellEditor() {
@@ -540,24 +542,25 @@ function focusCellEditor() {
 ```
 
 Card selection by type (`cellLoader.sourceComponent`): `0 → MathCellCard`, `1 → PlotCellCard`,
-`3 → LatexCellCard`, `4 → ImageCellCard`, otherwise `MarkdownCellCard`. `Loader.onLoaded` calls
-`focusCellEditor()` when `cellId === page.pendingFocusCellId`. Card width is
-`Math.min(parent.width, gridUnit * 58)` and centered horizontally.
+`3 → LatexCellCard`, `4 → ImageCellCard`, `5 → LuaCellCard`, otherwise `MarkdownCellCard`.
+`Loader.onLoaded` calls `focusCellEditor()` when `cellId === page.pendingFocusCellId`. Card width
+is `Math.min(parent.width, gridUnit * 58)` and centered horizontally.
 
 Wiring per card type:
 
 | Card | Signals connected by `NotebookPage` |
 | --- | --- |
 | Math | `onFocusedEditorChanged` sets `activeCellId`/`activeEditorItem` when expanded; `onCellCollapsedChanged` clears `activeEditorItem` when that card is active; `requestExportPlot`; `jumpToCell` resolves `rowOfId` and scrolls |
+| Lua | `onFocusedEditorChanged` sets `activeCellId`/`activeEditorItem` when expanded; `onActivated` sets `activeCellId` + inspector target |
 | Plot | `onActivated` sets `activeCellId` and `Workspace.setInspectorCellId(cellId)`; `requestExportPlot`; `jumpToCell` |
 | Markdown | `onActivated` sets `activeCellId` |
 | LaTeX | `onActivated`; `onRequestOpenNotebookConfig` |
 | Image | `onActivated` sets `activeCellId` + inspector target; `requestOpenImage(row, linkOnly)`, `requestLinkSave(row, suffix)`, `requestExportImage(row, suffix)` open the three shared `FileDialog`s |
 
-Footer: a `Flow` of five buttons (**Add Math Cell**, **Add Gnuplot Cell**, **Add Markdown Note**,
-**Add LaTeX Cell**, **Add Image Cell**) appended to the end (`insert…(true)`). Each button width is
-clamped to the flow width, and `onPositioningComplete` re-centers each wrapped row by shifting its
-children's `x`.
+Footer: a `Flow` of six buttons (**Add Math Cell**, **Add Gnuplot Cell**, **Add Markdown Note**,
+**Add LaTeX Cell**, **Add Lua Cell**, **Add Image Cell**) appended to the end (`insert…(true)`).
+Each button width is clamped to the flow width, and `onPositioningComplete` re-centers each
+wrapped row by shifting its children's `x`.
 
 Shared image dialogs are owned by `NotebookPage`, not by the card, so only one `FileDialog` exists
 per action; the card signals only carry the row and mode.
@@ -568,7 +571,7 @@ per action; the card signals only carry the row and mode.
 
 ### 6.1 Shared anatomy and conventions
 
-All five cards derive from `Kirigami.AbstractCard` with `showClickFeedback: false` and share:
+All six cards derive from `Kirigami.AbstractCard` with `showClickFeedback: false` and share:
 
 - **Left accent rail** — a 3 px `Rectangle` whose color encodes state (error → negative,
   busy → neutral, active/focused → highlight, otherwise transparent; Plot uses positive by
@@ -662,8 +665,8 @@ Popup and calltip details:
 | Group | Members |
 | --- | --- |
 | Required properties | `document`, `cellRow`, `cellId`, `plotMode`, `plotExpressions`, `plotTitle`, `plotXLabel`, `plotYLabel`, `plotZLabel`, `plotXMin`, `plotXMax`, `plotYMin`, `plotYMax`, `plotTMin`, `plotTMax`, `plotAutoX`, `plotAutoY`, `plotShowGrid`, `plotShowLegend`, `plotSamples`, `plotViewRotX`, `plotViewRotZ`, `plotWidth`, `plotHeight`, `plotStyle`, `plotRawScript`, `plotSvgPath`, `plotGeneratedScript`, `plotError`, `plotBusy`, `plotRevision`, `plotCollapsed`, `cellCollapsed`, `cellSummary`, `cellTitle`, `boundMathCellId`, `boundAutoUpdate`, `boundPlotScript` |
-| Optional | `isActive` (`false`), `showGeneratedScript` (`false`), `stableCardWidth` (`0`) |
-| Read-only | `isBoundToMaxima` (`boundMathCellId.length > 0`), `effectivePlotStyle`, `plotCanvasColor`, `effectivePlotWidth`/`Height`, `modeIds` = `["plot2d","plot3d","parametric","polar","script"]`, `modeLabels` (translated: **2D Function y = f(x)**, **3D Surface z = f(x, y)**, **Parametric (x(t), y(t))**, **Polar r = f(t)**, **Raw Gnuplot Script**) |
+| Optional | `isActive` (`false`), `showGeneratedScript` (`false`), `stableCardWidth` (`0`), `symbolsTick` (`0`) |
+| Read-only | `isBoundToMaxima` (`boundMathCellId.length > 0`), `effectivePlotStyle`, `plotCanvasColor`, `effectivePlotWidth`/`Height`, `placeholderChips` (from `document.plotPlaceholderInfoForCell()`), `modeIds` = `["plot2d","plot3d","parametric","polar","script"]`, `modeLabels` (translated: **2D Function y = f(x)**, **3D Surface z = f(x, y)**, **Parametric (x(t), y(t))**, **Polar r = f(t)**, **Raw Gnuplot Script**) |
 | Signals | `activated()`, `requestExportPlot(int row, string format)`, `jumpToCell(string targetCellId)` |
 | Functions | `focusPrimaryEditor()`, `handleUndoRedoKey(event)`, `syncRangeFields()`, `commitRangeField(fieldItem, fieldName, currentVal)`, `commitXOrTMin()`, `commitXOrTMax()`, `commitYMin()`, `commitYMax()`, `handleRangeFieldKey(event, commitFn)` |
 
@@ -679,6 +682,11 @@ Behavior:
   (disabled when bound, placeholder explains **Make Independent**; `Enter` renders), title,
   X or t range (`xOrTMinField`/`xOrTMaxField`, `objectName` used by tests), Grid, Legend, Auto Y,
   and Y range (`yMinField`/`yMaxField`) only when `!plotAutoY`.
+- Placeholder chips (`Flow`) below the structured controls when `!isBoundToMaxima`: one chip per
+  `${...}` key, showing the placeholder and a `lua` / `maxima` origin badge. The tooltip adds the
+  value and writer location; clicking a resolved chip calls `jumpToCell(ownerCellId)` and works
+  across pages. `Connections` on `document.symbolsChanged` bumps `symbolsTick` so the chips
+  refresh when symbols change.
 - Raw script mode (`plotMode === "script" && !isBoundToMaxima`): highlighted `Gnuplot` editor
   (`rawScriptEditor`), writes `rawScript`, `Shift+Enter` renders.
 - `PlotToolbar` (`plotActions`) leading group: plot collapse, **Zoom in** (`zoomPlotCell(row,0.7)`),
@@ -779,9 +787,25 @@ cannot resize the image. Alignment maps to `x` (`left`, `center`, `right`) and c
 SVG sources request a 2× `sourceSize` with a 120 ms debounce; very large raster images are capped
 at 2048×2048.
 
+### 6.7a `LuaCellCard.qml`
+
+| Group | Members |
+| --- | --- |
+| Required | `document`, `cellRow`, `cellId`, `cellInput`, `executionCount`, `cellBusy`, `luaOutput`, `luaHasValue`, `errorMessage`, `cellCollapsed`, `cellSummary`, `cellTitle` |
+| Optional | `isActive` (`false`) |
+| Signals | `focusedEditorChanged(var editorItem)`, `activated()` |
+| Functions | `focusPrimaryEditor()` (focuses `luaEditor`) |
+
+Header: collapse chevron, `[LN]` execution badge, **Lua** type label, `CellTitleEditor`, busy
+indicator, **Evaluate** (`Shift+Enter`), **Show owned symbols in Inspector**
+(`Workspace.openCellInInspector`), page move, drag handle, up/down, **Insert Lua cell below**, and
+delete. Body: a `SyntaxHighlighting.SyntaxHighlighter` with definition `"Lua"`, a plain-text
+output box with **Copy** (`Workspace.copyCellOutput`), and a `Kirigami.InlineMessage` error
+banner. `Ctrl+Z`/`Ctrl+Shift+Z` route to document undo/redo; `Shift+Enter` evaluates.
+
 ### 6.8 `CellTitleEditor.qml`
 
-A compact header slot shared by all five cell cards. It displays the custom cell title, or
+A compact header slot shared by all six cell cards. It displays the custom cell title, or
 falls back to the elided cell summary when the cell is collapsed; when expanded and untitled
 it shows an "Add title…" hint on hover.
 
@@ -1138,6 +1162,7 @@ Registered as `Controls.Action.shortcut` in `Main.qml`:
 | `Ctrl+Alt+PgUp` / `Ctrl+Alt+PgDown` | Previous / Next Page | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+M` | Insert Math Cell | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+G` | Insert Gnuplot Cell | `notebookShortcutsEnabled` |
+| `Ctrl+Shift+U` | Insert Lua Cell | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+N` | Insert Markdown Note | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+L` | Insert LaTeX Cell | `notebookShortcutsEnabled` |
 | `Ctrl+Shift+I` | Insert Image Cell | `notebookShortcutsEnabled` |

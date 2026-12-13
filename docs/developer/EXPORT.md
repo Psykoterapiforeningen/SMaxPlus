@@ -435,6 +435,7 @@ responsible for producing those PNGs.
 | Markdown | Trimmed `input` appended verbatim, followed by a blank line. |
 | LaTeX | If `LatexEngine::isLikelyBareMath(input)`, a `$$\n…\n$$` block; otherwise a fenced ` ```latex ` block containing the source. |
 | Math | Per output view mode; see §5. Input is hidden unless the mode is `maxima`. |
+| Lua | Trimmed input in a ` ```lua ` block. When `luaHasValue && !luaOutput.isEmpty()`, the trimmed output in a ` ```text ` block. A non-empty `errorMessage` becomes `> **Error:** \`…\``. |
 | Plot | If `assets.plotGraphics` has the row: `![alt](path)`, where `alt` is the plot title (or `Plot`) with `[`/`]` escaped. Otherwise a `###` heading (title or `Gnuplot (<mode>)`), a fenced `gnuplot` block for `mode == "script"`, or a bullet list with `Mode`, `Expressions`, and `X Range`. |
 | Image | If `assets.imageGraphics` has the row: `![caption-or-Image](path)`. Nothing is emitted when the asset is missing. |
 
@@ -476,6 +477,7 @@ If `latexPreamble` is non-empty, it is inserted after the package block with a
 | Markdown | `markdownToLatex(input, options.texNumberedHeadings)` (§6). |
 | LaTeX | Bare math (`isLikelyBareMath`) becomes `\[\n…\n\]`; a full fragment/environment is emitted as raw LaTeX. |
 | Math | Per output view mode; see §5. Input is hidden unless the mode is `maxima`. |
+| Lua | Trimmed input in a `verbatim` block; trimmed `luaOutput` in a second `verbatim` block when present; a non-empty error as `\noindent\textcolor{red}{\texttt{…}}`. |
 | Plot | With `assets.plotGraphics`: a `figure` with `\caption{title}` when a title exists, otherwise a centered `\includegraphics[width=0.85\linewidth]{…}`. Without an asset: `\paragraph*{title-or-Plot}` followed by a `verbatim` block containing `plotGeneratedScript`, or the raw script/expressions. |
 | Image | With `assets.imageGraphics`: `\includegraphics` with width `widthPercent` of `\linewidth` (10–100), otherwise `0.85\linewidth`. Captions use `figure` plus `\raggedright` / `\centering` / `\raggedleft`; without captions the exporter uses `flushleft` / `center` / `flushright`. |
 
@@ -509,6 +511,10 @@ The LaTeX exporter itself does **not** compile the document.
   - `parametric` and `polar`: only the comment; no runnable call is generated.
   - `script`: no output at all (the branch requires `mode != "script"`).
 - Image cells: `/* Image: <caption-or-filename> */` when a label is available.
+- Lua cells are **not emitted**. `toMaximaScript()` counts them and, when any exist, adds a
+  comment immediately after the header: `/* Note: 1 Lua cell omitted (Maxima scripts cannot
+  execute Lua code). */` or the plural form for more than one. The exported script remains
+  runnable Maxima.
 
 For 2D and 3D calls the exporter removes `${...}` delimiters from expressions and bounds,
 grouping compound expressions to preserve precedence. The script uses the original
@@ -530,14 +536,15 @@ PDF export is a two-stage process:
   bottom border.
 - `options.pdfCellFrames == false`: each cell is wrapped in `<div class='block'>`.
 - `options.pdfCellFrames == true`: each cell is wrapped in `<div class='cell'>` (border,
-  rounded corners, light background). Math cells gain a badge `[N] Maxima`; Plot cells gain
-  a badge `Gnuplot (<mode>) — <title-or-expressions>`. Markdown, LaTeX, and Image cells use
-  the same container but no badge.
+  rounded corners, light background). Math cells gain a badge `[N] Maxima`; Lua cells gain
+  `[N] Lua`; Plot cells gain a badge `Gnuplot (<mode>) — <title-or-expressions>`. Markdown,
+  LaTeX, and Image cells use the same container but no badge.
 
 | Cell type | PDF HTML |
 | --- | --- |
 | Markdown | `QTextDocument::setMarkdown(input)` → `toHtml()` → body extracted with a `<body>…</body>` regex, then wrapped in the cell/block container. This is Qt's Markdown-to-HTML path, not `markdownToLatex`. |
 | LaTeX | `assets.latexGraphics` if the file exists, else the runtime `latexSvgPath` if it exists, else the input in `<pre class='code-out'>`. |
+| Lua | Trimmed input and, when present, trimmed output in `<pre class='code-out lua-out'>`; a non-empty error in `<div class='err'>`. Wrapped in the cell/block container and an `[N] Lua` badge when framed. |
 | Math | Per output view mode; see §5. Errors become `<div class='err'>`; captured plots use `capturedPlotGraphics` or `capturedPlotSvgPath`. |
 | Plot | `assets.plotGraphics` or the runtime `plotSvgPath` in a centered `plot-block`; otherwise a `<pre>` with the raw script/expressions. |
 | Image | `assets.imageGraphics` or the runtime `imagePreviewPath`. Width follows `widthPercent` (10–100) and is capped at 560 px; captions use the cell's alignment. |
@@ -891,23 +898,27 @@ included in the final `ExportResult`.
 | Plot render fails during notebook export | `writeNotebookExport()` | Silent: asset omitted; the report continues. |
 | Gnuplot render fails for a single-plot export | `PlotExport::render()` / `WorkspaceManager::exportPlotAsync()` | Error string from `renderScriptSync()`; if empty, `Plot export failed.` |
 
-### 9.3 Unevaluated Math warning
+### 9.3 Unevaluated Math and Lua warnings
 
-`WorkspaceManager::showExportResult()` distinguishes three outcomes:
+`WorkspaceManager::showExportResult()` distinguishes these outcomes:
 
 - Error string non-empty → error notification (type `3`).
-- `ExportResult::skippedMath > 0` → warning notification (type `2`) using the pluralized text
-  “Exported <file> — 1 unevaluated Math cell was skipped. Evaluate all cells
-  (Ctrl+Shift+Enter) to include it.” / “… <N> unevaluated Math cells were skipped …”.
+- Both `ExportResult::skippedMath > 0` and `skippedLua > 0` → one warning (type `2`) naming
+  both counts, e.g. “Exported <file> — 2 unevaluated Math cells and 1 unevaluated Lua cell
+  were skipped. Evaluate all cells (Ctrl+Shift+Enter) to include them.”
+- Only `skippedMath > 0` → the pluralized Math warning (type `2`).
+- Only `skippedLua > 0` → the pluralized Lua warning (type `2`).
 - Otherwise → positive notification (type `1`) “Exported <file>”.
 
-Only report formats (`pdf`, `tex`, `md`) set `skippedMath` through
-`NotebookExporter::countUnevaluatedMathCells()`. The Maxima script export is not warned about
-because it emits Math input regardless of cached output.
+Only report formats (`pdf`, `tex`, `md`) set these counts, through
+`NotebookExporter::countUnevaluatedMathCells()` and
+`NotebookExporter::countUnevaluatedLuaCells()`. A Lua cell counts when its input is non-empty
+and it has no execution count, no `luaHasValue`, no `luaOutput`, and no error. The Maxima
+script export is not warned about because it emits Math input regardless of cached output
+and omits Lua cells with a note.
 
-`tests/tst_notebookio.cpp::testExportUnevaluatedMathWarning()` verifies that blank Math cells
-and `maxima`-mode cells do not count, that a single unevaluated cell produces a type-2
-notification containing `1 unevaluated`, and that two produce `2 unevaluated`.
+`tests/tst_notebookio.cpp::testExportUnevaluatedMathWarning()` and
+`testLuaCellExports()` verify the counts and notifications.
 
 ### 9.4 Overwrite, path, and format notes
 

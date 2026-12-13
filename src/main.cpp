@@ -70,6 +70,12 @@ int main(int argc, char *argv[])
         QStringLiteral("https://github.com/Psykoterapiforeningen/SMaxPlus/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("insanitysmp.dk"));
     aboutData.setDesktopFileName(QStringLiteral("dk.insanitysmp.smaxplus"));
+    aboutData.addComponent(
+        QStringLiteral("Lua"),
+        i18n("Embedded Lua 5.4 scripting engine for Lua notebook cells"),
+        QStringLiteral("5.4.9"),
+        QStringLiteral("https://www.lua.org/"),
+        KAboutLicense::MIT);
     KAboutData::setApplicationData(aboutData);
 
     QGuiApplication::setWindowIcon(QIcon::fromTheme(

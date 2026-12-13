@@ -456,6 +456,42 @@ private Q_SLOTS:
         QCOMPARE(page->property("activeCellId").toString(), imageId.toString());
         QCOMPARE(workspace.inspectorCellId(), imageId.toString());
 
+        // Empty Image cells keep imageHasContent as a real bool (false), not the
+        // truthy string "false", and therefore show the empty drop zone.
+        QMetaObject::invokeMethod(page.get(), "scrollToCell", Q_ARG(QVariant, QVariant(4)));
+        QQuickItem *imageHeader = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((imageHeader = QmlTestHelper::findItemByText(
+                                      page.get(), QStringLiteral("Image"), true)) != nullptr, 3000);
+        QQuickItem *imageCard = imageHeader;
+        while (imageCard && imageCard->metaObject()->indexOfProperty("imageHasContent") < 0) {
+            imageCard = imageCard->parentItem();
+        }
+        QVERIFY(imageCard);
+        QCOMPARE(imageCard->property("imageHasContent").toBool(), false);
+        QQuickItem *emptyImageHint = QmlTestHelper::findItemByText(
+            page.get(), QStringLiteral("Drop an image here, choose a file, or paste from clipboard (Ctrl+V)"));
+        QVERIFY(emptyImageHint);
+        QTRY_VERIFY(emptyImageHint->isVisible());
+
+        // Collapsing an active Lua cell clears the page's active editor item.
+        QVariant luaId = invokeWithBool(page.get(), "insertLuaCell");
+        const int luaRow = doc->cellModel()->rowOfId(luaId.toString());
+        QVERIFY(luaRow >= 0);
+        QMetaObject::invokeMethod(page.get(), "scrollToCell", Q_ARG(QVariant, QVariant(luaRow)));
+        QQuickItem *luaEditor = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((luaEditor = QmlTestHelper::findItemByAccessibleName(
+                                      page.get(), QStringLiteral("Lua cell input"))) != nullptr, 3000);
+        QQuickItem *luaCard = luaEditor;
+        while (luaCard && luaCard->metaObject()->indexOfMethod("focusPrimaryEditor()") < 0) {
+            luaCard = luaCard->parentItem();
+        }
+        QVERIFY(luaCard);
+        QMetaObject::invokeMethod(luaCard, "focusPrimaryEditor");
+        QTRY_VERIFY(page->property("activeEditorItem").value<QObject *>() != nullptr);
+        doc->cellModel()->setCollapsed(luaRow, true);
+        QTRY_VERIFY(page->property("activeEditorItem").value<QObject *>() == nullptr);
+        doc->cellModel()->setCollapsed(luaRow, false);
+
         // insertIntoActiveCell appends to an expanded Math cell
         page->setProperty("activeCellId", mathId.toString());
         QMetaObject::invokeMethod(page.get(), "insertIntoActiveCell", Q_ARG(QVariant, QVariant(QStringLiteral("sin(x)"))));

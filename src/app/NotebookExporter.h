@@ -31,6 +31,8 @@ public:
     static bool isCapturedPlotArtifactOutput(const NotebookCell &cell);
     static int countUnevaluatedMathCells(const QVector<NotebookCell> &cells);
     static int countUnevaluatedMathCells(const QVector<ExportPage> &pages);
+    static int countUnevaluatedLuaCells(const QVector<NotebookCell> &cells);
+    static int countUnevaluatedLuaCells(const QVector<ExportPage> &pages);
     static QString latexAssetDirName(const QString &filePath);
     static QString markdownToLatex(const QString &markdown, bool numberedHeadings = true);
 

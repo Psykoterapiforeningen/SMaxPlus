@@ -9,7 +9,7 @@
 
 SMaxPlus is a desktop-first mathematical notebook application built with **KDE Kirigami** following the [KDE Human Interface Guidelines](https://develop.kde.org/hig/) and styled with **KDE Breeze** (`org.kde.desktop`). It combines:
 
-- **Ordered notebook worksheets** with five cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles), and **Image cells** (embedded base64, including clipboard SVGs, or relative-path linked PNG/JPEG/SVG/WebP/GIF/BMP images with captions, width scaling, and alignment).
+- **Ordered notebook worksheets** with six cell types: **Math (Maxima)**, **Plot (Gnuplot)**, **Markdown notes**, **LaTeX cells** (hybrid `pdflatex` + `dvisvgm` SVG renderer with automatic fallback to the native 2D math renderer and per-notebook custom LaTeX preambles), **Lua cells** (bundled Lua 5.4 with a document-wide shared symbol registry), and **Image cells** (embedded base64, including clipboard SVGs, or relative-path linked PNG/JPEG/SVG/WebP/GIF/BMP images with captions, width scaling, and alignment).
 - **Persistent per-notebook Maxima CAS sessions** retaining variables, user functions, assumptions, and `%` history across evaluations.
 - **Native Qt/C++ 2D mathematical typesetting** rendered directly from Maxima's `tex1()` output using `Kirigami.Theme` Breeze colors, with automatic fallback to Maxima's 2D Unicode pretty-print.
 - **Integrated Gnuplot plotting** supporting dedicated structured/script Plot cells, automatic inline capture of Maxima `plot2d`/`plot3d` calls (with extraction into Maxima-bound or independent Plot cells), separate Editor/Export styling (**Breeze (System)**, **Breeze Light**, **Breeze Dark**, **Classic Gnuplot**), and a live configurable Inspector.
@@ -26,7 +26,7 @@ flowchart TB
         Main["Main.qml\nMenuBar + Notebook TabBar\nSplitView"]
         LeftDock["DockPanel (Left)\nMovable Tool Views"]
         RightDock["DockPanel (Right)\nMovable Tool Views"]
-        NBPage["NotebookPage.qml\nMath / Plot / Markdown / LaTeX / Image Cell Cards"]
+        NBPage["NotebookPage.qml\nMath / Plot / Markdown / LaTeX / Lua / Image Cell Cards"]
         Views["Tool Views\nPaletteView · OutlineView\nInspectorView · SymbolsView · ReferenceView"]
         Dialogs["GuidePage · SettingsDialog · NotebookConfigDialog · AboutPage"]
     end
@@ -35,6 +35,7 @@ flowchart TB
         WS["WorkspaceManager\nOpen Tabs · File Dialog Actions\nBreeze Theme Sync · Clipboard"]
         Doc["NotebookDocument\nPer-Tab Coordinator"]
         Model["CellModel\nQAbstractListModel of NotebookCell"]
+        Registry["SymbolRegistry\nShared Maxima/Lua Symbols\nSnapshots · ${...} Substitution"]
         Settings["AppSettings\nKConfig Persistence\nTool Detection · Panel Layout"]
         IO["NotebookSerializer (.smax JSON)\nNotebookExporter (.pdf/.tex/.md/.mac)"]
     end
@@ -44,8 +45,9 @@ flowchart TB
         Formula["MathFormulaItem\nQQuickPaintedItem + QPainter"]
     end
 
-    subgraph Engines["External CAS & Plotting Engines (src/engine/)"]
+    subgraph Engines["Bundled & External Engines (src/engine/)"]
         Maxima["MaximaSession\nPersistent QProcess (maxima --very-quiet)"]
+        Lua["LuaSession\nBundled Lua 5.4 Worker Thread\nSandbox · smax API"]
         Gnuplot["GnuplotEngine\nScript Builder · Maxima .gp Restyler\nAsync SVG / Sync PNG+SVG Runner"]
         Latex["LatexEngine\npdflatex + dvisvgm SVG Renderer"]
     end
@@ -66,7 +68,9 @@ flowchart TB
     WS --> Doc
     WS --> IO
     Doc --> Model
+    Doc --> Registry
     Doc --> Maxima
+    Doc --> Lua
     Doc --> Gnuplot
     Doc --> Latex
     Doc --> Settings
@@ -79,6 +83,11 @@ flowchart TB
 ```text
 SMaxPlus/
 ├── CMakeLists.txt                       # Qt6/KF6 build, QML module, install rules, CTest hookup
+├── THIRD_PARTY_LICENSES.md              # Bundled third-party notices (Lua 5.4)
+├── cmake/
+│   └── BundleLua.cmake                  # Builds vendored static Lua 5.4.9 (offline override)
+├── third_party/
+│   └── lua-5.4.9/                       # Vendored Lua 5.4.9 sources + MIT notice reference
 ├── README.md                            # User-facing overview, installation, and quick start
 ├── .gitignore                           # Ignores build/, dist/, artifacts/, .ccache/
 ├── dk.insanitysmp.smaxplus.desktop      # XDG desktop entry
@@ -107,10 +116,11 @@ SMaxPlus/
 │   ├── app/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
 │   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
-│   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, and Image cells
+│   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, Image, and Lua cells
+│   │   ├── SymbolRegistry.h / .cpp      # Document-wide Maxima/Lua symbols, staging, snapshots, ${...} substitution
 │   │   ├── PageModel.h / .cpp           # QAbstractListModel projecting a notebook's ordered pages
 │   │   ├── OutlineModel.h / .cpp        # Flattened page headers + nested cells for the Outline view
-│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Gnuplot)
+│   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Lua + Gnuplot)
 │   │   ├── NotebookSliders.cpp          # Slider changes and pending updates for each notebook
 │   │   ├── SliderSettings.h / .cpp      # Slider validation, Maxima bindings and dependency detection
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
@@ -216,8 +226,8 @@ The notebook and Settings share a `ToolInstaller` that runs the system package m
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
-- **`NotebookDocument`** owns an ordered list of pages (`std::vector<NotebookPage>`), each with its own `CellModel`; `cellModel()` returns the active page's model. It owns one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, add/rename/move/remove/duplicate page, move cell between pages, coalesced text and title edits, plot configuration/view edits, Maxima plot extract/unbind, and clear outputs), one dedicated `MaximaSession` shared by all pages, one `GnuplotEngine`, one `LatexEngine`, and a per-document `QTemporaryDir` for plot, LaTeX, and embedded image previews. It orchestrates cell evaluation, `evaluateAll()` across pages in order, `evaluatePage()`, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with cross-page auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart. `PageModel` projects the page list for the **Pages** view, and `OutlineModel` flattens pages and their cells for the collapsible **Outline**.
-- **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), `CellType::Markdown`, `CellType::Latex` (with preview and fallback state), and `CellType::Image` (with `ImageSpec` and preview state), plus cell add/remove/reorder (header buttons or drag-and-drop via `CellDragHandle`), optional per-cell titles (`title` / `TitleRole`, editable via `CellTitleEditor` and undoable through `EditCellTitleCommand`), and summary generation for the Document Outline and cell headers with custom-title precedence.
+- **`NotebookDocument`** owns an ordered list of pages (`std::vector<NotebookPage>`), each with its own `CellModel`; `cellModel()` returns the active page's model. It owns one `QUndoStack` (with clean/dirty tracking, macros, and `UndoCommands` for add/delete/move cell, add/rename/move/remove/duplicate page, move cell between pages, coalesced text and title edits, plot configuration/view edits, Maxima plot extract/unbind, clear outputs, and symbol snapshots), one dedicated `MaximaSession` shared by all pages, one `LuaSession`, one `SymbolRegistry`, one `GnuplotEngine`, one `LatexEngine`, and a per-document `QTemporaryDir` for plot, LaTeX, and embedded image previews. It orchestrates cell evaluation, sequential `evaluateAll()` / `evaluatePage()` across engines in notebook order, plot zoom/pan/3D-rotation/reset, Maxima plot extraction (`extractMaximaPlotToCell`, `unbindPlotCell`) with cross-page auto-update sync and custom-field preservation, separate editor vs export plot style resolution, SVG (1×) / PNG (2×) export, and session interrupt/restart. `PageModel` projects the page list for the **Pages** view, and `OutlineModel` flattens pages and their cells for the collapsible **Outline**.
+- **`CellModel`** is a `QAbstractListModel` exposing 50+ QML roles covering `CellType::Math`, `CellType::Plot` (with `PlotSpec`, per-plot size/editor style/export style, Maxima binding fields, and separate `plotCollapsed` / `cellCollapsed` states), `CellType::Markdown`, `CellType::Latex` (with preview and fallback state), `CellType::Image` (with `ImageSpec` and preview state), and `CellType::Lua` (`luaOutput` / `luaHasValue`), plus cell add/remove/reorder (header buttons or drag-and-drop via `CellDragHandle`), optional per-cell titles (`title` / `TitleRole`, editable via `CellTitleEditor` and undoable through `EditCellTitleCommand`), and summary generation for the Document Outline and cell headers with custom-title precedence.
 
 Notebook and plot exports run on QtConcurrent workers using snapshots of the cells, export settings, and resolved plot styles. The snapshot keeps temporary preview assets available when the tab closes. Workspace notifications and clipboard updates run on the GUI thread. Each notebook’s LaTeX preview engine processes at most two jobs at a time and replaces queued requests for the same cell.
 
@@ -243,6 +253,11 @@ Each document stores up to 64 sliders in optional `.smax` metadata (`sliders` an
 
 Automatic replay requires the same Math input or Plot placeholder list already submitted during this session. Opening and recovering notebooks restore settings and stale flags without running Maxima. Restarting Maxima clears the list of eligible inputs.
 
+### 4.4a Bundled Lua Runtime & Shared Symbols (`LuaSession`, `SymbolRegistry`)
+- **`LuaSession`** owns a lazily started `QThread` worker with a Lua 5.4.9 `lua_State` per notebook. It opens the standard libraries except `debug`, replaces `print`/`io.write`/`io.stdout`/`io.stderr` with output capture, disables `os.exit`, `io.read`, and stdin reads, and exposes the `smax.get` / `smax.set` / `smax.origin` module. A persistent proxy `_ENV` records bare global writes while `local` variables stay private. Expression-first evaluation (`return <source>`) preserves exact line numbers; a `lua_sethook` watchdog enforces `Esc` interruption and a 30-second timeout without destroying the session.
+- **`SymbolRegistry`** is document-owned and shared across pages. Each cell stages writes (`replaceSymbolsForCell`) and the active value is the highest revision (last writer wins), so deleting or re-evaluating a cell reveals the next writer. Snapshots/restores make delete, page delete, and insert undoable. Maxima assignments are synced from `MaximaEvalResult::variables` plus `extractAssignedVariableNames()`; `kill()` removes Maxima-origin symbols. `clearOrigin()` powers **Restart Maxima Kernel** without touching Lua symbols.
+- **Cross-engine flow:** no engine invokes another. Math cells run `substituteMathPlaceholders()` before slider binding and Maxima evaluation; Plot cells resolve registry hits first (except active Maxima-origin sliders) and send only misses to a Maxima batch. Sequential **Evaluate All**/**Evaluate Page** uses `m_evalQueue` and `advanceEvalQueue()` so Lua → Math → Plot/LaTeX complete in notebook order, including synchronous fast-fails and asynchronous engine callbacks.
+
 ### 4.5 Gnuplot Rendering Engine (`GnuplotEngine`)
 - **Styling (`resolvePlotStyle`, `resolveThemeForStyle`, `breezeLightTheme`, `breezeDarkTheme`)**: Supports four explicit plot styles—**Breeze (System)** (`breeze`), **Breeze Light** (`breeze_light`), **Breeze Dark** (`breeze_dark`), and **Classic Gnuplot** (`gnuplot`, preserving Gnuplot's native colors/linetypes/palette on a white canvas)—plus per-plot `auto` following the app-wide Editor or Export default.
 - **`buildScript()`** generates complete Gnuplot scripts for five modes:
@@ -253,7 +268,7 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   5. `script`: raw user Gnuplot script wrapped with the resolved terminal/output preamble.
 - **Process input validation** checks the final script before both preview and export, including scripts captured by Maxima or loaded from a notebook. The renderer accepts numeric expressions, inline numeric data, and supported plot and styling commands. It skips Gnuplot startup scripts and controls the terminal and output path.
 - **`convertPowersToGnuplot()` & `maximaExprToGnuplot()`** translate `^` → `**`, Maxima constants `%pi` → `pi` and `%e` → `exp(1)`, bigfloat exponents, `ceiling`/`signum`, and integer division numerators (`1/2` → `1.0/2`) in structured expressions, preserving quoted strings and modulo operators.
-- **Maxima expressions in standalone plots.** `NotebookDocument::renderPlotCell()` submits one internal `MaximaSession` request per plot with active `${...}` expressions. The request preserves `%` and the visible evaluation count. `redrawPlotCell()` and image exports reuse the resolved values without executing Maxima. Gnuplot reports the numeric bounds of expression-based axes for zoom and pan. See [Gnuplot script generation](GNUPLOT_ENGINE.md#4-script-generation-buildscript).
+- **Maxima expressions in standalone plots.** `NotebookDocument::renderPlotCell()` resolves `${...}` placeholders from `SymbolRegistry` first. Lua symbols become Gnuplot-ready text immediately; Maxima expressions and active Maxima-origin sliders are submitted in one internal `MaximaSession` batch request per plot. The request preserves `%` and the visible evaluation count. `redrawPlotCell()` and image exports reuse the resolved values without executing Maxima. Gnuplot reports the numeric bounds of expression-based axes for zoom and pan. Plot cards show origin-badged placeholder chips that jump to the defining cell. See [Gnuplot script generation](GNUPLOT_ENGINE.md#4-script-generation-buildscript).
 - **`MaximaSymbolFormatter`** applies Unicode symbol formatting to literal Gnuplot labels and titles while preserving escape sequences and line continuations.
 - **`parseMaximaPlot()` & `cleanMaximaRawScript()`** parse Maxima `plot2d`/`plot3d` calls and generated `.gp` headers to populate mode, expressions (rewriting domain variables to `x`/`y`/`t`), labels, ranges, grid, legend, and clean raw script fallbacks for discrete/non-structured plots.
 - **`restyleMaximaPlotScript()`** strips Maxima's `set term GNUTERM` and hardcoded white background rectangle, applies the resolved Breeze or Classic Gnuplot theme, and optionally injects `PlotSpec` overrides (size, title, axis labels, ranges, grid, legend, 3D view angles) while preserving Maxima's sampled inline data.
@@ -299,16 +314,16 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   - Six standalone tool views—`PaletteView`, `OutlineView`, `PagesView`, `InspectorView`, `SymbolsView`, and `ReferenceView`—can be docked in either panel, toggled on/off from `View`, reordered within a panel, and moved between panels via drag-and-drop, tab context menu, or **View → Move View to Panel**. The **Pages** view is docked in the left panel and visible by default; existing configurations gain it on load.
   - Dock tabs and Reference category filters scroll horizontally in narrow panels; their scrollbars occupy a lane below the buttons only while the row overflows.
 - **Inspector (`InspectorView.qml`)**:
-  - Context-sensitive cell inspector supporting both **Plot / Inline Maxima Plot cells** (top **Copy SVG / Copy PNG** and **Export SVG / Export PNG** buttons, contextual Maxima link controls, live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** with Editor/Export styles, size, titles, ranges, Grid/Legend, Samples, 3D angles, **Auto-update**, and **Gnuplot Script** viewer) and **Image cells** (Copy/Save/Replace/Paste actions, image metadata, Display options for caption/width/alignment, and Storage options for switching between Embedded and Linked modes).
-- **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`)**:
-  - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
+  - Context-sensitive cell inspector supporting both **Plot / Inline Maxima Plot cells** (top **Copy SVG / Copy PNG** and **Export SVG / Export PNG** buttons, contextual Maxima link controls, live preview canvas, zoom/pan/3D-rotate controls, collapsible **Plot Configuration** with Editor/Export styles, size, titles, ranges, Grid/Legend, Samples, 3D angles, **Auto-update**, and **Gnuplot Script** viewer), **Image cells** (Copy/Save/Replace/Paste actions, image metadata, Display options for caption/width/alignment, and Storage options for switching between Embedded and Linked modes), and **Lua/Math owned symbols** (a list of shared symbols defined by the selected cell, with origin badges).
+- **Notebook Cell Cards (`NotebookPage.qml`, `MathCellCard.qml`, `LuaCellCard.qml`, `PlotCellCard.qml`, `MarkdownCellCard.qml`, `LatexCellCard.qml`, `ImageCellCard.qml`)**:
+  - Uses `org.kde.syntaxhighlighting` `SyntaxHighlighter` with `"Maxima"`, `"Lua"`, `"Gnuplot"`, `"Markdown"`, and `"LaTeX"` definitions.
   - Every cell has a header chevron to collapse the entire cell down to its summary line; Plot cells and inline captured Maxima plots also provide a separate chevron to collapse only the rendered plot image while keeping inputs/controls visible.
   - Every cell header includes `CellTitleEditor`, which shows an optional custom cell title (or the summary when collapsed) and opens an inline editor on click; Enter commits, Escape cancels, and an empty value restores the summary fallback. Title edits are undoable.
-  - `Shift+Enter` evaluates the active Math/Plot/LaTeX cell or renders the active Markdown cell; while a Plot X/t or Y range field has focus, it also commits the pending range value and renders the plot. `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I` inserts Math/Plot/Markdown/LaTeX/Image cells; `Esc` interrupts Maxima.
+  - `Shift+Enter` evaluates the active Math/Lua/Plot/LaTeX cell or renders the active Markdown cell; while a Plot X/t or Y range field has focus, it also commits the pending range value and renders the plot. `Ctrl+Shift+Enter` evaluates all cells; `Ctrl+Shift+M/G/N/L/I/U` inserts Math/Plot/Markdown/LaTeX/Image/Lua cells; `Esc` interrupts Maxima or Lua.
   - Cell editors support **Ctrl+Tab** and **Shift+Tab** to move focus while preserving plain **Tab** for editing and completion. The Notebook Settings preamble uses plain **Tab** to move forward.
   - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
   - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
-  - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted).
+  - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted). `LuaCellCard` provides a Lua editor, execution badge, plain-text output with **Copy**, error banner, and an **Inspector** button for owned symbols.
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - Cell focus follows stable cell IDs through row insertions, moves, and removals. Dock snippets target the active expanded Math cell or create a new Math cell.
   - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, or **Gnuplot Guide** tabs, featuring clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima and Gnuplot documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
@@ -334,13 +349,14 @@ flowchart LR
 - **`McpBridge` (`src/mcp/McpBridge.h/.cpp`)**: Detected early in `main()` before `QApplication` is constructed; runs on a lightweight `QCoreApplication`, connects to `dk.insanitysmp.smaxplus.mcp-<user>`, auto-launches the GUI detached (up to 15 s) if MCP is enabled and no server is listening, and relays NDJSON lines between `stdin`/`stdout` and `QLocalSocket`. Never bypasses the Settings opt-in toggle.
 - **`McpServer` (`src/mcp/McpServer.h/.cpp`)**: Manages the `QLocalServer` lifecycle from `AppSettings::mcpEnabled`, allows one active client at a time (rejecting extra clients with JSON-RPC `-32000`), caps incoming buffers, detects if another SMaxPlus window already holds the socket, and exposes live connection status and a copyable config snippet to QML.
 - **`McpProtocol` (`src/mcp/McpProtocol.h/.cpp`)**: Transport-free JSON-RPC 2.0 dispatcher for `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`, emitting `notifications/tools/list_changed` when `AppSettings::mcpAllowSettingsChanges` toggles.
-- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, page management (`list_pages`, `add_page`, `rename_page`, `delete_page`, `move_page`, `select_page`, `move_cell_to_page`), cell CRUD (addressed by stable `notebook_id` / `cell_id` and resolved across pages, with prevalidated edits and undoable moves), Maxima evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression` and per-page `evaluate_all`), Gnuplot rendering (returning PNG `image` content), session inspection, export (all pages or the current page), Maxima reference lookup, and preference settings (with executable paths permanently read-only).
+- **`McpTools` (`src/mcp/McpTools.h/.cpp`)**: Implements tools across workspace management, page management (`list_pages`, `add_page`, `rename_page`, `delete_page`, `move_page`, `select_page`, `move_cell_to_page`), cell CRUD (addressed by stable `notebook_id` / `cell_id` and resolved across pages, with prevalidated edits and undoable moves), Math and Lua evaluation (request-specific asynchronous results with `timeout_ms` and cancellation on cell removal or session restart, plus ad-hoc `evaluate_expression` and per-page `evaluate_all`), shared symbol inspection (`symbols` on cells, `shared_symbols` on `get_symbols`, `lua_running`/`lua_busy` state), Gnuplot rendering (returning PNG `image` content), session inspection, export (all pages or the current page), Maxima reference lookup, and preference settings (with executable paths permanently read-only).
 
 ---
 
 ## 7. Build System & Cross-Platform Details (`CMakeLists.txt`)
 
 - Uses standard Qt6/KF6 CMake `find_package(...)` calls per KF6 framework (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) without requiring Extra CMake Modules (ECM), so it builds cleanly across Arch Linux, Ubuntu 26.04, and Windows MSYS2 UCRT64.
+- `include(cmake/BundleLua.cmake)` builds the vendored Lua 5.4.9 sources under `third_party/lua-5.4.9/` into the static `smaxplus_lua` target linked by `smaxplus_core`; `SMAX_LUA_SOURCE_DIR` overrides the source tree and `FetchContent` is a fallback. The project enables both C and C++ languages for the Lua sources.
 - Uses `qt_policy(SET QTP0004 NEW)` and `QT_RESOURCE_ALIAS` so QML files in `src/qml/` register cleanly under the `dk.insanitysmp.smaxplus` QML module root.
 - Windows portability:
   - `WIN32_EXECUTABLE TRUE` suppresses an extra console window on Windows.
@@ -362,19 +378,21 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_maximasymbolformatter` | `tests/tst_maximasymbolformatter.cpp` | Maxima constants and Greek names, alignment of multiline math output, and Gnuplot label formatting |
 | `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion, expression splitting, Breeze (System/Light/Dark) vs Classic Gnuplot styling, Maxima `plot2d`/`plot3d`/parametric/discrete parsing, override injection, and live Gnuplot SVG rendering |
 | `tst_recovery` | `tests/tst_recovery.cpp` | Forced exit, recovery copies, failed calculations, conflicts, retries and cleanup |
-| `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, and collapse states), title-based save filename and local-file URL suggestions, exporters, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
+| `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, collapse, and Lua cell state), title-based save filename and local-file URL suggestions, exporters, Lua/Maxima export behavior, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
-| `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, clear outputs, macros, and clean/dirty state sync |
+| `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, Lua symbol snapshot restore on cell/page delete, clear outputs, macros, and clean/dirty state sync |
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
-| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
+| `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, Lua `add_cell`/`evaluate_cell`/`evaluate_all` and shared symbol payloads, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
-| `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, undo delegation |
+| `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, Lua type/roles/summary, undo delegation |
+| `tst_symbolregistry` | `tests/tst_symbolregistry.cpp` | Identifier validation, per-cell staging/fallback, last-writer-wins, snapshot/restore, origin clearing, formatting, and `${...}` substitution |
+| `tst_luasession` | `tests/tst_luasession.cpp` | Bundled Lua runtime: lazy start, formatting, output capture, sandboxing, `smax` API, bare-global staging, errors, cancellation, restart, and interrupt |
 | `tst_appsettings` | `tests/tst_appsettings.cpp` | Defaults/reset, clamping, KConfig round-trip, tool resolution, color schemes, panel layout |
 | `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
-| `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries |
-| `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards, cell title editor, drag handle |
+| `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries, Lua evaluation and symbols, Math `${...}` substitution and Maxima variable sync, registry-first Plot resolution, sequential Lua→Math→Plot evaluation, and interrupt handling |
+| `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards (including `LuaCellCard`), cell title editor, drag handle, Plot placeholder chips |
 | `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel (including multi-row `dataChanged` fan-out), page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
 | `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages, the collapsible Outline, its Move to Page filtering/one-page guard, and inline-rename reset |
 | `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |

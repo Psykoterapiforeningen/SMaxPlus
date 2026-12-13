@@ -314,6 +314,13 @@ private Q_SLOTS:
         QVERIFY(newPage);
         QVERIFY(QMetaObject::invokeMethod(newPage, "click"));
         QCOMPARE(doc.pageCount(), 3);
+
+        // Lua cells appear in the outline with their script summary.
+        doc.setActivePageIndex(0);
+        const QString luaId = doc.addLuaCell();
+        doc.cellModel()->updateInput(doc.cellModel()->indexOfId(luaId), QStringLiteral("lua = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(QmlTestHelper::findItemByText(
+                                     view.get(), QStringLiteral("6. lua = 1")) != nullptr, 3000);
     }
 
     void testOutlineMoveToPageMenuForInactivePage()
@@ -472,14 +479,55 @@ private Q_SLOTS:
                 ++zeroCounters;
             }
         }
-        QVERIFY2(zeroCounters >= 2,
-                 qPrintable(QStringLiteral("Expected visible 0 counters for both sections, saw %1").arg(zeroCounters)));
+        QVERIFY2(zeroCounters >= 3,
+                 qPrintable(QStringLiteral("Expected visible 0 counters for all three sections, saw %1").arg(zeroCounters)));
         QVERIFY(QmlTestHelper::findItemByText(view.get(),
                                               QStringLiteral("No variables defined in this Maxima session yet. Try x : 42."),
                                               true));
         QVERIFY(QmlTestHelper::findItemByText(view.get(),
                                               QStringLiteral("No user functions defined yet. Try f(x) := x^2 + 1."),
                                               true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(),
+                                              QStringLiteral("No shared symbols yet. Assign a global in a Lua cell or evaluate a Math assignment."),
+                                              true));
+    }
+
+    void testSymbolsViewSharedSymbols()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const QString luaId = doc->addLuaCell();
+        const int luaRow = doc->cellModel()->indexOfId(luaId);
+        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1\nsmax.set(\"label\", \"hi\")"));
+        QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
+        doc->evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("SymbolsView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 700);
+        QVERIFY(host);
+        auto &view = host.root;
+
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Shared Symbols"), true));
+        QQuickItem *aLabel = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((aLabel = QmlTestHelper::findItemByText(view.get(), QStringLiteral("a"), true)) != nullptr, 3000);
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= 1"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("lua"), true));
+
+        QQuickItem *clickable = aLabel;
+        while (clickable && clickable->metaObject()->indexOfMethod("click()") < 0) {
+            clickable = clickable->parentItem();
+        }
+        QVERIFY(clickable);
+        QSignalSpy insertSpy(view.get(), SIGNAL(insertSymbol(QString)));
+        QVERIFY(QMetaObject::invokeMethod(clickable, "click"));
+        QCOMPARE(insertSpy.count(), 1);
+        QCOMPARE(insertSpy.first().at(0).toString(), QStringLiteral("${a}"));
     }
 
     void testSymbolsViewLiveMaxima()
@@ -678,6 +726,81 @@ private Q_SLOTS:
         QCOMPARE(invoke0(view.get(), "imageDefaultSuffix").toString(), QStringLiteral("png"));
         QCOMPARE(invokeArg(view.get(), "imageFormatLabel", QStringLiteral("image/png")).toString(), QStringLiteral("PNG"));
 
+    }
+
+    void testInspectorViewLuaDoesNotStackUnrelatedPlot()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const QString plotId = doc->addPlotCell();
+        const QString luaId = doc->addLuaCell();
+        const int luaRow = doc->cellModel()->indexOfId(luaId);
+        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1"));
+        QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
+        doc->evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("InspectorView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)},
+                                                         {QStringLiteral("cellId"), luaId}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 500, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+        workspace.setInspectorCellId(luaId);
+
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("showOwnedSymbols").toBool(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("isSymbolOnlyCell").toBool(), 3000);
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Owned Symbols"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("a"), true));
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("Copy SVG"), true));
+
+        // Selecting the Plot cell hides the symbol-only section and shows the
+        // real Plot Inspector.
+        view->setProperty("cellId", plotId);
+        workspace.setInspectorCellId(plotId);
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("isPlotInspectable").toBool(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!view->property("showOwnedSymbols").toBool(), 3000);
+        QTRY_VERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Copy SVG"), true) != nullptr);
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("Owned Symbols"), true));
+    }
+
+    void testInspectorViewLuaOwnedSymbols()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const QString luaId = doc->addLuaCell();
+        const int luaRow = doc->cellModel()->indexOfId(luaId);
+        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1\nsmax.set(\"label\", \"hi\")"));
+        QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
+        doc->evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("InspectorView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)},
+                                                         {QStringLiteral("cellId"), luaId}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 500, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+        workspace.setInspectorCellId(luaId);
+
+        QTRY_VERIFY_WITH_TIMEOUT(view->property("showOwnedSymbols").toBool(), 3000);
+        QCOMPARE(view->property("targetRow").toInt(), -1);
+        QCOMPARE(view->property("directRow").toInt(), luaRow);
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Owned Symbols"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("Lua Cell"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("a"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= 1"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("label"), true));
+        QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= hi"), true));
+        QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cell Selected"), true));
     }
 };
 

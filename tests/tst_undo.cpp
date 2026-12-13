@@ -3,6 +3,7 @@
 #include "app/WorkspaceManager.h"
 
 #include <QStandardPaths>
+#include <QSignalSpy>
 #include <QtTest>
 
 class TestUndo : public QObject
@@ -13,6 +14,68 @@ private Q_SLOTS:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void testLuaCellDeleteUndoRestoresSymbols()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("shared = 11"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(doc.symbolsForCell(luaId).size(), 1);
+
+        doc.removeCell(row);
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+        QVERIFY(doc.sharedSymbols().isEmpty());
+
+        doc.undo();
+        const int restoredRow = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(restoredRow >= 0);
+        QCOMPARE(doc.symbolsForCell(luaId).size(), 1);
+        QCOMPARE(doc.sharedSymbols().first().toMap().value(QStringLiteral("value")).toString(),
+                 QStringLiteral("11"));
+
+        doc.redo();
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+        QVERIFY(doc.sharedSymbols().isEmpty());
+    }
+
+    void testLuaPageDeleteUndoRestoresSymbols()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+
+        const QString secondPageId = doc.addPage(QStringLiteral("Scripts"), -1, false, true);
+        QVERIFY(doc.setActivePageById(secondPageId));
+        const QString secondLuaId = doc.addLuaCell();
+        const int secondRow = doc.cellModel()->indexOfId(secondLuaId);
+        doc.cellModel()->applyInputDirect(secondRow, QStringLiteral("b = 2"));
+        evalSpy.clear();
+        doc.evaluateCell(secondRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(doc.sharedSymbols().size(), 2);
+
+        QVERIFY(doc.removePage(0));
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+        QCOMPARE(doc.symbolsForCell(secondLuaId).size(), 1);
+
+        doc.undo();
+        QCOMPARE(doc.symbolsForCell(luaId).size(), 1);
+        QCOMPARE(doc.symbolsForCell(secondLuaId).size(), 1);
+
+        doc.redo();
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+        QCOMPARE(doc.symbolsForCell(secondLuaId).size(), 1);
     }
 
     void testMoveCellToUndoRedo()

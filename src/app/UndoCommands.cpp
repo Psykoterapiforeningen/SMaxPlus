@@ -68,6 +68,7 @@ void InsertCellCommand::undo()
         m_cell = *current;
         resetRuntimeBusyFlags(m_cell);
     }
+    m_removedSymbols = m_doc->snapshotSymbolsForCell(m_cell.id);
     m_row = row;
     m_doc->removeCellDirect(m_pageId, row);
 }
@@ -78,9 +79,13 @@ void InsertCellCommand::redo()
     activatePage(m_doc, m_pageId);
     CellModel *model = m_doc->cellModelForPageId(m_pageId);
     if (!model) return;
+    const bool restoreSymbols = !m_firstRedo;
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_cell);
     model->insertCell(m_cell, insertAt);
+    if (restoreSymbols) {
+        m_doc->restoreSymbolsForCell(m_cell.id, m_removedSymbols);
+    }
     m_row = insertAt;
     m_firstRedo = false;
 
@@ -123,6 +128,7 @@ void RemoveCellCommand::undo()
     const int insertAt = std::clamp(m_row, 0, model->rowCount());
     resetRuntimeBusyFlags(m_removedCell);
     model->insertCell(m_removedCell, insertAt);
+    m_doc->restoreSymbolsForCell(m_removedCell.id, m_removedSymbols);
 
     for (const DetachedPlotState &state : std::as_const(m_detachedPlots)) {
         const CellLocation plotLoc = m_doc->findCellById(state.plotCellId);
@@ -186,6 +192,7 @@ void RemoveCellCommand::redo()
         }
     }
     m_row = row;
+    m_removedSymbols = m_doc->snapshotSymbolsForCell(m_removedCell.id);
     m_doc->removeCellDirect(m_pageId, row);
 }
 
@@ -583,6 +590,8 @@ void ClearOutputsCommand::apply(bool restore)
         c->outdated = state.outdated;
         c->plotSvgPath = state.plotSvgPath;
         c->plotError = state.plotError;
+        c->luaOutput = state.luaOutput;
+        c->luaHasValue = state.luaHasValue;
         Range &range = ranges[loc.model];
         range.first = std::min(range.first, loc.row);
         range.last = std::max(range.last, loc.row);
@@ -769,6 +778,12 @@ void AddPageCommand::undo()
     if (const NotebookPage *page = m_doc->pageAt(index)) {
         if (page->cells) {
             m_initialCells = page->cells->cells();
+            m_removedSymbols.clear();
+            for (int row = 0; row < page->cells->rowCount(); ++row) {
+                if (const NotebookCell *cell = page->cells->cellAt(row)) {
+                    m_removedSymbols.insert(cell->id, m_doc->snapshotSymbolsForCell(cell->id));
+                }
+            }
         }
         m_title = page->title;
         m_outlineCollapsed = page->outlineCollapsed;
@@ -783,7 +798,14 @@ void AddPageCommand::undo()
 void AddPageCommand::redo()
 {
     if (!m_doc) return;
+    const bool restoreSymbols = !m_firstRedo;
     m_doc->insertPageDirect(m_pageIndex, m_pageId, m_title, m_initialCells, m_outlineCollapsed, m_switchToNew);
+    if (restoreSymbols) {
+        for (auto it = m_removedSymbols.cbegin(); it != m_removedSymbols.cend(); ++it) {
+            m_doc->restoreSymbolsForCell(it.key(), it.value());
+        }
+    }
+    m_firstRedo = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -855,6 +877,16 @@ void RemovePageCommand::redo()
             m_detachedPlots.append(std::move(state));
         }
     }
+    m_removedSymbols.clear();
+    if (const NotebookPage *page = m_doc->pageAt(index)) {
+        if (page->cells) {
+            for (int row = 0; row < page->cells->rowCount(); ++row) {
+                if (const NotebookCell *cell = page->cells->cellAt(row)) {
+                    m_removedSymbols.insert(cell->id, m_doc->snapshotSymbolsForCell(cell->id));
+                }
+            }
+        }
+    }
     m_doc->removePageDirect(index);
 }
 
@@ -862,6 +894,9 @@ void RemovePageCommand::undo()
 {
     if (!m_doc) return;
     m_doc->insertPageDirect(m_pageIndex, m_pageId, m_title, m_removedCells, m_outlineCollapsed, true);
+    for (auto it = m_removedSymbols.cbegin(); it != m_removedSymbols.cend(); ++it) {
+        m_doc->restoreSymbolsForCell(it.key(), it.value());
+    }
     for (const RemoveCellCommand::DetachedPlotState &state : std::as_const(m_detachedPlots)) {
         const CellLocation plotLoc = m_doc->findCellById(state.plotCellId);
         if (!plotLoc) {
