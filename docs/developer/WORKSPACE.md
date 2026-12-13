@@ -178,7 +178,7 @@ QML-facing invokables:
 | `Q_INVOKABLE bool saveCurrentNotebookAs(const QUrl &fileUrl)` | `bool` | `saveDocumentAs(currentDocument(), fileUrl)`. |
 | `Q_INVOKABLE bool saveDocument(NotebookDocument *doc)` | `bool` | Saves in place; returns `false` silently when `doc` is null or has no path. |
 | `Q_INVOKABLE bool saveDocumentAs(NotebookDocument *doc, const QUrl &fileUrl)` | `bool` | Appends `.smax` via `pathWithExtension()` and calls `saveNotebook(doc, path)`. |
-| `Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format)` | `bool` started | `exportNotebookAsync(currentDocument(), …)`. |
+| `Q_INVOKABLE bool exportCurrentNotebook(const QUrl &fileUrl, const QString &format, bool currentPageOnly = false)` | `bool` started | `exportNotebookAsync(currentDocument(), …, currentPageOnly)`. |
 | `Q_INVOKABLE bool exportCellPlotUrl(int row, const QUrl &fileUrl, const QString &format)` | `bool` started | `exportPlotAsync(currentDocument(), row, …)`. |
 | `Q_INVOKABLE bool copyCellPlot(int row, const QString &format)` | `bool` started | Async SVG/PNG copy of the current document's plot to the clipboard. |
 | `Q_INVOKABLE bool exportCellImageUrl(int row, const QUrl &fileUrl)` | `bool` | Writes one Image cell; derives an extension from `image.mimeType` when the chosen path has none. |
@@ -187,7 +187,7 @@ QML-facing invokables:
 | `Q_INVOKABLE void copyToClipboard(const QString &text)` | — | Copies text and notifies `Copied to clipboard` (type `0`). |
 | `Q_INVOKABLE bool copyCellOutput(int row)` | `bool` | Copies the current document's Math output according to `outputViewMode` (§3.10). |
 | `Q_INVOKABLE void clearNotification()` | — | Clears a non-empty notification and emits `notificationChanged()`. |
-| `Q_INVOKABLE void openCellInInspector(const QString &cellId)` | — | `setInspectorCellId(cellId)` then emits `inspectorRequested()`. |
+| `Q_INVOKABLE void openCellInInspector(const QString &cellId)` | — | If the cell is on another page of the current document, switches to that page first; then `setInspectorCellId(cellId)` and emits `inspectorRequested()`. |
 | `Q_INVOKABLE void openPlotInInspector(const QString &cellId)` | — | Alias of `openCellInInspector()`. |
 | `Q_INVOKABLE void openReference(const QString &query = QString(), bool exact = true)` | — | Trims the query, stores query/exact, increments `referenceRequestRevision`, emits `referenceRequested(query, exact)`. |
 
@@ -766,13 +766,13 @@ concurrency cap.
 
 ### 3.9 Export snapshots and `QtConcurrent`
 
-`snapshotForExport(doc, format)` copies, on the GUI thread:
+`snapshotForExport(doc, format, currentPageOnly = false)` copies, on the GUI thread:
 
 | Snapshot field | Source |
 | --- | --- |
-| `cells` | `doc.cellModel()->cells()` |
+| `pages` | `doc.snapshotPages()` for all pages, or one `ExportPage` for the active page when `currentPageOnly` |
 | `temporaryAssets` | `doc.temporaryAssets()` (shared temp dir) |
-| `plots` | `doc.plotExport(row)` for every row, skipped for `mac` |
+| `plots` | `doc.plotExportForCell(cell)` for every cell in flattened page order, skipped for `mac` |
 | `options` | `doc.exportOptions()` |
 | `title`, `latexPreamble` | document getters |
 | `gnuplot` | `AppSettings::resolvedGnuplotPath()` |

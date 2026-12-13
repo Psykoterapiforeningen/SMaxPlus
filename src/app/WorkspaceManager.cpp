@@ -154,7 +154,6 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
         }
     };
     connect(doc, &NotebookDocument::activePageChanged, this, emitInspectorIfActive);
-    connect(doc, &NotebookDocument::contentModified, this, emitInspectorIfActive);
     connect(doc->cellModel(), &QAbstractItemModel::rowsMoved, this, emitInspectorIfActive);
     connect(doc->cellModel(), &QAbstractItemModel::rowsInserted, this, emitInspectorIfActive);
     connect(doc->cellModel(), &QAbstractItemModel::rowsRemoved, this, emitInspectorIfActive);

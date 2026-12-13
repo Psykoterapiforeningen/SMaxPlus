@@ -53,7 +53,7 @@ Launch SMaxPlus from your application menu or terminal:
 smaxplus
 ```
 
-Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Use the **Palette**, **Outline**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, customize plots, or browse Maxima documentation, and export finished notebooks to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
+Create or open a `.smax` notebook, add Math, Plot, Markdown, LaTeX, or Image cells, and evaluate calculations in a persistent Maxima session. Organize longer notebooks into named pages with the **Pages** panel, and evaluate a single page or every page in order. Use the **Palette**, **Outline**, **Pages**, **Inspector**, **Symbols**, and **Reference** panels to insert symbols, navigate, customize plots, or browse Maxima documentation, and export finished notebooks — or just the current page — to PDF, LaTeX (`.tex`), Markdown (`.md`), or Maxima scripts (`.mac`).
 
 ### Recover unsaved work
 
@@ -64,6 +64,7 @@ After an unexpected exit, choose **Recover** to open an unsaved copy in a new ta
 ## Features
 
 - **Tabbed Notebooks**: Work on multiple notebooks at once. Each tab runs its own persistent **Maxima** session, keeping your variables, functions, assumptions, and calculation history as you work.
+- **Notebook Pages**: Organize a long notebook into named pages that share one Maxima session, so definitions made on an earlier page are available later. Add, rename, reorder, duplicate, and delete pages from the **Pages** panel or the **Notebook** menu; the collapsible **Outline** shows every page with its cells; and **Evaluate Page** (`Ctrl+Alt+Return`) runs only the active page while **Evaluate All** runs all pages in order.
 - **Readable 2D Math**: Automatically displays fractions, roots, integrals, sums, products, one-sided limits, binomial coefficients, matrices, and Greek letters in 2D math notation with aligned equations, stacked limits, and stretching delimiters. Switch between **2D Math**, **2D Text**, **Linear**, **LaTeX**, and **Maxima** views, or copy the active rendered result with one click.
 - **LaTeX & Markdown Notes**: Combine formatted Markdown notes and dedicated **LaTeX cells** (`Ctrl+Shift+L`) alongside your calculations. Supports full LaTeX documents and per-notebook custom preambles (**Notebook → Notebook Settings…**) when LaTeX is installed, with an automatic built-in math renderer fallback otherwise. Notebooks opened from disk use the built-in renderer until you choose **Notebook → Trust Notebook LaTeX…** for that tab.
 - **Image Cells**: Insert **Image cells** (`Ctrl+Shift+I`) from files, drag-and-drop, or the clipboard (PNG, JPEG, SVG, WebP, GIF, and BMP). Images are embedded inside your notebook by default for easy sharing—or can be linked to external files—with captions, width scaling, alignment, and storage controls in the **Inspector**, and full export to PDF, LaTeX, and Markdown.
@@ -98,7 +99,7 @@ SMaxPlus includes an optional **Model Context Protocol (MCP)** server so AI assi
 }
 ```
 
-A status indicator next to the Maxima indicator in the tab bar shows when an assistant is connected; click it anytime to open MCP settings.
+A status indicator next to the Maxima indicator in the tab bar shows when an assistant is connected; click it anytime to open MCP settings. Page-aware tools (`list_pages`, `add_page`, `rename_page`, `delete_page`, `move_page`, `select_page`, `move_cell_to_page`) let an assistant organize notebooks, and cell tools resolve IDs across pages.
 
 ## Contributing
 

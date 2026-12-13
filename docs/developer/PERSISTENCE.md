@@ -55,33 +55,44 @@ The file is registered as MIME type `application/x-smaxplus-notebook`, a subclas
 ### 2.1 `SerializedNotebook`
 
 ```cpp
+struct SerializedPage {
+    QString id;
+    QString title;
+    QVector<NotebookCell> cells;
+};
+
 struct SerializedNotebook {
     QString title;
     QString latexPreamble;
     NotebookExportOptions exportOptions;
-    QVector<NotebookCell> cells;
+    QString activePageId;
+    QVector<SerializedPage> pages;
+
+    QVector<NotebookCell> allCells() const;
 };
 ```
 
 Declared in [`src/app/NotebookSerializer.h`](../../src/app/NotebookSerializer.h). It is the
 in-memory result of `fromJson()` / `loadFromFile()`. Fields default to empty
-`title`/`latexPreamble`, default-constructed `NotebookExportOptions`, and an empty `cells`
-vector.
+`title`/`latexPreamble`/`activePageId`, default-constructed `NotebookExportOptions`, and an
+empty `pages` vector. `allCells()` flattens every page in order.
 
 ### 2.2 Read/write functions (exact signatures)
 
 ```cpp
+static QByteArray NotebookSerializer::toJson(const SerializedNotebook &notebook);
+static bool NotebookSerializer::saveToFile(
+    const QString &filePath,
+    const SerializedNotebook &notebook,
+    QString *errorOut = nullptr,
+    QByteArray *fileHash = nullptr);
+
+// Convenience single-page overloads (deterministic page ID "page-1", title "Page 1").
 static QByteArray NotebookSerializer::toJson(
     const QString &title,
     const QVector<NotebookCell> &cells,
     const QString &latexPreamble = QString(),
     const NotebookExportOptions &exportOptions = {});
-
-static bool NotebookSerializer::fromJson(
-    const QByteArray &data,
-    SerializedNotebook *out,
-    QString *errorOut = nullptr);
-
 static bool NotebookSerializer::saveToFile(
     const QString &filePath,
     const QString &title,
@@ -90,6 +101,11 @@ static bool NotebookSerializer::saveToFile(
     const QString &latexPreamble = QString(),
     const NotebookExportOptions &exportOptions = {},
     QByteArray *fileHash = nullptr);
+
+static bool NotebookSerializer::fromJson(
+    const QByteArray &data,
+    SerializedNotebook *out,
+    QString *errorOut = nullptr);
 
 static bool NotebookSerializer::loadFromFile(
     const QString &filePath,
@@ -183,13 +199,33 @@ std::shared_ptr<const QTemporaryDir> temporaryAssets() const;
 
 ---
 
-## 3. JSON v1 Schema
+## 3. JSON v2 Schema (current)
 
 Everything below is produced by [`src/app/NotebookSerializer.cpp`](../../src/app/NotebookSerializer.cpp).
 Output is indented JSON. Unknown keys in an existing file are ignored on load; absent keys
 take the documented defaults.
 
-### 3.1 Root object
+### 3.0 v2 root object and pages
+
+| Key | Type | Written | Load default | Notes |
+| --- | --- | --- | --- | --- |
+| `format` | `string` | always | not read | Always `"dk.insanitysmp.smaxplus.notebook"` |
+| `version` | `int` | always | not read | Always `2` |
+| `title` | `string` | always (may be `""`) | localized `"Untitled Notebook"` | User-visible notebook title |
+| `latexPreamble` | `string` | only when non-empty | `""` | Per-notebook packages/macros |
+| `exportOptions` | `object` | only when non-default | all defaults | See §3.2 |
+| `activePageId` | `string` | when non-empty | first page ID | Page selected when the notebook opens |
+| `pages` | `array` | always | required for v2 | Ordered pages |
+
+Each page object has keys `cells` (array, always written), `id` (string), and `title` (string).
+A missing/empty/duplicate page ID gets a fresh UUID; an empty title falls back to
+`"Page <index+1>"`. An empty `pages` array loads as one empty `"Page 1"`. `fromJson()` still
+accepts the legacy v1 layout with a top-level `cells` array and loads it as one `"Page 1"`.
+
+`toJson()` and the streamed `saveToFile()` produce byte-identical output, including embedded
+base64 images written in 48 KiB chunks and the exact indentation of empty arrays.
+
+### 3.1 Legacy v1 root object
 
 | Key | Type | Written | Load default | Notes |
 | --- | --- | --- | --- | --- |
@@ -532,25 +568,18 @@ an empty title/ID. Confirm whether the writer should substitute a default.]
 
 ## 7. Compatibility & Versioning
 
-- **Version constant:** `version: 1`, written on every save. There is no migration code and
-  no schema registry.
-- **Additive compatibility:** absent keys take documented defaults, and unknown keys are
-  ignored by `fromJson()`. A v1 reader can therefore open a file that only adds fields, and a
-  newer reader can open older v1 files.
+- **Version constant:** `version: 2`, written on every save. There is no explicit migration
+  version key.
+- **Backward compatibility:** `fromJson()` accepts both v2 (`pages` array) and legacy v1
+  (top-level `cells` array). v1 files load as a single `"Page 1"` with a generated page ID and
+  `activePageId` set to it. Absent keys take documented defaults, and unknown keys are ignored.
 - **Type compatibility:** `type` is the only enum-like string with a fallback (`math`), so a
   future cell type in an older build would degrade to an empty Math cell rather than fail.
-- **No format/version enforcement:** the loader accepts any JSON object with a `cells` array,
-  regardless of `format`/`version`. This makes the loader permissive but means a foreign JSON
-  document with a `cells` array is accepted as a notebook.
-  [NEEDS REVIEW: decide whether `fromJson()` should reject unknown `format` values or
-  `version > 1`. Current behavior is deliberate per the code but undocumented; the permissive
-  path is what `testFromJsonValidationAndExportWriteErrors` exercises.]
-- **No backward migration:** opening a file written by a future, incompatible v2 writer is
-  not detected and would load with v1 defaults/ignored keys.
-
-Recommended conventions for future schema changes (not currently enforced): bump `version`
-when a change is not purely additive, keep reading `version: 1`, and add an explicit
-`format` check at that point.
+- **No format/version enforcement:** the loader accepts any JSON object with a `pages` or
+  `cells` array, regardless of `format`/`version`. This makes the loader permissive but means
+  a foreign JSON document with one of those arrays is accepted as a notebook.
+- **Future changes:** bump `version` when a change is not purely additive, keep reading both
+  v1 and v2, and add an explicit `format` check at that point.
 
 ---
 

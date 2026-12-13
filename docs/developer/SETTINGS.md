@@ -347,7 +347,7 @@ same signal.
 
 | Key | Type | Default | Clamp / validation |
 | --- | --- | --- | --- |
-| `LeftPanelViews` | `QStringList` | `{palette, outline}` | Sanitized by `ensureValidLayout()` (§7.2) |
+| `LeftPanelViews` | `QStringList` | `{palette, outline, pages}` | Sanitized by `ensureValidLayout()` (§7.2) |
 | `RightPanelViews` | `QStringList` | `{inspector, symbols, reference}` | same |
 | `HiddenViews` | `QStringList` | `{reference}` | Known views only, de-duplicated |
 | `LeftPanelVisible` | `bool` | `true` | — |
@@ -516,8 +516,11 @@ Qt **Widgets** dialogs are matched separately: `main.cpp` calls
 ### 7.1 View IDs and the legacy `plot` → `inspector` migration
 
 ```cpp
-static QStringList AppSettings::allKnownViews();   // palette, outline, inspector, symbols, reference
+static QStringList AppSettings::allKnownViews();   // palette, outline, pages, inspector, symbols, reference
 ```
+
+`pages` is docked in the left panel and visible by default. Existing configurations that lack
+it gain it as a visible left-panel tab during `ensureValidLayout()`.
 
 Panel IDs passed to `moveViewToPanel()` are exactly `"left"` and `"right"`.
 
@@ -529,7 +532,7 @@ The migration is **read-only normalization**: the rewritten values reach disk on
 Verified by `tests/tst_notebookio.cpp` `testDockPanelLayoutOperations`, which writes a
 `PanelLayout` group containing `plot` and then asserts that a freshly constructed
 `AppSettings` reports `panelForView("inspector") == "left"`, a visible left list of
-`{palette, inspector, outline}`, and `activeLeftView() == "inspector"`.
+`{palette, inspector, outline, pages}`, and `activeLeftView() == "inspector"`.
 
 ### 7.2 `ensureValidLayout` invariants
 
@@ -540,9 +543,10 @@ Verified by `tests/tst_notebookio.cpp` `testDockPanelLayoutOperations`, which wr
 1. **No unknown IDs, no duplicates.** `LeftPanelViews` and `RightPanelViews` are filtered
    against `allKnownViews()`, keeping the first occurrence in list order.
 2. **Every known view is docked exactly once.** Any known view not present in either panel is
-   appended: `palette`/`outline` → left, everything else → right. A newly introduced
+   appended: `palette`/`outline`/`pages` → left, everything else → right. A newly introduced
    `reference` view is additionally appended to `HiddenViews`, which is why Reference is
-   docked on the right but hidden on a migrated/default layout.
+   docked on the right but hidden on a migrated/default layout. `pages` stays visible on
+   migration, so existing configurations gain the Pages tab.
 3. **`HiddenViews` is a subset of the known views**, de-duplicated, order preserved.
 4. **Active views are visible views.** If `ActiveLeftView` is not in
    `visibleLeftPanelViews()`, it becomes the first visible left view, or an empty string when
