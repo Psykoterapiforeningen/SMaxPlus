@@ -636,7 +636,7 @@ Document-owned registry declared in
 | Last writer wins | Active value per name is the entry with the highest `revision`; removing a cell reveals the next writer |
 | Undo | `snapshotForCell()` / `restoreForCell()` preserve revisions for insert/delete/page commands |
 | Clearing | `clearOrigin(Maxima)` on Maxima restart keeps Lua symbols; `clear()` on notebook load removes all |
-| Placeholders | `substituteMathPlaceholders()` resolves `${name}`, honors `\${`, skips `/* ... */` comments, quotes Lua strings, and fails fast on unknown names |
+| Placeholders | `substituteMathPlaceholders()` resolves `${name}`, honors `\${`, skips `/* ... */` comments, quotes Lua strings, and fails fast on unknown names and Lua function symbols |
 
 `NotebookDocument` exposes `sharedSymbols`, `symbolsForCell()`, `snapshotSymbolsForCell()`,
 `restoreSymbolsForCell()`, and `plotPlaceholderInfoForCell()` to QML and MCP.

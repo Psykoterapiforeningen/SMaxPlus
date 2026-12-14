@@ -91,6 +91,8 @@ QString extractLuaFunctionExpression(const QString &source, int firstLine, int l
     bool named = false;
     int depth = 0;
     bool sawFunction = false;
+    bool firstClosed = false;
+    int functionTokenCount = 0;
 
     const auto skipShortString = [&window](int pos, QChar quote) {
         ++pos;
@@ -103,6 +105,33 @@ QString extractLuaFunctionExpression(const QString &source, int firstLine, int l
                 return pos + 1;
             }
             ++pos;
+        }
+        return pos;
+    };
+
+    const auto skipSpaceAndComments = [&window](int pos) {
+        while (pos < window.size()) {
+            if (window.at(pos).isSpace()) {
+                ++pos;
+                continue;
+            }
+            if (window.at(pos) == QLatin1Char('-') && pos + 1 < window.size()
+                && window.at(pos + 1) == QLatin1Char('-')) {
+                int commentEnd = pos + 2;
+                if (commentEnd < window.size() && window.at(commentEnd) == QLatin1Char('[')) {
+                    const int longEnd = longBracketEnd(window, commentEnd);
+                    if (longEnd > commentEnd) {
+                        pos = longEnd;
+                        continue;
+                    }
+                }
+                while (commentEnd < window.size() && window.at(commentEnd) != QLatin1Char('\n')) {
+                    ++commentEnd;
+                }
+                pos = commentEnd;
+                continue;
+            }
+            break;
         }
         return pos;
     };
@@ -149,43 +178,56 @@ QString extractLuaFunctionExpression(const QString &source, int firstLine, int l
             }
             const QString token = window.mid(tokenStart, i - tokenStart);
             if (token == QStringLiteral("function")) {
-                if (!sawFunction) {
-                    sawFunction = true;
-                    functionStart = tokenStart;
-                    depth = 1;
-                    int k = i;
-                    while (k < window.size() && window.at(k).isSpace()) {
-                        ++k;
-                    }
-                    if (k < window.size() && isLuaIdentifierStart(window.at(k))) {
-                        ++k;
+                ++functionTokenCount;
+                if (functionTokenCount > 1) {
+                    // Line bounds alone cannot distinguish multiple functions on
+                    // one line or a returned nested function; refuse rather than
+                    // publish the wrong body.
+                    return {};
+                }
+                sawFunction = true;
+                functionStart = tokenStart;
+                depth = 1;
+                int k = skipSpaceAndComments(i);
+                if (k < window.size() && isLuaIdentifierStart(window.at(k))) {
+                    bool qualified = true;
+                    while (true) {
                         while (k < window.size() && isLuaIdentifierPart(window.at(k))) {
                             ++k;
                         }
-                        int paren = k;
-                        while (paren < window.size() && window.at(paren).isSpace()) {
-                            ++paren;
+                        k = skipSpaceAndComments(k);
+                        if (k < window.size() && window.at(k) == QLatin1Char('.')) {
+                            ++k;
+                            k = skipSpaceAndComments(k);
+                            if (k >= window.size() || !isLuaIdentifierStart(window.at(k))) {
+                                qualified = false;
+                                break;
+                            }
+                            continue;
                         }
-                        if (paren < window.size() && window.at(paren) == QLatin1Char('(')) {
-                            named = true;
-                            openParen = paren;
+                        if (k < window.size() && window.at(k) == QLatin1Char(':')) {
+                            // Method declarations need an implicit self parameter.
+                            qualified = false;
                         }
+                        break;
                     }
-                } else {
-                    ++depth;
+                    if (qualified && k < window.size() && window.at(k) == QLatin1Char('(')) {
+                        named = true;
+                        openParen = k;
+                    }
                 }
-            } else if (sawFunction
+            } else if (!firstClosed && sawFunction
                        && (token == QStringLiteral("if")
                            || token == QStringLiteral("do")
                            || token == QStringLiteral("repeat"))) {
                 ++depth;
-            } else if (sawFunction
+            } else if (!firstClosed && sawFunction
                        && (token == QStringLiteral("end")
                            || token == QStringLiteral("until"))) {
                 --depth;
                 if (depth == 0) {
                     functionEnd = i;
-                    break;
+                    firstClosed = true;
                 }
             }
             continue;
@@ -193,7 +235,7 @@ QString extractLuaFunctionExpression(const QString &source, int firstLine, int l
         ++i;
     }
 
-    if (functionStart < 0 || functionEnd <= functionStart) {
+    if (functionTokenCount != 1 || functionStart < 0 || functionEnd <= functionStart) {
         return {};
     }
     QString expression;
@@ -323,15 +365,32 @@ private:
         code += source.toUtf8();
         const int status = luaL_loadbufferx(L, code.constData(), static_cast<size_t>(code.size()),
                                             "=symbol", nullptr);
-        if (status == LUA_OK) {
-            if (lua_pcall(L, 0, 1, 0) == LUA_OK) {
-                return 1;
-            }
+        if (status != LUA_OK) {
             lua_pop(L, 1);
-        } else {
+            lua_pushnil(L);
+            return 1;
+        }
+        lua_getfield(L, LUA_REGISTRYINDEX, kCellEnvKey);
+        if (!lua_setupvalue(L, -2, 1)) {
             lua_pop(L, 1);
         }
-        lua_pushnil(L);
+        if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
+        }
+        if (!lua_isfunction(L, -1)) {
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
+        }
+        lua_getfield(L, LUA_REGISTRYINDEX, kFunctionSourcesKey);
+        const int cache = lua_absindex(L, -1);
+        lua_pushvalue(L, -2);
+        const QByteArray utf8 = source.toUtf8();
+        lua_pushlstring(L, utf8.constData(), static_cast<size_t>(utf8.size()));
+        lua_rawset(L, cache);
+        lua_pop(L, 1);
         return 1;
     }
     void appendOutput(QByteArray &buffer, const QByteArray &data)
@@ -398,6 +457,7 @@ private:
     QSet<QString> m_writtenGlobalSet;
     QHash<QString, SymbolStagedWrite> m_explicit;
     QHash<QString, QString> m_chunkSources;
+    QQueue<QString> m_chunkOrder;
     int m_chunkCounter = 0;
     QByteArray m_stdout;
     QByteArray m_stderr;
@@ -761,11 +821,25 @@ QString LuaWorker::captureFunctionSource(int index)
     lua_pushvalue(m_L, abs);
     lua_Debug ar;
     std::memset(&ar, 0, sizeof(ar));
-    const bool gotInfo = lua_getinfo(m_L, ">S", &ar) != 0;
+    const bool gotInfo = lua_getinfo(m_L, ">Su", &ar) != 0;
     if (!gotInfo || !ar.what || qstrcmp(ar.what, "Lua") != 0
         || ar.linedefined <= 0 || ar.lastlinedefined < ar.linedefined) {
         lua_pop(m_L, 1);
         return {};
+    }
+    for (int i = 1; i <= ar.nups; ++i) {
+        const char *upName = lua_getupvalue(m_L, abs, i);
+        if (!upName) {
+            continue;
+        }
+        const QString upValueName = QString::fromUtf8(upName);
+        lua_pop(m_L, 1);
+        if (upValueName != QStringLiteral("_ENV")) {
+            // Reject closures capturing locals; their reconstructed source
+            // would silently resolve those names as globals instead.
+            lua_pop(m_L, 1);
+            return {};
+        }
     }
 
     const QString chunkName = QString::fromUtf8(ar.source ? ar.source : "");
@@ -1175,10 +1249,11 @@ LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
                                   loadedChunkUtf8.constData(), nullptr);
     }
     if (status == LUA_OK) {
-        if (m_chunkSources.size() >= kMaxChunkSources) {
-            m_chunkSources.clear();
+        while (m_chunkSources.size() >= kMaxChunkSources && !m_chunkOrder.isEmpty()) {
+            m_chunkSources.remove(m_chunkOrder.dequeue());
         }
         m_chunkSources.insert(loadedChunk, source);
+        m_chunkOrder.enqueue(loadedChunk);
     }
     if (status != LUA_OK) {
         const char *raw = lua_tostring(m_L, -1);

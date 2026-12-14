@@ -197,7 +197,11 @@ Controls.ScrollView {
                     id: sharedItem
                     required property var modelData
                     Layout.fillWidth: true
-                    onClicked: root.insertSymbol("${" + modelData.name + "}")
+                    onClicked: {
+                        if (!modelData.isFunction) {
+                            root.insertSymbol("${" + modelData.name + "}")
+                        }
+                    }
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing
                         Controls.Label {
@@ -208,10 +212,11 @@ Controls.ScrollView {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: "= " + sharedItem.modelData.value
+                            text: "= " + String(sharedItem.modelData.value).replace(/\s*\n\s*/g, " ")
                             font.family: Kirigami.Theme.fixedWidthFont.family
                             font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
                             elide: Text.ElideRight
+                            maximumLineCount: 1
                             color: Kirigami.Theme.textColor
                         }
                         Rectangle {

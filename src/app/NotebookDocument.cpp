@@ -1966,6 +1966,13 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
         for (const QString &placeholder : placeholders) {
             const QString trimmed = placeholder.trimmed();
             const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(trimmed);
+            if (entry && entry->isFunction) {
+                handleGnuplotFinished(
+                    QStringLiteral("plot:%1").arg(cell->id), {}, {},
+                    i18n("Lua function '${%1}' cannot be used as a plot placeholder; call it from a Lua cell.",
+                         trimmed));
+                return;
+            }
             // Maxima-origin slider variables keep using the live Maxima batch
             // path so dragging a slider still updates the plot.
             if (entry && !(entry->origin == SymbolOrigin::Maxima

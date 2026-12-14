@@ -252,6 +252,15 @@ private Q_SLOTS:
         QVERIFY(registry.restoreForCell(QStringLiteral("cell-fn"), snapshot));
         QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
 
+        QCOMPARE(SymbolRegistry::formatForMaxima(*entry), QString());
+        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), QString());
+        const SymbolRegistry::SubstitutionResult substitution =
+            registry.substituteMathPlaceholders(QStringLiteral("${f}"));
+        QVERIFY(!substitution.ok);
+        QVERIFY(substitution.output.isEmpty());
+        QVERIFY2(substitution.error.contains(QStringLiteral("function")),
+                 qPrintable(substitution.error));
+
         // Switching the same name between a function and a value is a real change.
         QVERIFY(registry.replaceSymbolsForCell(
             QStringLiteral("cell-fn"), SymbolOrigin::Lua,

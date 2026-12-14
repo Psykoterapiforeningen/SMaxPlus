@@ -511,7 +511,8 @@ private Q_SLOTS:
         NotebookDocument *doc = workspace.createNotebook();
         const QString luaId = doc->addLuaCell();
         const int luaRow = doc->cellModel()->indexOfId(luaId);
-        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1\nsmax.set(\"label\", \"hi\")"));
+        doc->cellModel()->updateInput(luaRow, QStringLiteral(
+            "a = 1\nsmax.set(\"label\", \"hi\")\nfunction twice(x)\n  return x * 2\nend"));
         QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
         doc->evaluateCell(luaRow);
         QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
@@ -531,6 +532,11 @@ private Q_SLOTS:
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= 1"), true));
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("lua"), true));
 
+        QQuickItem *fnValueLabel = QmlTestHelper::findItemByText(
+            view.get(), QStringLiteral("= function(x) return x * 2 end"), true);
+        QVERIFY(fnValueLabel);
+        QCOMPARE(fnValueLabel->property("maximumLineCount").toInt(), 1);
+
         QQuickItem *clickable = aLabel;
         while (clickable && clickable->metaObject()->indexOfMethod("click()") < 0) {
             clickable = clickable->parentItem();
@@ -540,6 +546,18 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(clickable, "click"));
         QCOMPARE(insertSpy.count(), 1);
         QCOMPARE(insertSpy.first().at(0).toString(), QStringLiteral("${a}"));
+
+        // Published Lua functions cannot be inserted as ${...} placeholders.
+        QQuickItem *functionLabel = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((functionLabel = QmlTestHelper::findItemByText(
+                                      view.get(), QStringLiteral("twice"), true)) != nullptr, 3000);
+        QQuickItem *functionClickable = functionLabel;
+        while (functionClickable && functionClickable->metaObject()->indexOfMethod("click()") < 0) {
+            functionClickable = functionClickable->parentItem();
+        }
+        QVERIFY(functionClickable);
+        QVERIFY(QMetaObject::invokeMethod(functionClickable, "click"));
+        QCOMPARE(insertSpy.count(), 1);
     }
 
     void testSymbolsViewLiveMaxima()
@@ -787,7 +805,8 @@ private Q_SLOTS:
         NotebookDocument *doc = workspace.createNotebook();
         const QString luaId = doc->addLuaCell();
         const int luaRow = doc->cellModel()->indexOfId(luaId);
-        doc->cellModel()->updateInput(luaRow, QStringLiteral("a = 1\nsmax.set(\"label\", \"hi\")"));
+        doc->cellModel()->updateInput(luaRow, QStringLiteral(
+            "a = 1\nsmax.set(\"label\", \"hi\")\nfunction twice(x)\n  return x * 2\nend"));
         QSignalSpy evalSpy(doc, &NotebookDocument::cellEvaluationFinished);
         doc->evaluateCell(luaRow);
         QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
@@ -812,6 +831,10 @@ private Q_SLOTS:
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= 1"), true));
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("label"), true));
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= hi"), true));
+        QQuickItem *fnValueLabel = QmlTestHelper::findItemByText(
+            view.get(), QStringLiteral("= function(x) return x * 2 end"), true);
+        QVERIFY(fnValueLabel);
+        QCOMPARE(fnValueLabel->property("maximumLineCount").toInt(), 1);
         QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cell Selected"), true));
     }
 

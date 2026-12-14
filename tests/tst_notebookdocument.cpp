@@ -197,6 +197,48 @@ private Q_SLOTS:
         QVERIFY(doc.symbolsForCell(luaId).isEmpty());
     }
 
+    void testFunctionPlaceholdersFailFast()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(
+            luaRow, QStringLiteral("function square(x) return x * x end"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        const QString mathId = doc.addMathCell();
+        const int mathRow = doc.cellModel()->indexOfId(mathId);
+        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("x : ${square}"));
+        evalSpy.clear();
+        doc.evaluateCell(mathRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), false);
+        const NotebookCell *mathCell = doc.cellModel()->cellAt(mathRow);
+        QVERIFY(mathCell);
+        QVERIFY2(mathCell->errorMessage.contains(QStringLiteral("function")),
+                 qPrintable(mathCell->errorMessage));
+        QVERIFY(!doc.maximaRunning());
+
+        const QString plotId = doc.addPlotCell();
+        const int plotRow = doc.cellModel()->indexOfId(plotId);
+        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                         QStringLiteral("${square} * x"));
+        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
+        doc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        const NotebookCell *plotCell = doc.cellModel()->cellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY(!plotCell->plotBusy);
+        QVERIFY2(plotCell->plotError.contains(QStringLiteral("function")),
+                 qPrintable(plotCell->plotError));
+        QVERIFY(!doc.maximaRunning());
+    }
+
     void testLuaReevaluationReclaimsSharedSymbol()
     {
         AppSettings settings;

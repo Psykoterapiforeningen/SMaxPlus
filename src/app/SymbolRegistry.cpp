@@ -51,6 +51,9 @@ QString SymbolRegistry::originToString(SymbolOrigin origin)
 
 QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 {
+    if (entry.isFunction) {
+        return {};
+    }
     if (entry.origin == SymbolOrigin::Maxima) {
         return entry.value;
     }
@@ -68,6 +71,9 @@ QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 
 QString SymbolRegistry::formatForGnuplot(const SymbolEntry &entry)
 {
+    if (entry.isFunction) {
+        return {};
+    }
     if (entry.origin == SymbolOrigin::Maxima) {
         return GnuplotEngine::maximaExprToGnuplot(entry.value);
     }
@@ -477,6 +483,14 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
             if (!entry) {
                 result.ok = false;
                 result.error = i18n("Unknown symbol in placeholder: ${%1}", raw);
+                result.output.clear();
+                return result;
+            }
+            if (entry->isFunction) {
+                result.ok = false;
+                result.error = i18n(
+                    "Lua function '${%1}' cannot be used as a placeholder; call it from a Lua cell.",
+                    raw);
                 result.output.clear();
                 return result;
             }
