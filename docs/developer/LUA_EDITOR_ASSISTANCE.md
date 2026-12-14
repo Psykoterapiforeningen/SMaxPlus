@@ -3,8 +3,10 @@
 **Scope:** how a Lua cell in SMaxPlus could gain editor assistance: the syntax highlighting that
 already exists, optional external linting, and an optional Language Server Protocol client. The
 document records the verified current state, compares the options with effort and risk, and then
-describes the two work packages that were implemented from it — **P2**, a persistent Lua cell-file
-workspace with an external-editor handoff, and **P3**, in-process Lua 5.4 syntax diagnostics.
+describes the four work packages that were implemented from it — **P2**, a persistent Lua cell-file
+workspace with an external-editor handoff, **P3**, in-process Lua 5.4 syntax diagnostics, **P4**,
+luacheck linting (survey option B), and **P5**, a diagnostics-only lua-language-server client (survey
+option E).
 
 **Authority:** [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the subsystem map and the file tree.
 [`QML_UI.md`](QML_UI.md) owns the cell-card surface, [`DATA_MODEL.md`](DATA_MODEL.md) owns
@@ -27,24 +29,25 @@ their glossary meaning throughout.
 [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp).
 
 **Related documents:** [`QML_UI.md`](QML_UI.md) (cell cards and the QML ↔ C++ boundary),
-[`SETTINGS.md`](SETTINGS.md) (`CellFiles` group), [`ARCHITECTURE.md`](ARCHITECTURE.md)
-(file map), [`TESTING.md`](TESTING.md) (the two new suites),
+[`SETTINGS.md`](SETTINGS.md) (`CellFiles` and `Engines` groups), [`ARCHITECTURE.md`](ARCHITECTURE.md)
+(file map), [`TESTING.md`](TESTING.md) (the four suites this work added),
 [`../user/USER_GUIDE.md`](../user/USER_GUIDE.md) (the user-facing side of P2 and P3).
 
 ---
 
 ## 1. Purpose and Bound
 
-A Lua cell is a `Controls.TextArea` with syntax colouring and nothing else: no error marking
-before evaluation, no completion, no hover, and no way to hand the snippet to an editor that has
-those things. This document answers three questions in that order:
+Before the work packages in §6, a Lua cell was a `Controls.TextArea` with syntax colouring and
+nothing else: no error marking before evaluation, no completion, no hover, and no way to hand the
+snippet to an editor that had those things. This document answers three questions in that order:
 
 1. **What exists today?** Verified against the tree, with `file:line` citations (§2).
 2. **What could be added, and at what cost?** Three layers — highlighting (§3), linting (§4), and
    an LSP client (§5) — each as an option matrix with dependencies, strengths, weaknesses, and an
    effort band (§7).
-3. **What was actually built?** P3 syntax diagnostics (§6.1) and P2 cell files (§6.2), both with
-   no new dependency and no LSP.
+3. **What was actually built?** P3 syntax diagnostics (§6.1) and P2 cell files (§6.2) with no new
+   dependency, then P4 luacheck linting (§6.3) and P5 lua-language-server diagnostics (§6.4), both
+   optional and both degrading to P3 when their tool is absent.
 
 Out of bound for every option: changing evaluation semantics, the sandbox, the symbol registry, the
 `.smax` schema, or the export formats. Nothing in this document bundles a third-party binary.
@@ -63,7 +66,7 @@ Every row is a claim about the current tree and names the file and line it rests
 | Highlighter QML API | `textEdit`, `definition`, `theme`, `repository`; `Repository.defaultTheme(LightTheme/DarkTheme)` | installed `kquicksyntaxhighlightingplugin.qmltypes` |
 | Theme binding | None of the four editors sets `theme` | search for `SyntaxHighlighter` under `src/qml` |
 | Formats the library sets | foreground, background, bold, italic, underline, strike-through | KF6 `src/lib/syntaxhighlighter.cpp` (`initTextFormat`) |
-| Diagnostics, lint, LSP | Absent. Only the evaluation error string is shown | [`LuaCellCard.qml`](../../src/qml/LuaCellCard.qml), [`CellModel.h`](../../src/app/CellModel.h) 134–138, [`NotebookDocument.cpp`](../../src/app/NotebookDocument.cpp) 2680–2721 |
+| Diagnostics, lint, LSP (as surveyed) | Absent at the time of this survey; only the evaluation error string was shown. P3, P4, and P5 now provide one diagnostic list (§6.1, §6.3, §6.4) | [`LuaCellCard.qml`](../../src/qml/LuaCellCard.qml), [`CellModel.h`](../../src/app/CellModel.h) 134–138, [`NotebookDocument.cpp`](../../src/app/NotebookDocument.cpp) 2680–2721 |
 | Editor-assistance precedent | Ghost text, completion popup, calltips, F1 lookup through `MaximaReference` | [`MathCellCard.qml`](../../src/qml/MathCellCard.qml) 385–560, [`MaximaReference.h`](../../src/engine/MaximaReference.h) |
 | External-tool precedent | `resolveExecutable(configuredPath, defaultName)` plus a `*Available` flag and `toolStatusChanged` | [`AppSettings.cpp`](../../src/app/AppSettings.cpp) 41–100, [`AppSettings.h`](../../src/app/AppSettings.h) 19–27 |
 | Settings-UI precedent | One `TextField` plus an availability icon per tool | [`SettingsDialog.qml`](../../src/qml/SettingsDialog.qml) 44–100 |
@@ -134,7 +137,7 @@ Every linting option has to answer the same three questions.
 | Option | Mechanism | Dependencies and platforms | Strengths | Weaknesses | Effort |
 | --- | --- | --- | --- | --- | --- |
 | **A — in-process syntax check** *(implemented as P3)* | A throwaway `lua_State`, `luaL_loadbufferx` tried twice, `chunk:line: msg` mapped to `{line, message}`; nothing is executed | None. Vendored Lua 5.4.9 is already linked (`cmake/BundleLua.cmake`) | No dependency, offline, the same parser evaluation uses, microseconds, pure-function testing | Syntax only, no columns, no undefined-global or unused-variable warnings | **S** (~1–2 dev-days) |
-| **B — luacheck** | `luacheck --no-color --formatter=plain --std lua54 --globals smax <file>.lua`, parsing `file:line:col: message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
+| **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --config <generated> -`, parsing `file:line:col: message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
 | **C — selene** | JSON diagnostics from a `selene.toml` with `std = "lua54"` and `smax` declared as a global | 1.79–3.46 MB per OS (MPL-2.0) | Fast, structured, no Lua runtime needed | A new config vocabulary, exact CLI flags unverified | **M** (~2–3 dev-days) |
 | **D — LuaLS `--check`** | Write cells into a workspace, run `--check <dir> --checklevel=Warning --logpath <tmp>`, read `check.json` | LuaLS install (MIT) | Same engine as the LSP, semantic and type checks without writing a client | Startup cost, semi-stable report format, duplicates most of option E's setup | **M** (~3–4 dev-days) |
 
@@ -151,6 +154,19 @@ Release metadata read from the GitHub release API and Arch Linux package metadat
 | lua-language-server | 3.19.4 | **MIT** | linux-x64 3.55 MB, linux-arm64 2.51 MB, darwin-arm64 3.16 MB, darwin-x64 2.23 MB, win32-x64 4.30 MB, win32-ia32 4.07 MB | **19.5 MB** (Arch `extra/x86_64`) | Ships a `bin/` + `meta/` tree, not a bare binary |
 | luacheck | v1.2.0 | **MIT** | standalone `luacheck` 0.80 MB, `luacheck.exe` 0.78 MB, `luacheck32.exe` 0.84 MB, `src.rock` 0.26 MB | **404.8 KB** (Arch `extra/any`) | The LuaRocks route needs a system Lua and a rocks tree; the standalone builds bundle Lua |
 | selene | 0.33.0 (2026-11-30) | **MPL-2.0** | linux 3.46 MB, macos 3.13 MB, windows 2.92 MB; "light" builds 2.21 / 1.98 / 1.79 MB | **6.6 MB** (Arch `extra/x86_64`) | A single static Rust binary; needs `selene.toml` plus a standard-library definition |
+
+**Distribution packaging** (checked 2026-12-14, and what `ToolInstaller` maps to):
+
+| System | luacheck | selene | lua-language-server |
+| --- | --- | --- | --- |
+| Arch Linux | `extra/luacheck` | `extra/selene` | `extra/lua-language-server` |
+| Debian / Ubuntu | `lua-check` (1.2.0-1) | not packaged | not packaged in trixie (a package search returns no results) |
+| Fedora / openSUSE | not in the official repositories (LuaRocks only) | not official | COPR only, which is unofficial |
+| Windows | no verified winget identifier | no verified winget identifier | `LuaLS.lua-language-server` |
+
+`ToolInstaller` therefore asks pacman for all three, apt for `lua-check` only, winget for the language
+server only, and dnf/zypper for neither; a tool the active manager has no package for is named in the
+message instead of being skipped silently.
 
 Installed sizes are Arch package metadata. Bundling all three would cost roughly 27 MB installed
 (19.5 + 0.4 + 6.6) before any definition cache or log; LuaLS alone is about 19.5 MB.
@@ -175,7 +191,7 @@ would be hand-written.
 
 | Option | Feature set | Effort | Main risks |
 | --- | --- | --- | --- |
-| **E — diagnostics only** | `initialize` → `didOpen`/`didChange`/`didClose` → `publishDiagnostics` | **L** (~5–8 dev-days) | A new transport and lifecycle subsystem; URI ↔ cell mapping; false positives; latency and memory; graceful degradation |
+| **E — diagnostics only** *(implemented as P5; §6.4)* | `initialize` → `didOpen`/`didChange`/`didClose` → `publishDiagnostics` | **L** (~5–8 dev-days) | A new transport and lifecycle subsystem; URI ↔ cell mapping; false positives; latency and memory; graceful degradation |
 | **F — full integration** | E plus `completion`, `signatureHelp`, `hover`, `definition`, `formatting`, `semanticTokens` | **XL** (~15–25 dev-days) | Everything in E, plus popup UI, ranking, snippet insertion, and formatting versus undo |
 
 Both estimates are planning ranges, not measurements.
@@ -332,16 +348,83 @@ of cell text to disk, stale files, and Windows locks.
 
 ---
 
+### 6.3 P4 — luacheck linting (survey option B)
+
+**Requirement.** Report what a parser cannot: unused variables and arguments, unreachable code,
+shadowed locals, comparisons that can never be true — without writing the cell to disk and without a
+second syntax opinion.
+
+**Design as built** ([`src/engine/LuaLinter.h`](../../src/engine/LuaLinter.h)):
+
+- The cell travels over stdin, so no cell file is involved and the P2 directory stays untouched.
+- The globals travel in a generated config file passed with `--config`, not on the command line:
+  `--globals` consumes every following non-option argument, which would swallow the stdin marker.
+  The config is `std = "lua54"` plus `globals = {"smax"}`; `std` stays a named standard rather
+  than a custom table so the whole Lua 5.4 library stays known.
+- The argv is `--no-color --formatter plain --config <file> -`, with the marker last.
+- Only exit codes 0 and 1 are answers. 2 (syntax), 3 (a file could not be checked) and 4 (bad command
+  line or config) report nothing at all, because a tool failure must never appear as a problem in the
+  cell, and "no warnings" would hide a missing lint.
+- Expression cells are linted as `return <source>`, the chunk the engine actually compiles, so `2 + 2`
+  is not reported as a syntax error. `LuaSyntaxChecker::analyze()` now reports which shape parsed.
+- `NotebookDocument` lints in the existing `QtConcurrent` pass, after the syntax check and only for a
+  cell that passed it, and appends the findings to the same diagnostic list.
+
+**Deviation from the survey.** The sketch in §4 used `--std lua54 --globals smax <file>.lua`. A
+generated config file keeps the invocation deterministic (a user's own `.luacheckrc` is never read) and
+avoids the positional-argument trap, while stdin keeps the privacy promise.
+
+**Verification.** `tst_luacelllint` drives a fake luacheck shell script to prove the argv, the generated
+config, the stdin payload and the exit-code policy, and runs the real tool when it is installed;
+`tst_notebookdocument::testLuaLintFindingsReachTheModel` proves a finding reaches the model and that a
+cell with a syntax error is never handed to the linter.
+
+### 6.4 P5 — lua-language-server, diagnostics only (survey option E)
+
+**Requirement.** Add the semantic checks luacheck cannot make, opt-in, and never at the cost of typing
+or evaluation.
+
+**Design as built** ([`src/engine/LuaLanguageClient.h`](../../src/engine/LuaLanguageClient.h)):
+
+- One `QProcess` per check round, not per cell, started only when the toggle is on and the binary is
+  resolved.
+- `initialize` with `rootUri: null`, no workspace folders, and `initializationOptions` carrying
+  `runtime.version = "Lua 5.4"` and `diagnostics.globals = ["smax"]`.
+- Each cell is `textDocument/didOpen` with a synthetic `file://` URI under the application data
+  directory and its text inside the notification; `didClose` follows the answer. No cell file is
+  created, which is why this does not reuse the P2 directory.
+- `Content-Length` framing written for LSP rather than borrowed from MCP's newline framing, a pending
+  message queue, and a null result for every server-initiated request.
+- LSP counts lines and characters from zero; both are shifted to the editor's 1-based positions and the
+  diagnostic `code` is prefixed the way luacheck reports it.
+- Degradation: a missing binary, a failed start, an unanswered handshake (8 s), or a missing
+  publication (5 s per cell) all report "no result", and the syntax check plus luacheck still apply.
+  Nothing is shown in the UI about it.
+
+`[NEEDS REVIEW: no lua-language-server binary was available on the development machine, so the
+initializationOptions key names and the behaviour of a synthetic URI outside any workspace were not
+exercised against a real server. The protocol ignores unknown options, so the expected failure mode is
+extra undefined-global hints for smax rather than a broken integration.]`
+
+The suite drives a fake server instead — this test binary re-executed under `SMAX_FAKE_LSP_MODE` — and
+covers framing, the handshake, the diagnostics mapping, and both timeout paths.
+
+**Rejected for now.** Option F (completion, hover, formatting) stays out of scope: it needs popup UI,
+ranking, and snippet insertion, and Math completion already has its own design. **selene** keeps a
+settings field but no consumer; it is never installed automatically.
+
+---
+
 ## 7. Effort and Risk Comparison
 
 | Path | Dependencies | User-visible gain | Effort | Risk | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Theme-correct highlighting | none | colours that fit Breeze Light and Dark | **XS** (~0.5 day) | low, needs a visual check | affects all four cards |
 | **A** (implemented as P3) | none | instant syntax errors | **S** | low | best value with no dependency |
-| A + **B** (luacheck) | 0.8 MB MIT binary | unused variables, undefined globals, columns | **S/M** | extra install | standalone Windows executable exists |
+| A + **B** (luacheck) — implemented, P4 | 0.8 MB MIT binary | unused variables, undefined globals, columns | **S/M** | extra install | standalone Windows executable exists |
 | A + **C** (selene) | 1.8–3.5 MB MPL-2.0 binary | the same class as B, as JSON | **M** | new configuration vocabulary | flags unverified |
 | **D** (LuaLS batch) | 3.5–4.3 MB MIT install | semantic and type diagnostics | **M** | report-format drift | discards most of the client work |
-| **E** (LSP diagnostics) | LuaLS | the richest diagnostics | **L** | new subsystem | supersedes B–D |
+| **E** (LSP diagnostics) — implemented, P5 | LuaLS | the richest diagnostics | **L** | new subsystem | complements B rather than replacing it: both feed one list |
 | **F** (full LSP) | LuaLS | completion, hover, formatting | **XL** | high | follows E |
 | **P2** | none | cell files and external editor | **M** (~3–5 days) | medium: disclosure, stale files, Windows locks | independent of every lint option, and it is the workspace D and E would reuse |
 | **P3** | none | inline syntax errors before evaluation | **S** (~1–2 days) | low: no columns, parser depth | survey option A, and the permanent fallback under any future LSP |
@@ -374,9 +457,16 @@ Use this when deciding whether to go beyond what exists now.
 
 ## 9. Unresolved Points
 
-- **External linting and LSP are unimplemented.** B–F remain surveyed alternatives; P3 is syntax-only, so
-  undefined globals, unused variables, and type problems are reported by nothing yet.
-- **P3 reports lines, not ranges.** A column can only come from a real analyzer later.
+- **External linting and the language server are implemented but not observed live here.** P4 (luacheck)
+  and P5 (lua-language-server) are in the tree, but neither binary is installed on the development
+  machine, so their live slots skip and the LuaLS wire options stay `[NEEDS REVIEW]` (§6.4).
+- **P3 reports lines, not columns.** Only a real analyzer supplies a column, so the card prints
+  `Line N, column M` for luacheck and language-server findings and `Line N` for parser findings.
+- **selene has no consumer.** Its path is stored and shown in Settings, and it is never installed
+  automatically; wiring it would repeat P4's work for a third opinion nobody asked for.
+- **One language-server process per check round.** Startup costs roughly a second, so a round opens one
+  server, diagnoses every pending cell, and shuts it down; a revision that arrives mid-round waits for
+  the next round instead of queueing behind a long-lived server.
 - **P3 parser depth.** A pathologically nested cell could stress the C parser stack; the 512 KB input cap
   is the mitigation, and a pool thread keeps any such stall off the GUI thread.
 - **P2 discloses cell text to disk.** Cell content is written under `AppLocalDataLocation`, the user
@@ -412,6 +502,11 @@ Repository sources are cited inline by `file:line` and are authoritative. Extern
 - LuaLS release metadata and `LICENSE`: the GitHub release API for `lua-language-server` 3.19.4.
 - luacheck release metadata and `LICENSE`: the GitHub release API for `luacheck` v1.2.0.
 - selene release metadata and `LICENSE.md`: the GitHub release API for `selene` 0.33.0.
+- luacheck command line and configuration options: luacheck.readthedocs.io (CLI reference, exit codes,
+  the `globals`/`std` config keys).
+- Debian package names and availability: packages.debian.org package pages and search results for
+  `lua-check`, `selene`, and `lua-language-server`.
+- winget identifier for LuaLS: `LuaLS.lua-language-server`, verified against the winget manifest.
 - Installed sizes: Arch Linux package metadata for `extra/x86_64` (lua-language-server, selene) and
   `extra/any` (luacheck).
 - LuaLS CLI and batch diagnosis: luals.github.io/wiki/usage and /wiki/diagnosis-report.

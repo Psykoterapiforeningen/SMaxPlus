@@ -298,6 +298,18 @@ The `Recovery` group stores `AutosaveSeconds` as an integer from 0 to 3600. The 
 | `UsePdflatex` | `bool` | `true` | — | Gates `latexPdflatexActive()`; does not affect `latexAvailable()` |
 | `NumericPrecision` | `int` | `16` | **4–64** (clamped on load *and* in the setter) | Maxima `fpprec`; passed per evaluation, where `MaximaSession` clamps it again with `qBound(4, precision, 64)` |
 | `PreferFloatOutput` | `bool` | `false` | — | Maxima `numer: true` |
+| `LuacheckPath` | `QString` | `""` | See `resolveExecutable()` (§5.7) | Empty = auto-detect `luacheck` |
+| `SelenePath` | `QString` | `""` | same | Empty = auto-detect `selene`; stored for a later check and unused at run time |
+| `LuaLanguageServerPath` | `QString` | `""` | same | Empty = auto-detect `lua-language-server` |
+| `LuaLintEnabled` | `bool` | `true` | — | Gates luacheck in the Lua check round; an unresolved binary also disables it |
+| `LuaLanguageServerEnabled` | `bool` | `false` | — | Opt-in: starts `lua-language-server` for Lua cells |
+
+The five Lua tool keys are the only ones filtered by a feature toggle: the Lua
+check round snapshots them on the GUI thread through
+`NotebookDocument::luaToolSettings()` before an off-thread pass, so the pool thread
+never reads `AppSettings`. `luaToolPathsChanged()` reports edited paths,
+`luaToolSettingsChanged()` the two toggles, and `toolStatusChanged()` fires when a
+resolved binary actually changed ([LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md) §6.3).
 
 ### 5.2 `Appearance`
 

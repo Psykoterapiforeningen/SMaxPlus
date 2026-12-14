@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 20 CTest suites, the shared QML test harness, runtime
+registration helper, the 28 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,10 +11,11 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **26** suites: the original 12 backend and
+**Count note:** the registered count is **28** suites: the original 12 backend and
 QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_toolinstaller`,
 `tst_notebookdocument`, `tst_pages`, `tst_qml_cells`, `tst_qml_dockviews`,
-`tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`, and `tst_luacellfiles`.
+`tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`, `tst_luacellfiles`,
+`tst_luacelllint`, and `tst_lualanguageclient`.
 See [§10](#10-documentation-consistency-notes).
 ---
 
@@ -174,7 +175,7 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 | KDE Frameworks | ≥ `6.0` (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) | `smaxplus_core` links `KF6::CoreAddons`, `KF6::I18n`, `KF6::I18nQml`, `KF6::ConfigCore`, `KF6::IconThemes`, `KF6::Kirigami`, `KF6::SyntaxHighlighting`. |
 | QML runtime modules | `org.kde.kirigami` (and the Qt Quick modules imported by the loaded components) | Required by the QML suites, which load production components from `SMAXPLUS_QML_URL`. |
 | QPA platform | `offscreen` for headless runs | Provides a GUI platform without X11/Wayland. |
-| External tools | Optional: `maxima`, `gnuplot`, `pdflatex`, `dvisvgm` | Live slots skip when a tool is absent; see §6. |
+| External tools | Optional: `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`, `luacheck` | Live slots skip when a tool is absent; see §6. |
 
 ---
 
@@ -214,6 +215,8 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
 | 25 | `tst_luasyntaxchecker` | [`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp) | `TestLuaSyntaxChecker` | 14 | — (Lua is bundled) | syntax diagnostics: wrapped-then-raw parse, line numbers, CRLF, size cap, concurrency |
 | 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 13 | Unix-only permission assertions (`QSKIP` on Windows) | `app/LuaCellFileStore.h` path builders, atomic writes, prune, lock-aware sweep |
+| 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 17 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation, command line, plain-formatter parsing, stdin/exit-code contract |
+| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 16 | — (the fake server is the test binary itself, selected by `SMAX_FAKE_LSP_MODE`) | `engine/LuaLanguageClient.h` framing, initialize/didOpen payloads, diagnostics mapping, handshake and timeout degradation |
 
 ### 3.2 Slot-level inventory
 
@@ -547,7 +550,7 @@ QTEST_MAIN(TestX)
         ├─ file/output slots:
         │    QTemporaryDir
         └─ live-tool slots:
-             QStandardPaths::findExecutable("maxima" | "gnuplot" | "pdflatex" | "dvisvgm")
+             QStandardPaths::findExecutable("maxima" | "gnuplot" | "pdflatex" | "dvisvgm" | "luacheck")
                ├─ empty → QSKIP("... not found in PATH")
                └─ found → launch engine/process and assert with QTRY_* / QSignalSpy
 ```
@@ -624,7 +627,7 @@ cmake --build build -j$(nproc)
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-All 20 registered tests should pass. Optional-tool slots may report **Skipped**
+All 28 registered tests should pass. Optional-tool slots may report **Skipped**
 rather than failing.
 
 ### 5.3 Run one suite
@@ -770,7 +773,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 20 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 28 CTest suites.
 
 ### 7.4 CI execution
 
