@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -8,6 +9,9 @@ Kirigami.Dialog {
 
     title: i18n("SMaxPlus Settings")
     standardButtons: Kirigami.Dialog.Close
+
+    // Feedback for the "Clear now" action, which has no dialog of its own.
+    property string luaCellFilesStatus: ""
     preferredWidth: Kirigami.Units.gridUnit * 38
     padding: Kirigami.Units.largeSpacing
 
@@ -34,6 +38,9 @@ Kirigami.Dialog {
             Kirigami.FormData.isSection: true
             Layout.fillWidth: true
             showSettingsAction: false
+            // This banner is about the engines; the Lua Tooling section below asks
+            // its own download questions.
+            allowDownloadConsent: false
         }
 
         RowLayout {
@@ -118,6 +125,235 @@ Kirigami.Dialog {
                 implicitWidth: Kirigami.Units.iconSizes.smallMedium
                 implicitHeight: Kirigami.Units.iconSizes.smallMedium
             }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Lua cell files:")
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: AppSettings.resolvedLuaCellFilesDirectory
+                elide: Text.ElideMiddle
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+            }
+            Controls.Button {
+                text: i18n("Change…")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Choose where Lua cells are written when you open them in an editor")
+                onClicked: luaCellFilesFolderDialog.open()
+            }
+            Controls.Button {
+                text: i18n("Clear now")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Delete leftover cell files; open notebooks keep theirs")
+                onClicked: dialog.luaCellFilesStatus =
+                           i18n("Leftover Lua cell directories removed: %1",
+                                Workspace.clearLuaCellFiles())
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.luaCellFilesStatus.length > 0
+            text: dialog.luaCellFilesStatus
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Open Lua files with:")
+            Layout.fillWidth: true
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luaCellExternalEditorCommand
+                placeholderText: i18n("System default, e.g. code %f")
+                onEditingFinished: AppSettings.luaCellExternalEditorCommand = text
+            }
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Lua Tooling")
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Linting:")
+            Layout.fillWidth: true
+            text: i18n("Check Lua cells with luacheck while you edit")
+            checked: AppSettings.luaLintEnabled
+            onToggled: AppSettings.luaLintEnabled = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("luacheck executable:")
+            Layout.fillWidth: true
+            enabled: !ToolInstaller.busy && AppSettings.luaLintEnabled
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luacheckPath
+                placeholderText: AppSettings.resolvedLuacheckPath.length > 0
+                                 ? AppSettings.resolvedLuacheckPath
+                                 : i18n("Auto-detect (luacheck)")
+                onEditingFinished: AppSettings.luacheckPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.luacheckAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Language server:")
+            Layout.fillWidth: true
+            text: i18n("Use lua-language-server for extra checks")
+            checked: AppSettings.luaLanguageServerEnabled
+            onToggled: AppSettings.luaLanguageServerEnabled = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("lua-language-server executable:")
+            Layout.fillWidth: true
+            enabled: !ToolInstaller.busy && AppSettings.luaLanguageServerEnabled
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luaLanguageServerPath
+                placeholderText: AppSettings.resolvedLuaLanguageServerPath.length > 0
+                                 ? AppSettings.resolvedLuaLanguageServerPath
+                                 : i18n("Auto-detect (lua-language-server)")
+                onEditingFinished: AppSettings.luaLanguageServerPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.luaLanguageServerAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Formatting warnings:")
+            Layout.fillWidth: true
+            text: i18n("Hide formatting and style warnings in Lua cells")
+            checked: AppSettings.luaHideFormattingWarnings
+            onToggled: AppSettings.luaHideFormattingWarnings = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Lua tools:")
+            Layout.fillWidth: true
+            // Installs whatever the enabled features need; the notebook banner
+            // only knows about Maxima and Gnuplot.
+            Controls.Button {
+                objectName: "installMissingToolsButton"
+                text: i18n("Install Missing Tools")
+                icon.name: "download"
+                enabled: !ToolInstaller.busy && !ToolInstaller.awaitingConfirmation
+                onClicked: ToolInstaller.installMissing()
+            }
+            Controls.Button {
+                objectName: "downloadToolsButton"
+                visible: ToolInstaller.awaitingConfirmation
+                text: i18n("Download and Install")
+                icon.name: "download"
+                onClicked: ToolInstaller.confirmDownloads()
+            }
+            Controls.Button {
+                objectName: "declineDownloadButton"
+                visible: ToolInstaller.awaitingConfirmation
+                text: i18n("Not Now")
+                icon.name: "dialog-cancel"
+                onClicked: ToolInstaller.cancel()
+            }
+            Controls.Button {
+                objectName: "cancelInstallButton"
+                visible: ToolInstaller.busy
+                text: i18n("Cancel")
+                icon.name: "dialog-cancel"
+                onClicked: ToolInstaller.cancel()
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: ToolInstaller.activity.length > 0
+            text: ToolInstaller.activity
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        // One row per tool that is missing, so a partly finished install says
+        // which tool is still pending and why.
+        ColumnLayout {
+            objectName: "toolInstallProgress"
+            Layout.fillWidth: true
+            visible: ToolInstaller.progress.length > 0
+            spacing: Kirigami.Units.smallSpacing
+
+            Repeater {
+                model: ToolInstaller.progress
+
+                delegate: RowLayout {
+                    id: stepRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                        text: stepRow.modelData.name
+                        elide: Text.ElideRight
+                        font: Kirigami.Theme.smallFont
+                    }
+                    // Only a running download has a percentage worth showing.
+                    Controls.ProgressBar {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3
+                        visible: stepRow.modelData.state === "downloading"
+                        from: 0
+                        to: 100
+                        value: stepRow.modelData.percent
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: stepRow.modelData.detail
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        font: Kirigami.Theme.smallFont
+                        color: stepRow.modelData.state === "failed" ? Kirigami.Theme.negativeTextColor
+                               : stepRow.modelData.state === "installed" ? Kirigami.Theme.textColor
+                               : Kirigami.Theme.disabledTextColor
+                    }
+                }
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: ToolInstaller.error.length > 0
+            text: ToolInstaller.error
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        Controls.Label {
+            Kirigami.FormData.label: i18n("Download folder:")
+            Layout.fillWidth: true
+            text: ToolInstaller.managedDirectory
+            elide: Text.ElideMiddle
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Engine Numerics")
         }
 
         Controls.SpinBox {
@@ -382,5 +618,12 @@ Kirigami.Dialog {
                 onClicked: Workspace.copyToClipboard(McpServer.clientConfigSnippet)
             }
         }
+    }
+
+    FolderDialog {
+        id: luaCellFilesFolderDialog
+        title: i18n("Choose the Lua cell file directory")
+        selectedFolder: AppSettings.localFileUrl(AppSettings.resolvedLuaCellFilesDirectory)
+        onAccepted: AppSettings.luaCellFilesDirectory = AppSettings.localFilePath(selectedFolder)
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AppSettings.h"
+#include "LuaCellFileStore.h"
 #include "NotebookDocument.h"
 #include "NotebookRecovery.h"
 
@@ -109,6 +110,9 @@ public:
     Q_INVOKABLE bool copyCellOutput(int row);
     Q_INVOKABLE void clearNotification();
     Q_INVOKABLE void openCellInInspector(const QString &cellId);
+    // Removes leftover Lua cell directories that no running instance owns.
+    // Directories held by an open notebook are left alone.
+    Q_INVOKABLE int clearLuaCellFiles();
     Q_INVOKABLE void openPlotInInspector(const QString &cellId);
     Q_INVOKABLE void openReference(const QString &query = QString(), bool exact = true);
 

@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "CellModel.h"
+#include "LuaCellFileStore.h"
 #include "NotebookSerializer.h"
 #include "OutlineModel.h"
 #include "PageModel.h"
@@ -14,6 +15,7 @@
 #include "engine/MaximaSession.h"
 
 #include <QColor>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QQueue>
 #include <QSet>
@@ -25,6 +27,7 @@
 #include <QUrl>
 #include <QVariantList>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -88,6 +91,7 @@ class NotebookDocument : public QObject
     Q_PROPERTY(QVariantList functions READ functions NOTIFY symbolsChanged)
     Q_PROPERTY(QStringList sessionSymbols READ sessionSymbols NOTIFY symbolsChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(int luaCellFilesRevision READ luaCellFilesRevision NOTIFY cellFilesChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoStateChanged)
     Q_PROPERTY(QString undoText READ undoText NOTIFY undoStateChanged)
@@ -239,6 +243,18 @@ public:
     Q_INVOKABLE QString addMarkdownCell(int insertRow = -1);
     Q_INVOKABLE QString addLatexCell(int insertRow = -1);
     Q_INVOKABLE QString addLuaCell(int insertRow = -1);
+
+    // Lua cell files (see docs/developer/LUA_EDITOR_ASSISTANCE.md §6.2). QML
+    // must read luaCellFilesRevision inside a binding, not call the file
+    // invokables directly, or the binding never re-evaluates.
+    int luaCellFilesRevision() const;
+    void setLuaCellFileUrlOpener(LuaCellFileStore::UrlOpener opener);
+    Q_INVOKABLE bool openLuaCellExternally(const QString &cellId);
+    Q_INVOKABLE bool reloadLuaCellFromFile(const QString &cellId, bool force = false);
+    Q_INVOKABLE bool luaCellReloadConflict(const QString &cellId) const;
+    Q_INVOKABLE QString luaCellFilePath(const QString &cellId) const;
+    Q_INVOKABLE bool luaCellFileExists(const QString &cellId) const;
+    Q_INVOKABLE int clearLuaCellFiles();
     Q_INVOKABLE QString addImageCell(int insertRow = -1);
     Q_INVOKABLE void removeCell(int row);
     Q_INVOKABLE void moveCellUp(int row);
@@ -317,6 +333,7 @@ Q_SIGNALS:
     void sessionStateChanged();
     void symbolsChanged();
     void lastErrorChanged();
+    void cellFilesChanged();
     void plotUpdated(const QString &cellId);
     void latexUpdated(const QString &cellId, bool success);
     void helpLookupRequested(const QString &query, bool exact);
@@ -381,6 +398,40 @@ private:
     void handleCellInputEdit(CellModel *model, int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(CellModel *model, int row, const QString &field, const QVariant &value);
     void handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle);
+
+    // Lua syntax diagnostics. Edits only mark a cell as pending; a debounced
+    // check compiles the sources off the GUI thread and a per-cell generation
+    // drops results that a newer edit has already superseded.
+    struct LuaCheckRequest {
+        QString cellId;
+        QString source;
+        quint64 generation = 0;
+        QVector<LuaDiagnostic> diagnostics;
+    };
+    // The Lua tools to use for one check round, read on the GUI thread: the pool
+    // thread must never touch AppSettings.
+    struct LuaToolSettings {
+        bool lint = false;
+        QString luacheckPath;
+        bool languageServer = false;
+        QString languageServerPath;
+        QString languageServerDirectory;
+        bool hideFormattingWarnings = true;
+    };
+    LuaToolSettings luaToolSettings() const;
+    QString luaCellFileDirectoryForNotebook() const;
+    QSet<QString> liveLuaCellIds() const;
+    bool writeLuaCellFileFor(const QString &cellId, QString *error);
+    bool luaCellFileChangedOnDisk(const QString &cellId) const;
+    void scheduleLuaCellFileWrite(const QString &cellId);
+    void flushLuaCellFileWrites();
+    void resetLuaCellFileState(bool removeDirectory);
+    bool forgetLuaCellFile(const QString &cellId);
+
+    void scheduleLuaSyntaxCheck(const QString &cellId);
+    void scheduleLuaSyntaxChecksForAllLuaCells();
+    void startLuaSyntaxChecks();
+    void applyLuaSyntaxChecks(const QVector<LuaCheckRequest> &results);
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
@@ -424,6 +475,22 @@ private:
     QHash<QString, PendingPlotPlaceholderEval> m_pendingPlotPlaceholders;
     quint64 m_nextPlotPlaceholderToken = 0;
     QHash<QString, QSet<QString>> m_pendingLuaEvaluations;
+    LuaCellFileStore m_luaFiles;
+    QString m_luaFileDir;
+    QSet<QString> m_luaFileTracked;
+    QSet<QString> m_luaFileWritePending;
+    QHash<QString, QString> m_luaFileWrittenText;
+    QHash<QString, QByteArray> m_luaFileFingerprints;
+    QTimer m_luaFileWriteTimer;
+    QSet<QString> m_luaReloadingCells;
+    QString m_luaReloadConflictCellId;
+    int m_luaFilesRevision = 0;
+
+    QTimer m_luaCheckTimer;
+    QSet<QString> m_luaCheckPending;
+    QHash<QString, quint64> m_luaCheckGenerations;
+    QFutureWatcher<QVector<LuaCheckRequest>> m_luaCheckWatcher;
+    std::shared_ptr<std::atomic_bool> m_luaCheckCancel;
     struct QueuedEvalItem {
         QString cellId;
         QString requestId;

@@ -1,4 +1,5 @@
 #include "app/AppSettings.h"
+#include "app/ToolPackageInstaller.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -6,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPalette>
+#include <QUrl>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -15,10 +17,13 @@ class TestAppSettings : public QObject
 {
     Q_OBJECT
 
+    QTemporaryDir m_tools;
+
 private Q_SLOTS:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(m_tools.isValid());
     }
 
     void init()
@@ -89,19 +94,19 @@ private Q_SLOTS:
         settings.setMcpAllowSettingsChanges(true);
         settings.setUsePdflatex(false);
 
-        QVERIFY(precisionSpy.count() > 0);
-        QVERIFY(floatSpy.count() > 0);
-        QVERIFY(fontSpy.count() > 0);
-        QVERIFY(styleSpy.count() > 0);
-        QVERIFY(schemeSpy.count() > 0);
-        QVERIFY(plotWidthSpy.count() > 0);
-        QVERIFY(plotHeightSpy.count() > 0);
-        QVERIFY(plotStyleSpy.count() > 0);
-        QVERIFY(exportStyleSpy.count() > 0);
-        QVERIFY(outputViewSpy.count() > 0);
-        QVERIFY(assistanceSpy.count() > 0);
-        QVERIFY(mcpSpy.count() > 0);
-        QVERIFY(pdflatexSpy.count() > 0);
+        QVERIFY(precisionSpy.size() > 0);
+        QVERIFY(floatSpy.size() > 0);
+        QVERIFY(fontSpy.size() > 0);
+        QVERIFY(styleSpy.size() > 0);
+        QVERIFY(schemeSpy.size() > 0);
+        QVERIFY(plotWidthSpy.size() > 0);
+        QVERIFY(plotHeightSpy.size() > 0);
+        QVERIFY(plotStyleSpy.size() > 0);
+        QVERIFY(exportStyleSpy.size() > 0);
+        QVERIFY(outputViewSpy.size() > 0);
+        QVERIFY(assistanceSpy.size() > 0);
+        QVERIFY(mcpSpy.size() > 0);
+        QVERIFY(pdflatexSpy.size() > 0);
 
         settings.resetToDefaults();
         QCOMPARE(settings.numericPrecision(), 16);
@@ -125,6 +130,175 @@ private Q_SLOTS:
         QVERIFY(settings.leftPanelViews().contains(QStringLiteral("pages")));
         QVERIFY(settings.isViewShown(QStringLiteral("pages")));
         QCOMPARE(settings.panelForView(QStringLiteral("pages")), QStringLiteral("left"));
+    }
+
+    void testCellFilesDefaultsAndReset()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.luaCellFilesDirectory(), QString());
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QString());
+        // An unset directory resolves to the platform default.
+        QCOMPARE(settings.resolvedLuaCellFilesDirectory(),
+                 QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                     .filePath(QStringLiteral("lua-cells")));
+
+        // File dialog URLs round-trip spaces and percent signs on every platform.
+        const QString folder = m_tools.filePath(QStringLiteral("My Lua Cells/100% complete"));
+        const QString url = settings.localFileUrl(folder);
+        QVERIFY2(url.startsWith(QStringLiteral("file://")), qPrintable(url));
+        QVERIFY2(!url.contains(QLatin1Char(' ')), qPrintable(url));
+        QCOMPARE(settings.localFilePath(QUrl(url)), QDir::cleanPath(folder));
+        QVERIFY(settings.localFilePath(QUrl(QStringLiteral("https://example.invalid/x"))).isEmpty());
+
+        QSignalSpy spy(&settings, &AppSettings::cellFilesChanged);
+        settings.setLuaCellFilesDirectory(QStringLiteral("  /tmp/cells  "));
+        QCOMPARE(settings.luaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+        QCOMPARE(settings.resolvedLuaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+        QCOMPARE(spy.size(), 1);
+
+        // Identical values do not re-notify, so bindings stay quiet.
+        settings.setLuaCellFilesDirectory(QStringLiteral("/tmp/cells"));
+        QCOMPARE(spy.size(), 1);
+
+        settings.setLuaCellExternalEditorCommand(QStringLiteral("  code %f  "));
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QStringLiteral("code %f"));
+        QCOMPARE(spy.size(), 2);
+
+        // The pair round-trips through KConfig.
+        {
+            AppSettings reloaded;
+            QCOMPARE(reloaded.luaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+            QCOMPARE(reloaded.luaCellExternalEditorCommand(), QStringLiteral("code %f"));
+        }
+
+        settings.resetToDefaults();
+        QCOMPARE(settings.luaCellFilesDirectory(), QString());
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QString());
+        QVERIFY(spy.size() > 2);
+
+        // The CellFiles group is written, not just held in memory.
+        const KConfigGroup group = KSharedConfig::openConfig()->group(QStringLiteral("CellFiles"));
+        QCOMPARE(group.readEntry(QStringLiteral("LuaCellFilesDirectory"), QStringLiteral("x")),
+                 QString());
+    }
+
+    void testLuaToolPathsAndToggles()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.luacheckPath(), QString());
+        QCOMPARE(settings.luaLanguageServerPath(), QString());
+        QVERIFY(settings.luaLintEnabled());
+        QVERIFY(!settings.luaLanguageServerEnabled());
+        QVERIFY(settings.luaHideFormattingWarnings());
+        // A configured path that does not exist must never resolve, whatever the
+        // machine happens to have on PATH (CI has no luacheck, a developer box may).
+        settings.setLuacheckPath(QStringLiteral("/nonexistent/luacheck"));
+        QVERIFY(!settings.luacheckAvailable());
+        settings.setLuacheckPath(QString());
+
+        QSignalSpy pathSpy(&settings, &AppSettings::luaToolPathsChanged);
+        QSignalSpy toggleSpy(&settings, &AppSettings::luaToolSettingsChanged);
+        settings.setLuacheckPath(QStringLiteral("/opt/bin/luacheck"));
+        settings.setLuaLanguageServerPath(QStringLiteral("/opt/bin/lua-language-server"));
+        QCOMPARE(pathSpy.size(), 2);
+        QCOMPARE(settings.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
+
+        settings.setLuaLintEnabled(false);
+        settings.setLuaLanguageServerEnabled(true);
+        QCOMPARE(toggleSpy.size(), 2);
+        QVERIFY(!settings.luaLintEnabled());
+        QVERIFY(settings.luaLanguageServerEnabled());
+
+        // Formatting warnings are hidden by default and remain an explicit toggle.
+        settings.setLuaHideFormattingWarnings(false);
+        QCOMPARE(toggleSpy.size(), 3);
+        QVERIFY(!settings.luaHideFormattingWarnings());
+
+        // Duplicate assignments stay silent.
+        settings.setLuaLintEnabled(false);
+        QCOMPARE(toggleSpy.size(), 3);
+
+        {
+            AppSettings reloaded;
+            QCOMPARE(reloaded.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
+            QCOMPARE(reloaded.luaLanguageServerPath(), QStringLiteral("/opt/bin/lua-language-server"));
+            QVERIFY(!reloaded.luaLintEnabled());
+            QVERIFY(reloaded.luaLanguageServerEnabled());
+            QVERIFY(!reloaded.luaHideFormattingWarnings());
+        }
+
+        settings.resetToDefaults();
+        QCOMPARE(settings.luacheckPath(), QString());
+        QVERIFY(settings.luaLintEnabled());
+        QVERIFY(!settings.luaLanguageServerEnabled());
+        QVERIFY(settings.luaHideFormattingWarnings());
+    }
+
+    void testManagedToolResolution()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        // The managed folder lives in the test-mode data directory, so a real
+        // install on this machine can never satisfy these assertions.
+        const QString root = ToolPackageInstaller::managedRoot();
+        QVERIFY(!root.isEmpty());
+        QString executableName = QStringLiteral("luacheck");
+#ifdef Q_OS_WIN
+        executableName += QStringLiteral(".exe");
+#endif
+        const QString managed = QDir(QDir(root).filePath(QStringLiteral("luacheck")))
+                                    .filePath(QStringLiteral("bin/") + executableName);
+        QDir(QDir(root).filePath(QStringLiteral("luacheck"))).removeRecursively();
+        QVERIFY(!settings.luacheckAvailable() || settings.resolvedLuacheckPath() != managed);
+
+        // Nothing configured: a tool downloaded into the share directory is
+        // found without touching PATH.
+        QFile file(managed);
+        QVERIFY(QDir().mkpath(QFileInfo(managed).absolutePath()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+#ifndef Q_OS_WIN
+        QVERIFY(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+#endif
+        QSignalSpy spy(&settings, &AppSettings::toolStatusChanged);
+        settings.refreshToolStatus();
+        QVERIFY(settings.luacheckAvailable());
+        QCOMPARE(settings.resolvedLuacheckPath(), managed);
+        QVERIFY(spy.size() >= 1);
+
+        // A path typed into Settings still wins over the managed copy.
+        const QString typed = QDir(m_tools.filePath(QStringLiteral("typed"))).filePath(executableName);
+        QVERIFY(QDir().mkpath(QFileInfo(typed).absolutePath()));
+        QFile other(typed);
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.close();
+#ifndef Q_OS_WIN
+        QVERIFY(other.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+#endif
+        settings.setLuacheckPath(typed);
+        QCOMPARE(settings.resolvedLuacheckPath(), typed);
+
+        // A configured path that no longer resolves falls back to the managed
+        // copy, so a freshly downloaded tool is not shadowed by a stale path.
+        settings.setLuacheckPath(QStringLiteral("/nonexistent/luacheck"));
+        QVERIFY(settings.luacheckAvailable());
+        QCOMPARE(settings.resolvedLuacheckPath(), managed);
+
+        // Without the managed copy either, the broken explicit path stays broken
+        // rather than silently running a different PATH copy.
+        QVERIFY(QFile::remove(managed));
+        settings.refreshToolStatus();
+        QVERIFY(!settings.luacheckAvailable());
+        QVERIFY(settings.resolvedLuacheckPath().isEmpty());
+        QDir(QDir(root).filePath(QStringLiteral("luacheck"))).removeRecursively();
+
+        // Without the managed copy and without a configured path only PATH is left.
+        settings.setLuacheckPath(QString());
+        settings.refreshToolStatus();
+        QVERIFY(settings.resolvedLuacheckPath() != managed);
+        QDir(QDir(root).filePath(QStringLiteral("luacheck"))).removeRecursively();
     }
 
     void testPagesViewDefaultsAndMigration()
@@ -219,10 +393,10 @@ private Q_SLOTS:
         // Setting the identical value does not emit a change signal
         QSignalSpy spy(&settings, &AppSettings::numericPrecisionChanged);
         settings.setNumericPrecision(settings.numericPrecision());
-        QCOMPARE(spy.count(), 0);
+        QCOMPARE(spy.size(), 0);
         QSignalSpy schemeSpy(&settings, &AppSettings::colorSchemeChanged);
         settings.setColorScheme(QStringLiteral("system"));
-        QCOMPARE(schemeSpy.count(), 0);
+        QCOMPARE(schemeSpy.size(), 0);
     }
 
     void testKConfigPersistenceRoundTrip()
@@ -317,8 +491,8 @@ private Q_SLOTS:
             settings.setUsePdflatex(true);
             settings.setUsePdflatex(false);
         }
-        QVERIFY(useSpy.count() > 0);
-        QVERIFY(rendererSpy.count() > 0);
+        QVERIFY(useSpy.size() > 0);
+        QVERIFY(rendererSpy.size() > 0);
         settings.setUsePdflatex(true);
         QCOMPARE(settings.latexPdflatexActive(), settings.usePdflatex() && settings.latexAvailable());
         QVERIFY(!settings.latexPdflatexActive());
@@ -341,7 +515,7 @@ private Q_SLOTS:
 
         QSignalSpy statusSpy(&settings, &AppSettings::toolStatusChanged);
         settings.refreshToolStatus();
-        QVERIFY(statusSpy.count() >= 1);
+        QVERIFY(statusSpy.size() >= 1);
         QVERIFY(settings.maximaAvailable());
         QCOMPARE(settings.resolvedMaximaPath(), QFileInfo(fakeMaxima).absoluteFilePath());
 
@@ -437,16 +611,16 @@ private Q_SLOTS:
         // Signals fire only on change
         QSignalSpy breezeSpy(&settings, &AppSettings::breezeStyleAvailableChanged);
         settings.setBreezeStyleAvailable(false);
-        QCOMPARE(breezeSpy.count(), 1);
+        QCOMPARE(breezeSpy.size(), 1);
         settings.setBreezeStyleAvailable(false);
-        QCOMPARE(breezeSpy.count(), 1);
+        QCOMPARE(breezeSpy.size(), 1);
         settings.setBreezeStyleAvailable(true);
 
         QSignalSpy activeSpy(&settings, &AppSettings::activeUiStyleChanged);
         settings.setActiveUiStyle(QStringLiteral("fusion"));
-        QCOMPARE(activeSpy.count(), 1);
+        QCOMPARE(activeSpy.size(), 1);
         settings.setActiveUiStyle(QStringLiteral("fusion"));
-        QCOMPARE(activeSpy.count(), 1);
+        QCOMPARE(activeSpy.size(), 1);
         settings.setActiveUiStyle(QStringLiteral("breeze"));
 
         settings.resetPanelLayout();

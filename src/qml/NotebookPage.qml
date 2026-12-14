@@ -538,6 +538,7 @@ Kirigami.ScrollablePage {
             required property string cellTitle
             required property string luaOutput
             required property bool luaHasValue
+            required property var luaDiagnostics
 
             function focusCellEditor() {
                 if (cellLoader.item && cellLoader.item.focusPrimaryEditor) {
@@ -722,6 +723,7 @@ Kirigami.ScrollablePage {
                     cellBusy: cellWrapper.cellBusy
                     luaOutput: cellWrapper.luaOutput
                     luaHasValue: cellWrapper.luaHasValue
+                    luaDiagnostics: cellWrapper.luaDiagnostics
                     errorMessage: cellWrapper.errorMessage
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary

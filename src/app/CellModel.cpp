@@ -134,6 +134,19 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
     case OutdatedRole: return c.outdated;
     case LuaOutputRole: return c.luaOutput;
     case LuaHasValueRole: return c.luaHasValue;
+    case LuaDiagnosticsRole: {
+        // A list of maps keeps QML free of C++ metatype registration.
+        QVariantList diagnostics;
+        diagnostics.reserve(c.luaDiagnostics.size());
+        for (const LuaDiagnostic &diagnostic : c.luaDiagnostics) {
+            diagnostics.append(QVariantMap{
+                {QStringLiteral("line"), diagnostic.line},
+                {QStringLiteral("column"), diagnostic.column},
+                {QStringLiteral("message"), diagnostic.message},
+            });
+        }
+        return diagnostics;
+    }
     case SummaryRole: {
         auto firstLine = [](const QString &text) {
             const auto trimmed = QStringView(text).trimmed();
@@ -312,6 +325,7 @@ QHash<int, QByteArray> CellModel::roleNames() const
         {OutdatedRole, "outdated"},
         {LuaOutputRole, "luaOutput"},
         {LuaHasValueRole, "luaHasValue"},
+        {LuaDiagnosticsRole, "luaDiagnostics"},
     };
     return names;
 }
@@ -577,7 +591,7 @@ void CellModel::notifyOutputsChanged(int firstRow, int lastRow)
         OutdatedRole, ExecutionCountRole, OutputLatexRole, OutputLinearRole, Output2DRole, ErrorMessageRole,
         CapturedPlotScriptRole, CapturedPlotGeneratedScriptRole, CapturedPlotSvgPathRole,
         CapturedPlotErrorRole, PlotSvgPathRole, PlotGeneratedScriptRole, PlotErrorRole,
-        LuaOutputRole, LuaHasValueRole,
+        LuaOutputRole, LuaHasValueRole, LuaDiagnosticsRole,
     };
     Q_EMIT dataChanged(index(firstRow), index(lastRow), roles);
 }
@@ -645,8 +659,16 @@ void CellModel::applyInputDirect(int row, const QString &text)
         return;
     }
     c.input = text;
+    // Diagnostics describe the old text, so they are invalidated here; the
+    // document schedules a fresh check for Lua cells.
+    const bool hadDiagnostics = !c.luaDiagnostics.isEmpty();
+    c.luaDiagnostics.clear();
     const QModelIndex idx = index(row);
-    Q_EMIT dataChanged(idx, idx, {InputRole, SummaryRole});
+    QVector<int> roles = {InputRole, SummaryRole};
+    if (hadDiagnostics) {
+        roles.append(LuaDiagnosticsRole);
+    }
+    Q_EMIT dataChanged(idx, idx, roles);
     Q_EMIT cellsModified();
 }
 

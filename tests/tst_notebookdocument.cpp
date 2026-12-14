@@ -3,6 +3,7 @@
 #include "app/NotebookDocument.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -93,6 +94,445 @@ private Q_SLOTS:
         QCOMPARE(doc.sharedSymbols().size(), 1);
         QCOMPARE(doc.sharedSymbols().first().toMap().value(QStringLiteral("origin")).toString(),
                  QStringLiteral("lua"));
+    }
+
+    void testLuaSyntaxDiagnosticsAreScheduled()
+    {
+        AppSettings settings;
+        // This case is about the in-process syntax check. Linting is a separate,
+        // tool-dependent layer, so it stays off here or a machine with luacheck
+        // would add an unused-variable finding to every valid cell.
+        settings.setLuaLintEnabled(false);
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+
+        // An edit schedules a debounced, off-thread syntax check.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(!doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+        const QVector<LuaDiagnostic> reported = doc.cellModel()->cellAt(row)->luaDiagnostics;
+        QCOMPARE(reported.size(), 1);
+        QCOMPARE(reported.first().line, 1);
+
+        // Editing invalidates the old diagnostics: they describe the old text.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+
+        // Rapid edits leave only the final text's verdict, never an intermediate
+        // result applied over a newer one.
+        for (int i = 0; i < 10; ++i) {
+            doc.cellModel()->applyInputDirect(
+                row, i % 2 == 0 ? QStringLiteral("local = 1") : QStringLiteral("local y = 1"));
+        }
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(!doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local y = 2"));
+        QTRY_VERIFY_WITH_TIMEOUT(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+
+        // Diagnostics never change the text and never start an evaluation.
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("local y = 2"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 0);
+    }
+
+    void testLuaLintFindingsReachTheModel()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fake = dir.filePath(QStringLiteral("luacheck"));
+        QFile script(fake);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\ncat > /dev/null\n"
+                     "echo \"stdin:1:4: (W211) unused variable 'x'\"\n"
+                     "exit 1\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(fake, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                               | QFileDevice::ExeOwner));
+
+        AppSettings settings;
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(fake);
+        QVERIFY(settings.luacheckAvailable());
+
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+
+        // A syntactically valid cell is handed to luacheck, and its finding lands in
+        // the same diagnostic list the card already renders.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W211")),
+            15000);
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaDiagnostics.first().column, 4);
+
+        // A cell the parser rejects never reaches the linter: one problem, one
+        // diagnostic, no second opinion about the same line.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && !doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W211")),
+            15000);
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaDiagnostics.size(), 1);
+#endif
+    }
+
+    void testLuaFormattingWarningsSettingReachesTheLinter()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fake = dir.filePath(QStringLiteral("luacheck"));
+        QFile script(fake);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\n"
+                     "config=\"\"\nprevious=\"\"\n"
+                     "for argument in \"$@\"; do\n"
+                     "    if [ \"$previous\" = \"--config\" ]; then config=\"$argument\"; fi\n"
+                     "    previous=\"$argument\"\n"
+                     "done\n"
+                     "cat > /dev/null\n"
+                     "if grep -q '\"612\"' \"$config\" 2>/dev/null; then exit 0; fi\n"
+                     "echo \"stdin:1:1: (W612) line contains trailing whitespace\"\n"
+                     "exit 1\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(fake, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                               | QFileDevice::ExeOwner));
+
+        AppSettings settings;
+        settings.setLuaLintEnabled(true);
+        settings.setLuaHideFormattingWarnings(false);
+        settings.setLuacheckPath(fake);
+        QVERIFY(settings.luacheckAvailable());
+
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1   "));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W612")),
+            15000);
+
+        // Turning the default-on suppression back on rechecks the cell and drops the
+        // formatting finding.
+        settings.setLuaHideFormattingWarnings(true);
+        QTRY_VERIFY_WITH_TIMEOUT(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 15000);
+#endif
+    }
+
+    void testLuaCellFiles()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        QStringList opened;
+        NotebookDocument doc(&settings);
+        // A test must never launch an editor.
+        doc.setLuaCellFileUrlOpener([&opened](const QUrl &url) {
+            opened.append(url.toLocalFile());
+            return true;
+        });
+
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        QVERIFY(!doc.luaCellFileExists(luaId));
+
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(1)"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        const QString path = doc.luaCellFilePath(luaId);
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first(), path);
+        QCOMPARE(doc.luaCellFilesRevision() > 0, true);
+
+        auto readText = [](const QString &filePath) {
+            QFile file(filePath);
+            if (!file.open(QIODevice::ReadOnly)) {
+                return QString();
+            }
+            return QString::fromUtf8(file.readAll());
+        };
+        auto writeText = [](const QString &filePath, const QString &text) {
+            QFile file(filePath);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                return false;
+            }
+            return file.write(text.toUtf8()) == text.toUtf8().size();
+        };
+        // The file mirrors the cell exactly, with one trailing newline.
+        QCOMPARE(readText(path), QStringLiteral("print(1)\n"));
+
+        // Reloading an unchanged file is a no-op, not an undo entry.
+        QVERIFY(doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(1)"));
+
+        // An external edit is imported only when the user asks, and Undo
+        // restores the previous cell text.
+        QVERIFY(writeText(path, QStringLiteral("print(2)\n")));
+        QVERIFY(doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(1)"));
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
+
+        // A CRLF file saved on Windows imports as LF text, without rewriting the
+        // file's bytes (which would change its inode/mtime and could clobber a
+        // concurrent external save).
+        QVERIFY(writeText(path, QStringLiteral("print(5)\r\n")));
+        QVERIFY(doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(5)"));
+        QCOMPARE(readText(path), QStringLiteral("print(5)\r\n"));
+
+        // A cell edited since the last write is protected from a blind reload.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(3)"));
+        QVERIFY(writeText(path, QStringLiteral("print(4)\n")));
+        QVERIFY(!doc.reloadLuaCellFromFile(luaId));
+        QVERIFY(doc.luaCellReloadConflict(luaId));
+        QVERIFY(!doc.lastError().isEmpty());
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(3)"));
+        QVERIFY(doc.reloadLuaCellFromFile(luaId, true));
+        QVERIFY(!doc.luaCellReloadConflict(luaId));
+        QVERIFY2(doc.lastError().isEmpty(), qPrintable(doc.lastError()));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(4)"));
+
+        // A missing file is reported as an error, not as an edit conflict.
+        QVERIFY(QFile::remove(path));
+        QVERIFY(!doc.reloadLuaCellFromFile(luaId));
+        QVERIFY(!doc.luaCellReloadConflict(luaId));
+        QVERIFY(!doc.lastError().isEmpty());
+
+        // A cell that no longer exists cannot be opened or reloaded, and removal
+        // clears any reload-conflict state.
+        doc.removeCell(doc.cellModel()->indexOfId(luaId));
+        QVERIFY(!doc.luaCellReloadConflict(luaId));
+        QVERIFY(!doc.openLuaCellExternally(luaId));
+        QVERIFY(!doc.reloadLuaCellFromFile(luaId));
+    }
+
+    void testLuaCellFilesSurviveEditorCommandChange()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells/"));
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        const QString path = doc.luaCellFilePath(luaId);
+        QVERIFY(QFile::exists(path));
+
+        // Changing only the editor command fires the same settings signal but
+        // must not discard the active cell-file directory.
+        settings.setLuaCellExternalEditorCommand(QStringLiteral("kate %f"));
+        QCoreApplication::processEvents();
+        QVERIFY2(QFile::exists(path), "Changing the editor command removed the cell file");
+
+        // Automatic write-through still tracks the same file afterwards.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 2"));
+        QTRY_VERIFY_WITH_TIMEOUT([&path]() {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(file.readAll()) == QStringLiteral("a = 2\n");
+        }(), 5000);
+    }
+
+    void testLuaCellFileWriteThroughSkipsChangedFile()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(1)"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        const QString path = doc.luaCellFilePath(luaId);
+
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(2)"));
+        // The debounced write-through must notice an external edit made before
+        // it fires and refuse to overwrite it.
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(file.write("print(external)\n") > 0);
+        }
+        QTest::qWait(600);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(file.readAll()), QStringLiteral("print(external)\n"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
+    }
+
+    void testSecondDocumentCannotDeleteFirstWindowsLuaFiles()
+    {
+        QTemporaryDir cellsRoot;
+        QTemporaryDir notebooks;
+        QVERIFY(cellsRoot.isValid());
+        QVERIFY(notebooks.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        NotebookDocument owner(&settings);
+        owner.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        owner.setFilePath(notebooks.filePath(QStringLiteral("shared.smax")));
+        const QString luaId = owner.addLuaCell();
+        const int row = owner.cellModel()->indexOfId(luaId);
+        owner.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QVERIFY(owner.openLuaCellExternally(luaId));
+        const QString path = owner.luaCellFilePath(luaId);
+        QVERIFY(QFile::exists(path));
+
+        {
+            NotebookDocument bystander(&settings);
+            bystander.setFilePath(notebooks.filePath(QStringLiteral("shared.smax")));
+            // These const getters must not claim ownership of the directory.
+            QCOMPARE(bystander.luaCellFilePath(luaId), path);
+            QVERIFY(bystander.luaCellFileExists(luaId));
+            QVERIFY(!bystander.openLuaCellExternally(luaId));
+        }
+        QVERIFY2(QFile::exists(path), "A non-owning document must not delete another window's files");
+    }
+
+    void testLuaCellFilesCleanedOnPageRemovalAndLoad()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        const QString pageId = doc.addPage(QStringLiteral("Second"));
+        QVERIFY(!pageId.isEmpty());
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        const QString path = doc.luaCellFilePath(luaId);
+        QVERIFY(QFile::exists(path));
+
+        const int secondPage = doc.pageIndexOfId(pageId);
+        QVERIFY(secondPage > 0);
+        QVERIFY(doc.removePage(secondPage));
+        QVERIFY2(!QFile::exists(path), "Removing a page must remove its Lua cell files");
+
+        // Loading replacement pages clears old tracking and files too.
+        const QString luaId2 = doc.addLuaCell();
+        const int row2 = doc.cellModel()->indexOfId(luaId2);
+        doc.cellModel()->applyInputDirect(row2, QStringLiteral("b = 2"));
+        QVERIFY(doc.openLuaCellExternally(luaId2));
+        const QString path2 = doc.luaCellFilePath(luaId2);
+        QVERIFY(QFile::exists(path2));
+        QVector<SerializedPage> emptyPages;
+        SerializedPage page;
+        page.title = QStringLiteral("Fresh");
+        page.cells.append(CellModel::createDefaultCell(CellType::Lua));
+        emptyPages.append(page);
+        doc.loadPages(emptyPages, QString());
+        QVERIFY2(!QFile::exists(path2), "Loading pages must remove old Lua cell files");
+    }
+
+    void testLuaCellFilesOnAnotherPage()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+
+        const QString pageId = doc.addPage(QStringLiteral("Second"));
+        QVERIFY(!pageId.isEmpty());
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("return 1"));
+
+        // Files are addressed by cell id across the whole document, so a cell
+        // on a non-first page is no special case.
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        QVERIFY(QFile::exists(doc.luaCellFilePath(luaId)));
+        QCOMPARE(doc.pageIdOfCell(luaId), pageId);
+    }
+
+    void testLuaCellFilesFollowTheNotebookPath()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        QTemporaryDir notebooks;
+        QVERIFY(notebooks.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        doc.setFilePath(notebooks.filePath(QStringLiteral("first.smax")));
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+
+        const QString firstDirectory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+        QVERIFY(firstDirectory.contains(QStringLiteral("first-")));
+
+        // Saving under a new name gives the notebook a new identity, so it must
+        // not keep writing into the directory named after the old file.
+        doc.setFilePath(notebooks.filePath(QStringLiteral("second.smax")));
+        const QString secondDirectory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+        QVERIFY(secondDirectory != firstDirectory);
+        QVERIFY(secondDirectory.contains(QStringLiteral("second-")));
+
+        // The previous directory is unlocked, so the startup sweep can reclaim
+        // it even while this document is open.
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        QVERIFY(QFile::exists(doc.luaCellFilePath(luaId)));
+        QVERIFY(doc.clearLuaCellFiles() >= 0);
+    }
+
+    void testLuaCellFilesAreRemovedWithTheDocument()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        QString directory;
+        {
+            NotebookDocument doc(&settings);
+            doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+            const QString luaId = doc.addLuaCell();
+            const int row = doc.cellModel()->indexOfId(luaId);
+            doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+            QVERIFY(doc.openLuaCellExternally(luaId));
+            directory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+            QVERIFY(QDir(directory).exists());
+        }
+        // The per-notebook directory goes away with the document; the root
+        // directory itself is kept.
+        QVERIFY(!QDir(directory).exists());
+        QVERIFY(QDir(cellsRoot.path() + QStringLiteral("/cells")).exists());
     }
 
     void testLuaCellEvaluationAndSymbols()

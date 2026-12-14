@@ -25,7 +25,7 @@ There are six cell types:
 | Lua | **Lua** | Scripting, data preparation, and publishing shared symbols |
 | Image | **Image** | Screenshots and figures, embedded in the notebook or linked from disk |
 
-The built-in **Help** menu (**Alt+H** in English) opens the **SMaxPlus Guide**, **Maxima Guide**, and **Gnuplot Guide** right inside the app, with **Try in Notebook** and **Add Plot Cell** examples you can run immediately.
+The built-in **Help** menu (**Alt+H** in English) opens the **SMaxPlus Guide**, **Maxima Guide**, **Gnuplot Guide**, and **Lua Tools Guide** right inside the app, with **Try in Notebook** and **Add Plot Cell** examples you can run immediately. The **Lua Tools** tab covers the Lua syntax check, luacheck linting, the optional language server, and how to install them.
 
 ---
 
@@ -155,6 +155,27 @@ Lua cells run the bundled Lua 5.4 interpreter in a background worker. They do no
 - The **Symbols** dock has a **Shared Symbols** section, and the **Inspector** lists the symbols owned by the selected Lua or Math cell. Plot placeholder chips show whether a value came from Lua or Maxima and jump to its defining cell.
 
 Lua output is plain text. Print with `print(...)`, `io.write(...)`, or return a value; tables are shown in a readable Lua form. `debug`, `os.exit`, `io.read`, and reading from `io.stdin` are disabled so a cell cannot hang or terminate SMaxPlus.
+
+**Syntax errors before you evaluate.** A Lua cell is checked with the bundled Lua 5.4 parser shortly after you stop typing. A mistake is listed under the editor in the **Problems** block, the card shows an error icon, and the left accent rail turns red. Nothing is executed for this check, so it is safe for unfinished code, and evaluating the cell reports the same line and wording. Expression cells such as `2 + 2` and empty cells are never marked.
+
+**Linting with luacheck.** With **Settings → Lua Tooling → Linting** enabled, every Lua cell that parses is also checked by luacheck shortly after you stop typing. It reports unused variables and arguments, unreachable code, shadowed locals, and comparisons that can never be true. Assigning a global is how a cell publishes a shared symbol, and a global may already exist from an earlier evaluation in the same notebook, so luacheck's warnings about non-standard globals — setting, mutating, and reading them — are turned off. Everything else stays checked, including unused locals, shadowed variables, unreachable or empty branches, and assignments to read-only globals such as `math`. Findings appear in the same **Problems** block under the editor, with a line and a column. The cell text is sent to luacheck over its standard input, so nothing is written to disk for it, and the `smax` table is declared to luacheck so a normal cell calling `smax.set` or `smax.get` stays clean. If luacheck is missing or fails, no findings are shown: a linter problem never appears as a problem in your code.
+
+**Language server.** **Settings → Lua Tooling → Language server** is off by default. When you enable it, lua-language-server adds the checks luacheck does not make — undefined globals, unknown table fields, wrong argument counts, and type mismatches — with a line and a column. Each cell is sent to the server as an unsaved document, so no cell file is created for it, and a server that is missing, slow, or fails to start is ignored silently while the syntax check and luacheck keep working. Checks run in short-lived rounds, so turning the toggle off stops new checks; a round already running finishes and closes its server.
+
+**Formatting warnings.** Formatting and style findings — trailing whitespace, long lines, mixed indentation, naming conventions such as lowercase globals, and similar style checks — are hidden by default because they do not affect how a notebook cell works. Uncheck **Settings → Lua Tooling → Formatting warnings** to show them from both luacheck and the language server. Syntax errors, unused locals, undefined names, and type mismatches are still reported either way.
+
+**Installing the tools.** Leave a path in **Settings → Lua Tooling** empty to search your `PATH`; the icon beside each field shows whether the tool was found, and **Re-check Tools** in Settings searches again after you install something outside SMaxPlus. **Install Missing Tools** in **Settings → Lua Tooling** installs what your enabled features need (the notebook banner covers Maxima and Gnuplot only), and reports every tool on a line of its own: what is being installed, how far a download got, where the tool was placed, or why it failed. **Cancel** stops a running installation or download.
+
+Package names differ per system, so SMaxPlus asks your package manager first: Debian and Ubuntu package luacheck as `lua-check` and carry no lua-language-server, Arch Linux has both in its official repositories, Fedora and openSUSE have neither there, and on Windows winget provides `LuaLS.lua-language-server` only.
+
+When the package manager has no package, SMaxPlus offers a pinned download of the tool's own release instead — luacheck 1.2.0, or the lua-language-server build for your system. The offer names the version, the size, and the host, and **nothing is downloaded until you allow it**. What arrives is checked against a pinned SHA-256; a mismatch is reported on that tool's line and the download is rejected without installing anything. It is unpacked only after verification into a folder of its own below the SMaxPlus data directory (shown in Settings as **Download folder**), and a tool found there is used before one on `PATH`. If neither route can provide a tool, it is named in the message instead of being dropped quietly.
+
+**Opening a cell in your own editor.** Two buttons in the Lua cell header work with files on disk:
+
+- **Open in external editor** writes the cell to a `.lua` file and opens it. By default your system's handler for Lua files is used; set a command such as `code %f` or `kate %f` under **Settings → Open Lua files with** to use a specific editor. While the file stays open in this session, further edits to the cell are written to it automatically, unless the file was changed in the editor since the last write.
+- **Reload from file** appears once the cell has a file and imports the file's text back into the cell. If you changed the cell in SMaxPlus after the file was written, SMaxPlus asks first; an accepted reload can be undone with `Ctrl+Z`.
+
+**Where the files live.** Cell files are written to a per-notebook directory under your application data directory (`lua-cells`), shown in **Settings → Lua cell files**, where you can also choose another directory or clear leftovers. The directory survives restarts; the files do not. A notebook's files are removed when the notebook is closed, and files left behind by a crash are removed at the next start. Files belonging to another running SMaxPlus window are never touched. Nothing is written unless you press the button, so a cell you never open stays out of your home directory.
 
 ---
 

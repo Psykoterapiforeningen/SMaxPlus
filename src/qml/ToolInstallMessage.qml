@@ -6,6 +6,9 @@ Kirigami.InlineMessage {
     objectName: "toolInstallMessage"
 
     property bool showSettingsAction: true
+    // The banner also appears above the engine settings, where a Lua download
+    // offer does not belong: the Lua Tooling section asks its own questions.
+    property bool allowDownloadConsent: true
     signal openSettings()
 
     readonly property bool missingMaxima: !AppSettings.maximaAvailable
@@ -16,16 +19,25 @@ Kirigami.InlineMessage {
 
     // Kirigami's close button assigns visible directly. Reapply visibility
     // when the missing tools change, even after a plot warning was dismissed.
+    readonly property bool awaitingConsent: allowDownloadConsent && ToolInstaller.awaitingConfirmation
+
     Binding on visible {
-        value: ToolInstaller.busy || root.missingMaxima || root.missingGnuplot
+        value: ToolInstaller.busy || root.awaitingConsent
+               || root.missingMaxima || root.missingGnuplot
     }
     showCloseButton: showSettingsAction && !missingMaxima && !ToolInstaller.busy
-    type: ToolInstaller.busy ? Kirigami.MessageType.Information
+                     && !root.awaitingConsent
+    type: ToolInstaller.busy || root.awaitingConsent ? Kirigami.MessageType.Information
           : missingMaxima || ToolInstaller.error.length > 0 ? Kirigami.MessageType.Error
           : Kirigami.MessageType.Warning
     text: {
+        if (root.awaitingConsent)
+            return i18n("%1 Nothing is downloaded until you allow it.",
+                        ToolInstaller.activity.length > 0 ? ToolInstaller.activity : "")
         if (ToolInstaller.busy)
-            return i18n("Installing tools… Approve any prompts from your system to continue.")
+            return ToolInstaller.activity.length > 0
+                   ? ToolInstaller.activity
+                   : i18n("Installing tools… Approve any prompts from your system to continue.")
         if (invalidPath)
             return i18n("A tool could not be found at the path in Settings. Use auto-detection to clear missing paths or correct them in Settings.")
         if (ToolInstaller.error.length > 0)
@@ -42,8 +54,11 @@ Kirigami.InlineMessage {
     actions: [
         Kirigami.Action {
             objectName: "installToolsAction"
-            visible: root.invalidPath || ToolInstaller.supported
-            enabled: visible && !ToolInstaller.busy
+            // Nothing to install means no action: the banner can also be up for a
+            // Lua download, and a stale "Install Gnuplot" would be a lie.
+            visible: root.invalidPath
+                     || (ToolInstaller.supported && (root.missingMaxima || root.missingGnuplot))
+            enabled: visible && !ToolInstaller.busy && !ToolInstaller.awaitingConfirmation
             icon.name: root.invalidPath ? "view-refresh" : "download"
             text: {
                 if (root.invalidPath)
@@ -62,6 +77,27 @@ Kirigami.InlineMessage {
                     ToolInstaller.installMissing()
                 }
             }
+        },
+        Kirigami.Action {
+            objectName: "downloadToolsAction"
+            visible: root.awaitingConsent
+            text: i18n("Download and Install")
+            icon.name: "download"
+            onTriggered: ToolInstaller.confirmDownloads()
+        },
+        Kirigami.Action {
+            objectName: "declineDownloadAction"
+            visible: root.awaitingConsent
+            text: i18n("Not Now")
+            icon.name: "dialog-cancel"
+            onTriggered: ToolInstaller.cancel()
+        },
+        Kirigami.Action {
+            objectName: "cancelInstallAction"
+            visible: ToolInstaller.busy
+            text: i18n("Cancel")
+            icon.name: "dialog-cancel"
+            onTriggered: ToolInstaller.cancel()
         },
         Kirigami.Action {
             objectName: "getMaximaAction"

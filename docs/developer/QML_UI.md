@@ -72,7 +72,7 @@ are opened through `Workspace.openNotebookUrl()` before the engine loads; otherw
 
 | Context property | C++ type | What QML reads / calls | QML-only caveat |
 | --- | --- | --- | --- |
-| `ToolInstaller` | `ToolInstaller` | `supported`, `busy`, `error`, `installMissing()` | Shared by the notebook and Settings. |
+| `ToolInstaller` | `ToolInstaller` | `supported`, `busy`, `error`, `progress`, `activity`, `awaitingConfirmation`, `managedDirectory`, `installMissing()`, `confirmDownloads()`, `cancel()` | Shared by the notebook and Settings; downloads run off the GUI thread and can be cancelled. |
 | `AppSettings` | `AppSettings` | Preferences (`defaultPlotStyle`, `plotWidth`, `plotHeight`, `editorFontSize`, `plotConfigAutoUpdate`, `maximaAvailable`, `gnuplotAvailable`, panel lists/visibility/widths, view IDs, MCP toggles) and layout `Q_INVOKABLE`s | Writing a property persists immediately (`save()` in the setter, see [SETTINGS.md](SETTINGS.md)). |
 | `Workspace` | `WorkspaceManager` | `currentDocument`, `documents`, `currentIndex`, `inspectorCellId`, `inspectorCellRow`, `notificationText/Type`, `referenceQuery/Exact`, save/open/export/clipboard/theme methods, `openCellInInspector`, `openReference`, `consumeReferenceRequest` | Also a `Q_SIGNALS` source: `inspectorRequested`, `referenceRequested`. |
 | `MaximaRef` | `MaximaReference` | `categories`, `indexedSymbolCount`, `manualLoading`, `currentManual*`, `ghostCompletion`, `completions`, `calltipContext`, `symbolForHelpLookup`, `searchReference`, `lookupEntry`, `fetchManualEntry`, `refreshSymbolIndex` | `indexedSymbolsChanged` triggers completion/reference refresh. |
@@ -139,7 +139,7 @@ plot-image collapse driven by `plotCollapsed`.
 | [`InspectorView.qml`](../../src/qml/InspectorView.qml) | `Controls.ScrollView` | Context-sensitive plot/inline-plot/image inspector plus owned shared symbols for Lua/Math cells | `DockPanel.qml` `inspectorComp` |
 | [`SymbolsView.qml`](../../src/qml/SymbolsView.qml) | `Controls.ScrollView` | Live Maxima variables/functions plus the notebook-wide **Shared Symbols** list | `DockPanel.qml` `symbolsComp` |
 | [`ReferenceView.qml`](../../src/qml/ReferenceView.qml) | `Item` | Searchable Maxima reference + live manual blocks | `DockPanel.qml` `referenceComp` |
-| [`GuidePage.qml`](../../src/qml/GuidePage.qml) | `Kirigami.ScrollablePage` | Three-tab built-in guides with runnable examples | `Main.qml` `guidePageComponent` |
+| [`GuidePage.qml`](../../src/qml/GuidePage.qml) | `Kirigami.ScrollablePage` | Four-tab built-in guides; the first three carry runnable examples | `Main.qml` `guidePageComponent` |
 | [`RecoveryDialog.qml`](../../src/qml/RecoveryDialog.qml) | `Kirigami.Dialog` | Offers unsaved copies at startup and confirms individual deletions | `Main.qml` |
 | [`SettingsDialog.qml`](../../src/qml/SettingsDialog.qml) | `Kirigami.Dialog` | Global settings, applied immediately | `Main.qml` |
 | [`ToolInstallMessage.qml`](../../src/qml/ToolInstallMessage.qml) | `Kirigami.InlineMessage` | Install missing tools and show progress or errors | `NotebookPage.qml`, `SettingsDialog.qml` |
@@ -791,7 +791,7 @@ at 2048×2048.
 
 | Group | Members |
 | --- | --- |
-| Required | `document`, `cellRow`, `cellId`, `cellInput`, `executionCount`, `cellBusy`, `luaOutput`, `luaHasValue`, `errorMessage`, `cellCollapsed`, `cellSummary`, `cellTitle` |
+| Required | `document`, `cellRow`, `cellId`, `cellInput`, `executionCount`, `cellBusy`, `luaOutput`, `luaHasValue`, `luaDiagnostics`, `errorMessage`, `cellCollapsed`, `cellSummary`, `cellTitle` |
 | Optional | `isActive` (`false`) |
 | Signals | `focusedEditorChanged(var editorItem)`, `activated()` |
 | Functions | `focusPrimaryEditor()` (focuses `luaEditor`) |
@@ -799,9 +799,12 @@ at 2048×2048.
 Header: collapse chevron, `[LN]` execution badge, **Lua** type label, `CellTitleEditor`, busy
 indicator, **Evaluate** (`Shift+Enter`), **Show owned symbols in Inspector**
 (`Workspace.openCellInInspector`), page move, drag handle, up/down, **Insert Lua cell below**, and
-delete. Body: a `SyntaxHighlighting.SyntaxHighlighter` with definition `"Lua"`, a plain-text
-output box with **Copy** (`Workspace.copyCellOutput`), and a `Kirigami.InlineMessage` error
-banner. `Ctrl+Z`/`Ctrl+Shift+Z` route to document undo/redo; `Shift+Enter` evaluates.
+delete, plus **Open in external editor** and **Reload from file** for the cell file. Body: a
+`SyntaxHighlighting.SyntaxHighlighter` with definition `"Lua"`, the **Problems** block
+(`objectName: "luaSyntaxBox"`) listing up to three `luaDiagnostics` rows as `Line N: message` or
+`Line N, column M: message`, a plain-text output box with **Copy** (`Workspace.copyCellOutput`),
+and a `Kirigami.InlineMessage` error banner. `Ctrl+Z`/`Ctrl+Shift+Z` route to document
+undo/redo; `Shift+Enter` evaluates.
 
 ### 6.8 `CellTitleEditor.qml`
 
@@ -1093,6 +1096,20 @@ The control-to-property matrix is maintained in [SETTINGS.md](SETTINGS.md) §9.1
 when adding a setting. QML-specific details worth keeping in mind:
 
 - The engine section reuses `ToolInstallMessage` with `showSettingsAction: false`. **Use Auto-Detection** clears only unresolved custom paths. Both engine fields are disabled during installation.
+- The **Lua cell files** controls show `resolvedLuaCellFilesDirectory`, **Change…** (a `FolderDialog`
+  kept outside `FormLayout` and converting through `AppSettings.localFileUrl()` /
+  `localFilePath()`), **Clear now** (`Workspace.clearLuaCellFiles()` plus removed-count status), and
+  the **Open Lua files with** field (`luaCellExternalEditorCommand`).
+- The **Lua Tooling** section holds the Lua feature toggles (linting, language server, and
+  **Formatting warnings:** to hide style/formatting findings, on by default), the luacheck and
+  lua-language-server path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
+  **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`,
+  **Cancel** (`ToolInstaller.cancel()`) shown while `ToolInstaller.busy`, the
+  `ToolInstaller.activity` line, one row per tool from `ToolInstaller.progress` (`name`, `state`,
+  `detail`, `percent`), the `error` line, and the **Download folder**
+  (`ToolInstaller.managedDirectory`). Text labels for activity, progress detail, errors, and status
+  use `Text.PlainText`; the install action is disabled while busy or awaiting confirmation. The
+  section carries its own install action because the notebook banner only covers Maxima and Gnuplot.
 - Executable fields show `resolved*Path` as a placeholder and use `data-success` / `data-error`
   / `data-warning` status icons.
 - Spin-box ranges mirror the C++ clamps (`numericPrecision` 4–64, `editorFontSize` 8–28,
@@ -1120,10 +1137,10 @@ when adding a setting. QML-specific details worth keeping in mind:
 ### 9.3 `GuidePage.qml`
 
 `Kirigami.ScrollablePage`, title **Guides & Documentation**, `property int initialTab: 0`
-(0 = SMaxPlus, 1 = Maxima, 2 = Gnuplot), signals `tryExample(string maximaExpr)` and
+(0 = SMaxPlus, 1 = Maxima, 2 = Gnuplot, 3 = Lua Tools), signals `tryExample(string maximaExpr)` and
 `tryPlotExample(string mode, string title, string expressions)`.
 
-Header is a `Controls.TabBar` with three `TabButton`s (app icon, calculator, chart). Content is
+Header is a `Controls.TabBar` with four `TabButton`s (app icon, calculator, chart, script). Content is
 capped at `min(pageWidth - 2*largeSpacing, gridUnit * 54)` and centered:
 
 - **SMaxPlus Guide** — Markdown text covering cells, collapsible cells/plots, dockable panels,
@@ -1133,6 +1150,10 @@ capped at `min(pageWidth - 2*largeSpacing, gridUnit * 54)` and centered:
   captured `plot2d`.
 - **Gnuplot Guide** — quick reference, supported modes, built-in functions, and four preset
   cards (**Add Plot Cell**) for 2D, 3D, parametric, and polar.
+- **Lua Tools** — the three checking layers (syntax, luacheck, language server), what each one
+  reports, how to install the tools per package manager, checksum/archive verification, and the
+  privacy note; two documentation buttons in their own row, because next to the heading they
+  overflowed the page width. The Help menu has a direct **Lua Tools Guide** entry that opens this tab.
 
 Examples call the page signals, then pop the layer. `Main` implements the example runners with
 undo macros (§4.1), so examples are undoable and immediately evaluated/rendered.

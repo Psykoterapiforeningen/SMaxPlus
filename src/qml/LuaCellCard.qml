@@ -17,17 +17,33 @@ Kirigami.AbstractCard {
     required property bool cellBusy
     required property string luaOutput
     required property bool luaHasValue
+    required property var luaDiagnostics
     required property string errorMessage
     required property bool cellCollapsed
     required property string cellSummary
     required property string cellTitle
     property bool isActive: false
 
+    // A cell is in a problem state when evaluation failed or when the source
+    // does not parse. Kept in one place so the rail, the header icon and the
+    // diagnostic block cannot disagree.
+    readonly property bool hasProblem: errorMessage.length > 0 || luaDiagnostics.length > 0
+
     signal focusedEditorChanged(var editorItem)
     signal activated()
 
     function focusPrimaryEditor() {
         luaEditor.forceActiveFocus()
+    }
+
+    // Reads the notifying revision first: a plain invokable call inside a
+    // binding would never re-evaluate, so file writes and deletes would not
+    // update this button's visibility.
+    function luaFileExists() {
+        if (!card.document)
+            return false
+        const _revision = card.document.luaCellFilesRevision
+        return card.document.luaCellFileExists(card.cellId)
     }
 
     showClickFeedback: false
@@ -51,13 +67,23 @@ Kirigami.AbstractCard {
         width: 3
         radius: 1.5
         color: {
-            if (card.errorMessage.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.hasProblem) return Kirigami.Theme.negativeTextColor
             if (card.cellBusy) return Kirigami.Theme.neutralTextColor
             if (card.isActive || luaEditor.activeFocus) return Kirigami.Theme.highlightColor
             return Kirigami.Theme.positiveTextColor
         }
-        opacity: card.errorMessage.length > 0 || card.cellBusy
+        opacity: card.hasProblem || card.cellBusy
                  || card.isActive || luaEditor.activeFocus ? 1.0 : 0.25
+    }
+
+    Kirigami.PromptDialog {
+        id: reloadConflictDialog
+        title: i18n("Reload from file?")
+        subtitle: i18n("This cell changed after its file was written. Reloading replaces the cell text; Undo can restore it.")
+        dialogType: Kirigami.PromptDialog.Warning
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        modal: true
+        onAccepted: card.document.reloadLuaCellFromFile(card.cellId, true)
     }
 
     contentItem: ColumnLayout {
@@ -99,6 +125,14 @@ Kirigami.AbstractCard {
                 onActivated: card.focusedEditorChanged(null)
             }
 
+            Kirigami.Icon {
+                source: "data-error"
+                visible: card.luaDiagnostics.length > 0
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+                color: Kirigami.Theme.negativeTextColor
+            }
+
             Controls.BusyIndicator {
                 visible: card.cellBusy
                 running: card.cellBusy
@@ -114,6 +148,34 @@ Kirigami.AbstractCard {
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: i18n("Evaluate cell (Shift+Enter)")
                 onClicked: card.document.evaluateCell(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "document-open"
+                display: Controls.AbstractButton.IconOnly
+                // toString().trim() rather than trimmed(): an input injected as a
+                // variant (tests, restored documents) is not a JS string, and a
+                // throwing binding leaves "enabled" stuck at its old value.
+                enabled: card.cellInput ? card.cellInput.toString().trim().length > 0 : false
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Open in external editor")
+                onClicked: card.document.openLuaCellExternally(card.cellId)
+            }
+
+            Controls.ToolButton {
+                icon.name: "view-refresh"
+                display: Controls.AbstractButton.IconOnly
+                visible: card.luaFileExists()
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Reload from file")
+                onClicked: {
+                    if (!card.document.reloadLuaCellFromFile(card.cellId)
+                        && card.document.luaCellReloadConflict(card.cellId)) {
+                        reloadConflictDialog.open()
+                    }
+                }
             }
 
             Controls.ToolButton {
@@ -243,6 +305,40 @@ Kirigami.AbstractCard {
                     SyntaxHighlighting.SyntaxHighlighter {
                         textEdit: luaEditor
                         definition: "Lua"
+                    }
+                }
+            }
+
+            // Syntax problems found before evaluation. Deliberately not an
+            // InlineMessage: they are a property of the text, not an event, and
+            // they must not push the evaluation error out of view.
+            ColumnLayout {
+                objectName: "luaSyntaxBox"
+                Layout.fillWidth: true
+                visible: card.luaDiagnostics.length > 0
+                spacing: 2
+
+                Controls.Label {
+                    text: i18n("Problems")
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.negativeTextColor
+                }
+
+                Repeater {
+                    model: card.luaDiagnostics.slice(0, 3)
+                    Controls.Label {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        // The parser reports only a line; luacheck and the language
+                        // server also report a column.
+                        text: modelData.column > 0
+                              ? i18n("Line %1, column %2: %3", modelData.line,
+                                     modelData.column, modelData.message)
+                              : i18n("Line %1: %2", modelData.line, modelData.message)
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.negativeTextColor
+                        wrapMode: Text.WordWrap
                     }
                 }
             }

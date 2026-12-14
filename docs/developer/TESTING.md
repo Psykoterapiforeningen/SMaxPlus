@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 20 CTest suites, the shared QML test harness, runtime
+registration helper, the 29 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,10 +11,12 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **21** suites: the original 12 backend and
+**Count note:** the registered count is **29** suites: the original 12 backend and
 QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_toolinstaller`,
-`tst_notebookdocument`, `tst_pages`, `tst_qml_cells`, `tst_qml_dockviews`, and
-`tst_qml_app`. See [§10](#10-documentation-consistency-notes).
+`tst_toolpackageinstaller`, `tst_notebookdocument`, `tst_pages`, `tst_qml_cells`,
+`tst_qml_dockviews`, `tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`,
+`tst_luacellfiles`, `tst_luacelllint`, and `tst_lualanguageclient`.
+See [§10](#10-documentation-consistency-notes).
 ---
 
 ## 1. Purpose & Responsibility
@@ -42,7 +44,7 @@ is driven by CTest; each suite is a standalone QtTest executable.
 - **Coding and test-registration conventions:** [CODE_STANDARDS.md](CODE_STANDARDS.md), especially §2.5 and §4.4.
 - **CI/CD narrative:** [ARCHITECTURE.md](ARCHITECTURE.md) §9 and the workflows under [`.github/workflows/`](../../.github/workflows).
 - **Terminology:** [Glossary](../GLOSSARY.md). Use its canonical terms (*cell*, *cell ID*, *captured plot*, *bound Plot cell*, *tool view*, etc.).
-- **CI detail document:** [CI.md](CI.md) is referenced as planned but is not present in `docs/developer/` yet. `[NEEDS REVIEW: add CI.md or remove the planned link; CI behavior currently lives in ARCHITECTURE.md §9 and the workflow YAML.]`
+- **CI detail document:** [CI.md](CI.md).
 
 ---
 
@@ -173,11 +175,11 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 | KDE Frameworks | ≥ `6.0` (`KF6CoreAddons`, `KF6I18n`, `KF6Config`, `KF6IconThemes`, `KF6Kirigami`, `KF6SyntaxHighlighting`) | `smaxplus_core` links `KF6::CoreAddons`, `KF6::I18n`, `KF6::I18nQml`, `KF6::ConfigCore`, `KF6::IconThemes`, `KF6::Kirigami`, `KF6::SyntaxHighlighting`. |
 | QML runtime modules | `org.kde.kirigami` (and the Qt Quick modules imported by the loaded components) | Required by the QML suites, which load production components from `SMAXPLUS_QML_URL`. |
 | QPA platform | `offscreen` for headless runs | Provides a GUI platform without X11/Wayland. |
-| External tools | Optional: `maxima`, `gnuplot`, `pdflatex`, `dvisvgm` | Live slots skip when a tool is absent; see §6. |
+| External tools | Optional: `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`, `luacheck` | Live slots skip when a tool is absent; see §6. |
 
 ---
 
-## 3. Registered Suites (24)
+## 3. Registered Suites (29)
 
 The suites are registered in [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
 row is one executable and one CTest test with the same name. “Slots” counts test
@@ -200,17 +202,22 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 11 | `tst_mcpbridge` | [`tests/tst_mcpbridge.cpp`](../../tests/tst_mcpbridge.cpp) | `TestMcpBridge` | 4 | — | `mcp/McpBridge.h`, `mcp/McpServer.h`, `AppSettings`, `WorkspaceManager` |
 | 12 | `tst_plottoolbar` | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | `TestPlotToolbar` | 2 | — | QML `PlotToolbar.qml` / `PlotCellCard.qml`, `AppSettings`, `CellModel`, `NotebookDocument`; `SMAXPLUS_QML_URL` |
 | 13 | `tst_cellmodel` | [`tests/tst_cellmodel.cpp`](../../tests/tst_cellmodel.cpp) | `TestCellModel` | 9 | — | `app/CellModel.h` |
-| 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 8 | — | `app/AppSettings.h` (uses KConfig test mode) |
-| 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 15 | `maxima` (3 live slots), `gnuplot` (3 live slots) | `app/NotebookDocument.h`, `app/CellModel.h`, `app/SymbolRegistry.h`, `engine/LuaSession.h` |
+| 14 | `tst_appsettings` | [`tests/tst_appsettings.cpp`](../../tests/tst_appsettings.cpp) | `TestAppSettings` | 11 | — | `app/AppSettings.h` (uses KConfig test mode) |
+| 15 | `tst_notebookdocument` | [`tests/tst_notebookdocument.cpp`](../../tests/tst_notebookdocument.cpp) | `TestNotebookDocument` | 28 | `maxima` (3 live slots), `gnuplot` (3 live slots) | `app/NotebookDocument.h`, `app/CellModel.h`, `app/SymbolRegistry.h`, `engine/LuaSession.h` |
 | 16 | `tst_pages` | [`tests/tst_pages.cpp`](../../tests/tst_pages.cpp) | `TestPages` | 24 | `maxima` (shared-session slot) | `app/NotebookDocument.h`, `app/PageModel.h`, `app/OutlineModel.h`, `app/UndoCommands.h`, `engine/LuaSession.h` |
 | 17 | `tst_qml_cells` | [`tests/tst_qml_cells.cpp`](../../tests/tst_qml_cells.cpp) | `TestQmlCells` | 10 | — | `EditorFocus.js`, `CellDragHandle.qml`, `CellTitleEditor.qml`, cell cards (including `LuaCellCard.qml`), `SymbolRegistry`; `SMAXPLUS_QML_URL` |
 | 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 13 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, `InspectorView.qml`, `SymbolsView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
-| 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 7 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
+| 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 11 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 20 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
-| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 9 | — | `ToolInstaller`, `AppSettings` |
+| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 18 | — (the download fetch is injected; absent tools use explicit nonexistent paths) | `ToolInstaller`, `ToolPackageInstaller`, `AppSettings`; progress rows, consent gate, managed-folder install |
 | 22 | `tst_symbolregistry` | [`tests/tst_symbolregistry.cpp`](../../tests/tst_symbolregistry.cpp) | `TestSymbolRegistry` | 7 | — | `app/SymbolRegistry.h`, `engine/GnuplotEngine.h` |
 | 23 | `tst_luasession` | [`tests/tst_luasession.cpp`](../../tests/tst_luasession.cpp) | `TestLuaSession` | 12 | — (Lua is bundled) | `engine/LuaSession.h`, `app/SymbolRegistry.h` |
 | 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
+| 25 | `tst_luasyntaxchecker` | [`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp) | `TestLuaSyntaxChecker` | 15 | — (Lua is bundled) | syntax diagnostics: wrapped-then-raw parse, bytecode rejection, line numbers, CRLF, size cap, concurrency |
+| 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 16 | Unix-only permission and symlink-root assertions (not run on Windows) | `app/LuaCellFileStore.h` safe ids/arguments, atomic writes, marker+sibling-lock ownership, prune, tombstone cleanup, guarded sweep |
+| 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 20 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation/isolation, command line, plain-formatter parsing, expression columns, stdin/exit-code contract |
+| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 22 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` bounded framing, URI normalisation, expression wrapping, workspace `.luarc.json`, diagnostics mapping, null-version and queued-request handling, crash recovery, handshake/timeout degradation |
+| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 17 | Needs `tar` for the archive slots (`QSKIP` otherwise); the symlink archive fixture `QSKIP`s on Windows; the one network slot runs only with `SMAX_LIVE_DOWNLOAD=1` | `app/ToolPackageInstaller.h` pinned table, mandatory digest, localized/CRC listing safety, staging swap, placement, progress |
 
 ### 3.2 Slot-level inventory
 
@@ -466,7 +473,7 @@ Default-page invariant and last-page guard, page add/rename/duplicate/move/remov
 
 #### 3.2.18 `tst_qml_app` — `TestQmlApp`
 
-`NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action, `ToolInstallMessage` install action, progress, errors, invalid path recovery, download links and dismissal with simulated context properties, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, startup recovery prompt, and unsaved close flow).
+`NotebookConfigDialog` load/save/blank-title/reject behavior, `SettingsDialog` restart hint/clipboard/reset action plus Lua cell-file and tool progress controls, `ToolInstallMessage` install action, progress, errors, invalid path recovery, download links and dismissal with simulated context properties, `GuidePage` tab presets, `NotebookPage` insertion/active-cell/undo-macro/error-banner behavior, and `Main.qml` integration (title, reactive panels, examples, menu mnemonic audit, startup recovery prompt, and unsaved close flow).
 
 #### 3.2.19 `tst_recovery` — `TestRecovery`
 
@@ -474,7 +481,11 @@ Uses temporary directories and a child process to check recovery after forced te
 
 #### 3.2.20 `tst_toolinstaller` — `TestToolInstaller`
 
-Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries. The suite runs its own executable as a fake installer and creates temporary files. It never invokes a system package manager.
+Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries, the per-tool progress rows, the consent gate before a download, checksum refusal without touching disk, failed package-manager runs still offering a missing download, and failed-start rows not staying active. The suite runs its own executable as a fake installer, injects the download fetch, empties `PATH` where a case needs a tool to be missing, and creates temporary files. It never invokes a system package manager and never touches the network.
+
+#### 3.2.21 `tst_toolpackageinstaller` — `TestToolPackageInstaller`
+
+Covers the pinned asset table per platform (including unsupported OS/CPU combinations), mandatory SHA-256 matching, single-file placement with owner-only execute bits, empty/failed download and checksum refusal without touching disk, failed reinstall preserving the working installation, the size cap, progress reporting, archive unpacking, verbose-listing checks against links/special files/bombs, path guards (absolute, parent, Windows alias/stream, backslash/escape), a symlink archive fixture, and a missing expected executable. Each slot uses an isolated root; fetch is injected, archive slots build fixtures with the platform `tar`, and one opt-in live slot (`SMAX_LIVE_DOWNLOAD=1`) verifies the pinned luacheck digest.
 
 #### 3.2.22 `tst_symbolregistry` — `TestSymbolRegistry`
 
@@ -493,6 +504,36 @@ errors, withheld `debug`, non-blocking `io.read` / `io.stdin` / `io.lines`, `os.
 callable retrieval and re-serialization, closure/multi-function guards, FIFO chunk source
 eviction, `local`/table exclusion, error discard, queued cancellation, restart, and
 interrupt-and-reuse. Lua is bundled, so this suite never skips.
+
+#### 3.2.24 `tst_luasyntaxchecker` — `TestLuaSyntaxChecker`
+
+Covers statement/expression detection, binary-chunk rejection (`luaL_loadbufferx` text mode),
+line numbers, CRLF equivalence, runtime error wording, oversized-input cap, independent repeated
+calls, and concurrent calls on separate Lua states. Lua is bundled, so this suite never skips.
+
+#### 3.2.25 `tst_luacellfiles` — `TestLuaCellFiles`
+
+Covers path/notebook-key builders, cell-id validation and path containment, editor argument
+splitting with spaces/injection attempts and template execution, newline normalisation, atomic
+writes, pruning with marker/lock files, exclusive sibling locking, ownership checks before
+deletion, CRLF/unsafe-id guards, marker-required sweep with foreign/hidden/root/symlink protections
+and tombstone cleanup, injected openers, and Unix permission bits.
+
+#### 3.2.26 `tst_luacelllint` — `TestLuaCellLint`
+
+Covers generated luacheck config including control-character escaping and formatting toggles,
+`--no-default-config` / `--no-config` / `--config` argv, plain-formatter parsing (including Windows
+drive paths), expression wrapping and line-1 column shifts, stdin/exit-code contract, oversized
+cells, missing binaries, and the live `luacheck` slot.
+
+#### 3.2.27 `tst_lualanguageclient` — `TestLuaLanguageClient`
+
+Covers `Content-Length` framing (including header/frame bounds, malformed bodies and oversized
+lengths), initialize payload URI encoding, workspace `.luarc.json` sandbox/formatting toggles,
+expression wrapping and versioning, synthetic URI validation and normalisation, diagnostic mapping
+and expression column shifts, fake-server round trips and coalesced-close clears, null-version
+publications, queued server-request answers, crash recovery, handshake and diagnostic timeouts,
+missing binaries, and the live `lua-language-server` slot.
 
 ## 4. Key Data Flows & Dependencies
 
@@ -545,7 +586,7 @@ QTEST_MAIN(TestX)
         ├─ file/output slots:
         │    QTemporaryDir
         └─ live-tool slots:
-             QStandardPaths::findExecutable("maxima" | "gnuplot" | "pdflatex" | "dvisvgm")
+             QStandardPaths::findExecutable("maxima" | "gnuplot" | "pdflatex" | "dvisvgm" | "luacheck")
                ├─ empty → QSKIP("... not found in PATH")
                └─ found → launch engine/process and assert with QTRY_* / QSignalSpy
 ```
@@ -622,7 +663,7 @@ cmake --build build -j$(nproc)
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-All 20 registered tests should pass. Optional-tool slots may report **Skipped**
+All 29 registered tests should pass. Optional-tool slots may report **Skipped**
 rather than failing.
 
 ### 5.3 Run one suite
@@ -708,6 +749,8 @@ if (ref.currentManualText().isEmpty()) {
 | Guard | Suites / slots | Reason |
 | --- | --- | --- |
 | `#ifdef Q_OS_WIN QSKIP("POSIX shell helper script test is Unix-only")` | `tst_latexengine::testTimeoutAndCancelProcessCleanup`, `tst_gnuplotengine::testAsyncTimeoutSupersedeAndDestructorCleanup` | Uses `/bin/sh` helper scripts. |
+| `#ifdef Q_OS_WIN QSKIP("The fake luacheck is a POSIX shell script.")` | Fake-linter slots in `tst_luacelllint` and `tst_notebookdocument` | The injected luacheck fixture is a `/bin/sh` script. |
+| `#ifdef Q_OS_WIN QSKIP("Creating symlinks in archive fixtures needs extra privileges on Windows")` | `tst_toolpackageinstaller::archiveWithASymlinkIsRefused` | Symlink creation in a test archive needs extra privileges on Windows; the cross-platform verbose-listing parser check still covers link rejection. |
 | `#ifdef Q_OS_WIN QSKIP("Offscreen Windows CI does not provide reliable QML range-field key-event dispatch")` | `tst_plottoolbar::rangeFieldShiftEnterRendersPlot` | Offscreen Windows does not reliably dispatch focus/key events into QML range fields. |
 | `#ifndef Q_OS_UNIX QSKIP(...)` | `tst_maximareference::testManualCacheCaseSensitivityAndFailureRecovery`, `testTimeoutsAndSetExecutableRefreshesIndex` | Mock executables are POSIX shell scripts. |
 
@@ -768,7 +811,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 20 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 29 CTest suites.
 
 ### 7.4 CI execution
 
@@ -985,12 +1028,12 @@ documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 24 suites. | — |
-| Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML suites. | — |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 29 suites. | — |
+| Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML and Lua suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
-| `CI.md` | [`CI.md`](CI.md) is referenced as planned but is absent from `docs/developer/`. | `[NEEDS REVIEW: add CI.md or remove the planned link.]` |
-| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 20. | — |
+| `CI.md` | [`CI.md`](CI.md) exists and is registered above. | — |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 29. | — |
 
 ---
 
@@ -999,7 +1042,7 @@ documents listed below.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — subsystems, data flow, CI narrative, repository map.
 - [BUILDING.md](BUILDING.md) — dependencies, build commands, run commands, installers.
 - [CODE_STANDARDS.md](CODE_STANDARDS.md) — C++/QML/CMake conventions, test-registration checklist (§4.4), KConfig isolation, external-tool skips.
-- [CI.md](CI.md) *(planned; not present)* — intended CI detail document.
+- [CI.md](CI.md) — CI workflows, composite actions, caching, packaging, artifacts, and checksums.
 - [Glossary](../GLOSSARY.md) — canonical terms used by tests, code, and UI.
 - [`.github/workflows/`](../../.github/workflows) — actual PR, main, and release test invocations.
 - [`.github/actions/setup-linux/action.yml`](../../.github/actions/setup-linux/action.yml) and [`.github/actions/setup-windows/action.yml`](../../.github/actions/setup-windows/action.yml) — CI tool availability (`maxima`, `gnuplot`, LaTeX).

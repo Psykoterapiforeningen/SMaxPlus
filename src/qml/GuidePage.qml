@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 Kirigami.ScrollablePage {
     id: guidePage
 
-    property int initialTab: 0 // 0 = SMaxPlus, 1 = Maxima, 2 = Gnuplot
+    property int initialTab: 0 // 0 = SMaxPlus, 1 = Maxima, 2 = Gnuplot, 3 = Lua Tools
     signal tryExample(string maximaExpr)
     signal tryPlotExample(string mode, string title, string expressions)
 
@@ -33,6 +33,10 @@ Kirigami.ScrollablePage {
                 Controls.TabButton {
                     text: i18n("Gnuplot Guide")
                     icon.name: "office-chart-line"
+                }
+                Controls.TabButton {
+                    text: i18n("Lua Tools")
+                    icon.name: "text-x-script"
                 }
             }
         }
@@ -67,7 +71,7 @@ Kirigami.ScrollablePage {
                     "- **Markdown Notes**: Document derivations and explanations; double-click to edit and press **Shift+Enter** to render.\n" +
                     "- **LaTeX Cells**: Write bare display math or full LaTeX prose and environments (`align`, tables, custom macros). Uses `pdflatex` + `dvisvgm` when installed (configurable in Settings) and falls back automatically to the built-in math renderer. Customize per-notebook packages and macros via **Notebook → Notebook Settings…** or the **Preamble** button. Opened notebooks use the built-in renderer until you choose **Notebook → Trust Notebook LaTeX…** for the current tab. Only trust notebooks from a source you know.\n" +
                     "- **Image Cells**: Add images (PNG, JPEG, SVG, WebP, GIF, or BMP) by choosing a file, dragging and dropping onto the cell, or pasting from the clipboard (`Ctrl+V`). Pasted SVGs, including copied plots, keep their vector format. Images are embedded in your `.smax` file by default or can be linked to external files, with captions, width scaling, alignment, and storage options in the **Inspector**, and full export to PDF, LaTeX, and Markdown.\n" +
-                    "- **Lua Cells**: Write Lua 5.4 scripts with syntax highlighting and press **Shift+Enter** to run them. Lua runs on a background worker, so long loops keep the window responsive and **Esc** interrupts them. Assigning a global (for example `a = 42`), defining a global function (`function f(x) return x^2 end`), or calling `smax.set(\"a\", 42)` publishes a shared symbol; use `smax.get(\"name\")` and `smax.origin(\"name\")` to read symbols defined by Lua or Maxima, including callable published Lua functions. Local variables (`local x = 1`), tables, and closures that capture locals stay private; keep each published function on its own line. Published functions are called from Lua cells with `smax.get`, not inserted as `${...}` placeholders.\n" +
+                    "- **Lua Cells**: Write Lua 5.4 scripts with syntax highlighting and press **Shift+Enter** to run them. Lua runs on a background worker, so long loops keep the window responsive and **Esc** interrupts them. Assigning a global (for example `a = 42`), defining a global function (`function f(x) return x^2 end`), or calling `smax.set(\"a\", 42)` publishes a shared symbol; use `smax.get(\"name\")` and `smax.origin(\"name\")` to read symbols defined by Lua or Maxima, including callable published Lua functions. Local variables (`local x = 1`), tables, and closures that capture locals stay private; keep each published function on its own line. Published functions are called from Lua cells with `smax.get`, not inserted as `${...}` placeholders. Lua cells are also checked for syntax errors before you evaluate them: a problem is listed under the editor as a line number and message, and evaluating reports the same line. Use **Open in external editor** to edit the cell as a `.lua` file in your own editor, and **Reload from file** to bring the file's text back; the file directory survives restarts but the files do not.\n" +
                     "- **Reorder Cells**: Drag the grip at the right of a cell's header to move it elsewhere in the notebook, or use its up and down arrows. Moves can be undone.\n\n" +
                     "- **Collapsible Cells & Plots**: Collapse any cell down to a summary header using its left chevron; Plot cells and inline Maxima plots also include a separate chevron to collapse only the plot image while keeping controls visible.\n\n" +
                     "- **Cell Titles & Outline**: Click the rename button in any cell header (or its header text) to set a custom title. Press **Enter** to save, **Escape** to cancel, or clear the field to return to the automatic summary. Custom titles appear in both the cell header and the **Outline** dock, and title edits can be undone.\n\n" +
@@ -301,6 +305,76 @@ Kirigami.ScrollablePage {
                         }
                     }
                 }
+            }
+        }
+
+        // TAB 3: Lua Tools
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: guideTabs.currentIndex === 3
+            spacing: Kirigami.Units.mediumSpacing
+
+            Kirigami.Heading {
+                level: 2
+                text: i18n("Lua Tools")
+            }
+
+            // The documentation links get their own row: next to the heading they
+            // pushed the row wider than the page at common window widths.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Controls.Button {
+                    text: i18n("luacheck")
+                    icon.name: "globe"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Open the luacheck documentation")
+                    onClicked: Qt.openUrlExternally("https://luacheck.readthedocs.io/")
+                }
+                Controls.Button {
+                    text: i18n("lua-language-server")
+                    icon.name: "globe"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Open the lua-language-server documentation")
+                    onClicked: Qt.openUrlExternally("https://luals.github.io/")
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.MarkdownText
+                text: i18n(
+                    "Lua cells are checked in three layers. Each layer is independent, and none of them can block typing or evaluation.\n\n" +
+                    "### Syntax Check (always on)\n" +
+                    "Every Lua cell is compiled by the bundled Lua 5.4 parser before you evaluate it, so this layer needs nothing installed. A problem appears under the editor as a line number and a message, and evaluating reports the same line. This check also decides whether the other two layers run: only a cell without syntax errors is handed to them.\n\n" +
+                    "### Linting with luacheck\n" +
+                    "With **Linting** enabled in Settings, every valid Lua cell is also checked by **luacheck**. It reports unused variables and arguments, unreachable code, shadowed locals, and comparisons that can never be true, each with a line and a column. The cell text is sent to luacheck over its standard input, so nothing is written to disk for it, and your own .luacheckrc is never read.\n\n" +
+                    "The sandbox table **smax** that SMaxPlus injects into every cell is declared to luacheck, so a normal cell calling smax.set or smax.get stays clean. Assigning a global is how a cell publishes a shared symbol, and a global may already exist from an earlier evaluation in the same notebook, so luacheck's warnings about non-standard globals - setting, mutating, and reading them - are switched off. Unused locals, shadowed variables, unreachable or empty branches, and assignments to read-only globals are still reported. If luacheck is missing or fails, the layer reports nothing at all rather than a warning you would have to guess about.\n\n" +
+                    "### Language Server (opt-in)\n" +
+                    "**Use lua-language-server for extra checks** adds the lua-language-server, which contributes checks luacheck does not make: undefined globals, unknown fields, wrong argument counts, and type mismatches. It is off by default because it starts a background process for each check round; turn the toggle on only if you want it.\n\n" +
+                    "Each cell is sent to the server as an unsaved document, so no cell file is created for it. A server that is missing, slow, or refuses to start is ignored silently and the other layers still report their findings. Turning the toggle off stops new checks; a round already running finishes and closes its server.\n\n" +
+                    "### Formatting Warnings (hidden by default)\n" +
+                    "Formatting and style findings - trailing whitespace, long lines, mixed indentation, naming conventions such as lowercase global variables, and similar style checks - do not matter inside notebook cells, so they are hidden by default in both luacheck and lua-language-server. Turn off **Hide formatting and style warnings in Lua cells** under **Settings → Lua Tooling** to see them. Syntax errors, unused locals, undefined names, and type mismatches stay reported either way.\n\n" +
+                    "### Installing the Tools\n" +
+                    "Set the executables in **Settings → Lua Tooling**, or leave a field empty to search your PATH. The icon next to each field shows whether the tool was found, and **Re-check Tools** in Settings searches again after you install something outside SMaxPlus.\n\n" +
+                    "**Install Missing Tools** installs what your enabled features need: luacheck when **Linting** is on, and lua-language-server when the language server is on. Every tool gets a line of its own with its state, so a partly finished install shows which tool is still pending, where it was placed, or why it failed.\n\n" +
+                    "It asks your package manager first, because package names differ per system:\n" +
+                    "- **Debian and Ubuntu**: luacheck is packaged as **lua-check**; lua-language-server is not packaged.\n" +
+                    "- **Arch Linux**: **luacheck** and **lua-language-server** are both in the official repositories.\n" +
+                    "- **Fedora and openSUSE**: neither tool is in the repositories.\n" +
+                    "- **Windows**: winget provides **LuaLS.lua-language-server** only.\n\n" +
+                    "When the package manager has no package, SMaxPlus offers a pinned download of the tool's own release: luacheck 1.2.0, or the lua-language-server build for your system. The offer names the version, the size, and the host before anything is fetched, and nothing is downloaded until you allow it. What arrives is checked against a pinned SHA-256: a mismatch is reported in that tool's line and the download is rejected instead of installing an unverified file. It is unpacked only after verification into a folder of its own below the SMaxPlus data directory, shown in Settings as **Download folder**, and a tool found there is used before one on PATH.\n\n" +
+                    "If neither route can provide a tool, it is named in the message instead of being dropped quietly.\n\n" +
+                    "### What Each Layer Reports\n" +
+                    "- **Syntax check**: an unfinished string, a missing end, an incomplete assignment, an expression that is not valid Lua. Shown as a line number with the parser's wording.\n" +
+                    "- **luacheck**: unused variables and arguments, redefined locals, unreachable code, impossible comparisons. Shown with a line, a column, and the luacheck code, for example (W211). Formatting codes (whitespace, indentation, line length) are hidden by default.\n" +
+                    "- **lua-language-server**: undefined globals, unknown table fields, wrong argument counts, and type mismatches against the Lua 5.4 standard library. Shown with a line and a column. Style findings such as lowercase globals and trailing whitespace are hidden by default.\n\n" +
+                    "Up to three findings are listed under a Lua cell, and the cell header marks it as having a problem. Editing the cell clears the list until the next check finishes.\n\n" +
+                    "Helper downloads are refused if their pinned SHA-256 does not match, and archives are checked before unpacking so links, outside paths, and oversized contents are rejected.\n\n" +
+                    "### Privacy\n" +
+                    "Checking never writes your cell text to a file, and no cell text leaves your machine: the tools run locally. The only network access in Lua tooling is a tool download you allowed yourself. The files under **Lua cell files** are written only when you choose **Open in external editor**.")
             }
         }
     }

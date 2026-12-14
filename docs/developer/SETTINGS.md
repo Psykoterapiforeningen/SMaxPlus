@@ -2,16 +2,17 @@
 
 This document describes `AppSettings` ([`../../src/app/AppSettings.h`](../../src/app/AppSettings.h),
 [`../../src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp)): the process-wide preference
-store backed by KConfig, the external-tool resolver that decides whether Maxima, Gnuplot, and
-LaTeX are usable, the Quick Controls / color-scheme resolver used at startup, and the dock
-panel layout state machine.
+store backed by KConfig, the external-tool resolver that decides whether Maxima, Gnuplot,
+LaTeX, luacheck, and lua-language-server are usable, the Lua cell-file workspace settings, the
+Quick Controls / color-scheme resolver used at startup, and the dock panel layout state machine.
 
 For term definitions (**dock panel**, **tool view**, **active view**, **hidden view**,
 **pdflatex active**, **plot style**, **editor/export style**) see the
 [Glossary](../GLOSSARY.md). For what consumes the settings see
 [WORKSPACE.md](WORKSPACE.md), [GNUPLOT_ENGINE.md](GNUPLOT_ENGINE.md),
-[LATEX_ENGINE.md](LATEX_ENGINE.md), and [DATA_MODEL.md](DATA_MODEL.md); the MCP-facing
-settings tools are described in [MCP.md](MCP.md) *(planned)*. Build and test commands live in
+[LATEX_ENGINE.md](LATEX_ENGINE.md), [LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md),
+and [DATA_MODEL.md](DATA_MODEL.md); the MCP-facing settings tools are described in
+[MCP.md](MCP.md). Build and test commands live in
 [BUILDING.md](BUILDING.md); the subsystem overview is in [ARCHITECTURE.md](ARCHITECTURE.md)
 §4.2.
 
@@ -42,11 +43,11 @@ it as well as the `smaxplus` executable ([`../../CMakeLists.txt`](../../CMakeLis
 1. **Owns every user preference** except per-notebook data. Notebook title, LaTeX preamble,
    export options, cell content, plot specs, and trust state live in `NotebookDocument` /
    `.smax` ([DATA_MODEL.md](DATA_MODEL.md)); nothing here is serialized into a notebook.
-2. **Persists those preferences** in seven KConfig groups through
+2. **Persists those preferences** in eight KConfig groups through
    `KSharedConfig::openConfig()` (§3).
-3. **Resolves external tools** (`maxima`, `gnuplot`, `pdflatex`, `dvisvgm`) from an optional
-   user-supplied path or `PATH`, caching the result and exposing `*Available` booleans for
-   non-blocking UI guidance (§5).
+3. **Resolves external tools** (`maxima`, `gnuplot`, `pdflatex`, `dvisvgm`, `luacheck`,
+   `lua-language-server`) from an optional user-supplied path, the managed download folder, or
+   `PATH`, caching the result and exposing `*Available` booleans for non-blocking UI guidance (§5).
 4. **Resolves the UI toolkit style and color scheme** at startup and exposes the *resolved*
    values separately from the *requested* ones (§6).
 5. **Owns the dock panel layout** — which tool view lives in which panel, tab order, which
@@ -109,7 +110,7 @@ Test suites isolate this file with `QStandardPaths::setTestModeEnabled(true)`
 [`../../tests/tst_undo.cpp`](../../tests/tst_undo.cpp)), as required by
 [`../../AGENTS.md`](../../AGENTS.md).
 
-The configuration uses seven groups.
+The configuration uses eight groups.
 
 | Group | Read in `load()` | Written in `save()` |
 | --- | --- | --- |
@@ -118,6 +119,7 @@ The configuration uses seven groups.
 | `Appearance` | yes | yes |
 | `Plotting` | yes | yes |
 | `EditorAssistance` | yes | yes |
+| `CellFiles` | yes | yes |
 | `MCP` | yes | yes |
 | `PanelLayout` | yes (with `plot`→`inspector` migration) | yes |
 
@@ -126,7 +128,7 @@ The configuration uses seven groups.
 | Operation | When it runs | Persists? | Emits? |
 | --- | --- | --- | --- |
 | `load()` (private) | Constructor only | No — it only reads. Normalized/clamped values are **not** written back until a later `save()`. | No |
-| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all seven groups and calls `cfg->sync()` | No |
+| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all eight groups and calls `cfg->sync()` | No |
 | `resetToDefaults()` (`Q_INVOKABLE`) | **Reset Defaults** in `SettingsDialog.qml` | Yes (calls `ensureValidLayout()` → `save()` → conditional signals → `refreshToolStatus()`) | Conditionally, per changed value; panel signals always |
 | `refreshToolStatus()` (`Q_INVOKABLE`) | Constructor, every path setter, `resetToDefaults()`, **Re-check Tools** button | No | `toolStatusChanged` (and `latexRendererChanged`) only when a resolved path changed |
 
@@ -164,6 +166,18 @@ invoked by QML `WRITE`; a setter that sees an unchanged value returns without em
 | `dvisvgmAvailable` | `bool` | R | `toolStatusChanged` | — |
 | `latexAvailable` | `bool` | R | `toolStatusChanged` | — |
 | `latexPdflatexActive` | `bool` | R | `latexRendererChanged` | — |
+| `luacheckPath` | `QString` | RW | `luaToolPathsChanged` | `setLuacheckPath(const QString &)` |
+| `resolvedLuacheckPath` | `QString` | R | `toolStatusChanged` | — |
+| `luacheckAvailable` | `bool` | R | `toolStatusChanged` | — |
+| `luaLanguageServerPath` | `QString` | RW | `luaToolPathsChanged` | `setLuaLanguageServerPath(const QString &)` |
+| `resolvedLuaLanguageServerPath` | `QString` | R | `toolStatusChanged` | — |
+| `luaLanguageServerAvailable` | `bool` | R | `toolStatusChanged` | — |
+| `luaLintEnabled` | `bool` | RW | `luaToolSettingsChanged` | `setLuaLintEnabled(bool)` |
+| `luaLanguageServerEnabled` | `bool` | RW | `luaToolSettingsChanged` | `setLuaLanguageServerEnabled(bool)` |
+| `luaHideFormattingWarnings` | `bool` | RW | `luaToolSettingsChanged` | `setLuaHideFormattingWarnings(bool)` |
+| `luaCellFilesDirectory` | `QString` | RW | `cellFilesChanged` | `setLuaCellFilesDirectory(const QString &)` |
+| `resolvedLuaCellFilesDirectory` | `QString` | R | `cellFilesChanged` | — |
+| `luaCellExternalEditorCommand` | `QString` | RW | `cellFilesChanged` | `setLuaCellExternalEditorCommand(const QString &)` |
 | `autosaveSeconds` | `int` | RW | `autosaveSecondsChanged` | `setAutosaveSeconds(int)` |
 | `numericPrecision` | `int` | RW | `numericPrecisionChanged` | `setNumericPrecision(int)` |
 | `preferFloatOutput` | `bool` | RW | `preferFloatOutputChanged` | `setPreferFloatOutput(bool)` |
@@ -198,16 +212,21 @@ invoked by QML `WRITE`; a setter that sees an unchanged value returns without em
 | `activeLeftView` | `QString` | RW | `activeViewChanged` | `setActiveLeftView(const QString &)` |
 | `activeRightView` | `QString` | RW | `activeViewChanged` | `setActiveRightView(const QString &)` |
 
-The four `EditorAssistance` properties share one NOTIFY signal, as do the two `MCP`
-properties and the five panel-list properties — coarse-grained by design, because QML only
-needs to re-read the group.
+The four `EditorAssistance` properties share one NOTIFY signal, as do the three Lua tooling
+toggles (`luaToolSettingsChanged`), the two `MCP` properties, and the five panel-list
+properties — coarse-grained by design, because QML only needs to re-read the group. Both Lua
+tool paths share `luaToolPathsChanged`, and the two Lua cell-file properties share
+`cellFilesChanged`.
 
 ### 4.2 Signal emission rules
 
 | Signal | Emitted by / when |
 | --- | --- |
 | `maximaPathChanged`, `gnuplotPathChanged`, `pdflatexPathChanged`, `dvisvgmPathChanged` | The corresponding setter, after `save()`, before `refreshToolStatus()`. |
-| `toolStatusChanged` | `refreshToolStatus()` when the newly resolved `maxima`, `gnuplot`, `pdflatex`, or `dvisvgm` path differs from the cached one. |
+| `luaToolPathsChanged` | `setLuacheckPath()` / `setLuaLanguageServerPath()`, after `save()`, before `refreshToolStatus()`. |
+| `luaToolSettingsChanged` | Any of the three Lua toggles (`luaLintEnabled`, `luaLanguageServerEnabled`, `luaHideFormattingWarnings`), after `save()`. |
+| `cellFilesChanged` | `setLuaCellFilesDirectory()` (normalised with `QDir::cleanPath`) or `setLuaCellExternalEditorCommand()`, after `save()`, and when `resetToDefaults()` clears either. |
+| `toolStatusChanged` | `refreshToolStatus()` when the newly resolved `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`, `luacheck`, or `lua-language-server` path differs from the cached one. |
 | `latexRendererChanged` | `refreshToolStatus()` when the resolved `pdflatex` **or** `dvisvgm` path changed; `setUsePdflatex()` always; `resetToDefaults()` when `usePdflatex` changed. |
 | `usePdflatexChanged` | `setUsePdflatex()` (followed immediately by `latexRendererChanged`). |
 | `numericPrecisionChanged`, `preferFloatOutputChanged`, `editorFontSizeChanged` | Their setters, after clamping and `save()`. |
@@ -270,7 +289,12 @@ Q_INVOKABLE void moveViewToPanel(const QString &viewId, const QString &targetPan
 Q_INVOKABLE void resetPanelLayout();
 Q_INVOKABLE void refreshToolStatus();
 Q_INVOKABLE void resetToDefaults();
+Q_INVOKABLE QString localFileUrl(const QString &path) const;
+Q_INVOKABLE QString localFilePath(const QUrl &url) const;
 ```
+
+`localFileUrl()` / `localFilePath()` round-trip local paths through `QUrl` for the folder
+dialog, preserving spaces, percent signs, and Windows drive paths.
 
 Private helpers (not callable from QML): `load()`, `save()`, `ensureValidLayout()`,
 `static QStringList allKnownViews()`,
@@ -297,6 +321,18 @@ The `Recovery` group stores `AutosaveSeconds` as an integer from 0 to 3600. The 
 | `UsePdflatex` | `bool` | `true` | — | Gates `latexPdflatexActive()`; does not affect `latexAvailable()` |
 | `NumericPrecision` | `int` | `16` | **4–64** (clamped on load *and* in the setter) | Maxima `fpprec`; passed per evaluation, where `MaximaSession` clamps it again with `qBound(4, precision, 64)` |
 | `PreferFloatOutput` | `bool` | `false` | — | Maxima `numer: true` |
+| `LuacheckPath` | `QString` | `""` | See `resolveExecutable()` (§5.7) | Empty = auto-detect `luacheck` |
+| `LuaLanguageServerPath` | `QString` | `""` | same | Empty = auto-detect `lua-language-server` |
+| `LuaLintEnabled` | `bool` | `true` | — | Gates luacheck in the Lua check round; an unresolved binary also disables it |
+| `LuaLanguageServerEnabled` | `bool` | `false` | — | Opt-in: starts `lua-language-server` for Lua cells |
+| `LuaHideFormattingWarnings` | `bool` | `true` | — | Hides luacheck's 6xx formatting family and lua-language-server's style/formatting diagnostics; semantic findings stay on |
+
+The Lua tool keys are the only ones filtered by feature toggles: the Lua
+check round snapshots them on the GUI thread through
+`NotebookDocument::luaToolSettings()` before an off-thread pass, so the pool thread
+never reads `AppSettings`. `luaToolPathsChanged()` reports edited paths,
+`luaToolSettingsChanged()` the toggles, and `toolStatusChanged()` fires when a
+resolved binary actually changed ([LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md) §6.3).
 
 ### 5.2 `Appearance`
 
@@ -331,6 +367,17 @@ The allow-list is the same in `load()`, in the setters, and in
 | `ParameterHintsEnabled` | `bool` | `true` | — | Calltips inside parentheses |
 | `CompletionMinPrefixLength` | `int` | `2` | **1–4** (load and setter) | Minimum typed prefix before suggesting |
 | `CompletionInsertMode` | `QString` | `"parens"` | Allow-list: `name`, `parens`, `params`; anything else → `parens` | How a function completion is inserted |
+
+### 5.4a `CellFiles`
+
+The Lua cell file workspace described in [LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md) §6.2.
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `LuaCellFilesDirectory` | `QString` | empty | Override trimmed and normalised with `QDir::cleanPath`. Empty means "use the platform default", which is `QStandardPaths::AppLocalDataLocation + "/lua-cells"` (or empty when no app data location exists) and is what `resolvedLuaCellFilesDirectory()` returns. `LuaCellFileStore` writes there; the directory is kept, its per-notebook subdirectories are removed or swept by marker+lock. |
+| `LuaCellExternalEditorCommand` | `QString` | empty | Trimmed command template. The template is split with `QProcess::splitCommand` first; then `%f` in each argument becomes the file path, or the path is appended as one argument when no placeholder is present. Started with `QProcess::startDetached`, so no shell is involved and spaces stay intact. Empty means "use the system handler" (`QDesktopServices::openUrl`). |
+
+Both properties share `cellFilesChanged()`, and `resetToDefaults()` clears both.
 
 ### 5.5 `MCP`
 
@@ -374,9 +421,16 @@ Algorithm ([`../../src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp)):
    returned (the user's path is used verbatim, symlink-resolved).
 3. If non-empty but not such a file, `QStandardPaths::findExecutable(trimmed)` is returned —
    so a bare command name in the setting still works, and a directory yields an empty string.
-4. If empty, try `QStandardPaths::findExecutable(defaultName)` (the default names are
-   `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`).
-5. On Windows, if Maxima or Gnuplot is still missing, `registeredToolPath()` checks installed
+   If that also fails, the managed folder is checked as a last resort for that configured path,
+   so a stale custom path cannot hide a freshly downloaded tool; a broken path does not fall
+   through to `PATH`.
+4. If empty, try the managed folder: `managedToolExecutable(defaultName)` looks for
+   `<AppLocalDataLocation>/tools/<name>/bin/<name>[.exe]`, which is where
+   [`ToolPackageInstaller`](../../src/app/ToolPackageInstaller.cpp) places a downloaded tool. An
+   explicit install beats a possibly stale `PATH` entry.
+5. If empty, try `QStandardPaths::findExecutable(defaultName)` (the default names are
+   `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`, `luacheck`, `lua-language-server`).
+6. On Windows, if Maxima or Gnuplot is still missing, `registeredToolPath()` checks installed
    programs in the user and machine registry views. It verifies executable files in known
    subdirectories, including Maxima's bundled Gnuplot, without changing the saved path.
 
@@ -386,7 +440,7 @@ WinGet installs Maxima first when both tools are missing and skips a separate Gn
 if the first package supplies it. The Linux backend passes only fixed package names and
 absolute system program paths to `pkexec`. No settings or notebook text become arguments.
 
-`refreshToolStatus()` runs this for all four tools, compares the results with the cached
+`refreshToolStatus()` runs this for every resolved tool, compares the results with the cached
 `m_resolved*Path` members, and only then assigns and emits. Derived accessors:
 
 | Accessor | Definition |
@@ -395,6 +449,7 @@ absolute system program paths to `pkexec`. No settings or notebook text become a
 | `maximaAvailable()` | `!m_resolvedMaximaPath.isEmpty()` |
 | `gnuplotAvailable()` | `!m_resolvedGnuplotPath.isEmpty()` |
 | `pdflatexAvailable()` / `dvisvgmAvailable()` | Non-empty cached path |
+| `luacheckAvailable()` / `luaLanguageServerAvailable()` | Non-empty cached `resolvedLuacheckPath()` / `resolvedLuaLanguageServerPath()` |
 | `latexAvailable()` | `pdflatexAvailable() && dvisvgmAvailable()` — **both** tools are required |
 | `latexPdflatexActive()` | `m_usePdflatex && latexAvailable()` — the effective gate for external LaTeX |
 
@@ -626,7 +681,7 @@ flowchart LR
 | --- | --- | --- |
 | `main.cpp` | `resolvedMaximaPath`, `hasQmlModule`, `uiStyle`, `colorScheme`, `activeUiStyle`, `breezeStyleAvailable` | Once at startup (plus `toolStatusChanged` → `MaximaReference::setMaximaExecutable`) |
 | `WorkspaceManager` | `resolvedGnuplotPath`, `resolvedPdflatexPath`, `resolvedDvisvgmPath`, `latexPdflatexActive` | Per export/render; also reacts to `toolStatusChanged` by calling `syncToolPaths()` on every document |
-| `NotebookDocument` | `resolved*Path`, `defaultOutputView`, `preferFloatOutput`, `numericPrecision`, `formatMaximaSymbols`, `defaultPlotStyle`, `defaultExportPlotStyle`, `latexPdflatexActive` | On construction, before each evaluation/render/export, and on `latexRendererChanged` (re-sync paths + re-render LaTeX cells) |
+| `NotebookDocument` | `resolved*Path` (including Lua tools), `luaLintEnabled`, `luaLanguageServerEnabled`, `luaHideFormattingWarnings`, `luaCellFilesDirectory`, `luaCellExternalEditorCommand`, `defaultOutputView`, `preferFloatOutput`, `numericPrecision`, `formatMaximaSymbols`, `defaultPlotStyle`, `defaultExportPlotStyle`, `latexPdflatexActive` | On construction, before each evaluation/render/export/check round, on `latexRendererChanged` (re-sync paths + re-render LaTeX cells), on `luaToolSettingsChanged` / Lua path changes (refresh Lua checks), and on `cellFilesChanged` (compare normalised root, keep files when only the command changes) |
 | `McpServer` | `mcpEnabled` | On construction and every `mcpSettingsChanged` |
 | `McpTools` | All non-path preferences | On `get_settings` / `update_settings`; emits `tools/list_changed` on `mcpSettingsChanged` |
 | QML | Everything except the runtime-only `active*` internals | Via property bindings; setters are invoked on control activation |
@@ -682,6 +737,12 @@ back from a change handler):
 | Gnuplot executable field | `gnuplotPath` | Placeholder `resolvedGnuplotPath`; icon `data-success`/`data-warning` |
 | “Use pdflatex when installed” | `usePdflatex` | Disables both LaTeX path fields |
 | pdflatex / dvisvgm fields | `pdflatexPath`, `dvisvgmPath` | Placeholders from `resolved*Path`; icons from `*Available` |
+| Lua cell files directory | *(read-only label)*, **Change…**, **Clear now** | Shows `resolvedLuaCellFilesDirectory`; the `FolderDialog` converts through `localFileUrl()` / `localFilePath()` and lives outside `FormLayout`; **Clear now** calls `Workspace.clearLuaCellFiles()` and shows the removed count |
+| Open Lua files with | `luaCellExternalEditorCommand` | Placeholder `System default, e.g. code %f` |
+| Lua linting / Language server / Formatting warnings | `luaLintEnabled`, `luaLanguageServerEnabled`, `luaHideFormattingWarnings` | Checkboxes; path fields disable while a feature is off or installation is busy |
+| luacheck / lua-language-server fields | `luacheckPath`, `luaLanguageServerPath` | Placeholders from `resolved*Path`; status icons from `*Available` |
+| Lua tools actions | `ToolInstaller.installMissing()`, `confirmDownloads()`, `cancel()` | **Install Missing Tools** disabled while busy or awaiting confirmation; **Download and Install** / **Not Now** shown while confirming; **Cancel** shown while busy |
+| Lua progress / activity / error / Download folder | *(read-only)* | Binds `ToolInstaller.progress` rows (`name`, `state`, `detail`, `percent`), `activity`, `error`, and `managedDirectory`; text labels use `Text.PlainText` |
 | Floating-point precision | `numericPrecision` | SpinBox `4..64` — the same range as the clamp |
 | Prefer floating-point approximations | `preferFloatOutput` | — |
 | Interface style | `uiStyle` | Shows the restart/fallback note from §6.6 |
@@ -860,7 +921,7 @@ derived sync flag flips).
   become a `GnuplotTheme`.
 - [LATEX_ENGINE.md](LATEX_ENGINE.md) — how `usePdflatex`, `latexAvailable()`, and
   `latexPdflatexActive()` gate external LaTeX.
-- [MCP.md](MCP.md) *(planned)* — `get_settings` / `update_settings`, the read-only path keys,
+- [MCP.md](MCP.md) — `get_settings` / `update_settings`, the read-only path keys,
   and the `mcpSettingsChanged` → `tools/list_changed` bridge.
 - [Glossary](../GLOSSARY.md) — **dock panel**, **tool view**, **active view**, **hidden view**,
   **pdflatex active**.

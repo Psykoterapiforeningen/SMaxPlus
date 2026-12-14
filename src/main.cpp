@@ -1,5 +1,6 @@
 #include "app/AppSettings.h"
 #include "app/CellModel.h"
+#include "app/LuaCellFileStore.h"
 #include "app/NotebookDocument.h"
 #include "app/ToolInstaller.h"
 #include "app/WorkspaceManager.h"
@@ -104,6 +105,11 @@ int main(int argc, char *argv[])
     const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (!dataPath.isEmpty()) workspace.startRecovery(QDir(dataPath).filePath(QStringLiteral("recovery")));
     McpServer mcpServer(&workspace, &settings, &maximaRef);
+
+    // Crash recovery for the Lua cell file workspace: a directory whose owner
+    // lock can be acquired belongs to a session that is gone. Scoped to a
+    // temporary store and run before any notebook opens its own directory.
+    LuaCellFileStore::sweepStale(settings.resolvedLuaCellFilesDirectory());
 
     const QStringList args = parser.positionalArguments();
     bool openedAny = false;
