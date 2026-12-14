@@ -73,7 +73,7 @@ file set, the metadata keys, the link forms, and the invariants below.
 
 | Surface | Definition | Verified in |
 | --- | --- | --- |
-| File set | 20 Markdown files: this index, `GLOSSARY.md`, 16 files in `developer/`, 2 in `user/` | `docs/` tree |
+| File set | 22 Markdown files: this index, `GLOSSARY.md`, 18 files in `developer/`, 2 in `user/` | `docs/` tree |
 | Metadata keys | `Scope:`, `Audience:`, `Authority:`/`Terminology:`, `Related documents:` in module documents | §2.2 |
 | Link forms | Relative paths from the document's own directory, plus GitHub anchor slugs | §2.3, §5 |
 | Invariants | D1–D8 below | This file |
@@ -121,7 +121,7 @@ scheme for repository-internal files.
 
 ### 2.4 Document map
 
-The table lists every file that exists under `docs/` (20 files including this index).
+The table lists every file that exists under `docs/` (22 files including this index).
 
 | Document | Layer | Audience | Owns | Primary sources |
 | --- | --- | --- | --- | --- |
@@ -143,6 +143,7 @@ The table lists every file that exists under `docs/` (20 files including this in
 | [`developer/CODE_STANDARDS.md`](developer/CODE_STANDARDS.md) | Process | Contributors, agents | C++/QML/CMake/test/doc rules, change-to-file matrix, checklists, commit rules | `AGENTS.md`, `CMakeLists.txt`, `tests/CMakeLists.txt` |
 | [`developer/TESTING.md`](developer/TESTING.md) | Process | Test authors | `smax_add_test()`, the 12 registered suites, QML harness, tool skips, smoke test, adding a suite | `tests/CMakeLists.txt`, `tests/tst_*.cpp` |
 | [`developer/CI.md`](developer/CI.md) | Process | Release maintainers | Workflows, composite actions, caching, packaging, artifacts, checksums, installer contract | `.github/`, `scripts/` |
+| [`developer/LUA_EDITOR_ASSISTANCE.md`](developer/LUA_EDITOR_ASSISTANCE.md) | Engine | Engine and UI contributors | Lua cell editor assistance: current state, highlighting/lint/LSP option matrices, verified tool licences and footprints, the P2 cell-file and P3 syntax-diagnostic designs, effort and risk, decision checklist | `src/engine/Lua*`, `src/qml/LuaCellCard.qml`, `src/app/LuaCellFileStore.*` |
 | [`user/USER_GUIDE.md`](user/USER_GUIDE.md) | User | End users | Task-oriented usage: cell types, evaluation, Inspector, layout, export, MCP setup, shortcuts | `src/qml/`, `src/app/` behavior |
 | [`user/TROUBLESHOOTING.md`](user/TROUBLESHOOTING.md) | User | End users | Symptoms, causes, fixes, and diagnostic paths for tools, files, images, MCP, and theming | `src/main.cpp`, `src/app/`, `src/engine/` |
 
@@ -191,7 +192,7 @@ to the output, interfaces, process, and user layers.
 | 1 | Baseline | `ARCHITECTURE.md`, `BUILDING.md` |
 | 2 | Vocabulary | `GLOSSARY.md` |
 | 3 | Core document layer | `DATA_MODEL.md`, `PERSISTENCE.md`, `WORKSPACE.md`, `SETTINGS.md` |
-| 4 | Rendering engines | `MAXIMA_ENGINE.md`, `GNUPLOT_ENGINE.md`, `LATEX_ENGINE.md`, `MATH_RENDERING.md` |
+| 4 | Rendering engines | `MAXIMA_ENGINE.md`, `GNUPLOT_ENGINE.md`, `LATEX_ENGINE.md`, `MATH_RENDERING.md`, `LUA_EDITOR_ASSISTANCE.md` |
 | 5 | Output | `EXPORT.md` |
 | 6 | Interfaces | `QML_UI.md`, `MCP.md` |
 | 7 | Process | `CODE_STANDARDS.md`, `TESTING.md`, `CI.md` |
@@ -409,7 +410,7 @@ change. Nothing in this section has been applied to `ARCHITECTURE.md` or `BUILDI
 | 3 | `ARCHITECTURE.md` §3 tree lists 11 `tests/tst_*.cpp` files | `tests/tst_plottoolbar.cpp` exists and is registered with `SMAXPLUS_QML_DIR` | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt) lines 19–22 | `[NEEDS REVIEW: add tst_plottoolbar.cpp to the repository tree.]` |
 | 4 | `ARCHITECTURE.md` §3 tree lists QML files without `EditorFocus.js` | `src/qml/EditorFocus.js` exists and is part of `SMAX_QML_FILES` | [`CMakeLists.txt`](../CMakeLists.txt) line 135, [`developer/QML_UI.md`](developer/QML_UI.md) §10.3 | `[NEEDS REVIEW: add EditorFocus.js to the §3 tree.]` |
 | 5 | `ARCHITECTURE.md` §4.7: PDF is generated “via `QPrinter` + `QTextDocument`” | The PDF path uses `QPdfWriter` with `QPageSize(QPageSize::A4)` plus `QTextDocument` | [`src/app/NotebookExporter.cpp`](../src/app/NotebookExporter.cpp) includes `<QPdfWriter>` (line 17) and constructs `QPdfWriter pdfWriter(filePath)` (line 1700) | `[NEEDS REVIEW: correct the writer class in ARCHITECTURE.md §4.7.]` |
-| 6 | `ARCHITECTURE.md` §3 tree shows only `ARCHITECTURE.md` and `BUILDING.md` under `docs/` | `docs/` now holds this index, `GLOSSARY.md`, 16 developer documents, and 2 user documents | `docs/` tree, §2.4 above | `[NEEDS REVIEW: refresh the §3 docs/ tree.]` |
+| 6 | `ARCHITECTURE.md` §3 tree shows only `ARCHITECTURE.md` and `BUILDING.md` under `docs/` | `docs/` now holds this index, `GLOSSARY.md`, 18 developer documents, and 2 user documents | `docs/` tree, §2.4 above | `[NEEDS REVIEW: refresh the §3 docs/ tree.]` |
 | 7 | `CODE_STANDARDS.md` calls `TESTING.md` “planned; not present” in its header, §3.5, §4.4, §7, and §8 | `docs/developer/TESTING.md` exists and is linked from this index | [`developer/CODE_STANDARDS.md`](developer/CODE_STANDARDS.md) lines 16, 455, 559, 799, 813 | `[NEEDS REVIEW: update the planned/absent wording.]` |
 | 8 | `TESTING.md` says `CI.md` “is referenced as planned but is absent” | `docs/developer/CI.md` exists and is registered above | [`developer/TESTING.md`](developer/TESTING.md) lines 48, 918, 928 | `[NEEDS REVIEW: fix the CI.md references.]` |
 | 9 | `SETTINGS.md` marks `[MCP.md](MCP.md)` as *(planned)* | `docs/developer/MCP.md` exists | [`developer/SETTINGS.md`](developer/SETTINGS.md) lines 14, 846 | `[NEEDS REVIEW: drop the planned marker.]` |
