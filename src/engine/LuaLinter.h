@@ -39,7 +39,7 @@ public:
     // custom table so that the whole Lua 5.4 standard library stays known.
     static QByteArray configFile(const QStringList &globals);
 
-    // "--no-color --formatter plain --config <configPath> -"
+    // "--no-color --formatter plain --codes --config <configPath> -"
     //
     // The stdin marker must stay last: luacheck's --globals option swallows every
     // following non-option argument, including a file name, which is why the

@@ -46,12 +46,21 @@ QByteArray LuaLinter::configFile(const QStringList &globals)
         config += '"';
     }
     config += QByteArrayLiteral("}\n");
+    // The whole 1xx global family is ignored: assigning a global is how a cell
+    // publishes a shared symbol (111 setting, 112 mutating), and the notebook's
+    // globals persist across evaluations and cells, so a read of a name that another
+    // cell assigned is legitimate but invisible to a single-chunk analysis (113
+    // accessing). Locals, branches, and read-only globals are still checked.
+    config += QByteArrayLiteral("ignore = {\"111\", \"112\", \"113\"}\n");
     return config;
 }
 
 QStringList LuaLinter::arguments(const QString &configPath)
 {
-    QStringList args{QStringLiteral("--no-color"), QStringLiteral("--formatter"), QStringLiteral("plain")};
+    // "--codes": without it the plain formatter drops the code, so the card would
+    // show "unused variable 'x'" instead of "(W211) unused variable 'x'".
+    QStringList args{QStringLiteral("--no-color"), QStringLiteral("--formatter"), QStringLiteral("plain"),
+                     QStringLiteral("--codes")};
     if (!configPath.isEmpty()) {
         args << QStringLiteral("--config") << configPath;
     }

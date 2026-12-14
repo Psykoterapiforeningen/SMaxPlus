@@ -179,8 +179,11 @@ private Q_SLOTS:
         QCOMPARE(settings.luaLanguageServerPath(), QString());
         QVERIFY(settings.luaLintEnabled());
         QVERIFY(!settings.luaLanguageServerEnabled());
-        // Nothing is installed in the test environment, so nothing resolves.
+        // A configured path that does not exist must never resolve, whatever the
+        // machine happens to have on PATH (CI has no luacheck, a developer box may).
+        settings.setLuacheckPath(QStringLiteral("/nonexistent/luacheck"));
         QVERIFY(!settings.luacheckAvailable());
+        settings.setLuacheckPath(QString());
 
         QSignalSpy pathSpy(&settings, &AppSettings::luaToolPathsChanged);
         QSignalSpy toggleSpy(&settings, &AppSettings::luaToolSettingsChanged);

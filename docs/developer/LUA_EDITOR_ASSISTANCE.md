@@ -137,7 +137,7 @@ Every linting option has to answer the same three questions.
 | Option | Mechanism | Dependencies and platforms | Strengths | Weaknesses | Effort |
 | --- | --- | --- | --- | --- | --- |
 | **A — in-process syntax check** *(implemented as P3)* | A throwaway `lua_State`, `luaL_loadbufferx` tried twice, `chunk:line: msg` mapped to `{line, message}`; nothing is executed | None. Vendored Lua 5.4.9 is already linked (`cmake/BundleLua.cmake`) | No dependency, offline, the same parser evaluation uses, microseconds, pure-function testing | Syntax only, no columns, no undefined-global or unused-variable warnings | **S** (~1–2 dev-days) |
-| **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --config <generated> -`, parsing `file:line:col: message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
+| **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --codes --config <generated> -`, parsing `file:line:col: (CODE) message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
 | **C — selene** | JSON diagnostics from a `selene.toml` with `std = "lua54"` and `smax` declared as a global | 1.79–3.46 MB per OS (MPL-2.0) | Fast, structured, no Lua runtime needed | A new config vocabulary, exact CLI flags unverified | **M** (~2–3 dev-days) |
 | **D — LuaLS `--check`** | Write cells into a workspace, run `--check <dir> --checklevel=Warning --logpath <tmp>`, read `check.json` | LuaLS install (MIT) | Same engine as the LSP, semantic and type checks without writing a client | Startup cost, semi-stable report format, duplicates most of option E's setup | **M** (~3–4 dev-days) |
 
@@ -360,9 +360,18 @@ second syntax opinion.
 - The cell travels over stdin, so no cell file is involved and the P2 directory stays untouched.
 - The globals travel in a generated config file passed with `--config`, not on the command line:
   `--globals` consumes every following non-option argument, which would swallow the stdin marker.
-  The config is `std = "lua54"` plus `globals = {"smax"}`; `std` stays a named standard rather
-  than a custom table so the whole Lua 5.4 library stays known.
-- The argv is `--no-color --formatter plain --config <file> -`, with the marker last.
+  The config is `std = "lua54"`, `globals = {"smax"}`, and `ignore = {"111", "112"}`; `std` stays a named
+  standard rather than a custom table so the whole Lua 5.4 library stays known.
+- The argv is `--no-color --formatter plain --codes --config <file> -`, with the marker last.
+  `--codes` is required: the plain formatter drops the code without it, so the card would show
+  "unused variable 'x'" instead of "(W211) unused variable 'x'".
+- The whole 1xx global family is ignored: 111 (setting), 112 (mutating), and 113 (accessing) a
+  non-standard global. Assigning a global is exactly how a cell publishes a shared symbol, and the
+  notebook's globals persist across evaluations and cells, so a read of a name another cell assigned
+  is legitimate but invisible to a single-chunk analysis. Nothing else is muted — locals, branches,
+  and read-only globals are still checked. Verified with luacheck 1.2.0: `x = 1` followed by
+  `print(x)` is clean, while `local unused = 2` still reports W211 and `math = 1`
+  still reports W121.
 - Only exit codes 0 and 1 are answers. 2 (syntax), 3 (a file could not be checked) and 4 (bad command
   line or config) report nothing at all, because a tool failure must never appear as a problem in the
   cell, and "no warnings" would hide a missing lint.

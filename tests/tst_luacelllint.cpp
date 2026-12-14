@@ -24,6 +24,11 @@ private Q_SLOTS:
         // sandbox globals have to travel in the globals key instead.
         QVERIFY2(config.contains("std = \"lua54\""), config.constData());
         QVERIFY2(config.contains("globals = {\"smax\"}"), config.constData());
+        // Assigning a global publishes a shared symbol, and a global assigned by an
+        // earlier evaluation is readable here, so the whole 1xx global family is off.
+        QVERIFY2(config.contains("ignore = {\"111\", \"112\", \"113\"}"), config.constData());
+        // Locals stay checked; the ignore list must not grow into a blanket mute.
+        QVERIFY2(!config.contains("\"211\""), config.constData());
     }
 
     void testConfigEscapesGlobalNames()
@@ -38,7 +43,8 @@ private Q_SLOTS:
 
     void testConfigWithoutGlobals()
     {
-        QCOMPARE(LuaLinter::configFile({}), QByteArray("std = \"lua54\"\nglobals = {}\n"));
+        QCOMPARE(LuaLinter::configFile({}),
+                 QByteArray("std = \"lua54\"\nglobals = {}\nignore = {\"111\", \"112\", \"113\"}\n"));
     }
 
     // --- command line -----------------------------------------------------
@@ -47,8 +53,9 @@ private Q_SLOTS:
     {
         const QStringList args = LuaLinter::arguments(QStringLiteral("/tmp/luacheckrc"));
         const QStringList expected = QStringList{QStringLiteral("--no-color"), QStringLiteral("--formatter"),
-                                                 QStringLiteral("plain"), QStringLiteral("--config"),
-                                                 QStringLiteral("/tmp/luacheckrc"), QStringLiteral("-")};
+                                                 QStringLiteral("plain"), QStringLiteral("--codes"),
+                                                 QStringLiteral("--config"), QStringLiteral("/tmp/luacheckrc"),
+                                                 QStringLiteral("-")};
         QCOMPARE(args, expected);
         // The marker must stay last: a file name after it would be linted instead of
         // stdin, and --globals would swallow the marker, hence the config file.
@@ -60,7 +67,8 @@ private Q_SLOTS:
     {
         const QStringList args = LuaLinter::arguments(QString());
         const QStringList expected = QStringList{QStringLiteral("--no-color"), QStringLiteral("--formatter"),
-                                                 QStringLiteral("plain"), QStringLiteral("-")};
+                                                 QStringLiteral("plain"), QStringLiteral("--codes"),
+                                                 QStringLiteral("-")};
         QCOMPARE(args, expected);
         QCOMPARE(args.last(), QStringLiteral("-"));
     }
@@ -252,6 +260,27 @@ private Q_SLOTS:
         const LuaLinter::Result expression = LuaLinter::run(luacheck, QStringLiteral("1 + 1"), true);
         QVERIFY(expression.ran);
         QVERIFY2(expression.diagnostics.isEmpty(), qPrintable(firstMessage(expression)));
+
+        // Assigning a global publishes a shared symbol, and reading it back in the
+        // same cell must stay quiet: that is the feature, not a mistake.
+        const LuaLinter::Result published =
+            LuaLinter::run(luacheck, QStringLiteral("radius = 2.5\nprint(radius)"));
+        QVERIFY(published.ran);
+        QVERIFY2(published.diagnostics.isEmpty(), qPrintable(firstMessage(published)));
+
+        // The ignore list is not a blanket mute: locals and read-only globals are
+        // still checked, which is what keeps the layer useful.
+        const LuaLinter::Result local_ = LuaLinter::run(luacheck, QStringLiteral("local unused = 2"));
+        QVERIFY(local_.ran);
+        QCOMPARE(local_.diagnostics.size(), 1);
+        QVERIFY2(local_.diagnostics.first().message.contains(QStringLiteral("W211")),
+                 qPrintable(local_.diagnostics.first().message));
+
+        const LuaLinter::Result readOnly = LuaLinter::run(luacheck, QStringLiteral("math = 1"));
+        QVERIFY(readOnly.ran);
+        QCOMPARE(readOnly.diagnostics.size(), 1);
+        QVERIFY2(readOnly.diagnostics.first().message.contains(QStringLiteral("W121")),
+                 qPrintable(readOnly.diagnostics.first().message));
     }
 
 private:

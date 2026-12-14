@@ -98,6 +98,10 @@ private Q_SLOTS:
     void testLuaSyntaxDiagnosticsAreScheduled()
     {
         AppSettings settings;
+        // This case is about the in-process syntax check. Linting is a separate,
+        // tool-dependent layer, so it stays off here or a machine with luacheck
+        // would add an unused-variable finding to every valid cell.
+        settings.setLuaLintEnabled(false);
         NotebookDocument doc(&settings);
         const QString luaId = doc.addLuaCell();
         const int row = doc.cellModel()->indexOfId(luaId);
