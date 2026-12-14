@@ -127,6 +127,49 @@ private Q_SLOTS:
         QCOMPARE(settings.panelForView(QStringLiteral("pages")), QStringLiteral("left"));
     }
 
+    void testCellFilesDefaultsAndReset()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.luaCellFilesDirectory(), QString());
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QString());
+        // An unset directory resolves to the platform default.
+        QCOMPARE(settings.resolvedLuaCellFilesDirectory(),
+                 QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                     + QStringLiteral("/lua-cells"));
+
+        QSignalSpy spy(&settings, &AppSettings::cellFilesChanged);
+        settings.setLuaCellFilesDirectory(QStringLiteral("  /tmp/cells  "));
+        QCOMPARE(settings.luaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+        QCOMPARE(settings.resolvedLuaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+        QCOMPARE(spy.count(), 1);
+
+        // Identical values do not re-notify, so bindings stay quiet.
+        settings.setLuaCellFilesDirectory(QStringLiteral("/tmp/cells"));
+        QCOMPARE(spy.count(), 1);
+
+        settings.setLuaCellExternalEditorCommand(QStringLiteral("  code %f  "));
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QStringLiteral("code %f"));
+        QCOMPARE(spy.count(), 2);
+
+        // The pair round-trips through KConfig.
+        {
+            AppSettings reloaded;
+            QCOMPARE(reloaded.luaCellFilesDirectory(), QStringLiteral("/tmp/cells"));
+            QCOMPARE(reloaded.luaCellExternalEditorCommand(), QStringLiteral("code %f"));
+        }
+
+        settings.resetToDefaults();
+        QCOMPARE(settings.luaCellFilesDirectory(), QString());
+        QCOMPARE(settings.luaCellExternalEditorCommand(), QString());
+        QVERIFY(spy.count() > 2);
+
+        // The CellFiles group is written, not just held in memory.
+        const KConfigGroup group = KSharedConfig::openConfig()->group(QStringLiteral("CellFiles"));
+        QCOMPARE(group.readEntry(QStringLiteral("LuaCellFilesDirectory"), QStringLiteral("x")),
+                 QString());
+    }
+
     void testPagesViewDefaultsAndMigration()
     {
         AppSettings settings;

@@ -49,6 +49,9 @@ class AppSettings : public QObject
     Q_PROPERTY(bool parameterHintsEnabled READ parameterHintsEnabled WRITE setParameterHintsEnabled NOTIFY editorAssistanceChanged)
     Q_PROPERTY(int completionMinPrefixLength READ completionMinPrefixLength WRITE setCompletionMinPrefixLength NOTIFY editorAssistanceChanged)
     Q_PROPERTY(QString completionInsertMode READ completionInsertMode WRITE setCompletionInsertMode NOTIFY editorAssistanceChanged)
+    Q_PROPERTY(QString luaCellFilesDirectory READ luaCellFilesDirectory WRITE setLuaCellFilesDirectory NOTIFY cellFilesChanged)
+    Q_PROPERTY(QString resolvedLuaCellFilesDirectory READ resolvedLuaCellFilesDirectory NOTIFY cellFilesChanged)
+    Q_PROPERTY(QString luaCellExternalEditorCommand READ luaCellExternalEditorCommand WRITE setLuaCellExternalEditorCommand NOTIFY cellFilesChanged)
 
     // MCP (Model Context Protocol) server for AI agents
     Q_PROPERTY(bool mcpEnabled READ mcpEnabled WRITE setMcpEnabled NOTIFY mcpSettingsChanged)
@@ -155,6 +158,14 @@ public:
     QString completionInsertMode() const;
     void setCompletionInsertMode(const QString &mode);
 
+    // Lua cell file workspace (see docs/developer/LUA_EDITOR_ASSISTANCE.md).
+    QString luaCellFilesDirectory() const;
+    void setLuaCellFilesDirectory(const QString &path);
+    // The configured directory, or the platform default when it is unset.
+    QString resolvedLuaCellFilesDirectory() const;
+    QString luaCellExternalEditorCommand() const;
+    void setLuaCellExternalEditorCommand(const QString &command);
+
     bool mcpEnabled() const;
     void setMcpEnabled(bool enabled);
 
@@ -230,6 +241,7 @@ Q_SIGNALS:
     void defaultOutputViewChanged();
     void formatMaximaSymbolsChanged();
     void editorAssistanceChanged();
+    void cellFilesChanged();
     void mcpSettingsChanged();
     void panelViewsChanged();
     void panelVisibilityChanged();
@@ -273,6 +285,8 @@ private:
     bool m_parameterHintsEnabled = true;
     int m_completionMinPrefixLength = 2;
     QString m_completionInsertMode = QStringLiteral("parens"); // "name", "parens", "params"
+    QString m_luaCellFilesDirectory;                       // empty = platform default
+    QString m_luaCellExternalEditorCommand;
 
     bool m_mcpEnabled = false;
     bool m_mcpAllowSettingsChanges = false;

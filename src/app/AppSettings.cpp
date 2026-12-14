@@ -241,6 +241,11 @@ void AppSettings::load()
         m_completionInsertMode = QStringLiteral("parens");
     }
 
+    const KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
+    m_luaCellFilesDirectory = cellFiles.readEntry(QStringLiteral("LuaCellFilesDirectory"), QString()).trimmed();
+    m_luaCellExternalEditorCommand =
+        cellFiles.readEntry(QStringLiteral("LuaCellExternalEditorCommand"), QString()).trimmed();
+
     const KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
     m_mcpEnabled = mcp.readEntry(QStringLiteral("Enabled"), false);
     m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
@@ -306,6 +311,10 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
+    KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
+    cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
+    cellFiles.writeEntry(QStringLiteral("LuaCellExternalEditorCommand"), m_luaCellExternalEditorCommand);
+
     KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
     mcp.writeEntry(QStringLiteral("Enabled"), m_mcpEnabled);
     mcp.writeEntry(QStringLiteral("AllowSettingsChanges"), m_mcpAllowSettingsChanges);
@@ -368,6 +377,8 @@ void AppSettings::resetToDefaults()
                                  || !m_parameterHintsEnabled
                                  || m_completionMinPrefixLength != 2
                                  || m_completionInsertMode != QStringLiteral("parens"));
+    const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
+                                || !m_luaCellExternalEditorCommand.isEmpty());
     const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
 
     m_maximaPath.clear();
@@ -393,6 +404,8 @@ void AppSettings::resetToDefaults()
     m_parameterHintsEnabled = true;
     m_completionMinPrefixLength = 2;
     m_completionInsertMode = QStringLiteral("parens");
+    m_luaCellFilesDirectory.clear();
+    m_luaCellExternalEditorCommand.clear();
     m_mcpEnabled = false;
     m_mcpAllowSettingsChanges = false;
 
@@ -432,6 +445,7 @@ void AppSettings::resetToDefaults()
     if (outputViewDiff) Q_EMIT defaultOutputViewChanged();
     if (formatSymbolsDiff) Q_EMIT formatMaximaSymbolsChanged();
     if (assistanceDiff) Q_EMIT editorAssistanceChanged();
+    if (cellFilesDiff) Q_EMIT cellFilesChanged();
     if (mcpDiff) Q_EMIT mcpSettingsChanged();
 
     Q_EMIT panelViewsChanged();
@@ -714,6 +728,41 @@ void AppSettings::setCompletionInsertMode(const QString &mode)
     m_completionInsertMode = normalized;
     save();
     Q_EMIT editorAssistanceChanged();
+}
+
+QString AppSettings::luaCellFilesDirectory() const { return m_luaCellFilesDirectory; }
+void AppSettings::setLuaCellFilesDirectory(const QString &path)
+{
+    const QString normalized = path.trimmed();
+    if (m_luaCellFilesDirectory == normalized) {
+        return;
+    }
+    m_luaCellFilesDirectory = normalized;
+    save();
+    Q_EMIT cellFilesChanged();
+}
+
+QString AppSettings::resolvedLuaCellFilesDirectory() const
+{
+    // Kept in sync with LuaCellFileStore::defaultRootDirectory() so a notebook
+    // and the Settings dialog always agree on the location.
+    if (!m_luaCellFilesDirectory.isEmpty()) {
+        return m_luaCellFilesDirectory;
+    }
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+        + QStringLiteral("/lua-cells");
+}
+
+QString AppSettings::luaCellExternalEditorCommand() const { return m_luaCellExternalEditorCommand; }
+void AppSettings::setLuaCellExternalEditorCommand(const QString &command)
+{
+    const QString normalized = command.trimmed();
+    if (m_luaCellExternalEditorCommand == normalized) {
+        return;
+    }
+    m_luaCellExternalEditorCommand = normalized;
+    save();
+    Q_EMIT cellFilesChanged();
 }
 
 QStringList AppSettings::leftPanelViews() const { return m_leftPanelViews; }
