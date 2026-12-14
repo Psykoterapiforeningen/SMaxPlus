@@ -20,7 +20,7 @@ Repo-local agent skills live in `.agents/skills/` and are only available in this
 
 ## Verification
 
-All changes made by 6.3 Astra must be audited by literally any other model before merging.
+All changes made by OpenAI GPT 6.3 Astra must be audited by literally any other model before merging. No other model requires this audit step.
 
 Run tests headless:
 
