@@ -25,7 +25,7 @@ There are six cell types:
 | Lua | **Lua** | Scripting, data preparation, and publishing shared symbols |
 | Image | **Image** | Screenshots and figures, embedded in the notebook or linked from disk |
 
-The built-in **Help** menu (**Alt+H** in English) opens the **SMaxPlus Guide**, **Maxima Guide**, and **Gnuplot Guide** right inside the app, with **Try in Notebook** and **Add Plot Cell** examples you can run immediately.
+The built-in **Help** menu (**Alt+H** in English) opens the **SMaxPlus Guide**, **Maxima Guide**, and **Gnuplot Guide** right inside the app, with **Try in Notebook** and **Add Plot Cell** examples you can run immediately. A fourth tab, **Lua Tools**, covers the Lua syntax check, luacheck linting, the optional language server, and how to install them.
 
 ---
 

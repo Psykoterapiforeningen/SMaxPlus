@@ -260,7 +260,8 @@ installing anything.
   serialised, cleared when input changes, re-emitted through the ordinary change notification.
 - Triggers: `handleCellInputEdit` (which covers typing, undo/redo, and MCP `update_cell`), Lua cell
   creation, notebook load, and a successful reload from a cell file.
-- Rendering: a "Syntax" block under the editor listing at most three `Line N: message` rows, an error
+- Rendering: a **Problems** block under the editor listing at most three `Line N: message` rows
+  (P4 and P5 later added the column: `Line N, column M: message`), an error
   icon in the card header, and an error-coloured accent rail — never a character format, because of
   the §3 caveat.
 
