@@ -647,7 +647,9 @@ private Q_SLOTS:
             luaRow, QStringLiteral("function square(x)\n"
                                    "  local result = x * x\n"
                                    "  return result\n"
-                                   "end"));
+                                   "end\n"
+                                   "function tableSum(t) return t[1] + t[2] + t[3] end\n"
+                                   "function braceLen(s) return #s end"));
 
         QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
         doc.evaluateCell(luaRow);
@@ -657,15 +659,67 @@ private Q_SLOTS:
         if (!QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
             const QString mathId = doc.addMathCell();
             const int mathRow = doc.cellModel()->indexOfId(mathId);
-            doc.cellModel()->applyInputDirect(mathRow,
-                                              QStringLiteral("${square(5)} + ${square(2)}"));
+            doc.cellModel()->applyInputDirect(
+                mathRow,
+                QStringLiteral("${square(5)} + ${square(2)} + ${tableSum({1, 2, 3})} + ${braceLen(\"}\")}"));
             evalSpy.clear();
             doc.evaluateCell(mathRow);
             QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
             QCOMPARE(evalSpy.last().at(2).toBool(), true);
             const NotebookCell *mathCell = doc.cellModel()->cellAt(mathRow);
             QVERIFY(mathCell);
-            QCOMPARE(mathCell->outputLinear, QStringLiteral("29"));
+            QCOMPARE(mathCell->outputLinear, QStringLiteral("36"));
+
+            // smax.set functions are resolved through the active registry entry.
+            NotebookDocument setDoc(&settings);
+            const QString setLuaId = setDoc.addLuaCell();
+            const int setLuaRow = setDoc.cellModel()->indexOfId(setLuaId);
+            setDoc.cellModel()->applyInputDirect(
+                setLuaRow, QStringLiteral("smax.set(\"h\", function(x) return x * 3 end)"));
+            QSignalSpy setEvalSpy(&setDoc, &NotebookDocument::cellEvaluationFinished);
+            setDoc.evaluateCell(setLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(setEvalSpy.count() >= 1, 15000);
+            QCOMPARE(setEvalSpy.last().at(2).toBool(), true);
+            int setMathRow = setDoc.cellModel()->indexOfId(setDoc.addMathCell());
+            setDoc.cellModel()->applyInputDirect(setMathRow, QStringLiteral("${h(5)}"));
+            setEvalSpy.clear();
+            setDoc.evaluateCell(setMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(setEvalSpy.count() >= 1, 30000);
+            QCOMPARE(setEvalSpy.last().at(2).toBool(), true);
+            const NotebookCell *setMathCell = setDoc.cellModel()->cellAt(setMathRow);
+            QVERIFY(setMathCell);
+            QCOMPARE(setMathCell->outputLinear, QStringLiteral("15"));
+
+            // Deleting the later writer reverts the active registry function
+            // even though Lua's global still points at the later definition.
+            NotebookDocument fallbackDoc(&settings);
+            const QString firstLuaId = fallbackDoc.addLuaCell();
+            const int firstLuaRow = fallbackDoc.cellModel()->indexOfId(firstLuaId);
+            fallbackDoc.cellModel()->applyInputDirect(
+                firstLuaRow, QStringLiteral("function f(x) return x + 1 end"));
+            QSignalSpy fallbackSpy(&fallbackDoc, &NotebookDocument::cellEvaluationFinished);
+            fallbackDoc.evaluateCell(firstLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 15000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            const QString secondLuaId = fallbackDoc.addLuaCell();
+            const int secondLuaRow = fallbackDoc.cellModel()->indexOfId(secondLuaId);
+            fallbackDoc.cellModel()->applyInputDirect(
+                secondLuaRow, QStringLiteral("function f(x) return x * 10 end"));
+            fallbackSpy.clear();
+            fallbackDoc.evaluateCell(secondLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 15000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            fallbackDoc.removeCell(fallbackDoc.cellModel()->indexOfId(secondLuaId));
+            int fallbackMathRow = fallbackDoc.cellModel()->indexOfId(fallbackDoc.addMathCell());
+            fallbackDoc.cellModel()->applyInputDirect(
+                fallbackMathRow, QStringLiteral("${f(5)}"));
+            fallbackSpy.clear();
+            fallbackDoc.evaluateCell(fallbackMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 30000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            const NotebookCell *fallbackMathCell = fallbackDoc.cellModel()->cellAt(fallbackMathRow);
+            QVERIFY(fallbackMathCell);
+            QCOMPARE(fallbackMathCell->outputLinear, QStringLiteral("6"));
         }
 
         // Only ${f(args)} is accepted; Lua failures fail fast before Maxima.
@@ -704,6 +758,38 @@ private Q_SLOTS:
                      qPrintable(failedCell->errorMessage));
             QVERIFY(!failedCell->busy);
             QVERIFY(!badDoc.maximaRunning());
+
+            // Non-finite Lua results are rejected instead of substituted.
+            badDoc.cellModel()->applyInputDirect(
+                badLuaRow, QStringLiteral("function badNum() return 0/0 end"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), true);
+            badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${badNum()}"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *nonFiniteCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(nonFiniteCell);
+            QVERIFY2(nonFiniteCell->errorMessage.contains(QStringLiteral("finite")),
+                     qPrintable(nonFiniteCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
+
+            // Malformed argument lists report the parser error.
+            badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${badNum(1, )}"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *malformedCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(malformedCell);
+            QVERIFY2(malformedCell->errorMessage.contains(QStringLiteral("Empty argument")),
+                     qPrintable(malformedCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
         }
 
         if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
@@ -726,7 +812,7 @@ private Q_SLOTS:
         const QString plotId = plotDoc.addPlotCell();
         const int plotRow = plotDoc.cellModel()->indexOfId(plotId);
         plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
-                                             QStringLiteral("${scale(x)} * x"));
+                                             QStringLiteral("${ scale(x) } * x"));
         QSignalSpy plotSpy(&plotDoc, &NotebookDocument::plotUpdated);
         plotDoc.renderPlotCell(plotRow);
         QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
@@ -756,6 +842,17 @@ private Q_SLOTS:
         QVERIFY(plotCell);
         QVERIFY(!plotCell->plotBusy);
         QVERIFY2(plotCell->plotError.contains(QStringLiteral("must be called")),
+                 qPrintable(plotCell->plotError));
+        QVERIFY(!plotDoc.maximaRunning());
+
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${scale(1, )} * x"));
+        plotSpy.clear();
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY2(plotCell->plotError.contains(QStringLiteral("Empty argument")),
                  qPrintable(plotCell->plotError));
         QVERIFY(!plotDoc.maximaRunning());
     }

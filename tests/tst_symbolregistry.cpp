@@ -302,6 +302,36 @@ private Q_SLOTS:
         QCOMPARE(registry.lookup(QStringLiteral("f"))->value, QStringLiteral("42"));
     }
 
+    void testFunctionCallPlaceholderParsing()
+    {
+        SymbolRegistry registry;
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("sum"), QStringLiteral("function(t) return t[1] end"), false, true},
+             {QStringLiteral("fmt"), QStringLiteral("function(s) return s end"), false, true},
+             {QStringLiteral("f"), QStringLiteral("function(x) return x end"), false, true}}));
+
+        SymbolRegistry::SubstitutionResult result = registry.substituteMathPlaceholders(
+            QStringLiteral("${sum({1, 2, 3})} + ${fmt(\"}\")}"));
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.pendingLuaCalls,
+                 QStringList({QStringLiteral("sum({1, 2, 3})"), QStringLiteral("fmt(\"}\")")}));
+
+        result = registry.substituteMathPlaceholders(
+            QStringLiteral("${sum({1, 2, 3})} + ${fmt(\"}\")}"),
+            {{QStringLiteral("sum({1, 2, 3})"), QStringLiteral("6")},
+             {QStringLiteral("fmt(\"}\")"), QStringLiteral("1")}});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.output, QStringLiteral("6 + 1"));
+        QVERIFY(result.pendingLuaCalls.isEmpty());
+
+        result = registry.substituteMathPlaceholders(QStringLiteral("${f(1, )}"));
+        QVERIFY(!result.ok);
+        QVERIFY(result.output.isEmpty());
+        QVERIFY2(result.error.contains(QStringLiteral("Empty argument")),
+                 qPrintable(result.error));
+    }
+
     void testFormatForMaxima()
     {
         SymbolEntry maxima;

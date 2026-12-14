@@ -50,6 +50,30 @@ int callShortStringEnd(const QString &text, int pos)
     return pos;
 }
 
+qsizetype mathPlaceholderEnd(const QString &text, qsizetype openBraceIndex)
+{
+    int depth = 1;
+    for (qsizetype i = openBraceIndex + 1; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+            i = callShortStringEnd(text, static_cast<int>(i)) - 1;
+            if (i < openBraceIndex) {
+                return -1;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('{')) {
+            ++depth;
+        } else if (ch == QLatin1Char('}')) {
+            --depth;
+            if (depth == 0) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 } // namespace
 
 bool SymbolRegistry::parseFunctionCall(const QString &text, QString *nameOut,
@@ -601,7 +625,7 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(
         }
 
         if (ch == QLatin1Char('$') && i + 1 < input.size() && input.at(i + 1) == QLatin1Char('{')) {
-            const qsizetype close = input.indexOf(QLatin1Char('}'), i + 2);
+            const qsizetype close = mathPlaceholderEnd(input, i + 1);
             if (close < 0) {
                 result.ok = false;
                 result.error = i18n("Unclosed placeholder starting with '${'.");
@@ -618,7 +642,8 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(
             if (!isValidIdentifier(raw)) {
                 QString callName;
                 QStringList callArguments;
-                if (parseFunctionCall(raw, &callName, &callArguments)) {
+                QString callError;
+                if (parseFunctionCall(raw, &callName, &callArguments, &callError)) {
                     const std::optional<SymbolEntry> functionEntry = lookup(callName);
                     if (functionEntry && functionEntry->isFunction) {
                         if (resolvedLuaCalls.contains(raw)) {
@@ -633,6 +658,13 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(
                         i = close + 1;
                         continue;
                     }
+                }
+                if (!callError.isEmpty()) {
+                    result.ok = false;
+                    result.error = i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                                        raw, callError);
+                    result.output.clear();
+                    return result;
                 }
                 result.ok = false;
                 result.error = i18n("Invalid symbol name in placeholder: ${%1}", raw);

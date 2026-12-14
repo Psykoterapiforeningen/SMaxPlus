@@ -1895,8 +1895,10 @@ QVariantList NotebookDocument::plotPlaceholderInfoForCell(const QString &cellId)
 
         if (entry) {
             info.insert(QStringLiteral("origin"), SymbolRegistry::originToString(entry->origin));
-            info.insert(QStringLiteral("value"),
-                        cell->plotResolvedPlaceholders.value(name, entry->value));
+            const QString resolvedValue = cell->plotResolvedPlaceholders.contains(placeholder)
+                ? cell->plotResolvedPlaceholders.value(placeholder)
+                : cell->plotResolvedPlaceholders.value(name, entry->value);
+            info.insert(QStringLiteral("value"), resolvedValue);
             info.insert(QStringLiteral("ownerCellId"), entry->ownerCellId);
 
             const bool isLua = entry->origin == SymbolOrigin::Lua;
@@ -2221,6 +2223,7 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
 
     const QString cellId = cell->id;
     const QString input = cell->input;
+    cancelLuaPlaceholderGroupsForCell(cellId);
 
     // Intercept Maxima ? topic (exact) and ?? topic (search) queries into the Reference panel
     const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(input);
@@ -2312,12 +2315,34 @@ void NotebookDocument::startLuaPlaceholderCalls(const QString &groupId)
         return;
     }
     const PendingLuaPlaceholderGroup group = it.value();
+    QVector<QPair<QString, QString>> calls;
+    calls.reserve(group.placeholderKeys.size());
+    for (const QString &key : group.placeholderKeys) {
+        QString callName;
+        QStringList callArguments;
+        if (!SymbolRegistry::parseFunctionCall(key, &callName, &callArguments)) {
+            auto groupIt = m_pendingLuaPlaceholderGroups.find(groupId);
+            if (groupIt != m_pendingLuaPlaceholderGroups.end()) {
+                PendingLuaPlaceholderGroup failed = groupIt.value();
+                failed.failed = true;
+                failed.error = i18n("Invalid Lua function call '${%1}'.", key);
+                m_pendingLuaPlaceholderGroups.erase(groupIt);
+                finishLuaPlaceholderGroup(failed);
+            }
+            return;
+        }
+        // Resolve the active registry entry rather than the Lua global so
+        // smax.set functions, undo/delete fallbacks, and shadowed globals all
+        // use the same last-writer-wins function.
+        const QString source = QStringLiteral("smax.get(\"%1\")(%2)")
+                                   .arg(callName, callArguments.join(QStringLiteral(", ")));
+        calls.append({key, source});
+    }
     const QHash<QString, SymbolEntry> snapshot = luaRegistrySnapshot();
-    for (int i = 0; i < group.placeholderKeys.size(); ++i) {
-        const QString key = group.placeholderKeys.at(i);
+    for (int i = 0; i < calls.size(); ++i) {
         const QString syntheticCellId = QStringLiteral("luaph:%1:%2").arg(groupId).arg(i);
-        m_pendingLuaPlaceholderCalls.insert(syntheticCellId, {groupId, key});
-        m_lua.evaluate(syntheticCellId, key, snapshot, groupId, false);
+        m_pendingLuaPlaceholderCalls.insert(syntheticCellId, {groupId, calls.at(i).first});
+        m_lua.evaluate(syntheticCellId, calls.at(i).second, snapshot, groupId, false);
     }
 }
 
@@ -2371,7 +2396,7 @@ void NotebookDocument::handleLuaPlaceholderCallFinished(const PendingLuaPlacehol
         } else if (!result.hasReturnValue) {
             group.failed = true;
             group.error = i18n(
-                "Lua function call '${%1}' must return a number, boolean, or string.",
+                "Lua function call '${%1}' must return a finite number, boolean, or string.",
                 call.placeholderKey);
         } else {
             SymbolEntry entry;
@@ -2410,9 +2435,11 @@ void NotebookDocument::finishLuaPlaceholderGroup(const PendingLuaPlaceholderGrou
         }
         const SymbolRegistry::SubstitutionResult substitution =
             m_symbolRegistry.substituteMathPlaceholders(group.mathInput, group.resolvedCalls);
-        if (!substitution.ok) {
+        if (!substitution.ok || !substitution.pendingLuaCalls.isEmpty()) {
             loc.cell->busy = false;
-            loc.cell->errorMessage = substitution.error;
+            loc.cell->errorMessage = substitution.ok
+                ? i18n("A Lua function call placeholder could not be resolved.")
+                : substitution.error;
             loc.model->notifyCellChanged(loc.row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
             Q_EMIT cellEvaluationFinished(group.cellId, group.requestId, false);
             onQueuedCellFinished(group.cellId, group.requestId);
@@ -2806,11 +2833,18 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             }
             QString callName;
             QStringList callArguments;
-            if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments)) {
+            QString callError;
+            if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments, &callError)) {
                 const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
                 if (functionEntry && functionEntry->isFunction && !luaCalls.contains(placeholder)) {
                     luaCalls.append(placeholder);
                 }
+            } else if (!callError.isEmpty()) {
+                handleGnuplotFinished(
+                    requestId, {}, {},
+                    i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                         trimmed, callError));
+                return;
             }
         }
         if (!luaCalls.isEmpty()) {
@@ -2867,7 +2901,8 @@ void NotebookDocument::resolvePlotPlaceholdersInPage(
         }
         QString callName;
         QStringList callArguments;
-        if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments)) {
+        QString callError;
+        if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments, &callError)) {
             const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
             if (functionEntry && functionEntry->isFunction) {
                 if (!resolvedLuaCalls.contains(placeholder)) {
@@ -2879,6 +2914,12 @@ void NotebookDocument::resolvePlotPlaceholdersInPage(
                 preResolved.insert(placeholder, resolvedLuaCalls.value(placeholder));
                 continue;
             }
+        } else if (!callError.isEmpty()) {
+            handleGnuplotFinished(
+                requestId, {}, {},
+                i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                     trimmed, callError));
+            return;
         }
         maximaMisses.append(placeholder);
     }

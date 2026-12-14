@@ -1298,7 +1298,12 @@ LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
     }
     if (resultCount == 1) {
         const int type = lua_type(m_L, 1);
-        if (type == LUA_TNUMBER || type == LUA_TSTRING || type == LUA_TBOOLEAN) {
+        bool validScalar = type == LUA_TSTRING || type == LUA_TBOOLEAN;
+        if (type == LUA_TNUMBER) {
+            validScalar = lua_isinteger(m_L, 1)
+                || std::isfinite(static_cast<double>(lua_tonumber(m_L, 1)));
+        }
+        if (validScalar) {
             result.hasReturnValue = true;
             result.returnValue = returnValues.first();
             result.returnIsString = (type == LUA_TSTRING);

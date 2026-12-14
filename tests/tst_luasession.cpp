@@ -542,6 +542,13 @@ private Q_SLOTS:
         QVERIFY(result.success);
         QVERIFY(!result.hasReturnValue);
 
+        result = evaluateSync(session, QStringLiteral("return 0/0"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+        result = evaluateSync(session, QStringLiteral("return -1/0"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
         // Placeholder calls do not increment the Lua cell execution counter.
         LuaSession callSession;
         QSignalSpy callSpy(&callSession, &LuaSession::evaluationFinished);
