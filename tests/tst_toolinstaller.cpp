@@ -36,6 +36,16 @@ static int simulateInstall(const QStringList &args)
     if (args.contains(QStringLiteral("maxima")) || args.contains(QStringLiteral("MaximaTeam.Maxima"))) {
         if (!makeExecutable(dir.filePath(QStringLiteral("maxima.exe")))) return 3;
     }
+    if (args.contains(QStringLiteral("luacheck")) || args.contains(QStringLiteral("lua-check"))) {
+        if (!makeExecutable(dir.filePath(QStringLiteral("luacheck.exe")))) return 5;
+    }
+    if (args.contains(QStringLiteral("lua-language-server"))
+        || args.contains(QStringLiteral("LuaLS.lua-language-server"))) {
+        if (!makeExecutable(dir.filePath(QStringLiteral("lua-language-server.exe")))) return 6;
+    }
+    if (args.contains(QStringLiteral("selene"))) {
+        if (!makeExecutable(dir.filePath(QStringLiteral("selene.exe")))) return 7;
+    }
     if (mode == QStringLiteral("partial")) return 1;
     if (mode == QStringLiteral("bundle") || args.contains(QStringLiteral("gnuplot"))
         || args.contains(QStringLiteral("gnuplot.gnuplot"))) {
@@ -78,6 +88,10 @@ private Q_SLOTS:
         AppSettings settings;
         settings.setMaximaPath(QDir(m_dir).filePath(QStringLiteral("maxima.exe")));
         settings.setGnuplotPath(QDir(m_dir).filePath(QStringLiteral("gnuplot.exe")));
+        // These cases are about Maxima and Gnuplot. The Lua tools are installed only
+        // for enabled features, and they have their own cases below.
+        settings.setLuaLintEnabled(false);
+        settings.setLuaLanguageServerEnabled(false);
     }
 
     void cleanup()
@@ -98,16 +112,36 @@ private Q_SLOTS:
             {QStringLiteral("pacman"), QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm")},
             {QStringLiteral("zypper"), QStringLiteral("--non-interactive"), QStringLiteral("install")},
         };
+        const QList<ToolInstaller::Tool> luaTools = {ToolInstaller::Tool::Luacheck,
+                                                    ToolInstaller::Tool::Selene,
+                                                    ToolInstaller::Tool::LuaLanguageServer};
         for (auto manager : managers) {
             const QString path = bin.filePath(manager.takeFirst());
+            const QString managerName = QFileInfo(path).fileName();
             QVERIFY(makeExecutable(path));
             const auto backend = ToolInstaller::linuxBackend(m_dir);
             QCOMPARE(backend.program, bin.filePath(QStringLiteral("pkexec")));
+            QCOMPARE(backend.manager, managerName);
             const QStringList prefix = QStringList{QStringLiteral("--disable-internal-agent"), path} + manager;
-            QCOMPARE(backend.arguments(true, false), prefix + QStringList{QStringLiteral("maxima")});
-            QCOMPARE(backend.arguments(false, true), prefix + QStringList{QStringLiteral("gnuplot")});
-            QCOMPARE(backend.arguments(true, true), prefix + QStringList({QStringLiteral("maxima"), QStringLiteral("gnuplot")}));
-            QVERIFY(backend.arguments(false, false).isEmpty());
+            QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::Maxima})),
+                     prefix + QStringList{QStringLiteral("maxima")});
+            QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::Maxima, ToolInstaller::Tool::Gnuplot})),
+                     prefix + QStringList({QStringLiteral("maxima"), QStringLiteral("gnuplot")}));
+            QVERIFY(backend.arguments(backend.packagesFor({})).isEmpty());
+
+            // Lua tools are packaged differently per distribution: apt calls
+            // luacheck lua-check and carries neither selene nor the language server,
+            // while pacman has all three and the Red Hat family has none.
+            if (managerName == QStringLiteral("apt-get")) {
+                QCOMPARE(backend.packagesFor(luaTools), QStringList{QStringLiteral("lua-check")});
+            } else if (managerName == QStringLiteral("pacman")) {
+                QCOMPARE(backend.packagesFor(luaTools),
+                         QStringList({QStringLiteral("luacheck"), QStringLiteral("selene"),
+                                      QStringLiteral("lua-language-server")}));
+            } else {
+                QVERIFY(backend.packagesFor(luaTools).isEmpty());
+            }
+            QCOMPARE(backend.installable(luaTools).size(), backend.packagesFor(luaTools).size());
             QVERIFY(QFile::remove(path));
         }
         QVERIFY(QFile::remove(bin.filePath(QStringLiteral("pkexec"))));
@@ -121,9 +155,16 @@ private Q_SLOTS:
         const QStringList prefix{QStringLiteral("install"), QStringLiteral("--source"), QStringLiteral("winget"),
                                  QStringLiteral("--exact"), QStringLiteral("--no-upgrade"),
                                  QStringLiteral("--disable-interactivity"), QStringLiteral("--id")};
-        QCOMPARE(backend.arguments(true, true), prefix + QStringList{QStringLiteral("MaximaTeam.Maxima")});
-        QCOMPARE(backend.arguments(false, true), prefix + QStringList{QStringLiteral("gnuplot.gnuplot")});
-        QVERIFY(backend.arguments(false, false).isEmpty());
+        QCOMPARE(backend.manager, QStringLiteral("winget"));
+        QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::Maxima})),
+                 prefix + QStringList{QStringLiteral("MaximaTeam.Maxima")});
+        QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::Gnuplot})),
+                 prefix + QStringList{QStringLiteral("gnuplot.gnuplot")});
+        // The language server has a verified identifier; luacheck and selene do not.
+        QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::LuaLanguageServer})),
+                 prefix + QStringList{QStringLiteral("LuaLS.lua-language-server")});
+        QVERIFY(backend.packagesFor({ToolInstaller::Tool::Luacheck, ToolInstaller::Tool::Selene}).isEmpty());
+        QVERIFY(backend.arguments(backend.packagesFor({})).isEmpty());
     }
 
     void windowsInstallLocations()
@@ -232,6 +273,106 @@ private Q_SLOTS:
         QVERIFY(makeExecutable(settings.gnuplotPath()));
         settings.refreshToolStatus();
         QVERIFY(installer.error().isEmpty());
+    }
+
+    void luaToolsInstalledOnlyForEnabledFeatures()
+    {
+        AppSettings settings;
+        // Maxima and Gnuplot are already installed; only luacheck is missing.
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
+
+        auto backend = fake(QStringLiteral("ok"));
+        backend.manager = QStringLiteral("pacman");
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        QTRY_VERIFY(!installer.busy());
+        QCOMPARE(calls(), QByteArray("luacheck\n"));
+        QVERIFY(settings.luacheckAvailable());
+        QVERIFY2(installer.error().isEmpty(), qPrintable(installer.error()));
+    }
+
+    void aptInstallsLuacheckUnderItsPackageName()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
+        settings.setLuaLanguageServerEnabled(true);
+        settings.setLuaLanguageServerPath(QDir(m_dir).filePath(QStringLiteral("lua-language-server.exe")));
+
+        auto backend = fake(QStringLiteral("ok"));
+        backend.manager = QStringLiteral("apt-get");
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        QTRY_VERIFY(!installer.busy());
+        // Only the package that exists on Debian is requested; the language server
+        // has to be named in the message instead of being dropped silently.
+        QCOMPARE(calls(), QByteArray("lua-check\n"));
+        QVERIFY(settings.luacheckAvailable());
+        QVERIFY(!settings.luaLanguageServerAvailable());
+        QVERIFY2(installer.error().contains(QStringLiteral("Lua language server")), qPrintable(installer.error()));
+    }
+
+    void pacmanInstallsEveryLuaTool()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
+        settings.setLuaLanguageServerEnabled(true);
+        settings.setLuaLanguageServerPath(QDir(m_dir).filePath(QStringLiteral("lua-language-server.exe")));
+
+        auto backend = fake(QStringLiteral("ok"));
+        backend.manager = QStringLiteral("pacman");
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        QTRY_VERIFY(!installer.busy());
+        QCOMPARE(calls(), QByteArray("luacheck lua-language-server\n"));
+        QVERIFY(settings.luacheckAvailable());
+        QVERIFY(settings.luaLanguageServerAvailable());
+        QVERIFY2(installer.error().isEmpty(), qPrintable(installer.error()));
+    }
+
+    void uninstallableToolsAreReportedNotSkipped()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
+
+        // A manager with no Lua packages must say so instead of finishing quietly.
+        ToolInstaller installer(settings, fake(QStringLiteral("ok")));
+        installer.installMissing();
+        QVERIFY(!installer.busy());
+        QVERIFY(calls().isEmpty());
+        QVERIFY2(installer.error().contains(QStringLiteral("Luacheck")), qPrintable(installer.error()));
+    }
+
+    void seleneIsNeverInstalledAutomatically()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        const QString luacheck = QDir(m_dir).filePath(QStringLiteral("luacheck.exe"));
+        QVERIFY(makeExecutable(luacheck));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(luacheck);
+
+        auto backend = fake(QStringLiteral("ok"));
+        backend.manager = QStringLiteral("pacman");
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        // Nothing consumes selene at run time, so it is never pulled in behind the
+        // user's back.
+        QVERIFY(!installer.busy());
+        QVERIFY(calls().isEmpty());
+        QVERIFY2(installer.error().isEmpty(), qPrintable(installer.error()));
     }
 
     void unavailableFailedStartCancelAndUndetected()
