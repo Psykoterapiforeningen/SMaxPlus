@@ -144,6 +144,59 @@ private Q_SLOTS:
         QVERIFY(doc.symbolsForCell(luaId).isEmpty());
     }
 
+    void testLuaFunctionsPublishedToSharedSymbols()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(
+            row, QStringLiteral("function square(x) return x * x end"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+
+        const QVariantList shared = doc.sharedSymbols();
+        QCOMPARE(shared.size(), 1);
+        const QVariantMap symbol = shared.first().toMap();
+        QCOMPARE(symbol.value(QStringLiteral("name")).toString(), QStringLiteral("square"));
+        QCOMPARE(symbol.value(QStringLiteral("value")).toString(),
+                 QStringLiteral("function(x) return x * x end"));
+        QCOMPARE(symbol.value(QStringLiteral("origin")).toString(), QStringLiteral("lua"));
+        QCOMPARE(symbol.value(QStringLiteral("ownerCellId")).toString(), luaId);
+        QVERIFY(symbol.value(QStringLiteral("isFunction")).toBool());
+
+        // A later Lua cell can retrieve and call the published function through smax.get.
+        const QString callerId = doc.addLuaCell();
+        const int callerRow = doc.cellModel()->indexOfId(callerId);
+        doc.cellModel()->applyInputDirect(
+            callerRow, QStringLiteral("smax.set(\"answer\", smax.get(\"square\")(5))"));
+        spy.clear();
+        doc.evaluateCell(callerRow);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+        const QVariantList updated = doc.sharedSymbols();
+        auto findValue = [&updated](const QString &name) -> QString {
+            for (const QVariant &entry : std::as_const(updated)) {
+                const QVariantMap map = entry.toMap();
+                if (map.value(QStringLiteral("name")).toString() == name) {
+                    return map.value(QStringLiteral("value")).toString();
+                }
+            }
+            return {};
+        };
+        QCOMPARE(findValue(QStringLiteral("answer")), QStringLiteral("25"));
+
+        // Re-evaluating the defining cell drops the function symbol again.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local only = 1"));
+        spy.clear();
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+    }
+
     void testLuaReevaluationReclaimsSharedSymbol()
     {
         AppSettings settings;

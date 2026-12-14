@@ -12,7 +12,7 @@ This guide is task-oriented: it explains what each part of the window does and h
 
 ## 1. What SMaxPlus does
 
-A **notebook** is an ordered list of **cells**. Each notebook tab runs its own long-lived Maxima session, so variables, functions, assumptions, and `%` (the previous result) stay available from cell to cell until you restart Maxima or close the tab. A Lua cell can publish values to the same notebook-wide shared symbol registry, and Math or Plot cells can use them with `${name}`.
+A **notebook** is an ordered list of **cells**. Each notebook tab runs its own long-lived Maxima session, so variables, functions, assumptions, and `%` (the previous result) stay available from cell to cell until you restart Maxima or close the tab. A Lua cell can publish values and global functions to the same notebook-wide shared symbol registry, and Math or Plot cells can use values with `${name}`.
 
 There are six cell types:
 
@@ -127,7 +127,7 @@ Insert cells from the **Cell** menu, from the footer buttons at the end of the n
 | Plot | **Cell → Insert Gnuplot Cell** | `Ctrl+Shift+G` | A standalone Gnuplot graph |
 | Markdown | **Cell → Insert Markdown Note** | `Ctrl+Shift+N` | Opens in edit mode when inserted |
 | LaTeX | **Cell → Insert LaTeX Cell** | `Ctrl+Shift+L` | Uses `pdflatex` + `dvisvgm` when trusted and available |
-| Lua | **Cell → Insert Lua Cell** | `Ctrl+Shift+U` | Lua 5.4 script; globals and `smax.set` publish shared symbols |
+| Lua | **Cell → Insert Lua Cell** | `Ctrl+Shift+U` | Lua 5.4 script; globals, global functions, and `smax.set` publish shared symbols |
 | Image | **Cell → Insert Image Cell** | `Ctrl+Shift+I` | Choose, drop, or paste an image |
 
 Every cell has a header with:
@@ -149,8 +149,8 @@ Reordering by drag or by the arrow buttons can be undone, like most edits.
 Lua cells run the bundled Lua 5.4 interpreter in a background worker. They do not need a separate Lua installation. Press `Shift+Enter` or click **Evaluate** to run the script; **Esc** interrupts a long-running script without closing the notebook.
 
 - Assign a global (`radius = 2.5`) or call `smax.set("radius", 2.5)` to publish a shared symbol.
-- `local x = 1` stays private; functions and tables are not published automatically.
-- `smax.get("name")` reads a symbol defined by any Lua or Math cell in the notebook; `smax.origin("name")` returns `"lua"`, `"maxima"`, or `nil`.
+- Global functions (`function f(x) ... end` or `f = function(x) ... end`) are published too, with their Lua source as the symbol value; `smax.set("f", function(x) ... end)` does the same. `local` variables and tables stay private.
+- `smax.get("name")` reads a symbol defined by any Lua or Math cell in the notebook; published Lua functions are returned as callable Lua functions. `smax.origin("name")` returns `"lua"`, `"maxima"`, or `nil`.
 - In Math and Plot cells, write `${radius}` to substitute the shared value. Use `\${radius}` for a literal placeholder. In Math cells, unknown or malformed placeholders stop the cell before Maxima is called; Plot cells resolve registry values first and evaluate the remaining `${...}` expressions in Maxima.
 - The **Symbols** dock has a **Shared Symbols** section, and the **Inspector** lists the symbols owned by the selected Lua or Math cell. Plot placeholder chips show whether a value came from Lua or Maxima and jump to its defining cell.
 

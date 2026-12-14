@@ -243,6 +243,7 @@ QJsonArray symbolsToJsonArray(const QVariantList &list)
             {QStringLiteral("value"), map.value(QStringLiteral("value")).toString()},
             {QStringLiteral("origin"), map.value(QStringLiteral("origin")).toString()},
             {QStringLiteral("owner_cell_id"), map.value(QStringLiteral("ownerCellId")).toString()},
+            {QStringLiteral("is_function"), map.value(QStringLiteral("isFunction")).toBool()},
         });
     }
     return arr;

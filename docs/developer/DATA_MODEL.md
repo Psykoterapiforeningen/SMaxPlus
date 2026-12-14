@@ -630,7 +630,7 @@ Document-owned registry declared in
 
 | Concept | Meaning |
 | --- | --- |
-| `SymbolEntry` | `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString` |
+| `SymbolEntry` | `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString`, `isFunction` |
 | `SymbolOrigin` | `Maxima` or `Lua`; serialized as `"maxima"` / `"lua"` |
 | Staging | `replaceSymbolsForCell(cellId, origin, writes)` replaces that cell's owned writes; omitted names are dropped |
 | Last writer wins | Active value per name is the entry with the highest `revision`; removing a cell reveals the next writer |

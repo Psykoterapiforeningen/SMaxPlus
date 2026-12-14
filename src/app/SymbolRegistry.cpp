@@ -121,7 +121,8 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
             && isCurrentOwner
             && previousIt->value == write.value
             && previousIt->origin == origin
-            && previousIt->isString == write.isString) {
+            && previousIt->isString == write.isString
+            && previousIt->isFunction == write.isFunction) {
             next.insert(write.name, previousIt.value());
             continue;
         }
@@ -132,6 +133,7 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
         entry.ownerCellId = cellId;
         entry.revision = m_nextRevision++;
         entry.isString = write.isString;
+        entry.isFunction = write.isFunction;
         next.insert(write.name, entry);
     }
 
@@ -151,7 +153,7 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
 }
 
 bool SymbolRegistry::setSymbol(const QString &name, const QString &value, SymbolOrigin origin,
-                               const QString &ownerCellId, bool isString)
+                               const QString &ownerCellId, bool isString, bool isFunction)
 {
     if (!isValidIdentifier(name) || ownerCellId.isEmpty()) {
         return false;
@@ -164,7 +166,8 @@ bool SymbolRegistry::setSymbol(const QString &name, const QString &value, Symbol
         && isCurrentOwner
         && existing->value == value
         && existing->origin == origin
-        && existing->isString == isString) {
+        && existing->isString == isString
+        && existing->isFunction == isFunction) {
         return false;
     }
     SymbolEntry entry;
@@ -174,6 +177,7 @@ bool SymbolRegistry::setSymbol(const QString &name, const QString &value, Symbol
     entry.ownerCellId = ownerCellId;
     entry.revision = m_nextRevision++;
     entry.isString = isString;
+    entry.isFunction = isFunction;
     cellSymbols.insert(name, entry);
     rebuildActive();
     return true;
@@ -362,6 +366,7 @@ QVariantList SymbolRegistry::toVariantList() const
             {QStringLiteral("origin"), originToString(entry.origin)},
             {QStringLiteral("ownerCellId"), entry.ownerCellId},
             {QStringLiteral("isString"), entry.isString},
+            {QStringLiteral("isFunction"), entry.isFunction},
         });
     }
     return list;
@@ -379,6 +384,7 @@ QVariantList SymbolRegistry::toVariantListForCell(const QString &cellId) const
             {QStringLiteral("origin"), originToString(entry.origin)},
             {QStringLiteral("ownerCellId"), entry.ownerCellId},
             {QStringLiteral("isString"), entry.isString},
+            {QStringLiteral("isFunction"), entry.isFunction},
         });
     }
     return list;

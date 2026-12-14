@@ -57,7 +57,7 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | **Markdown cell** | `CellType::Markdown` (`2`). Editable Markdown note; called **Markdown note** in the **Cell** menu and in the collapsed summary fallback. | `../src/app/CellModel.h`, `../src/qml/Main.qml` (`Insert Markdown &Note`) |
 | **LaTeX cell** | `CellType::Latex` (`3`). LaTeX source rendered to SVG by `pdflatex` + `dvisvgm`, or by the built-in renderer on fallback. | `../src/app/CellModel.h` |
 | **Image cell** | `CellType::Image` (`4`). Holds an `ImageSpec` and a runtime preview. | `../src/app/CellModel.h` |
-| **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes globals and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
+| **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes scalar globals, global function source, and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
 | **Cell ID** | A UUID string (`QUuid::…toString(QUuid::WithoutBraces)`) uniquely identifying a cell. Stable across insert, move, and delete of other cells; persisted as the cell's `id` in `.smax` and regenerated on load if missing. MCP tools address it as `cell_id`. | `../src/app/CellModel.cpp` (`createDefaultCell`, `insertCell`), `../src/app/NotebookSerializer.cpp` |
 | **Cell row** | The 0-based index in `CellModel`. QML and MCP-facing document methods take rows for positional operations; rows shift when cells are inserted or moved, IDs do not. Convert with `indexOfId()` / `rowOfId()`. | `../src/app/CellModel.h` |
 | **Cell title** | Optional user-set label stored in `NotebookCell::title`. Shown in the cell header (expanded and collapsed) and in the Document Outline. When empty or whitespace-only, the **cell summary** fallback is used. Distinct from a Plot cell's Gnuplot canvas `plot.title`. | `../src/app/CellModel.h`, `../src/qml/CellTitleEditor.qml` |
@@ -192,9 +192,9 @@ Related terms:
 | --- | --- | --- |
 | **Shared symbol registry** | Document-owned `SymbolRegistry` shared by every page of one notebook. Tracks each cell's owned symbol writes and exposes the active value per name using last-writer-wins revision order. | `../src/app/SymbolRegistry.h`, `../src/app/NotebookDocument.h` |
 | **Symbol origin** | `SymbolOrigin::Maxima` or `SymbolOrigin::Lua`; serialized as `"maxima"` / `"lua"`. Used to quote Lua strings for Maxima and to clear only one engine's symbols on restart. | `../src/app/SymbolRegistry.h` |
-| **Shared symbol** | A registry entry with `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, and `isString`. Shown in **Symbols → Shared Symbols** and in the **Inspector** owned-symbols list. | `../src/app/SymbolRegistry.h` |
+| **Shared symbol** | A registry entry with `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString`, and `isFunction`. Lua global functions are stored as their canonical anonymous Lua source expression (`function(...) ... end`) with `isFunction = true`. Shown in **Symbols → Shared Symbols** and in the **Inspector** owned-symbols list. | `../src/app/SymbolRegistry.h` |
 | **Placeholder (`${...}`)** | Math/Plot substitution syntax resolved before Maxima or Gnuplot sees the text. `\${...}` escapes it; unknown or malformed placeholders fail fast. Math cells quote Lua strings and wrap negative Lua numbers for precedence. | `../src/app/SymbolRegistry.cpp` (`substituteMathPlaceholders`), `../src/app/NotebookDocument.cpp` |
-| **`smax` Lua module** | Lua-side API: `smax.get(name)`, `smax.set(name, value)`, and `smax.origin(name)`. Only numbers, booleans, and strings can be set. | `../src/engine/LuaSession.cpp` |
+| **`smax` Lua module** | Lua-side API: `smax.get(name)`, `smax.set(name, value)`, and `smax.origin(name)`. Numbers, booleans, strings, and functions can be set; published functions are reconstructed as callable Lua functions by `smax.get`. | `../src/engine/LuaSession.cpp` |
 
 ---
 
@@ -360,6 +360,7 @@ struct SymbolEntry {
     QString ownerCellId;
     quint64 revision = 0;
     bool isString = false;
+    bool isFunction = false;
 };
 
 struct LuaEvalResult {

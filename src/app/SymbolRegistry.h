@@ -19,6 +19,7 @@ struct SymbolEntry {
     QString ownerCellId;
     quint64 revision = 0; // Monotonically increasing write order (last-writer-wins)
     bool isString = false; // True when Lua wrote a Lua string value (so Maxima substitution quotes it)
+    bool isFunction = false; // True when value is a Lua function expression
 
     bool operator==(const SymbolEntry &) const = default;
 };
@@ -27,6 +28,7 @@ struct SymbolStagedWrite {
     QString name;
     QString value;
     bool isString = false;
+    bool isFunction = false;
 };
 
 // Document-owned shared symbol registry. Each cell owns a set of symbol writes;
@@ -50,7 +52,7 @@ public:
     bool replaceSymbolsForCell(const QString &cellId, SymbolOrigin origin,
                                const QVector<SymbolStagedWrite> &staged);
     bool setSymbol(const QString &name, const QString &value, SymbolOrigin origin,
-                   const QString &ownerCellId, bool isString = false);
+                   const QString &ownerCellId, bool isString = false, bool isFunction = false);
     bool removeSymbolsForCell(const QString &cellId);
     QVector<SymbolEntry> snapshotForCell(const QString &cellId) const;
     bool restoreForCell(const QString &cellId, const QVector<SymbolEntry> &entries);

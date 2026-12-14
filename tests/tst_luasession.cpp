@@ -249,6 +249,14 @@ private Q_SLOTS:
         negativeValue.origin = SymbolOrigin::Lua;
         snapshot.insert(negativeValue.name, negativeValue);
 
+        SymbolEntry functionValue;
+        functionValue.name = QStringLiteral("fn");
+        functionValue.value = QStringLiteral("function(x) return x * 2 end");
+        functionValue.origin = SymbolOrigin::Lua;
+        functionValue.ownerCellId = QStringLiteral("lua-cell");
+        functionValue.isFunction = true;
+        snapshot.insert(functionValue.name, functionValue);
+
         auto check = [&session, &snapshot](const QString &source, const QString &expected) {
             const LuaEvalResult result = evaluateSync(session, source, snapshot);
             QVERIFY2(result.success, qPrintable(result.errorMessage));
@@ -266,6 +274,12 @@ private Q_SLOTS:
         check(QStringLiteral("return smax.origin(\"m\")"), QStringLiteral("maxima"));
         check(QStringLiteral("smax.set(\"q\", 1); return smax.origin(\"q\")"), QStringLiteral("lua"));
         check(QStringLiteral("return smax.origin(\"missing\")"), QStringLiteral("nil"));
+        check(QStringLiteral("return smax.get(\"fn\")(4)"), QStringLiteral("8"));
+        check(QStringLiteral("return smax.origin(\"fn\")"), QStringLiteral("lua"));
+        check(QStringLiteral("smax.set(\"tmpfn\", function(x) return x - 1 end); return smax.get(\"tmpfn\")(5)"),
+              QStringLiteral("4"));
+        check(QStringLiteral("smax.set(\"tmpfn\", function(x) return x - 1 end); return smax.origin(\"tmpfn\")"),
+              QStringLiteral("lua"));
 
         LuaEvalResult result = evaluateSync(
             session, QStringLiteral("smax.set(\"bad name\", 1)"), snapshot);
@@ -313,7 +327,58 @@ private Q_SLOTS:
 
         result = evaluateSync(session, QStringLiteral("function f(x) return x + 1 end"));
         QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("f"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+        QVERIFY(!staged->isString);
+
+        // Both function definition forms produce the same canonical function expression.
+        result = evaluateSync(session, QStringLiteral("f2 = function(x) return x + 1 end"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("f2"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(session, QStringLiteral("g = f"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("g"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(
+            session,
+            QStringLiteral("function classify(x)\n"
+                           "  if x > 0 then return 1 end\n"
+                           "  if x < 0 then return -1 end\n"
+                           "  return 0\n"
+                           "end"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("classify"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value,
+                 QStringLiteral("function(x)\n"
+                                "  if x > 0 then return 1 end\n"
+                                "  if x < 0 then return -1 end\n"
+                                "  return 0\n"
+                                "end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(session, QStringLiteral("local function hidden(x) return x end"));
+        QVERIFY(result.success);
+        result = evaluateSync(session, QStringLiteral("t = {1, 2}"));
+        QVERIFY(result.success);
         QVERIFY(result.stagedSymbols.isEmpty());
+
+        result = evaluateSync(
+            session, QStringLiteral("smax.set(\"h\", function(x) return x * 3 end)"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("h"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x * 3 end"));
+        QVERIFY(staged->isFunction);
 
         result = evaluateSync(session, QStringLiteral("s = \"hi\""));
         QVERIFY(result.success);

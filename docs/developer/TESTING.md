@@ -489,9 +489,9 @@ Covers the bundled Lua 5.4 runtime: lazy start, plain-text formatting (numbers, 
 booleans, nil, multiple returns, sequence/map/cyclic tables, functions), output capture
 (`print`, `io.write`, `io.stdout`, `io.stderr`), expression-first evaluation, exact `line N:`
 errors, withheld `debug`, non-blocking `io.read` / `io.stdin` / `io.lines`, `os.exit` rejection,
-`smax.get` / `smax.set` / `smax.origin`, bare-global staging, `local`/function exclusion, error
-discard, queued cancellation, restart, and interrupt-and-reuse. Lua is bundled, so this suite
-never skips.
+`smax.get` / `smax.set` / `smax.origin`, bare-global staging, global function source capture and
+callable retrieval, `local`/table exclusion, error discard, queued cancellation, restart, and
+interrupt-and-reuse. Lua is bundled, so this suite never skips.
 
 ## 4. Key Data Flows & Dependencies
 

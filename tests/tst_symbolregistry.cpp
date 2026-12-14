@@ -225,6 +225,41 @@ private Q_SLOTS:
         QVERIFY(registry.contains(QStringLiteral("Alpha")));
     }
 
+    void testFunctionSymbols()
+    {
+        SymbolRegistry registry;
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("function(x) return x + 1 end"), false, true}}));
+
+        const std::optional<SymbolEntry> entry = registry.lookup(QStringLiteral("f"));
+        QVERIFY(entry);
+        QVERIFY(entry->isFunction);
+        QVERIFY(!entry->isString);
+        QCOMPARE(entry->value, QStringLiteral("function(x) return x + 1 end"));
+        QCOMPARE(entry->origin, SymbolOrigin::Lua);
+
+        const QVariantMap map = registry.toVariantList().first().toMap();
+        QVERIFY(map.value(QStringLiteral("isFunction")).toBool());
+        QCOMPARE(registry.toVariantListForCell(QStringLiteral("cell-fn")).size(), 1);
+        QCOMPARE(registry.describeForCell(QStringLiteral("cell-fn")),
+                 QStringLiteral("f = function(x) return x + 1 end [lua]"));
+
+        const QVector<SymbolEntry> snapshot = registry.snapshotForCell(QStringLiteral("cell-fn"));
+        QCOMPARE(snapshot.size(), 1);
+        QVERIFY(snapshot.first().isFunction);
+        QVERIFY(registry.removeSymbolsForCell(QStringLiteral("cell-fn")));
+        QVERIFY(registry.restoreForCell(QStringLiteral("cell-fn"), snapshot));
+        QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
+
+        // Switching the same name between a function and a value is a real change.
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("42"), false, false}}));
+        QVERIFY(!registry.lookup(QStringLiteral("f"))->isFunction);
+        QCOMPARE(registry.lookup(QStringLiteral("f"))->value, QStringLiteral("42"));
+    }
+
     void testFormatForMaxima()
     {
         SymbolEntry maxima;
