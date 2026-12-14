@@ -38,6 +38,9 @@ Kirigami.Dialog {
             Kirigami.FormData.isSection: true
             Layout.fillWidth: true
             showSettingsAction: false
+            // This banner is about the engines; the Lua Tooling section below asks
+            // its own download questions.
+            allowDownloadConsent: false
         }
 
         RowLayout {
@@ -308,15 +311,18 @@ Kirigami.Dialog {
                     id: stepRow
                     required property var modelData
                     Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
 
                     Controls.Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                         text: stepRow.modelData.name
+                        elide: Text.ElideRight
                         font: Kirigami.Theme.smallFont
                     }
+                    // Only a running download has a percentage worth showing.
                     Controls.ProgressBar {
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3
                         visible: stepRow.modelData.state === "downloading"
-                                 || (stepRow.modelData.state === "installed" && stepRow.modelData.percent > 0)
                         from: 0
                         to: 100
                         value: stepRow.modelData.percent

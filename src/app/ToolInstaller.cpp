@@ -359,8 +359,10 @@ void ToolInstaller::buildRows(const QList<Tool> &missing)
                             i18n("No package and no download for this system. Install it by hand, then select "
                                  "Re-check Tools."));
             } else {
+                // The name has a column of its own in the list, so the detail only
+                // carries what the user cannot see there.
                 setRowState(row, QStringLiteral("approval"),
-                            i18n("%1 %2 · %3 from %4", row.name, row.package.version,
+                            i18n("%1 · %2 from %3", row.package.version,
                                  KFormat().formatByteSize(row.package.bytes), hostOf(row.package.url)));
             }
         }

@@ -417,7 +417,18 @@ private Q_SLOTS:
         QVERIFY(declineAction->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(declineAction, "trigger"));
         QCOMPARE(installer->property("cancellations").toInt(), 1);
+
+        // The engine banner in Settings must not turn into a Lua download offer,
+        // and no install action may appear while the engines are installed.
+        QVERIFY(action->property("visible").toBool() == false);
+        message->setProperty("allowDownloadConsent", false);
+        installer->setProperty("awaitingConfirmation", true);
+        QTRY_VERIFY(!message->isVisible());
+        QVERIFY(!downloadAction->property("visible").toBool());
+        QVERIFY(!declineAction->property("visible").toBool());
     }
+
+
 
     void testGuidePage()
     {
