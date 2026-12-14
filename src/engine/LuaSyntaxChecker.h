@@ -4,13 +4,20 @@
 #include <QString>
 #include <QVector>
 
-// One syntax problem reported by the embedded Lua parser.
+// One problem reported for a Lua cell.
 //
-// The parser reports a line and a message but never a column, so the type has
-// no column field: a column can only come from a real analyzer (see
-// docs/developer/LUA_EDITOR_ASSISTANCE.md, option B-F).
+// The type is shared by all three assistants described in
+// docs/developer/LUA_EDITOR_ASSISTANCE.md - the in-process syntax check (P3),
+// the luacheck linter (P4) and the language server (P5) - so that a card
+// renders a single list:
+// - line is 1-based and matches what the editor shows.
+// - column is 1-based, or 0 when the producer cannot report one. The embedded
+//   parser only reports lines; luacheck and the language server report columns.
+// - message is ready to display. Luacheck messages keep their code, for example
+//   "(W211) unused variable 'x'".
 struct LuaDiagnostic {
     int line = 1;
+    int column = 0;
     QString message;
 
     bool operator==(const LuaDiagnostic &other) const = default;
@@ -32,6 +39,17 @@ public:
     // hundreds of thousands of nested parentheses) can exhaust the C parser
     // stack, and a diagnostic is never worth a crash.
     static constexpr int kMaxCheckBytes = 512 * 1024;
+
+    struct Result {
+        QVector<LuaDiagnostic> diagnostics;
+        // True when the cell only compiles as "return <source>", which is how
+        // LuaWorker::evaluate() reads an expression cell. Consumers that want to
+        // analyze the same chunk must wrap it the same way.
+        bool expression = false;
+    };
+
+    // Checks a cell and reports which of the two evaluated shapes parsed.
+    static Result analyze(const QString &source);
 
     // Returns the diagnostics for a cell source, or an empty vector when the
     // source is syntactically valid as an expression or as a statement.

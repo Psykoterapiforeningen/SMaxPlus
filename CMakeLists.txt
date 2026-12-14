@@ -95,6 +95,8 @@ add_library(smaxplus_core STATIC
     src/engine/LuaSession.cpp
     src/engine/LuaSyntaxChecker.h
     src/engine/LuaSyntaxChecker.cpp
+    src/engine/LuaLinter.h
+    src/engine/LuaLinter.cpp
     src/engine/MaximaReference.h
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h

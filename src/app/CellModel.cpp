@@ -141,6 +141,7 @@ QVariant CellModel::data(const QModelIndex &index, int role) const
         for (const LuaDiagnostic &diagnostic : c.luaDiagnostics) {
             diagnostics.append(QVariantMap{
                 {QStringLiteral("line"), diagnostic.line},
+                {QStringLiteral("column"), diagnostic.column},
                 {QStringLiteral("message"), diagnostic.message},
             });
         }

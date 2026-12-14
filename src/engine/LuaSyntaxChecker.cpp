@@ -25,7 +25,7 @@ struct LuaStateCloser {
 
 } // namespace
 
-QVector<LuaDiagnostic> LuaSyntaxChecker::check(const QString &source)
+LuaSyntaxChecker::Result LuaSyntaxChecker::analyze(const QString &source)
 {
     QString normalized = source;
     normalized.replace(QLatin1String("\r\n"), QLatin1String("\n"));
@@ -53,14 +53,14 @@ QVector<LuaDiagnostic> LuaSyntaxChecker::check(const QString &source)
     int status = luaL_loadbufferx(L, wrapped.constData(), static_cast<size_t>(wrapped.size()),
                                   kChunkName, nullptr);
     if (status == LUA_OK) {
-        return {};
+        return Result{QVector<LuaDiagnostic>{}, true};
     }
     lua_pop(L, 1);
 
     status = luaL_loadbufferx(L, utf8.constData(), static_cast<size_t>(utf8.size()), kChunkName,
                               nullptr);
     if (status == LUA_OK) {
-        return {};
+        return Result{QVector<LuaDiagnostic>{}, false};
     }
 
     // Only the raw attempt's error is reported, matching evaluate()'s precedence.
@@ -74,7 +74,12 @@ QVector<LuaDiagnostic> LuaSyntaxChecker::check(const QString &source)
         diagnostic.line = 1;
         diagnostic.message = trimmed.isEmpty() ? i18n("Lua syntax error.") : trimmed;
     }
-    return {diagnostic};
+    return Result{{diagnostic}, false};
+}
+
+QVector<LuaDiagnostic> LuaSyntaxChecker::check(const QString &source)
+{
+    return analyze(source).diagnostics;
 }
 
 bool LuaSyntaxChecker::parseLocation(const QString &rawError, int *line, QString *message)

@@ -129,7 +129,7 @@ private Q_SLOTS:
         QVERIFY(model.data(model.index(luaRow), CellModel::LuaDiagnosticsRole).toList().isEmpty());
 
         model.mutableCellAt(luaRow)->luaDiagnostics = {
-            LuaDiagnostic{3, QStringLiteral("unexpected symbol near '='")},
+            LuaDiagnostic{.line = 3, .column = 7, .message = QStringLiteral("unexpected symbol near '='")},
         };
         model.notifyCellChanged(luaRow, {CellModel::LuaDiagnosticsRole});
 
@@ -138,6 +138,9 @@ private Q_SLOTS:
         QCOMPARE(diagnostics.size(), 1);
         const QVariantMap diagnostic = diagnostics.first().toMap();
         QCOMPARE(diagnostic.value(QStringLiteral("line")).toInt(), 3);
+        // A syntax diagnostic has no column; the key is still present so QML never
+        // has to guess which producer wrote the entry.
+        QCOMPARE(diagnostic.value(QStringLiteral("column")).toInt(), 7);
         QCOMPARE(diagnostic.value(QStringLiteral("message")).toString(),
                  QStringLiteral("unexpected symbol near '='"));
 
