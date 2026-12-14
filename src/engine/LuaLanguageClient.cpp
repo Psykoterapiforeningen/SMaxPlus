@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include <utility>
@@ -140,6 +141,15 @@ QJsonObject LuaLanguageClient::initializeParams(const QString &workspaceDirector
     // a future version does understand would be a guess. The settings that matter
     // travel in the workspace .luarc.json instead, which was verified to work.
     return params;
+}
+
+QString LuaLanguageClient::defaultWorkspaceDirectory()
+{
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (data.isEmpty()) {
+        return {};
+    }
+    return QDir(data).filePath(QStringLiteral("lua-lsp"));
 }
 
 QString LuaLanguageClient::prepareWorkspace(const QString &directory)

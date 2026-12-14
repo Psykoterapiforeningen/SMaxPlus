@@ -401,9 +401,10 @@ or evaluation.
   resolved.
 - `initialize` with the synthetic workspace as `rootUri` and one matching workspace folder, and no
   `initializationOptions` (see the verified behaviour below).
-- Each cell is `textDocument/didOpen` with a synthetic `file://` URI under the application data
-  directory and its text inside the notification; `didClose` follows the answer. No cell file is
-  created, which is why this does not reuse the P2 directory.
+- Each cell is `textDocument/didOpen` with a synthetic `file://` URI under a folder of the server's
+  own (`<AppLocalDataLocation>/lua-lsp`, not the P2 cell-file folder: on Linux both locations resolve to
+  the same path, and a cell file on disk would shadow the text sent for it) and its text inside the
+  notification; `didClose` follows the answer. No cell file is created.
 - `Content-Length` framing written for LSP rather than borrowed from MCP's newline framing, a pending
   message queue, and a null result for every server-initiated request.
 - LSP counts lines and characters from zero; both are shifted to the editor's 1-based positions and the

@@ -49,6 +49,12 @@ public:
     LuaLanguageClient(const LuaLanguageClient &) = delete;
     LuaLanguageClient &operator=(const LuaLanguageClient &) = delete;
 
+    // A folder of its own below the data directory. It must not be the cell-file
+    // folder: on Linux AppDataLocation and AppLocalDataLocation are the same path,
+    // so sharing it would hand the server the user's cell files and let a stale
+    // file on disk shadow the text sent in didOpen.
+    static QString defaultWorkspaceDirectory();
+
     // Creates the workspace the synthetic documents live in and writes the
     // .luarc.json that declares the sandbox global. Returns the directory, or an
     // empty string when it cannot be created. Verified against lua-language-server

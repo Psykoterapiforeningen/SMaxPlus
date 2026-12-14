@@ -641,8 +641,7 @@ NotebookDocument::LuaToolSettings NotebookDocument::luaToolSettings() const
         tools.languageServerPath = m_settings->resolvedLuaLanguageServerPath();
         // Synthetic documents for the language server; no cell file is written for
         // this, the text only travels in didOpen.
-        tools.languageServerDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-            + QStringLiteral("/lua-cells");
+        tools.languageServerDirectory = LuaLanguageClient::defaultWorkspaceDirectory();
     }
     return tools;
 }

@@ -1,4 +1,5 @@
 #include "app/AppSettings.h"
+#include "app/LuaCellFileStore.h"
 #include "engine/LuaLanguageClient.h"
 
 #include <QCoreApplication>
@@ -258,6 +259,16 @@ private Q_SLOTS:
         QCOMPARE(folders.size(), 1);
         QCOMPARE(folders.first().toObject().value(QStringLiteral("uri")).toString(), root.toString());
         QCOMPARE(folders.first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("SMaxPlus"));
+    }
+
+    void testWorkspaceIsSeparateFromTheCellFiles()
+    {
+        const QString workspace = LuaLanguageClient::defaultWorkspaceDirectory();
+        QVERIFY(workspace.endsWith(QStringLiteral("/lua-lsp")));
+        // On Linux the two QStandardPaths locations are the same folder, so this is
+        // the check that keeps cell files out of the server's workspace.
+        QVERIFY(workspace != LuaCellFileStore::defaultRootDirectory());
+        QVERIFY(!workspace.isEmpty());
     }
 
     void testPrepareWorkspaceWritesTheSandboxDeclaration()

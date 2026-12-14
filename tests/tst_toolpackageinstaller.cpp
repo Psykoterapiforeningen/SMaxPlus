@@ -340,6 +340,26 @@ private Q_SLOTS:
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin\\..\\..\\x")}));
     }
 
+    // The real network, off by default so the suite stays offline in CI.
+    void liveDownloadOfThePinnedAsset()
+    {
+        if (qEnvironmentVariableIsEmpty("SMAX_LIVE_DOWNLOAD")) {
+            QSKIP("Set SMAX_LIVE_DOWNLOAD=1 to fetch the pinned release");
+        }
+        const auto package = ToolPackageInstaller::packageFor(QStringLiteral("luacheck"));
+        if (package.url.isEmpty()) {
+            QSKIP("No luacheck asset for this platform");
+        }
+        QTemporaryDir target;
+        ToolPackageInstaller installer;
+        const auto result = installer.install(package, target.filePath(QStringLiteral("tools")));
+        QVERIFY2(result.installed, qPrintable(result.message));
+        // The pinned digest has to match the file the release serves right now.
+        QVERIFY2(result.message.isEmpty(), qPrintable(result.message));
+        QVERIFY(QFileInfo(ToolPackageInstaller::executablePath(package, target.filePath(QStringLiteral("tools"))))
+                    .isExecutable());
+    }
+
     void reinstallingReplacesStaleFiles()
     {
         const auto package = filePackage(payload("first"));
