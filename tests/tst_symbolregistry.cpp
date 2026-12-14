@@ -252,16 +252,47 @@ private Q_SLOTS:
         QVERIFY(registry.restoreForCell(QStringLiteral("cell-fn"), snapshot));
         QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
 
-        QCOMPARE(SymbolRegistry::formatForMaxima(*entry), QString());
-        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), QString());
-        const SymbolRegistry::SubstitutionResult substitution =
-            registry.substituteMathPlaceholders(QStringLiteral("${f}"));
+        QCOMPARE(SymbolRegistry::formatForMaxima(*entry),
+                 QStringLiteral("lambda([x], x + 1)"));
+        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), entry->value);
+        SymbolRegistry::SubstitutionResult substitution =
+            registry.substituteMathPlaceholders(QStringLiteral("${f}(4)"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("lambda([x], x + 1)(4)"));
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f(4)}"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("4 + 1"));
+        QCOMPARE(substitution.referencedSymbols, QStringList({QStringLiteral("f")}));
+
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("area"),
+              QStringLiteral("function(a, b) return math.pi * a * b end"), false, true}}));
+        QCOMPARE(SymbolRegistry::formatForMaxima(*registry.lookup(QStringLiteral("area"))),
+                 QStringLiteral("lambda([a, b], %pi * a * b)"));
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${area(2, 3)}"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("%pi * 2 * 3"));
+
+        // Unsupported Lua function bodies fail fast with a clear error.
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("bad"),
+              QStringLiteral("function(x) local y = x return y end"), false, true}}));
+        QCOMPARE(SymbolRegistry::formatForMaxima(*registry.lookup(QStringLiteral("bad"))), QString());
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${bad}(1)"));
         QVERIFY(!substitution.ok);
         QVERIFY(substitution.output.isEmpty());
-        QVERIFY2(substitution.error.contains(QStringLiteral("function")),
+        QVERIFY2(substitution.error.contains(QStringLiteral("bad")),
+                 qPrintable(substitution.error));
+        QVERIFY2(substitution.error.contains(QStringLiteral("return")),
                  qPrintable(substitution.error));
 
         // Switching the same name between a function and a value is a real change.
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("function(x) return x + 1 end"), false, true}}));
+        QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
         QVERIFY(registry.replaceSymbolsForCell(
             QStringLiteral("cell-fn"), SymbolOrigin::Lua,
             {{QStringLiteral("f"), QStringLiteral("42"), false, false}}));

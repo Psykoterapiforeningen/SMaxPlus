@@ -72,7 +72,8 @@ public:
     static QString stripPlaceholderDelimiters(const QString &text, bool groupExpressions = false);
     static QString substituteMaximaPlaceholders(const QString &text,
                                                 const QHash<QString, QString> &resolvedValues,
-                                                bool forExpression);
+                                                bool forExpression,
+                                                QString *errorOut = nullptr);
     static QString validatePlotExpression(const QString &expr);
     static QString validatePlotRangeBound(const QString &expr);
     static QStringList splitTopLevelExpressions(const QString &exprList);

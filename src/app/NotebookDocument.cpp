@@ -1,5 +1,6 @@
 #include "NotebookDocument.h"
 #include "UndoCommands.h"
+#include "engine/LuaFunctionTranslator.h"
 #include "engine/LuaLanguageClient.h"
 #include "engine/LuaLinter.h"
 #include "engine/MaximaReference.h"
@@ -2616,20 +2617,38 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
             const QString trimmed = placeholder.trimmed();
             const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(trimmed);
             if (entry && entry->isFunction) {
-                handleGnuplotFinished(
-                    QStringLiteral("plot:%1").arg(cell->id), {}, {},
-                    i18n("Lua function '${%1}' cannot be used as a plot placeholder; call it from a Lua cell.",
-                         trimmed));
-                return;
+                // Keep the canonical source; the Gnuplot engine expands a
+                // following call like ${f}(x).
+                preResolved.insert(placeholder, entry->value);
+                continue;
             }
             // Maxima-origin slider variables keep using the live Maxima batch
             // path so dragging a slider still updates the plot.
             if (entry && !(entry->origin == SymbolOrigin::Maxima
                            && m_sliders.indexOf(trimmed) >= 0)) {
                 preResolved.insert(placeholder, SymbolRegistry::formatForGnuplot(*entry));
-            } else {
-                maximaMisses.append(placeholder);
+                continue;
             }
+            QString callName;
+            QStringList callArguments;
+            if (LuaFunctionTranslator::parseCall(trimmed, &callName, &callArguments)) {
+                const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
+                if (functionEntry && functionEntry->isFunction) {
+                    QString translated;
+                    QString error;
+                    if (!LuaFunctionTranslator::toMaximaCall(functionEntry->value, callArguments,
+                                                             &translated, &error)) {
+                        handleGnuplotFinished(
+                            QStringLiteral("plot:%1").arg(cell->id), {}, {},
+                            i18n("Lua function '%1' cannot be called in a plot: %2",
+                                 callName, error));
+                        return;
+                    }
+                    preResolved.insert(placeholder, translated);
+                    continue;
+                }
+            }
+            maximaMisses.append(placeholder);
         }
 
         if (maximaMisses.isEmpty()) {

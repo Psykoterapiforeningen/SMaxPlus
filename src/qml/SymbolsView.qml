@@ -197,11 +197,7 @@ Controls.ScrollView {
                     id: sharedItem
                     required property var modelData
                     Layout.fillWidth: true
-                    onClicked: {
-                        if (!modelData.isFunction) {
-                            root.insertSymbol("${" + modelData.name + "}")
-                        }
-                    }
+                    onClicked: root.insertSymbol("${" + modelData.name + "}")
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing
                         Controls.Label {

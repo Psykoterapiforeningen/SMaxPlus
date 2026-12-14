@@ -637,7 +637,7 @@ private Q_SLOTS:
         QVERIFY(doc.symbolsForCell(luaId).isEmpty());
     }
 
-    void testFunctionPlaceholdersFailFast()
+    void testLuaFunctionsCalledFromMathAndPlot()
     {
         AppSettings settings;
         NotebookDocument doc(&settings);
@@ -651,32 +651,89 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
         QCOMPARE(evalSpy.last().at(2).toBool(), true);
 
-        const QString mathId = doc.addMathCell();
-        const int mathRow = doc.cellModel()->indexOfId(mathId);
-        doc.cellModel()->applyInputDirect(mathRow, QStringLiteral("x : ${square}"));
-        evalSpy.clear();
-        doc.evaluateCell(mathRow);
-        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
-        QCOMPARE(evalSpy.last().at(2).toBool(), false);
-        const NotebookCell *mathCell = doc.cellModel()->cellAt(mathRow);
-        QVERIFY(mathCell);
-        QVERIFY2(mathCell->errorMessage.contains(QStringLiteral("function")),
-                 qPrintable(mathCell->errorMessage));
-        QVERIFY(!doc.maximaRunning());
+        if (!QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            const QString mathId = doc.addMathCell();
+            const int mathRow = doc.cellModel()->indexOfId(mathId);
+            doc.cellModel()->applyInputDirect(mathRow,
+                                              QStringLiteral("${square}(5) + ${square(2)}"));
+            evalSpy.clear();
+            doc.evaluateCell(mathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
+            QCOMPARE(evalSpy.last().at(2).toBool(), true);
+            const NotebookCell *mathCell = doc.cellModel()->cellAt(mathRow);
+            QVERIFY(mathCell);
+            QCOMPARE(mathCell->outputLinear, QStringLiteral("29"));
+        }
 
-        const QString plotId = doc.addPlotCell();
-        const int plotRow = doc.cellModel()->indexOfId(plotId);
-        doc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
-                                         QStringLiteral("${square} * x"));
-        QSignalSpy plotSpy(&doc, &NotebookDocument::plotUpdated);
-        doc.renderPlotCell(plotRow);
-        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
-        const NotebookCell *plotCell = doc.cellModel()->cellAt(plotRow);
+        // Unsupported function bodies fail fast in Math without starting Maxima.
+        {
+            NotebookDocument badDoc(&settings);
+            const QString badLuaId = badDoc.addLuaCell();
+            const int badLuaRow = badDoc.cellModel()->indexOfId(badLuaId);
+            badDoc.cellModel()->applyInputDirect(
+                badLuaRow, QStringLiteral("function bad(x)\n local y = x\n return y\nend"));
+            QSignalSpy badEvalSpy(&badDoc, &NotebookDocument::cellEvaluationFinished);
+            badDoc.evaluateCell(badLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), true);
+
+            const QString badMathId = badDoc.addMathCell();
+            const int badMathRow = badDoc.cellModel()->indexOfId(badMathId);
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${bad}(1)"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *badMathCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(badMathCell);
+            QVERIFY2(badMathCell->errorMessage.contains(QStringLiteral("bad")),
+                     qPrintable(badMathCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
+        }
+
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            return;
+        }
+        NotebookDocument plotDoc(&settings);
+        const QString plotLuaId = plotDoc.addLuaCell();
+        const int plotLuaRow = plotDoc.cellModel()->indexOfId(plotLuaId);
+        plotDoc.cellModel()->applyInputDirect(
+            plotLuaRow, QStringLiteral("function square(x) return x * x end"));
+        QSignalSpy plotEvalSpy(&plotDoc, &NotebookDocument::cellEvaluationFinished);
+        plotDoc.evaluateCell(plotLuaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotEvalSpy.count() >= 1, 15000);
+        QCOMPARE(plotEvalSpy.last().at(2).toBool(), true);
+
+        const QString plotId = plotDoc.addPlotCell();
+        const int plotRow = plotDoc.cellModel()->indexOfId(plotId);
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${square}(x)"));
+        QSignalSpy plotSpy(&plotDoc, &NotebookDocument::plotUpdated);
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
+        NotebookCell *plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
         QVERIFY(plotCell);
         QVERIFY(!plotCell->plotBusy);
-        QVERIFY2(plotCell->plotError.contains(QStringLiteral("function")),
-                 qPrintable(plotCell->plotError));
-        QVERIFY(!doc.maximaRunning());
+        QVERIFY2(plotCell->plotError.isEmpty(), qPrintable(plotCell->plotError));
+        QCOMPARE(plotCell->plotResolvedPlaceholders.value(QStringLiteral("square")),
+                 QStringLiteral("function(x) return x * x end"));
+        QVERIFY2(plotCell->plotGeneratedScript.contains(QStringLiteral("x * x")),
+                 qPrintable(plotCell->plotGeneratedScript));
+        QVERIFY(!plotDoc.maximaRunning());
+
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${square(x)} + 1"));
+        plotSpy.clear();
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
+        plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY(!plotCell->plotBusy);
+        QVERIFY2(plotCell->plotError.isEmpty(), qPrintable(plotCell->plotError));
+        QCOMPARE(plotCell->plotResolvedPlaceholders.value(QStringLiteral("square(x)")),
+                 QStringLiteral("x * x"));
+        QVERIFY(plotCell->plotGeneratedScript.contains(QStringLiteral("x * x")));
+        QVERIFY(!plotDoc.maximaRunning());
     }
 
     void testLuaReevaluationReclaimsSharedSymbol()

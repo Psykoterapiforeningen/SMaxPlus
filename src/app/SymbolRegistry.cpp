@@ -1,6 +1,7 @@
 #include "SymbolRegistry.h"
 
 #include "engine/GnuplotEngine.h"
+#include "engine/LuaFunctionTranslator.h"
 
 #include <KLocalizedString>
 #include <algorithm>
@@ -52,6 +53,10 @@ QString SymbolRegistry::originToString(SymbolOrigin origin)
 QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 {
     if (entry.isFunction) {
+        QString output;
+        if (LuaFunctionTranslator::toMaximaLambda(entry.value, &output)) {
+            return output;
+        }
         return {};
     }
     if (entry.origin == SymbolOrigin::Maxima) {
@@ -72,7 +77,9 @@ QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 QString SymbolRegistry::formatForGnuplot(const SymbolEntry &entry)
 {
     if (entry.isFunction) {
-        return {};
+        // Gnuplot has no lambda values; keep the canonical source so the plot
+        // engine can inline-expand a following call like ${f}(x).
+        return entry.value;
     }
     if (entry.origin == SymbolOrigin::Maxima) {
         return GnuplotEngine::maximaExprToGnuplot(entry.value);
@@ -474,6 +481,27 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
                 return result;
             }
             if (!isValidIdentifier(raw)) {
+                QString callName;
+                QStringList callArguments;
+                if (LuaFunctionTranslator::parseCall(raw, &callName, &callArguments)) {
+                    const std::optional<SymbolEntry> functionEntry = lookup(callName);
+                    if (functionEntry && functionEntry->isFunction) {
+                        QString translated;
+                        QString error;
+                        if (!LuaFunctionTranslator::toMaximaCall(functionEntry->value, callArguments,
+                                                                 &translated, &error)) {
+                            result.ok = false;
+                            result.error = i18n("Lua function '%1' cannot be called from Maxima: %2",
+                                                callName, error);
+                            result.output.clear();
+                            return result;
+                        }
+                        output += translated;
+                        result.referencedSymbols.append(callName);
+                        i = close + 1;
+                        continue;
+                    }
+                }
                 result.ok = false;
                 result.error = i18n("Invalid symbol name in placeholder: ${%1}", raw);
                 result.output.clear();
@@ -487,14 +515,19 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
                 return result;
             }
             if (entry->isFunction) {
-                result.ok = false;
-                result.error = i18n(
-                    "Lua function '${%1}' cannot be used as a placeholder; call it from a Lua cell.",
-                    raw);
-                result.output.clear();
-                return result;
+                QString translated;
+                QString error;
+                if (!LuaFunctionTranslator::toMaximaLambda(entry->value, &translated, &error)) {
+                    result.ok = false;
+                    result.error = i18n("Lua function '%1' cannot be called from Maxima: %2",
+                                        raw, error);
+                    result.output.clear();
+                    return result;
+                }
+                output += translated;
+            } else {
+                output += formatForMaxima(*entry);
             }
-            output += formatForMaxima(*entry);
             result.referencedSymbols.append(raw);
             i = close + 1;
             continue;

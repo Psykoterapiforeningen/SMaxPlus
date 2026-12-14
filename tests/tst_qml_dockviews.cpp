@@ -547,7 +547,7 @@ private Q_SLOTS:
         QCOMPARE(insertSpy.count(), 1);
         QCOMPARE(insertSpy.first().at(0).toString(), QStringLiteral("${a}"));
 
-        // Published Lua functions cannot be inserted as ${...} placeholders.
+        // Published Lua functions insert a ${...} placeholder that can be called.
         QQuickItem *functionLabel = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((functionLabel = QmlTestHelper::findItemByText(
                                       view.get(), QStringLiteral("twice"), true)) != nullptr, 3000);
@@ -557,7 +557,8 @@ private Q_SLOTS:
         }
         QVERIFY(functionClickable);
         QVERIFY(QMetaObject::invokeMethod(functionClickable, "click"));
-        QCOMPARE(insertSpy.count(), 1);
+        QCOMPARE(insertSpy.count(), 2);
+        QCOMPARE(insertSpy.last().at(0).toString(), QStringLiteral("${twice}"));
     }
 
     void testSymbolsViewLiveMaxima()
