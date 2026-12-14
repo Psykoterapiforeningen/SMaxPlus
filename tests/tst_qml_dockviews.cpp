@@ -91,6 +91,18 @@ private:
         return nullptr;
     }
 
+    static QQuickItem *findVisibleCheckBoxByText(QObject *root, const QString &text)
+    {
+        for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+            if (item->property("text").toString() == text && item->property("checked").isValid()
+                && item->isVisible()
+                && QString::fromLatin1(item->metaObject()->className()).contains(QStringLiteral("CheckBox"))) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
     static void rightClick(QQuickWindow *window, QQuickItem *item)
     {
         const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
@@ -801,6 +813,69 @@ private Q_SLOTS:
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("label"), true));
         QVERIFY(QmlTestHelper::findItemByText(view.get(), QStringLiteral("= hi"), true));
         QVERIFY(!QmlTestHelper::findItemByText(view.get(), QStringLiteral("No Cell Selected"), true));
+    }
+
+    // Issue #140: in a narrow Inspector panel the Auto-update checkbox must stay
+    // clear of the collapsible "Plot Configuration" header and inside the panel.
+    void testInspectorNarrowHeaderKeepsAutoUpdateClear()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        NotebookDocument *doc = workspace.createNotebook();
+        const QString plotId = doc->addPlotCell();
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto viewObject = QmlTestHelper::createFromFile(engine, QStringLiteral("InspectorView.qml"),
+                                                        {{QStringLiteral("document"), QVariant::fromValue(doc)},
+                                                         {QStringLiteral("cellId"), plotId}});
+        QVERIFY(viewObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(viewObject), 400, 800);
+        QVERIFY(host);
+        auto &view = host.root;
+        auto *viewItem = host.rootItem();
+        QVERIFY(viewItem);
+        workspace.setInspectorCellId(plotId);
+        QTRY_VERIFY(view->property("isPlotCell").toBool());
+
+        struct Measurement {
+            int width;
+            double viewWidth;
+            QRectF headerRect;
+            QRectF autoRect;
+        };
+        QList<Measurement> measurements;
+
+        for (const int width : {160, 200, 260, 320, 400}) {
+            viewItem->setWidth(width);
+            host.window->resize(width, 800);
+            QCoreApplication::processEvents();
+
+            QQuickItem *heading = nullptr;
+            QQuickItem *autoUpdate = nullptr;
+            QTRY_VERIFY((heading = QmlTestHelper::findItemByText(view.get(), QStringLiteral("Plot Configuration"), true)) != nullptr);
+            QTRY_VERIFY((autoUpdate = findVisibleCheckBoxByText(view.get(), QStringLiteral("Auto-update"))) != nullptr);
+
+            // A Text item without an elide mode paints past its own width, so the
+            // painted extent decides whether the header runs into the checkbox.
+            const double painted = heading->property("paintedWidth").toDouble();
+            const QRectF headingRect = heading->mapRectToItem(viewItem, QRectF(0, 0, heading->width(), heading->height()));
+            const QRectF autoRect = autoUpdate->mapRectToItem(viewItem, QRectF(0, 0, autoUpdate->width(), autoUpdate->height()));
+            measurements.append({width, viewItem->width(),
+                                 QRectF(headingRect.left(), headingRect.top(), qMax(headingRect.width(), painted), headingRect.height()),
+                                 autoRect});
+        }
+
+        for (const Measurement &m : measurements) {
+            QVERIFY2(!m.headerRect.intersects(m.autoRect),
+                     qPrintable(QStringLiteral("Header intersects Auto-update at width %1: %2 vs %3")
+                                    .arg(m.width).arg(QDebug::toString(m.headerRect), QDebug::toString(m.autoRect))));
+            QVERIFY2(m.headerRect.right() <= m.viewWidth + 0.5,
+                     qPrintable(QStringLiteral("Header overflows the panel at width %1: %2 (panel %3)")
+                                    .arg(m.width).arg(QDebug::toString(m.headerRect)).arg(m.viewWidth)));
+            QVERIFY2(m.autoRect.right() <= m.viewWidth + 0.5,
+                     qPrintable(QStringLiteral("Auto-update overflows the panel at width %1: %2 (panel %3)")
+                                    .arg(m.width).arg(QDebug::toString(m.autoRect)).arg(m.viewWidth)));
+        }
     }
 };
 

@@ -1231,15 +1231,33 @@ Controls.ScrollView {
                 }
             }
 
-            // Collapsible Plot Configuration header + Auto-update toggle
-            RowLayout {
+            // Collapsible Plot Configuration header + Auto-update toggle.
+            // Positions are explicit: a RowLayout keeps the header button at its
+            // implicit width, which made the toggle overlap the header text and
+            // overflow a narrow panel (issue #140). When both no longer fit side by
+            // side, the toggle moves onto its own row below the header.
+            Item {
+                id: configHeaderRow
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
-                spacing: Kirigami.Units.smallSpacing
+
+                // The plot section keeps a minimum width of its own, so cap this row
+                // to the visible panel width and let the title elide.
+                readonly property real visibleWidth: Math.min(width, root.availableWidth - 2 * Kirigami.Units.smallSpacing)
+                readonly property bool stacked: configHeaderButton.implicitWidth + Kirigami.Units.smallSpacing
+                                               + autoUpdateCheck.implicitWidth > visibleWidth
+                implicitHeight: stacked
+                                ? configHeaderButton.implicitHeight + Kirigami.Units.smallSpacing + autoUpdateCheck.implicitHeight
+                                : Math.max(configHeaderButton.implicitHeight, autoUpdateCheck.implicitHeight)
+                height: implicitHeight
 
                 Controls.ToolButton {
-                    Layout.fillWidth: true
+                    id: configHeaderButton
                     flat: true
+                    width: configHeaderRow.stacked
+                           ? configHeaderRow.visibleWidth
+                           : Math.max(0, configHeaderRow.visibleWidth - Kirigami.Units.smallSpacing - autoUpdateCheck.implicitWidth)
+                    height: implicitHeight
                     onClicked: root.configExpanded = !root.configExpanded
 
                     contentItem: RowLayout {
@@ -1251,13 +1269,20 @@ Controls.ScrollView {
                         }
                         Kirigami.Heading {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             level: 5
+                            elide: Text.ElideRight
                             text: i18n("Plot Configuration")
                         }
                     }
                 }
 
                 Controls.CheckBox {
+                    id: autoUpdateCheck
+                    x: configHeaderRow.stacked ? 0 : configHeaderRow.visibleWidth - width
+                    y: configHeaderRow.stacked
+                       ? configHeaderButton.implicitHeight + Kirigami.Units.smallSpacing
+                       : (configHeaderRow.height - height) / 2
                     text: i18n("Auto-update")
                     font: Kirigami.Theme.smallFont
                     checked: AppSettings.plotConfigAutoUpdate
