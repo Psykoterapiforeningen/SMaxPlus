@@ -217,6 +217,7 @@ private Q_SLOTS:
         props.insert(QStringLiteral("cellBusy"), false);
         props.insert(QStringLiteral("luaOutput"), QString());
         props.insert(QStringLiteral("luaHasValue"), false);
+        props.insert(QStringLiteral("luaDiagnostics"), QVariantList());
         props.insert(QStringLiteral("errorMessage"), QString());
         props.insert(QStringLiteral("cellCollapsed"), false);
         props.insert(QStringLiteral("cellSummary"), QStringLiteral("a = 1"));
@@ -237,6 +238,24 @@ private Q_SLOTS:
         // into the editor without breaking the current cursor position.
         card->setProperty("cellInput", QStringLiteral("a = 1"));
         QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("a = 1"));
+
+        // Syntax diagnostics from the model surface as a "Syntax" block under
+        // the editor, and vanish again when the diagnostics are cleared.
+        QQuickItem *syntaxBox =
+            QmlTestHelper::findItemByObjectName(card.get(), QStringLiteral("luaSyntaxBox"));
+        QVERIFY(syntaxBox);
+        QVERIFY(!syntaxBox->isVisible());
+
+        QVariantMap diagnostic;
+        diagnostic.insert(QStringLiteral("line"), 3);
+        diagnostic.insert(QStringLiteral("message"), QStringLiteral("unexpected symbol near '='"));
+        card->setProperty("luaDiagnostics", QVariantList{diagnostic});
+        QTRY_VERIFY(syntaxBox->isVisible());
+        QVERIFY(QmlTestHelper::findItemByText(
+            card.get(), QStringLiteral("Line 3: unexpected symbol near '='")));
+
+        card->setProperty("luaDiagnostics", QVariantList());
+        QTRY_VERIFY(!syntaxBox->isVisible());
 
         QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
         QQuickItem *evaluate = QmlTestHelper::findItemByText(card.get(), QStringLiteral("Evaluate"));

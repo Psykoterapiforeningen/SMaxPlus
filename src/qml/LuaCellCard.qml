@@ -17,11 +17,17 @@ Kirigami.AbstractCard {
     required property bool cellBusy
     required property string luaOutput
     required property bool luaHasValue
+    required property var luaDiagnostics
     required property string errorMessage
     required property bool cellCollapsed
     required property string cellSummary
     required property string cellTitle
     property bool isActive: false
+
+    // A cell is in a problem state when evaluation failed or when the source
+    // does not parse. Kept in one place so the rail, the header icon and the
+    // diagnostic block cannot disagree.
+    readonly property bool hasProblem: errorMessage.length > 0 || luaDiagnostics.length > 0
 
     signal focusedEditorChanged(var editorItem)
     signal activated()
@@ -51,12 +57,12 @@ Kirigami.AbstractCard {
         width: 3
         radius: 1.5
         color: {
-            if (card.errorMessage.length > 0) return Kirigami.Theme.negativeTextColor
+            if (card.hasProblem) return Kirigami.Theme.negativeTextColor
             if (card.cellBusy) return Kirigami.Theme.neutralTextColor
             if (card.isActive || luaEditor.activeFocus) return Kirigami.Theme.highlightColor
             return Kirigami.Theme.positiveTextColor
         }
-        opacity: card.errorMessage.length > 0 || card.cellBusy
+        opacity: card.hasProblem || card.cellBusy
                  || card.isActive || luaEditor.activeFocus ? 1.0 : 0.25
     }
 
@@ -97,6 +103,14 @@ Kirigami.AbstractCard {
                 cellCollapsed: card.cellCollapsed
                 monospaceFallback: true
                 onActivated: card.focusedEditorChanged(null)
+            }
+
+            Kirigami.Icon {
+                source: "data-error"
+                visible: card.luaDiagnostics.length > 0
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: Kirigami.Units.iconSizes.small
+                color: Kirigami.Theme.negativeTextColor
             }
 
             Controls.BusyIndicator {
@@ -243,6 +257,34 @@ Kirigami.AbstractCard {
                     SyntaxHighlighting.SyntaxHighlighter {
                         textEdit: luaEditor
                         definition: "Lua"
+                    }
+                }
+            }
+
+            // Syntax problems found before evaluation. Deliberately not an
+            // InlineMessage: they are a property of the text, not an event, and
+            // they must not push the evaluation error out of view.
+            ColumnLayout {
+                objectName: "luaSyntaxBox"
+                Layout.fillWidth: true
+                visible: card.luaDiagnostics.length > 0
+                spacing: 2
+
+                Controls.Label {
+                    text: i18n("Syntax")
+                    font: Kirigami.Theme.smallFont
+                    color: Kirigami.Theme.negativeTextColor
+                }
+
+                Repeater {
+                    model: Math.min(3, card.luaDiagnostics.length)
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: i18n("Line %1: %2", card.luaDiagnostics[index].line,
+                                   card.luaDiagnostics[index].message)
+                        font: Kirigami.Theme.smallFont
+                        color: Kirigami.Theme.negativeTextColor
+                        wrapMode: Text.WordWrap
                     }
                 }
             }
