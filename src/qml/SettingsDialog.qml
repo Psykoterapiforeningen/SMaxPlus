@@ -125,29 +125,6 @@ Kirigami.Dialog {
         }
 
         RowLayout {
-            Kirigami.FormData.label: i18n("Lua tools:")
-            Layout.fillWidth: true
-            Controls.Button {
-                text: i18n("Install Missing Tools")
-                icon.name: "download"
-                // Installs whatever the enabled features need; the notebook banner
-                // only knows about Maxima and Gnuplot.
-                enabled: !ToolInstaller.busy && ToolInstaller.supported
-                onClicked: ToolInstaller.installMissing()
-            }
-            Controls.Label {
-                Layout.fillWidth: true
-                visible: ToolInstaller.busy || ToolInstaller.error.length > 0
-                text: ToolInstaller.busy
-                      ? i18n("Installing… Approve any prompts from your system.")
-                      : ToolInstaller.error
-                wrapMode: Text.WordWrap
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
-            }
-        }
-
-        RowLayout {
             Kirigami.FormData.label: i18n("Lua cell files:")
             Layout.fillWidth: true
             Controls.Label {
@@ -278,6 +255,30 @@ Kirigami.Dialog {
                 implicitHeight: Kirigami.Units.iconSizes.smallMedium
             }
         }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Lua tools:")
+            Layout.fillWidth: true
+            Controls.Button {
+                text: i18n("Install Missing Tools")
+                icon.name: "download"
+                // Installs whatever the enabled features need; the notebook banner
+                // only knows about Maxima and Gnuplot.
+                enabled: !ToolInstaller.busy && ToolInstaller.supported
+                onClicked: ToolInstaller.installMissing()
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: ToolInstaller.busy || ToolInstaller.error.length > 0
+                text: ToolInstaller.busy
+                      ? i18n("Installing… Approve any prompts from your system.")
+                      : ToolInstaller.error
+                wrapMode: Text.WordWrap
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+            }
+        }
+
 
         Kirigami.Separator {
             Kirigami.FormData.isSection: true

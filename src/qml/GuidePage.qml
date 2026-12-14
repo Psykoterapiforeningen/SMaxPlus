@@ -314,23 +314,31 @@ Kirigami.ScrollablePage {
             visible: guideTabs.currentIndex === 3
             spacing: Kirigami.Units.mediumSpacing
 
+            Kirigami.Heading {
+                level: 2
+                text: i18n("Lua Tools")
+            }
+
+            // The documentation links get their own row: next to the heading they
+            // pushed the row wider than the page at common window widths.
             RowLayout {
                 Layout.fillWidth: true
-                Kirigami.Heading {
-                    Layout.fillWidth: true
-                    level: 2
-                    text: i18n("Lua Tools")
-                }
+                spacing: Kirigami.Units.smallSpacing
                 Controls.Button {
-                    text: i18n("luacheck Docs")
+                    text: i18n("luacheck")
                     icon.name: "globe"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Open the luacheck documentation")
                     onClicked: Qt.openUrlExternally("https://luacheck.readthedocs.io/")
                 }
                 Controls.Button {
-                    text: i18n("lua-language-server Docs")
+                    text: i18n("lua-language-server")
                     icon.name: "globe"
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: i18n("Open the lua-language-server documentation")
                     onClicked: Qt.openUrlExternally("https://luals.github.io/")
                 }
+                Item { Layout.fillWidth: true }
             }
 
             Controls.Label {

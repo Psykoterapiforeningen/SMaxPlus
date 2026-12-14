@@ -440,7 +440,7 @@ private Q_SLOTS:
         // tab bar.
         QQuickItem *luacheckDocs = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT(
-            (luacheckDocs = QmlTestHelper::findItemByText(guide2, QStringLiteral("luacheck Docs"))) != nullptr,
+            (luacheckDocs = QmlTestHelper::findItemByText(guide2, QStringLiteral("luacheck"))) != nullptr,
             3000);
         QVERIFY(!luacheckDocs->isVisible());
         guide2->setProperty("initialTab", 3);
