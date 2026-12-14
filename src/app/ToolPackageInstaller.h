@@ -73,10 +73,11 @@ public:
     // Anything larger is refused before it is unpacked.
     static constexpr qint64 maximumDownload = 64 * 1024 * 1024;
 
-    explicit ToolPackageInstaller(Fetcher fetcher);
+    // An empty fetcher means the real network.
+    explicit ToolPackageInstaller(Fetcher fetcher = {});
 
     Result install(const Package &package, const QString &root, const Progress &progress = {}) const;
 
 private:
-    const Fetcher m_fetcher;
+    Fetcher m_fetcher;
 };

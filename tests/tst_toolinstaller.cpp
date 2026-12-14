@@ -1,5 +1,6 @@
 #include "app/AppSettings.h"
 #include "app/ToolInstaller.h"
+#include "app/ToolPackageInstaller.h"
 
 #include <KLocalizedString>
 
@@ -60,6 +61,30 @@ class TestToolInstaller : public QObject
 
     QTemporaryDir m_temp;
     QString m_dir;
+    QByteArray m_previousPath;
+
+    // Empties PATH so a case can assert "missing" without depending on which
+    // tools this machine happens to have installed.
+    void hidePathTools()
+    {
+        if (m_previousPath.isNull()) {
+            m_previousPath = qgetenv("PATH");
+        }
+        qputenv("PATH", m_dir.toUtf8());
+    }
+
+    void restorePath()
+    {
+        if (!m_previousPath.isNull()) {
+            qputenv("PATH", m_previousPath);
+            m_previousPath.clear();
+        }
+    }
+
+    void removeManagedTool(const QString &key) const
+    {
+        QDir(QDir(ToolPackageInstaller::managedRoot()).filePath(key)).removeRecursively();
+    }
 
     ToolInstaller::Backend fake(const QString &mode, bool winget = false) const
     {
@@ -96,6 +121,9 @@ private Q_SLOTS:
 
     void cleanup()
     {
+        restorePath();
+        removeManagedTool(QStringLiteral("luacheck"));
+        removeManagedTool(QStringLiteral("lua-language-server"));
         AppSettings settings;
         settings.resetToDefaults();
     }
@@ -309,11 +337,28 @@ private Q_SLOTS:
         ToolInstaller installer(settings, backend);
         installer.installMissing();
         QTRY_VERIFY(!installer.busy());
-        // Only the package that exists on Debian is requested; the language server
-        // has to be named in the message instead of being dropped silently.
+        // Only the package that exists on Debian is requested. The language server
+        // is not packaged there, so it is offered as a download instead of being
+        // dropped silently, and nothing is fetched before the user allows it.
         QCOMPARE(calls(), QByteArray("lua-check\n"));
         QVERIFY(settings.luacheckAvailable());
         QVERIFY(!settings.luaLanguageServerAvailable());
+        QVERIFY(installer.error().isEmpty());
+        QVERIFY(installer.awaitingConfirmation());
+        QVERIFY(installer.activity().contains(QStringLiteral("Lua language server")));
+        // TWO rows: luacheck is done, the language server waits for consent.
+        const auto rows = installer.progress();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+        const auto serverRow = rows.at(1).toMap();
+        QCOMPARE(serverRow.value(QStringLiteral("name")).toString(), QStringLiteral("Lua language server"));
+        QCOMPARE(serverRow.value(QStringLiteral("state")).toString(), QStringLiteral("approval"));
+
+        // Declining is reported: the tool stays missing and is named.
+        installer.cancel();
+        QVERIFY(!installer.awaitingConfirmation());
+        QCOMPARE(installer.progress().at(1).toMap().value(QStringLiteral("state")).toString(),
+                 QStringLiteral("manual"));
         QVERIFY2(installer.error().contains(QStringLiteral("Lua language server")), qPrintable(installer.error()));
     }
 
@@ -346,12 +391,91 @@ private Q_SLOTS:
         settings.setLuaLintEnabled(true);
         settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
 
-        // A manager with no Lua packages must say so instead of finishing quietly.
+        // A manager with no Lua packages offers the pinned download instead of
+        // finishing quietly, and asks first.
         ToolInstaller installer(settings, fake(QStringLiteral("ok")));
         installer.installMissing();
         QVERIFY(!installer.busy());
         QVERIFY(calls().isEmpty());
-        QVERIFY2(installer.error().contains(QStringLiteral("Luacheck")), qPrintable(installer.error()));
+        QVERIFY(installer.awaitingConfirmation());
+        const auto row = installer.progress().first().toMap();
+        QCOMPARE(row.value(QStringLiteral("name")).toString(), QStringLiteral("Luacheck"));
+        QCOMPARE(row.value(QStringLiteral("version")).toString(), QStringLiteral("1.2.0"));
+        QVERIFY(row.value(QStringLiteral("detail")).toString().contains(QStringLiteral("github.com")));
+        QVERIFY(installer.error().isEmpty());
+    }
+
+    void progressRowsFollowTheInstall()
+    {
+        AppSettings settings;
+        ToolInstaller installer(settings, fake(QStringLiteral("ok")));
+        QVERIFY(installer.progress().isEmpty());
+        installer.installMissing();
+        QTRY_VERIFY(!installer.busy());
+        QVERIFY2(installer.error().isEmpty(), qPrintable(installer.error()));
+        const auto rows = installer.progress();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Maxima"));
+        for (const auto &entry : rows) {
+            const auto row = entry.toMap();
+            QCOMPARE(row.value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+            QCOMPARE(row.value(QStringLiteral("percent")).toInt(), 100);
+            // The row says where the tool ended up, which is what the user needs
+            // when the package manager picked the location.
+            QVERIFY2(!row.value(QStringLiteral("detail")).toString().isEmpty(),
+                     qPrintable(row.value(QStringLiteral("name")).toString()));
+        }
+    }
+
+    void downloadedToolNeedsConsentAndLandsInTheShareFolder()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        hidePathTools();
+        removeManagedTool(QStringLiteral("luacheck"));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QString());
+        settings.refreshToolStatus();
+        QVERIFY(!settings.luacheckAvailable());
+
+        const QString managed = QDir(QDir(ToolPackageInstaller::managedRoot()).filePath(QStringLiteral("luacheck")))
+                                    .filePath(QStringLiteral("bin/luacheck"));
+
+        ToolInstaller installer(settings, fake(QStringLiteral("ok")));
+        // A fake payload: the pinned checksum cannot match it, which is exactly the
+        // warn-but-continue path.
+        installer.setFetcher([](const QUrl &, const ToolPackageInstaller::Progress &progress, QString *) {
+            const QByteArray payload = QByteArrayLiteral("#!/bin/sh\nexit 0\n");
+            if (progress) {
+                progress(payload.size(), payload.size());
+            }
+            return payload;
+        });
+        installer.installMissing();
+        QVERIFY(installer.awaitingConfirmation());
+        QVERIFY(!installer.busy());
+        QVERIFY2(!QFileInfo::exists(managed), "nothing may be downloaded before the user allows it");
+        QCOMPARE(installer.progress().size(), 1);
+
+        installer.confirmDownloads();
+        QVERIFY(!installer.awaitingConfirmation());
+        QVERIFY(!installer.busy());
+        QVERIFY2(QFileInfo(managed).isFile(), qPrintable(managed));
+        QVERIFY(QFileInfo(managed).isExecutable());
+        QVERIFY(settings.luacheckAvailable());
+        QCOMPARE(settings.resolvedLuacheckPath(), managed);
+        const auto row = installer.progress().first().toMap();
+        QCOMPARE(row.value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+        QCOMPARE(row.value(QStringLiteral("percent")).toInt(), 100);
+        // The checksum differs from the pinned one, and that is said out loud.
+        QVERIFY2(installer.error().contains(QStringLiteral("checksum")), qPrintable(installer.error()));
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().contains(QStringLiteral("checksum")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+
+        removeManagedTool(QStringLiteral("luacheck"));
+        restorePath();
+        settings.refreshToolStatus();
     }
 
     void seleneIsNeverInstalledAutomatically()

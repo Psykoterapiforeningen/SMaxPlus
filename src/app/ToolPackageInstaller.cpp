@@ -277,7 +277,8 @@ ToolPackageInstaller::Result ToolPackageInstaller::install(const Package &packag
     }
 
     QString error;
-    const QByteArray payload = m_fetcher(QUrl(package.url), progress, &error);
+    const Fetcher &fetch = m_fetcher ? m_fetcher : Fetcher(&networkFetcher);
+    const QByteArray payload = fetch(QUrl(package.url), progress, &error);
     if (payload.isEmpty()) {
         result.message = error.isEmpty() ? i18n("The download was empty.") : error;
         return result;
