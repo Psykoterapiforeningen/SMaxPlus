@@ -346,8 +346,6 @@ void AppSettings::save()
     engines.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
     engines.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
     engines.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
-    // Written by an earlier version for a path nothing reads any more.
-    engines.deleteEntry(QStringLiteral("SelenePath"));
 
     KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);

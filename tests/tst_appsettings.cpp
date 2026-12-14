@@ -212,18 +212,6 @@ private Q_SLOTS:
             QVERIFY(reloaded.luaLanguageServerEnabled());
         }
 
-        // A key an earlier version wrote for a tool nothing reads any more is
-        // dropped on the next save instead of lingering in the user's file.
-        {
-            KConfigGroup engines = KSharedConfig::openConfig()->group(QStringLiteral("Engines"));
-            engines.writeEntry(QStringLiteral("SelenePath"), QStringLiteral("/opt/bin/selene"));
-            engines.sync();
-            QVERIFY(engines.hasKey(QStringLiteral("SelenePath")));
-        }
-        settings.setLuaLintEnabled(true);
-        QVERIFY(!KSharedConfig::openConfig()->group(QStringLiteral("Engines"))
-                     .hasKey(QStringLiteral("SelenePath")));
-
         settings.resetToDefaults();
         QCOMPARE(settings.luacheckPath(), QString());
         QVERIFY(settings.luaLintEnabled());
