@@ -316,7 +316,7 @@ Kirigami.AbstractCard {
                 spacing: 2
 
                 Controls.Label {
-                    text: i18n("Syntax")
+                    text: i18n("Problems")
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.negativeTextColor
                 }
@@ -325,8 +325,14 @@ Kirigami.AbstractCard {
                     model: Math.min(3, card.luaDiagnostics.length)
                     Controls.Label {
                         Layout.fillWidth: true
-                        text: i18n("Line %1: %2", card.luaDiagnostics[index].line,
-                                   card.luaDiagnostics[index].message)
+                        // The parser reports only a line; luacheck and the language
+                        // server also report a column.
+                        text: card.luaDiagnostics[index].column > 0
+                              ? i18n("Line %1, column %2: %3", card.luaDiagnostics[index].line,
+                                     card.luaDiagnostics[index].column,
+                                     card.luaDiagnostics[index].message)
+                              : i18n("Line %1: %2", card.luaDiagnostics[index].line,
+                                     card.luaDiagnostics[index].message)
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.negativeTextColor
                         wrapMode: Text.WordWrap

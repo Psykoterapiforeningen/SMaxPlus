@@ -239,8 +239,8 @@ private Q_SLOTS:
         card->setProperty("cellInput", QStringLiteral("a = 1"));
         QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("a = 1"));
 
-        // Syntax diagnostics from the model surface as a "Syntax" block under
-        // the editor, and vanish again when the diagnostics are cleared.
+        // Diagnostics from the model surface as a "Problems" block under the
+        // editor, and vanish again when the diagnostics are cleared.
         QQuickItem *syntaxBox =
             QmlTestHelper::findItemByObjectName(card.get(), QStringLiteral("luaSyntaxBox"));
         QVERIFY(syntaxBox);
@@ -253,6 +253,17 @@ private Q_SLOTS:
         QTRY_VERIFY(syntaxBox->isVisible());
         QVERIFY(QmlTestHelper::findItemByText(
             card.get(), QStringLiteral("Line 3: unexpected symbol near '='")));
+
+        // A finding that carries a column, as luacheck and the language server
+        // report them, shows it next to the line.
+        QVariantMap lintDiagnostic;
+        lintDiagnostic.insert(QStringLiteral("line"), 2);
+        lintDiagnostic.insert(QStringLiteral("column"), 7);
+        lintDiagnostic.insert(QStringLiteral("message"),
+                              QStringLiteral("(W211) unused variable 'x'"));
+        card->setProperty("luaDiagnostics", QVariantList{lintDiagnostic});
+        QTRY_VERIFY(QmlTestHelper::findItemByText(
+            card.get(), QStringLiteral("Line 2, column 7: (W211) unused variable 'x'")));
 
         card->setProperty("luaDiagnostics", QVariantList());
         QTRY_VERIFY(!syntaxBox->isVisible());

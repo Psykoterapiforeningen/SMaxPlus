@@ -432,6 +432,16 @@ private Q_SLOTS:
         QVERIFY(!plotSpy.first().at(0).toString().isEmpty());
         QVERIFY(!plotSpy.first().at(1).toString().isEmpty());
         QVERIFY(!plotSpy.first().at(2).toString().isEmpty());
+
+        // The Lua Tools tab has to render its own content, not just appear in the
+        // tab bar.
+        QQuickItem *luacheckDocs = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (luacheckDocs = QmlTestHelper::findItemByText(guide2, QStringLiteral("luacheck Docs"))) != nullptr,
+            3000);
+        QVERIFY(!luacheckDocs->isVisible());
+        guide2->setProperty("initialTab", 3);
+        QTRY_VERIFY(luacheckDocs->isVisible());
         quickWindow2->close();
     }
 
