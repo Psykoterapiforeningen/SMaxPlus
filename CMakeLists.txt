@@ -77,6 +77,8 @@ add_library(smaxplus_core STATIC
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
     src/app/NotebookSliders.cpp
+    src/app/LuaCellFileStore.h
+    src/app/LuaCellFileStore.cpp
     src/app/NotebookSerializer.h
     src/app/NotebookSerializer.cpp
     src/app/UndoCommands.h
