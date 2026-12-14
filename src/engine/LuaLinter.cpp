@@ -1,17 +1,81 @@
 #include "LuaLinter.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <KLocalizedString>
+
+#include <algorithm>
 
 namespace {
 
 // A cell is linted as the chunk the engine would compile, so line numbers match
 // the editor. The prefix never adds a line.
 constexpr const char *kExpressionPrefix = "return ";
+
+#ifdef Q_OS_WIN
+bool isBatchShim(const QString &program)
+{
+    const QString suffix = QFileInfo(program).suffix().toLower();
+    return suffix == QLatin1String("bat") || suffix == QLatin1String("cmd");
+}
+
+QString quoteCmdArgument(QString argument)
+{
+    argument.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return QLatin1Char('"') + argument + QLatin1Char('"');
+}
+
+void startLinterProcess(QProcess &process, const QString &program, const QStringList &arguments)
+{
+    if (!isBatchShim(program)) {
+        process.setProgram(program);
+        process.setArguments(arguments);
+        return;
+    }
+    // LuaRocks installs luacheck as a .bat/.cmd shim on Windows. CreateProcess
+    // cannot launch a batch file directly, so go through cmd.exe and quote every
+    // argument (temporary paths can contain spaces or '&').
+    QString commandLine = QStringLiteral("/d /s /c \"") + quoteCmdArgument(program);
+    for (const QString &argument : arguments) {
+        commandLine += QLatin1Char(' ') + quoteCmdArgument(argument);
+    }
+    commandLine += QLatin1Char('"');
+    process.setProgram(qEnvironmentVariable("ComSpec", QStringLiteral("cmd.exe")));
+    process.setNativeArguments(commandLine);
+}
+
+void killLinterProcess(QProcess &process)
+{
+    const qint64 pid = process.processId();
+    if (pid > 0) {
+        // Killing cmd.exe alone leaves the actual Lua process behind.
+        QProcess killer;
+        killer.start(QStringLiteral("taskkill"),
+                     {QStringLiteral("/F"), QStringLiteral("/T"), QStringLiteral("/PID"),
+                      QString::number(pid)});
+        killer.waitForFinished(LuaLinter::kTaskkillTimeoutMs);
+    }
+    process.kill();
+    process.waitForFinished(LuaLinter::kKillTimeoutMs);
+}
+#else
+void startLinterProcess(QProcess &process, const QString &program, const QStringList &arguments)
+{
+    process.setProgram(program);
+    process.setArguments(arguments);
+}
+
+void killLinterProcess(QProcess &process)
+{
+    process.kill();
+    process.waitForFinished(LuaLinter::kKillTimeoutMs);
+}
+#endif
 
 } // namespace
 
@@ -37,6 +101,9 @@ QByteArray LuaLinter::configFile(const QStringList &globals, bool hideFormatting
         QByteArray literal = name.toUtf8();
         literal.replace("\\", "\\\\");
         literal.replace("\"", "\\\"");
+        literal.replace("\n", "\\n");
+        literal.replace("\r", "\\r");
+        literal.replace('\0', "\\000");
         if (!first) {
             config += QByteArrayLiteral(", ");
         }
@@ -68,10 +135,15 @@ QStringList LuaLinter::arguments(const QString &configPath)
 {
     // "--codes": without it the plain formatter drops the code, so the card would
     // show "unused variable 'x'" instead of "(W211) unused variable 'x'".
+    // "--no-default-config" keeps ~/.luacheckrc (which luacheck executes as Lua)
+    // out of the run; without a generated config --no-config disables configs
+    // entirely.
     QStringList args{QStringLiteral("--no-color"), QStringLiteral("--formatter"), QStringLiteral("plain"),
-                     QStringLiteral("--codes")};
+                     QStringLiteral("--codes"), QStringLiteral("--no-default-config")};
     if (!configPath.isEmpty()) {
         args << QStringLiteral("--config") << configPath;
+    } else {
+        args << QStringLiteral("--no-config");
     }
     // "-" makes luacheck read the cell from stdin.
     args << QStringLiteral("-");
@@ -143,27 +215,30 @@ LuaLinter::Result LuaLinter::run(const QString &luacheckPath, const QString &sou
     const QString configPath = configDir.filePath(QStringLiteral("luacheckrc"));
     {
         QFile config(configPath);
-        if (!config.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        const QByteArray contents = configFile(sandboxGlobals(), hideFormattingWarnings);
+        if (!config.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || config.write(contents) != contents.size() || !config.flush()) {
             qWarning() << "luacheck skipped: cannot write the config file" << configPath;
             return result;
         }
-        config.write(configFile(sandboxGlobals(), hideFormattingWarnings));
     }
 
     QProcess process;
-    process.setProgram(program);
-    process.setArguments(arguments(configPath));
+    startLinterProcess(process, program, arguments(configPath));
     process.start();
     if (!process.waitForStarted(kStartTimeoutMs)) {
         qWarning() << "luacheck did not start:" << process.errorString();
         return result;
     }
-    process.write(input);
+    if (process.write(input) != input.size()) {
+        qWarning() << "luacheck skipped: could not send the cell on stdin";
+        killLinterProcess(process);
+        return result;
+    }
     process.closeWriteChannel();
     if (!process.waitForFinished(kTimeoutMs)) {
         qWarning() << "luacheck timed out after" << kTimeoutMs << "ms";
-        process.kill();
-        process.waitForFinished(1000);
+        killLinterProcess(process);
         return result;
     }
     if (process.exitStatus() != QProcess::NormalExit) {
@@ -184,6 +259,13 @@ LuaLinter::Result LuaLinter::run(const QString &luacheckPath, const QString &sou
     result.ran = true;
     if (exitCode == 1) {
         result.diagnostics = parseOutput(QString::fromUtf8(process.readAllStandardOutput()));
+        if (expressionCell) {
+            for (LuaDiagnostic &diagnostic : result.diagnostics) {
+                if (diagnostic.line == 1 && diagnostic.column > 0) {
+                    diagnostic.column = std::max(1, diagnostic.column - 7);
+                }
+            }
+        }
     }
     return result;
 }

@@ -58,7 +58,7 @@ Kirigami.InlineMessage {
             // Lua download, and a stale "Install Gnuplot" would be a lie.
             visible: root.invalidPath
                      || (ToolInstaller.supported && (root.missingMaxima || root.missingGnuplot))
-            enabled: visible && !ToolInstaller.busy
+            enabled: visible && !ToolInstaller.busy && !ToolInstaller.awaitingConfirmation
             icon.name: root.invalidPath ? "view-refresh" : "download"
             text: {
                 if (root.invalidPath)

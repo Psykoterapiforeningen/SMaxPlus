@@ -1,5 +1,6 @@
 #include "app/LuaCellFileStore.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QLockFile>
@@ -86,21 +87,73 @@ private Q_SLOTS:
     {
         QCOMPARE(LuaCellFileStore::fileNameForCell(QStringLiteral("2b1f")),
                  QStringLiteral("2b1f.lua"));
+        QVERIFY(LuaCellFileStore::isValidCellId(QStringLiteral("123e4567-e89b-12d3-a456-426614174000")));
+        for (const QString &bad : {QString(), QStringLiteral("."), QStringLiteral(".."),
+                                   QStringLiteral("../escape"), QStringLiteral("a/b"),
+                                   QStringLiteral("a\\b"), QStringLiteral("C:escape"),
+                                   QStringLiteral("CON"), QStringLiteral("lpt1"),
+                                   QStringLiteral("with space"), QStringLiteral("quote\"")}) {
+            QVERIFY2(!LuaCellFileStore::isValidCellId(bad), qPrintable(bad));
+            QVERIFY2(LuaCellFileStore::fileNameForCell(bad).isEmpty(), qPrintable(bad));
+        }
     }
 
     void testEditorCommandTemplate()
     {
         const QString path = QStringLiteral("/tmp/cell.lua");
-        QCOMPARE(LuaCellFileStore::buildEditorCommand(QStringLiteral("code %f"), path),
-                 QStringLiteral("code /tmp/cell.lua"));
-        QCOMPARE(LuaCellFileStore::buildEditorCommand(QStringLiteral("code --wait %f"), path),
-                 QStringLiteral("code --wait /tmp/cell.lua"));
-        // No placeholder: the path is appended.
-        QCOMPARE(LuaCellFileStore::buildEditorCommand(QStringLiteral("gedit"), path),
-                 QStringLiteral("gedit /tmp/cell.lua"));
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("code %f"), path),
+                 QStringList({QStringLiteral("code"), path}));
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("code --wait %f"), path),
+                 QStringList({QStringLiteral("code"), QStringLiteral("--wait"), path}));
+        // No placeholder: the path is appended as a separate argument.
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("gedit"), path),
+                 QStringList({QStringLiteral("gedit"), path}));
         // Empty means "not configured", so the system handler is used.
-        QCOMPARE(LuaCellFileStore::buildEditorCommand(QString(), path), QString());
-        QCOMPARE(LuaCellFileStore::buildEditorCommand(QStringLiteral("   "), path), QString());
+        QVERIFY(LuaCellFileStore::buildEditorArguments(QString(), path).isEmpty());
+        QVERIFY(LuaCellFileStore::buildEditorArguments(QStringLiteral("   "), path).isEmpty());
+
+        // Paths with spaces stay one argument, and a path with quotes/flags can
+        // never split into extra command-line arguments.
+        const QString spaced = QStringLiteral("/tmp/My Cells/a cell.lua");
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("code %f"), spaced),
+                 QStringList({QStringLiteral("code"), spaced}));
+        const QString hostile = QStringLiteral("x.lua\" --cmd \"!sh\" \"b");
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("nvim --clean %f"), hostile),
+                 QStringList({QStringLiteral("nvim"), QStringLiteral("--clean"), hostile}));
+        QCOMPARE(LuaCellFileStore::buildEditorArguments(QStringLiteral("code --file=%f"), spaced),
+                 QStringList({QStringLiteral("code"), QStringLiteral("--file=") + spaced}));
+    }
+
+    void testOpenInExternalEditorWithTemplate()
+    {
+        LuaCellFileStore store;
+        QTemporaryDir dir(m_root.filePath(QStringLiteral("editor test-XXXXXX")));
+        QVERIFY(dir.isValid());
+        const QString cellPath = dir.filePath(QStringLiteral("my cell.lua"));
+        {
+            QFile cell(cellPath);
+            QVERIFY(cell.open(QIODevice::WriteOnly));
+            QVERIFY(cell.write("x = 1\n") > 0);
+        }
+        const QString logPath = dir.filePath(QStringLiteral("args.log"));
+        auto quote = [](QString argument) {
+            argument.replace(QStringLiteral("\""), QStringLiteral("\\\""));
+            return QStringLiteral("\"") + argument + QStringLiteral("\"");
+        };
+        const QString command = quote(QCoreApplication::applicationFilePath())
+            + QStringLiteral(" --capture-editor-args ") + quote(logPath) + QStringLiteral(" %f");
+        QString error;
+        QVERIFY2(store.openInExternalEditor(cellPath, command, &error), qPrintable(error));
+        auto loggedText = [&logPath]() {
+            QFile log(logPath);
+            if (!log.open(QIODevice::ReadOnly)) {
+                return QString();
+            }
+            return QString::fromUtf8(log.readAll());
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(loggedText().contains(cellPath), 5000);
+        const QString logged = loggedText();
+        QVERIFY2(logged.contains(QStringLiteral("--capture-editor-args")), qPrintable(logged));
     }
 
     void testWriteCellFileNormalisesNewlines()
@@ -122,7 +175,8 @@ private Q_SLOTS:
                                     QStringLiteral("return 2\n"), &error));
         QCOMPARE(readFile(directory + QStringLiteral("/cell-2.lua")), QStringLiteral("return 2\n"));
         QCOMPARE(entries(directory),
-                 QStringList({QStringLiteral("cell-1.lua"), QStringLiteral("cell-2.lua")}));
+                 QStringList({LuaCellFileStore::ownershipMarkerFileName(),
+                              QStringLiteral("cell-1.lua"), QStringLiteral("cell-2.lua")}));
     }
 
     void testWriteAndReadRoundTrip()
@@ -160,8 +214,10 @@ private Q_SLOTS:
         const QSet<QString> live = {QStringLiteral("live-1"), QStringLiteral("live-2")};
         QCOMPARE(store.pruneToLiveCells(directory, live), 1);
         QCOMPARE(entries(directory),
-                 QStringList({QStringLiteral(".owner.lock"), QStringLiteral("live-1.lua"),
-                              QStringLiteral("live-2.lua"), QStringLiteral("notes.txt")}));
+                 QStringList({QStringLiteral(".owner.lock"),
+                              LuaCellFileStore::ownershipMarkerFileName(),
+                              QStringLiteral("live-1.lua"), QStringLiteral("live-2.lua"),
+                              QStringLiteral("notes.txt")}));
         store.releaseNotebookDirectory(directory);
     }
 
@@ -199,6 +255,33 @@ private Q_SLOTS:
         QVERIFY(QDir(root).exists());
     }
 
+    void testRemoveNotebookDirectoryRequiresOwnership()
+    {
+        LuaCellFileStore owner;
+        const QString directory = m_root.filePath(QStringLiteral("owned"));
+        QString error;
+        QVERIFY(owner.acquireNotebookDirectory(directory, &error));
+        QVERIFY(owner.writeCellFile(directory, QStringLiteral("cell"), QStringLiteral("a = 1"), &error));
+
+        // A store that never acquired the lock must not delete the directory.
+        LuaCellFileStore bystander;
+        bystander.removeNotebookDirectory(directory);
+        QVERIFY(QDir(directory).exists());
+        QVERIFY(QFile::exists(directory + QStringLiteral("/cell.lua")));
+    }
+
+    void testUnsafeCellIdCannotEscapeDirectory()
+    {
+        LuaCellFileStore store;
+        const QString directory = m_root.filePath(QStringLiteral("unsafe"));
+        QString error;
+        QVERIFY(store.ensureDirectory(directory, &error));
+        QVERIFY(!store.writeCellFile(directory, QStringLiteral("../outside"), QStringLiteral("x = 1"), &error));
+        QVERIFY(!QFile::exists(m_root.filePath(QStringLiteral("outside.lua"))));
+        QVERIFY(!store.readCellFile(directory, QStringLiteral("../outside"), nullptr, &error));
+        QVERIFY(!store.removeCellFile(directory, QStringLiteral("../outside")));
+    }
+
     void testSweepRemovesUnownedDirectoriesOnly()
     {
         LuaCellFileStore store;
@@ -213,12 +296,29 @@ private Q_SLOTS:
         QVERIFY(store.acquireNotebookDirectory(held, &error));
         QVERIFY(store.writeCellFile(held, QStringLiteral("cell"), QStringLiteral("a = 1"), &error));
 
+        // An arbitrary folder without the SMaxPlus marker is never touched, even
+        // when its name is not hidden and no lock exists.
+        const QString foreign = root + QStringLiteral("/foreign");
+        QVERIFY(QDir().mkpath(foreign));
+        {
+            QFile file(foreign + QStringLiteral("/keep.txt"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("keep");
+        }
+
         const int removed = store.sweepStale(root);
         QCOMPARE(removed, 1);
         QVERIFY(!QDir(stale).exists());
         QVERIFY(QDir(held).exists());
         QVERIFY(QFile::exists(held + QStringLiteral("/cell.lua")));
+        QVERIFY(QDir(foreign).exists());
+        QVERIFY(QFile::exists(foreign + QStringLiteral("/keep.txt")));
         QVERIFY(QDir(root).exists());
+
+        // Dangerous roots are refused outright.
+        QCOMPARE(LuaCellFileStore::sweepStale(QString()), 0);
+        QCOMPARE(LuaCellFileStore::sweepStale(QDir::homePath()), 0);
+        QCOMPARE(LuaCellFileStore::sweepStale(QDir::rootPath()), 0);
 
         store.releaseNotebookDirectory(held);
     }
@@ -278,5 +378,23 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestLuaCellFiles)
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    const QStringList args = app.arguments();
+    if (args.size() >= 4 && args.at(1) == QStringLiteral("--capture-editor-args")) {
+        QFile log(args.at(2));
+        if (!log.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            return 1;
+        }
+        for (int i = 1; i < args.size(); ++i) {
+            log.write(args.at(i).toUtf8());
+            log.write("\n");
+        }
+        return 0;
+    }
+    TestLuaCellFiles test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_luacellfiles.moc"

@@ -1,6 +1,7 @@
 #include "LuaSyntaxChecker.h"
 
 #include <KLocalizedString>
+#include <QDebug>
 #include <QRegularExpression>
 
 #include <memory>
@@ -51,14 +52,14 @@ LuaSyntaxChecker::Result LuaSyntaxChecker::analyze(const QString &source)
     QByteArray wrapped = QByteArrayLiteral("return ");
     wrapped += utf8;
     int status = luaL_loadbufferx(L, wrapped.constData(), static_cast<size_t>(wrapped.size()),
-                                  kChunkName, nullptr);
+                                  kChunkName, "t");
     if (status == LUA_OK) {
         return Result{QVector<LuaDiagnostic>{}, true};
     }
     lua_pop(L, 1);
 
     status = luaL_loadbufferx(L, utf8.constData(), static_cast<size_t>(utf8.size()), kChunkName,
-                              nullptr);
+                              "t");
     if (status == LUA_OK) {
         return Result{QVector<LuaDiagnostic>{}, false};
     }

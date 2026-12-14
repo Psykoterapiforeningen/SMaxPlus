@@ -2,12 +2,18 @@
 
 #include "ToolPackageInstaller.h"
 
+#include <QFutureWatcher>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QVariantList>
 
+#include <atomic>
+#include <memory>
+
 class AppSettings;
+class QProcess;
 
 // Installs missing helper tools, either through the system package manager or,
 // when it has no package for a tool, by downloading a pinned release into the
@@ -77,6 +83,7 @@ public:
     static QString downloadKey(Tool tool);
 
     explicit ToolInstaller(AppSettings &settings, Backend backend = systemBackend(), QObject *parent = nullptr);
+    ~ToolInstaller() override;
 
     bool supported() const { return !m_backend.program.isEmpty(); }
     bool busy() const { return m_busy; }
@@ -89,7 +96,7 @@ public:
     Q_INVOKABLE void installMissing();
     // Starts the downloads the user was asked about.
     Q_INVOKABLE void confirmDownloads();
-    // Drops the pending downloads and says what is left to install by hand.
+    // Drops the pending downloads or cancels one that is running.
     Q_INVOKABLE void cancel();
 
     // Replaces the network for tests.
@@ -99,15 +106,30 @@ Q_SIGNALS:
     void stateChanged();
 
 private:
+    enum class RowState {
+        Waiting,
+        Installing,
+        Downloading,
+        Approval,
+        Installed,
+        Failed,
+        Manual,
+    };
+    static QString stateName(RowState state);
+
     struct Row {
         Tool tool = Tool::Maxima;
         QString name;
-        // "waiting", "installing", "downloading", "approval", "installed",
-        // "failed" or "manual".
-        QString state = QStringLiteral("waiting");
+        RowState state = RowState::Waiting;
         QString detail;
         int percent = 0;
         bool byPackage = false;
+        ToolPackageInstaller::Package package;
+    };
+
+    struct DownloadJob {
+        Tool tool = Tool::Maxima;
+        QString name;
         ToolPackageInstaller::Package package;
     };
 
@@ -121,18 +143,30 @@ private:
     void startNext();
     void askForDownloads();
     void runDownloads();
+    void startNextDownload();
+    void handleDownloadFinished(const ToolPackageInstaller::Result &result);
     void conclude();
     void finish(const QString &error);
-    void setRowState(Row &row, const QString &state, const QString &detail = {});
+    void setRowState(Row &row, RowState state, const QString &detail = {});
+    bool hasDownloadOffer() const;
+    void failRunningRows(const QString &detail);
 
     AppSettings &m_settings;
     const Backend m_backend;
     ToolPackageInstaller m_packageInstaller;
     bool m_busy = false;
     bool m_awaitingConfirmation = false;
+    bool m_cancelRequested = false;
     QString m_error;
     QList<Row> m_rows;
     QList<Tool> m_queue;
     // Text the last package manager run produced, for the failure message.
     QString m_backendOutput;
+    QPointer<QProcess> m_process;
+
+    QList<DownloadJob> m_downloadJobs;
+    DownloadJob m_currentDownload;
+    QStringList m_downloadWarnings;
+    QFutureWatcher<ToolPackageInstaller::Result> m_downloadWatcher;
+    std::shared_ptr<std::atomic_bool> m_downloadCancel;
 };

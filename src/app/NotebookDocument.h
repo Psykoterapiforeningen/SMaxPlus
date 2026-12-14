@@ -27,6 +27,7 @@
 #include <QUrl>
 #include <QVariantList>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -250,8 +251,9 @@ public:
     void setLuaCellFileUrlOpener(LuaCellFileStore::UrlOpener opener);
     Q_INVOKABLE bool openLuaCellExternally(const QString &cellId);
     Q_INVOKABLE bool reloadLuaCellFromFile(const QString &cellId, bool force = false);
-    Q_INVOKABLE QString luaCellFilePath(const QString &cellId);
-    Q_INVOKABLE bool luaCellFileExists(const QString &cellId);
+    Q_INVOKABLE bool luaCellReloadConflict(const QString &cellId) const;
+    Q_INVOKABLE QString luaCellFilePath(const QString &cellId) const;
+    Q_INVOKABLE bool luaCellFileExists(const QString &cellId) const;
     Q_INVOKABLE int clearLuaCellFiles();
     Q_INVOKABLE QString addImageCell(int insertRow = -1);
     Q_INVOKABLE void removeCell(int row);
@@ -417,13 +419,14 @@ private:
         bool hideFormattingWarnings = true;
     };
     LuaToolSettings luaToolSettings() const;
-    QString luaCellFileDirectory() const;
-    void updateLuaCellFileDirectory();
+    QString luaCellFileDirectoryForNotebook() const;
     QSet<QString> liveLuaCellIds() const;
     bool writeLuaCellFileFor(const QString &cellId, QString *error);
     bool luaCellFileChangedOnDisk(const QString &cellId) const;
     void scheduleLuaCellFileWrite(const QString &cellId);
     void flushLuaCellFileWrites();
+    void resetLuaCellFileState(bool removeDirectory);
+    bool forgetLuaCellFile(const QString &cellId);
 
     void scheduleLuaSyntaxCheck(const QString &cellId);
     void scheduleLuaSyntaxChecksForAllLuaCells();
@@ -479,12 +482,15 @@ private:
     QHash<QString, QString> m_luaFileWrittenText;
     QHash<QString, QByteArray> m_luaFileFingerprints;
     QTimer m_luaFileWriteTimer;
+    QSet<QString> m_luaReloadingCells;
+    QString m_luaReloadConflictCellId;
     int m_luaFilesRevision = 0;
 
     QTimer m_luaCheckTimer;
     QSet<QString> m_luaCheckPending;
     QHash<QString, quint64> m_luaCheckGenerations;
     QFutureWatcher<QVector<LuaCheckRequest>> m_luaCheckWatcher;
+    std::shared_ptr<std::atomic_bool> m_luaCheckCancel;
     struct QueuedEvalItem {
         QString cellId;
         QString requestId;

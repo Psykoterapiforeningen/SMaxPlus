@@ -16,9 +16,11 @@
 // rather than portable files.
 //
 // Every asset is pinned by version, byte count and SHA-256, so a different build
-// of the same version is still recognizable. A digest that does not match is
-// reported to the caller but does not stop the install: the user asked for the
-// tool, and a mismatch from a mirror should not block it silently.
+// of the same version is still recognizable. A missing or mismatched digest is a
+// hard failure: nothing is written, extracted, or executed in that case.
+//
+// Downloads and extraction happen in a staging sibling directory and only replace
+// an existing installation after verification and unpacking succeed.
 //
 // Nothing here decides whether a download is wanted. The caller asks the user
 // first and passes the progress callback on.
@@ -44,6 +46,8 @@ public:
     using Progress = std::function<void(qint64 received, qint64 total)>;
     // Fetches a URL. Tests inject one that returns a local fixture.
     using Fetcher = std::function<QByteArray(const QUrl &url, const Progress &progress, QString *error)>;
+    // Returns true when the user asked to stop the operation.
+    using Cancel = std::function<bool()>;
 
     struct Result {
         bool installed = false;
@@ -65,23 +69,35 @@ public:
     static QString executablePath(const Package &package, const QString &root);
 
     static QByteArray sha256Hex(const QByteArray &data);
+    // An empty expected digest never matches: verification must not fail open.
     static bool digestMatches(const QByteArray &data, const QByteArray &expectedSha256);
 
-    // False when a member name is absolute or climbs out of the destination. The
-    // digest is advisory by request, so this is the check that keeps an unpack
-    // inside the folder the user allowed.
+    // False when a member name is absolute, climbs out of the destination, or
+    // uses Windows aliases such as trailing dots/spaces or alternate streams.
     static bool entriesStayInside(const QStringList &entries);
 
+    // Validates the verbose ("tar -tvf") listing: only regular files and
+    // directories are accepted, and total uncompressed size and entry count are
+    // bounded. Returns false for links, special files, oversized totals, or an
+    // unparseable listing.
+    static bool parseVerboseListing(const QByteArray &listing, qint64 *totalBytes = nullptr,
+                                    int *entryCount = nullptr, QString *error = nullptr);
+
     // Unpacks a .tar.gz or a .zip through the platform tar. Empty on success.
-    static bool extractArchive(const QString &archive, const QString &destination, QString *error);
+    static bool extractArchive(const QString &archive, const QString &destination, QString *error,
+                               const Cancel &cancel = {});
 
     // Anything larger is refused before it is unpacked.
     static constexpr qint64 maximumDownload = 64 * 1024 * 1024;
+    // Caps for the unpacked archive, to stop decompression bombs.
+    static constexpr qint64 maximumArchiveBytes = 256 * 1024 * 1024;
+    static constexpr int maximumArchiveEntries = 10000;
 
     // An empty fetcher means the real network.
     explicit ToolPackageInstaller(Fetcher fetcher = {});
 
-    Result install(const Package &package, const QString &root, const Progress &progress = {}) const;
+    Result install(const Package &package, const QString &root, const Progress &progress = {},
+                   const Cancel &cancel = {}) const;
 
 private:
     Fetcher m_fetcher;

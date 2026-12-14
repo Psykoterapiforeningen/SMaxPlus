@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QUrl>
 #include <algorithm>
 
 AppSettings::AppSettings(QObject *parent)
@@ -63,7 +64,14 @@ QString AppSettings::resolveExecutable(const QString &configuredPath, const QStr
         if (fi.isFile() && fi.isExecutable()) {
             return fi.absoluteFilePath();
         }
-        return QStandardPaths::findExecutable(trimmed);
+        const QString found = QStandardPaths::findExecutable(trimmed);
+        if (!found.isEmpty()) {
+            return found;
+        }
+        // A configured path that no longer resolves must not hide a managed
+        // download. Do not fall back to PATH here: an explicit typo should stay
+        // visible instead of silently running a different copy.
+        return managedToolExecutable(defaultName);
     }
     // A tool downloaded into the share directory is an explicit choice, so it is
     // preferred over whatever PATH happens to carry.
@@ -342,12 +350,11 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
-    KConfigGroup engines = cfg->group(QStringLiteral("Engines"));
-    engines.writeEntry(QStringLiteral("LuacheckPath"), m_luacheckPath);
-    engines.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
-    engines.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
-    engines.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
-    engines.writeEntry(QStringLiteral("LuaHideFormattingWarnings"), m_luaHideFormattingWarnings);
+    engine.writeEntry(QStringLiteral("LuacheckPath"), m_luacheckPath);
+    engine.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
+    engine.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
+    engine.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
+    engine.writeEntry(QStringLiteral("LuaHideFormattingWarnings"), m_luaHideFormattingWarnings);
 
     KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
@@ -850,7 +857,10 @@ void AppSettings::setCompletionInsertMode(const QString &mode)
 QString AppSettings::luaCellFilesDirectory() const { return m_luaCellFilesDirectory; }
 void AppSettings::setLuaCellFilesDirectory(const QString &path)
 {
-    const QString normalized = path.trimmed();
+    QString normalized = path.trimmed();
+    if (!normalized.isEmpty()) {
+        normalized = QDir::cleanPath(normalized);
+    }
     if (m_luaCellFilesDirectory == normalized) {
         return;
     }
@@ -866,8 +876,27 @@ QString AppSettings::resolvedLuaCellFilesDirectory() const
     if (!m_luaCellFilesDirectory.isEmpty()) {
         return m_luaCellFilesDirectory;
     }
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-        + QStringLiteral("/lua-cells");
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (data.isEmpty()) {
+        return {};
+    }
+    return QDir(data).filePath(QStringLiteral("lua-cells"));
+}
+
+QString AppSettings::localFileUrl(const QString &path) const
+{
+    if (path.trimmed().isEmpty()) {
+        return {};
+    }
+    return QUrl::fromLocalFile(QDir::cleanPath(path.trimmed())).toString(QUrl::FullyEncoded);
+}
+
+QString AppSettings::localFilePath(const QUrl &url) const
+{
+    if (!url.isLocalFile()) {
+        return {};
+    }
+    return QDir::cleanPath(url.toLocalFile());
 }
 
 QString AppSettings::luaCellExternalEditorCommand() const { return m_luaCellExternalEditorCommand; }

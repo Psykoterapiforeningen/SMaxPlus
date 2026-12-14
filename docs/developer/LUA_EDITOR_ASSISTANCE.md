@@ -30,7 +30,7 @@ their glossary meaning throughout.
 
 **Related documents:** [`QML_UI.md`](QML_UI.md) (cell cards and the QML ↔ C++ boundary),
 [`SETTINGS.md`](SETTINGS.md) (`CellFiles` and `Engines` groups), [`ARCHITECTURE.md`](ARCHITECTURE.md)
-(file map), [`TESTING.md`](TESTING.md) (the four suites this work added),
+(file map), [`TESTING.md`](TESTING.md) (the suites this work added),
 [`../user/USER_GUIDE.md`](../user/USER_GUIDE.md) (the user-facing side of P2 and P3).
 
 ---
@@ -137,7 +137,7 @@ Every linting option has to answer the same three questions.
 | Option | Mechanism | Dependencies and platforms | Strengths | Weaknesses | Effort |
 | --- | --- | --- | --- | --- | --- |
 | **A — in-process syntax check** *(implemented as P3)* | A throwaway `lua_State`, `luaL_loadbufferx` tried twice, `chunk:line: msg` mapped to `{line, message}`; nothing is executed | None. Vendored Lua 5.4.9 is already linked (`cmake/BundleLua.cmake`) | No dependency, offline, the same parser evaluation uses, microseconds, pure-function testing | Syntax only, no columns, no undefined-global or unused-variable warnings | **S** (~1–2 dev-days) |
-| **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --codes --config <generated> -`, parsing `file:line:col: (CODE) message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
+| **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --codes --no-default-config --config <generated> -`, parsing `file:line:col: (CODE) message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
 | **D — LuaLS `--check`** | Write cells into a workspace, run `--check <dir> --checklevel=Warning --logpath <tmp>`, read `check.json` | LuaLS install (MIT) | Same engine as the LSP, semantic and type checks without writing a client | Startup cost, semi-stable report format, duplicates most of option E's setup | **M** (~3–4 dev-days) |
 
 `[RESOLVED for the language server: diagnostics.globals is correct in a workspace .luarc.json and was
@@ -161,20 +161,19 @@ Release metadata read from the GitHub release API and Arch Linux package metadat
 | Fedora / openSUSE | not in the official repositories (LuaRocks only) | COPR only, which is unofficial |
 | Windows | no verified winget identifier | `LuaLS.lua-language-server` |
 
-`ToolInstaller` therefore asks pacman for all three, apt for `lua-check` only, winget for the language
-server only, and dnf/zypper for neither; a tool the active manager has no package for is named in the
-message instead of being skipped silently.
+`ToolInstaller` therefore asks pacman for both tools, apt for `lua-check` only, winget for the language
+server only, and dnf/zypper for neither; a tool the active manager has no package for is offered as a
+pinned download instead of being skipped silently.
 
-Installed sizes are Arch package metadata. Bundling all three would cost roughly 27 MB installed
-(19.5 + 0.4 + 6.6) before any definition cache or log; LuaLS alone is about 19.5 MB.
+Installed sizes are Arch package metadata. Bundling both tools would cost roughly 20 MB installed
+(19.5 + 0.4) before any definition cache or log; LuaLS alone is about 19.5 MB.
 `[NEEDS REVIEW: Windows and macOS extraction sizes were not measured and can differ by a few MB;
 LuaLS resident memory was not measured either, so no memory figure is claimed for any option.]`
 
-**Licence compatibility.** The project is GPL-3.0. MIT is compatible with GPLv3. MPL-2.0 §3.3
-("Distribution of a Larger Work") names the GNU GPL, LGPL, and AGPL as permitted secondary licences,
-so an unmodified MPL-2.0 binary may be redistributed alongside its licence text. That is a statement
-about licences, not a packaging decision: **this work bundles nothing**. Any future bundling must add
-notices to `THIRD_PARTY_LICENSES.md` and be confirmed against project policy.
+**Licence compatibility.** The project is GPL-3.0. Both tools are MIT-licensed, which is compatible
+with GPLv3. That is a statement about licences, not a packaging decision: **this work bundles
+nothing**. Any future bundling must add notices to `THIRD_PARTY_LICENSES.md` and be confirmed against
+project policy.
 
 ---
 
@@ -283,9 +282,12 @@ an external editor; the **location** persists across sessions and the **files** 
   notebook therefore keeps the same subdirectory across sessions.
 - Files are `<cellId>.lua`. A UUID is safe on Windows, avoids reserved device names, and is stable
   while the cell exists; titles are user content and change too often to appear in a file name.
-- Ownership: each subdirectory holds a `QLockFile` (`.owner.lock`) acquired before the first write
-  and held while the document is open. It is what separates live files from crashed leftovers and from
-  another running instance.
+- Ownership: each subdirectory is created by SMaxPlus with a dedicated ownership marker
+  (`.smaxplus-owned`) and a `QLockFile` (`.owner.lock`) acquired before the first write and held
+  while the document is open. Existing foreign directories are never claimed, hidden/system entries
+  and symlinks are ignored, and the root/home filesystem roots are refused by the sweep. Cell ids
+  from untrusted `.smax` files must match `[A-Za-z0-9_-]+` (and not a Windows device name) before
+  becoming `<cellId>.lua`, and resolved paths are checked to stay inside the managed directory.
 
 **Content and write policy.** UTF-8 with LF endings, exactly the cell text plus one trailing newline if
 absent — no metadata header, so line numbers match the editor and any lint tool. Writes are atomic via
@@ -293,26 +295,31 @@ absent — no metadata header, so line numbers match the editor and any lint too
 
 **Lifecycle.**
 
-1. First "Open in external editor" for a cell: acquire the directory lock → prune files whose UUID is
-   not a live Lua cell of that document (`.owner.lock` exempt) → write the cell → record its
-   fingerprint → mark it tracked → open the file.
+1. First "Open in external editor" for a cell: acquire the directory lock → prune files whose cell
+   id is not a live Lua cell of that document (marker and lock files exempt) → write the cell →
+   record its fingerprint → mark it tracked → open the file.
 2. While tracked, each `handleCellInputEdit` schedules a 400 ms single-shot write, which also covers
-   undo/redo and MCP `update_cell` because they funnel through the same handler.
+   undo/redo and MCP `update_cell` because they funnel through the same handler. A non-owning
+   document never assigns the directory, so closing it cannot delete another window's files.
 3. Removing a cell deletes its file; renaming or moving a notebook changes the key and leaves the old
-   subdirectory for the sweep.
+   subdirectory for the sweep. Removing a page and loading replacement pages forget the removed
+   cells' files and tracking state as well.
 4. Closing a document releases the lock and removes its subdirectory while keeping the root.
-5. At startup `sweepStale` walks the root and tries each `.owner.lock` with a zero timeout: success
-   means the previous owner is gone and the directory is deleted; failure means another live instance
-   owns it and it is left untouched. This check is required, not optional, because there is no
-   single-instance guard in [`main.cpp`](../../src/main.cpp).
-6. "Clear files now" in Settings removes every unlocked subdirectory under the root and never touches
-   one held by another live instance.
+5. At startup `sweepStale` refuses empty, home, and filesystem roots, and walks only non-hidden,
+   non-system, non-symlink children carrying `.smaxplus-owned`. For each it tries `.owner.lock` with a
+   zero timeout while holding it through deletion: an unreachable lock means another live instance
+   owns the directory and it is left untouched. This check is required, not optional, because there
+   is no single-instance guard in [`main.cpp`](../../src/main.cpp).
+6. "Clear files now" in Settings runs the same static sweep, removing every stale owned directory
+   and never touching a foreign or live one.
 
 **External open.** A configured command wins, the system handler is the fallback. When
-`CellFiles/LuaCellExternalEditorCommand` is set, `%f` becomes the file path (the path is appended
-when the placeholder is absent), the template is split with `QProcess::splitCommand`, and the process
-is started with `QProcess::startDetached` — no shell, so a notebook can never inject a command and only
-user configuration is executed. Otherwise `QDesktopServices::openUrl(QUrl::fromLocalFile(path))` runs
+`CellFiles/LuaCellExternalEditorCommand` is set, the template is first split with
+`QProcess::splitCommand`; then `%f` is replaced inside each resulting argument (or the file path is
+appended as one argument when no placeholder is present), so paths with spaces stay intact and a
+crafted cell id cannot inject extra editor flags. The process is started with
+`QProcess::startDetached` — no shell, so a notebook can never inject a command and only user
+configuration is executed. Otherwise `QDesktopServices::openUrl(QUrl::fromLocalFile(path))` runs
 behind an injectable opener, so tests never launch anything. If both fail, `lastError` is set, the
 call returns `false`, and the card re-enables its button.
 
@@ -322,11 +329,14 @@ stays authoritative until the user reloads; the reload action stays available be
 An explicit "Open in external editor" always rewrites the file, because handing over that cell's current
 text is the point of the action — only the automatic write-through refuses.
 
-**Sync back is manual and conflict-aware.** Reload reads the file and is a no-op when the text matches.
-If the cell text changed since the last write, the call refuses unless `force` is true, and QML asks
-for confirmation first. An accepted reload goes through `CellModel::updateInput`, so Undo restores the
-previous text and the document becomes dirty normally. There is no file watcher and no automatic
-import in v1: an external edit that is never reloaded is lost by design, and the user guide says so.
+**Sync back is manual and conflict-aware.** Reload normalises CRLF line endings, reads the file, and
+is a no-op when the text matches while still refreshing its fingerprint and tracking state. If the
+cell text changed since the last write, the call refuses unless `force` is true and reports a conflict
+distinct from missing/unreadable files, so QML asks for confirmation only for a real conflict. An
+accepted reload acquires the directory lock, suppresses the debounced write-through for its own edit,
+and goes through `CellModel::updateInput`, so Undo restores the previous text and the document becomes
+dirty normally. There is no file watcher and no automatic import in v1: an external edit that is never
+reloaded is lost by design, and the user guide says so.
 
 **Ownership and concurrency.** One `LuaCellFileStore` per `NotebookDocument`, all I/O on the GUI
 thread, the debounce timer owned by the document and cancelled on destruction, and a generation counter
@@ -359,9 +369,14 @@ second syntax opinion.
   `--globals` consumes every following non-option argument, which would swallow the stdin marker.
   The config is `std = "lua54"`, `globals = {"smax"}`, and an `ignore` list; `std` stays a named
   standard rather than a custom table so the whole Lua 5.4 library stays known.
-- The argv is `--no-color --formatter plain --codes --config <file> -`, with the marker last.
-  `--codes` is required: the plain formatter drops the code without it, so the card would show
-  "unused variable 'x'" instead of "(W211) unused variable 'x'".
+- The argv is `--no-color --formatter plain --codes --no-default-config --config <file> -`, with the
+  marker last (`--no-config` replaces `--config <file>` when no generated config is used).
+  `--no-default-config` keeps a user's `~/.luacheckrc` / `%LOCALAPPDATA%\Luacheck\.luacheckrc` out of
+  the run; `--codes` is required because the plain formatter drops the code without it, so the card
+  would show "unused variable 'x'" instead of "(W211) unused variable 'x'". Global names in the
+  generated config escape quotes, backslashes, and control characters.
+- The embedded syntax checker passes `"t"` as `luaL_loadbufferx()`'s mode, so precompiled Lua bytecode
+  is rejected instead of accepted as a cell.
 - The whole 1xx global family is ignored: 111 (setting), 112 (mutating), and 113 (accessing) a
   non-standard global. Assigning a global is exactly how a cell publishes a shared symbol, and the
   notebook's globals persist across evaluations and cells, so a read of a name another cell assigned
@@ -377,7 +392,8 @@ second syntax opinion.
   line or config) report nothing at all, because a tool failure must never appear as a problem in the
   cell, and "no warnings" would hide a missing lint.
 - Expression cells are linted as `return <source>`, the chunk the engine actually compiles, so `2 + 2`
-  is not reported as a syntax error. `LuaSyntaxChecker::analyze()` now reports which shape parsed.
+  is not reported as a syntax error. `LuaSyntaxChecker::analyze()` reports which shape parsed, and
+  luacheck columns on line 1 are shifted back by the 7-character prefix (clamped to column 1).
 - `NotebookDocument` lints in the existing `QtConcurrent` pass, after the syntax check and only for a
   cell that passed it, and appends the findings to the same diagnostic list.
 
@@ -404,11 +420,17 @@ or evaluation.
 - Each cell is `textDocument/didOpen` with a synthetic `file://` URI under a folder of the server's
   own (`<AppLocalDataLocation>/lua-lsp`, not the P2 cell-file folder: on Linux both locations resolve to
   the same path, and a cell file on disk would shadow the text sent for it) and its text inside the
-  notification; `didClose` follows the answer. No cell file is created.
-- `Content-Length` framing written for LSP rather than borrowed from MCP's newline framing, a pending
-  message queue, and a null result for every server-initiated request.
-- LSP counts lines and characters from zero; both are shifted to the editor's 1-based positions and the
-  diagnostic `code` is prefixed the way luacheck reports it.
+  notification; `didClose` follows the answer. No cell file is created. Expression cells get the same
+  `return ` wrapper as the engine, and each open uses a monotonically increasing document version.
+  Stale `publishDiagnostics` notifications from `didClose` or timed-out requests are drained and
+  version-filtered so a reused client does not mistake a clear notification for the next answer.
+- `Content-Length` framing written for LSP rather than borrowed from MCP's newline framing, with a
+  pending message queue, bounded header/frame buffers, a write loop for large cells, and a null
+  result for every server-initiated request. Workspace `.luarc.json` writes are atomic via `QSaveFile`.
+- LSP counts lines and characters from zero; both are shifted to the editor's 1-based positions (with
+  line-1 expression columns shifted by 7) and the diagnostic `code` is prefixed the way luacheck
+  reports it. URI comparison normalises percent-encoding and drive-letter case; stderr is discarded so
+  the server cannot block on a full pipe.
 - Degradation: a missing binary, a failed start, an unanswered handshake (8 s), or a missing
   publication (5 s per cell) all report "no result", and the syntax check plus luacheck still apply.
   Nothing is shown in the UI about it.
@@ -464,14 +486,28 @@ Rules the implementation keeps:
 
 - **Nothing leaves the machine uninvited.** `installMissing()` installs what the package manager has and
   then stops with `awaitingConfirmation`. Only `confirmDownloads()` fetches; `cancel()` leaves the
-  tool to a manual install. The offer names the version, the size, and the host before either happens.
-- **A checksum mismatch is reported, not fatal.** The row keeps the warning and the tool is used.
-- **`tar` does the unpacking.** GNU tar, bsdtar, and the tar shipped with Windows 10 all read
-  `.tar.gz`, and the Windows one also reads the `.zip`. A missing `tar` becomes an error message.
-- **Resolution order** is configured path, then the managed folder, then `PATH`, so an explicit install
-  wins and a stale `PATH` entry does not.
+  tool to a manual install and cancels a running download. Downloads and extraction run off the GUI
+  thread, have a transfer timeout, and check for cancellation and partial data. The offer names the
+  version, the size, and the host before either happens.
+- **A missing or mismatched checksum is a hard failure.** Nothing is written, extracted, or executed
+  for an unverified payload. Downloads are verified and unpacked into a staging sibling directory and
+  swapped into place only after success, so a failed reinstall keeps the working installation.
+- **Archives are inspected before unpacking.** The verbose listing must contain only regular files
+  and directories (no symlinks, hardlinks, or special files), with bounded entry count and total
+  uncompressed size; names must stay inside the destination and reject absolute paths, `..`,
+  backslash/escape forms, and Windows trailing dots/spaces or drive/stream colons. `QTemporaryFile`
+  is closed before `tar` starts, and on Windows the system `%SystemRoot%\System32\tar.exe` is
+  preferred because it reads both `.tar.gz` and `.zip`; a missing `tar` becomes an error message.
+- **Resolution order** is a valid configured path, then the managed folder, then `PATH`. A configured
+  path that no longer resolves falls back to a managed download (so a fresh install is not shadowed)
+  but not to a different `PATH` binary.
+- **Package-manager failures do not hide downloads.** Tools that did install are marked installed
+  first, and a failed package-manager run still offers a pending download for a tool without a
+  package. Failed-to-start installers clear the queue and mark rows failed instead of leaving them
+  running.
 - **Feedback is per tool.** `progress` rows carry a name, a state, a detail (source, size, placement,
-  failure), and a download percentage; `activity` is the one-line summary for the banner.
+  failure), and a download percentage; `activity` is the one-line summary for the banner. Labels
+  showing tool output use plain text.
 
 The suites cover this offline: `tst_toolpackageinstaller` injects the fetch and builds its archive
 fixtures with the platform tar, and the `tst_toolinstaller` download slots inject the fetch and empty
@@ -513,8 +549,8 @@ Use this when deciding whether to go beyond what exists now.
    shell, so no document can inject one.
 5. **Does the change touch `.smax`?** Nothing in this document may. Diagnostics are ephemeral and cell
    files are a mirror of model state, never a second source of truth.
-6. **Is the licence path clear?** MIT and MPL-2.0 are compatible in principle with GPL-3.0, but bundling
-   needs `THIRD_PARTY_LICENSES.md` entries and policy confirmation.
+6. **Is the licence path clear?** Both tools are MIT-licensed (compatible with GPL-3.0), but bundling
+   still needs `THIRD_PARTY_LICENSES.md` entries and policy confirmation.
 
 ---
 
@@ -524,8 +560,8 @@ Use this when deciding whether to go beyond what exists now.
   installed on the development machine, both live slots run, and the wire settings are settled (§6.4).
   CI has neither binary, so those slots skip there.
 - **A downloaded tool is only as trustworthy as the pin.** luacheck publishes no digests, so its two
-  hashes were computed from the release assets; the app reports a mismatch and installs anyway, which is
-  a deliberate choice rather than an oversight (§6.5).
+  hashes were computed from the release assets; a missing or mismatched SHA-256 refuses the install
+  instead of executing an unverified binary (§6.5).
 - **P3 reports lines, not columns.** Only a real analyzer supplies a column, so the card prints
   `Line N, column M` for luacheck and language-server findings and `Line N` for parser findings.
 - **One language-server process per check round.** Startup costs roughly a second, so a round opens one

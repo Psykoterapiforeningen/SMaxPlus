@@ -274,7 +274,7 @@ private Q_SLOTS:
         // The Lua tool rows are bound to the settings, not merely present: a path
         // set on AppSettings has to reach the field that edits it.
         QVERIFY(QmlTestHelper::findItemByText(
-            dialog.get(), QStringLiteral("Use lua-language-server for extra checks and completion")));
+            dialog.get(), QStringLiteral("Use lua-language-server for extra checks")));
         // Formatting warnings are hidden by default, and the checkbox reflects and
         // drives the AppSettings toggle.
         const QString formattingText =
@@ -311,6 +311,75 @@ private Q_SLOTS:
         settings.setNumericPrecision(40);
         QMetaObject::invokeMethod(resetAction, "trigger");
         QTRY_COMPARE(settings.numericPrecision(), 16);
+    }
+
+    void testSettingsDialogLuaCellFilesAndProgress()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        settings.setLuaCellExternalEditorCommand(QStringLiteral("code --wait %f"));
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpServer mcp(&workspace, &settings);
+
+        QQmlEngine engine;
+        QmlTestHelper::setupContext(engine, &settings, &workspace, nullptr, &mcp);
+        auto installer = QmlTestHelper::createFromQml(engine, QStringLiteral(R"(
+            import QtQuick
+            QtObject {
+                property bool supported: false
+                property bool busy: false
+                property string error: "bad <eof>"
+                property var progress: [
+                    { name: "Luacheck", state: "failed", detail: "bad <eof> & <b>", percent: 0, version: "1.2.0" }
+                ]
+                property bool awaitingConfirmation: true
+                property string activity: "Ready to download Luacheck."
+                property string managedDirectory: "/tmp/smaxplus tools"
+                function installMissing() {}
+                function confirmDownloads() {}
+                function cancel() {}
+            }
+        )"));
+        QVERIFY(installer);
+        engine.rootContext()->setContextProperty(QStringLiteral("ToolInstaller"), installer.get());
+        auto dialog = QmlTestHelper::createFromFile(engine, QStringLiteral("SettingsDialog.qml"));
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog.get(), "open");
+        QCoreApplication::processEvents();
+
+        // Lua cell-file controls and their bindings.
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), settings.resolvedLuaCellFilesDirectory()));
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Change…")));
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Clear now")));
+        QQuickItem *editorField = findFieldByPlaceholder(dialog.get(), QStringLiteral("System default, e.g. code %f"));
+        QVERIFY(editorField);
+        QCOMPARE(editorField->property("text").toString(), QStringLiteral("code --wait %f"));
+
+        // Download progress, activity, and error labels expose plain text.
+        QQuickItem *progressBox =
+            QmlTestHelper::findItemByObjectName(dialog.get(), QStringLiteral("toolInstallProgress"));
+        QVERIFY(progressBox);
+        QList<QQuickItem *> progressItems;
+        QmlTestHelper::collectVisualItems(progressBox, progressItems);
+        QQuickItem *detailLabel = nullptr;
+        for (QQuickItem *item : progressItems) {
+            if (item->property("text").toString() == QStringLiteral("bad <eof> & <b>")) {
+                detailLabel = item;
+            }
+        }
+        QVERIFY2(detailLabel, "The progress row detail must be rendered literally");
+        QTRY_VERIFY_WITH_TIMEOUT(
+            QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Ready to download Luacheck.")), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("bad <eof>")), 3000);
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Download and Install")));
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Not Now")));
+
+        QQuickItem *clearButton = QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Clear now"));
+        QVERIFY(QMetaObject::invokeMethod(clearButton, "click"));
+        QTRY_VERIFY(QmlTestHelper::findItemByText(
+            dialog.get(), QStringLiteral("Leftover Lua cell directories removed: 0")));
     }
 
     void testToolInstallMessage()
@@ -438,6 +507,19 @@ private Q_SLOTS:
         QTRY_VERIFY(!message->isVisible());
         QVERIFY(!downloadAction->property("visible").toBool());
         QVERIFY(!declineAction->property("visible").toBool());
+
+        // Even when the engine install action is visible, a pending download
+        // confirmation must not let it start another install.
+        message->setProperty("allowDownloadConsent", true);
+        settings->setProperty("maximaAvailable", false);
+        settings->setProperty("maximaPath", QString());
+        installer->setProperty("supported", true);
+        installer->setProperty("busy", false);
+        installer->setProperty("awaitingConfirmation", true);
+        QTRY_VERIFY(action->property("visible").toBool());
+        QVERIFY(!action->property("enabled").toBool());
+        installer->setProperty("awaitingConfirmation", false);
+        QTRY_VERIFY(action->property("enabled").toBool());
     }
 
 

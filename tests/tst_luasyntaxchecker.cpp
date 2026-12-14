@@ -63,6 +63,17 @@ private Q_SLOTS:
         QVERIFY(!diagnostics.first().message.isEmpty());
     }
 
+    void testBinaryChunkIsRejected()
+    {
+        // The checker compiles text only; a bytecode signature must be rejected
+        // by Lua's text mode rather than accepted as a precompiled chunk.
+        const QString binary = QString(QChar(0x1b)) + QStringLiteral("Lua");
+        const QVector<LuaDiagnostic> diagnostics = LuaSyntaxChecker::check(binary);
+        QCOMPARE(diagnostics.size(), 1);
+        QVERIFY2(diagnostics.first().message.contains(QStringLiteral("binary chunk")),
+                 qPrintable(diagnostics.first().message));
+    }
+
     void testLineNumber()
     {
         // The error sits on line 3 of a four-line cell; the checker must report

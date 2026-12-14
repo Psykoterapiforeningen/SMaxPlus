@@ -4,6 +4,7 @@
 #include <QPalette>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 class QSettings;
 
@@ -191,6 +192,10 @@ public:
     QString resolvedLuaCellFilesDirectory() const;
     QString luaCellExternalEditorCommand() const;
     void setLuaCellExternalEditorCommand(const QString &command);
+    // QUrl round-trips for the folder dialog, so Windows drive paths and
+    // percent-encoded characters survive intact.
+    Q_INVOKABLE QString localFileUrl(const QString &path) const;
+    Q_INVOKABLE QString localFilePath(const QUrl &url) const;
 
     bool mcpEnabled() const;
     void setMcpEnabled(bool enabled);

@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QUrl>
+#include <QtConcurrent>
 #include <utility>
 
 namespace {
@@ -30,6 +31,21 @@ ToolInstaller::ToolInstaller(AppSettings &settings, Backend backend, QObject *pa
             Q_EMIT stateChanged();
         }
     });
+    connect(&m_downloadWatcher, &QFutureWatcherBase::finished, this, [this]() {
+        handleDownloadFinished(m_downloadWatcher.result());
+    });
+}
+
+ToolInstaller::~ToolInstaller()
+{
+    m_cancelRequested = true;
+    if (m_downloadCancel) {
+        m_downloadCancel->store(true);
+    }
+    m_downloadWatcher.disconnect(this);
+    if (m_downloadWatcher.isRunning()) {
+        m_downloadWatcher.waitForFinished();
+    }
 }
 
 void ToolInstaller::setFetcher(ToolPackageInstaller::Fetcher fetcher)
@@ -81,6 +97,27 @@ QString ToolInstaller::downloadKey(Tool tool)
 QString ToolInstaller::managedDirectory()
 {
     return ToolPackageInstaller::managedRoot();
+}
+
+QString ToolInstaller::stateName(RowState state)
+{
+    switch (state) {
+    case RowState::Waiting:
+        return QStringLiteral("waiting");
+    case RowState::Installing:
+        return QStringLiteral("installing");
+    case RowState::Downloading:
+        return QStringLiteral("downloading");
+    case RowState::Approval:
+        return QStringLiteral("approval");
+    case RowState::Installed:
+        return QStringLiteral("installed");
+    case RowState::Failed:
+        return QStringLiteral("failed");
+    case RowState::Manual:
+        return QStringLiteral("manual");
+    }
+    return {};
 }
 
 QString ToolInstaller::Backend::packageFor(Tool tool) const
@@ -137,9 +174,11 @@ QString ToolInstaller::Backend::packageFor(Tool tool) const
         return QStringLiteral("maxima");
     case Tool::Gnuplot:
         return QStringLiteral("gnuplot");
-    default:
+    case Tool::Luacheck:
+    case Tool::LuaLanguageServer:
         return {};
     }
+    return {};
 }
 
 QList<ToolInstaller::Tool> ToolInstaller::Backend::installable(const QList<Tool> &tools) const
@@ -272,10 +311,10 @@ QVariantList ToolInstaller::progress() const
 {
     QVariantList list;
     list.reserve(m_rows.size());
-    for (const Row &row : std::as_const(m_rows)) {
+    for (const Row &row : m_rows) {
         QVariantMap entry;
         entry.insert(QStringLiteral("name"), row.name);
-        entry.insert(QStringLiteral("state"), row.state);
+        entry.insert(QStringLiteral("state"), stateName(row.state));
         entry.insert(QStringLiteral("detail"), row.detail);
         entry.insert(QStringLiteral("percent"), row.percent);
         entry.insert(QStringLiteral("version"), row.package.version);
@@ -289,7 +328,7 @@ QString ToolInstaller::activity() const
     if (m_awaitingConfirmation) {
         QList<Tool> tools;
         for (const Row &row : m_rows) {
-            if (row.state == QLatin1String("approval")) {
+            if (row.state == RowState::Approval) {
                 tools << row.tool;
             }
         }
@@ -299,10 +338,10 @@ QString ToolInstaller::activity() const
         return {};
     }
     for (const Row &row : m_rows) {
-        if (row.state == QLatin1String("downloading")) {
+        if (row.state == RowState::Downloading) {
             return i18n("Downloading %1…", row.name);
         }
-        if (row.state == QLatin1String("installing")) {
+        if (row.state == RowState::Installing) {
             return row.byPackage ? i18n("Installing %1 with %2…", row.name, m_backend.manager)
                                  : i18n("Installing %1…", row.name);
         }
@@ -320,7 +359,7 @@ ToolInstaller::Row *ToolInstaller::rowFor(Tool tool)
     return nullptr;
 }
 
-void ToolInstaller::setRowState(Row &row, const QString &state, const QString &detail)
+void ToolInstaller::setRowState(Row &row, RowState state, const QString &detail)
 {
     row.state = state;
     if (!detail.isNull()) {
@@ -343,13 +382,13 @@ void ToolInstaller::buildRows(const QList<Tool> &missing)
         } else {
             row.package = ToolPackageInstaller::packageFor(downloadKey(tool));
             if (row.package.url.isEmpty()) {
-                setRowState(row, QStringLiteral("manual"),
+                setRowState(row, RowState::Manual,
                             i18n("No package and no download for this system. Install it by hand, then select "
                                  "Re-check Tools."));
             } else {
                 // The name has a column of its own in the list, so the detail only
                 // carries what the user cannot see there.
-                setRowState(row, QStringLiteral("approval"),
+                setRowState(row, RowState::Approval,
                             i18n("%1 · %2 from %3", row.package.version,
                                  KFormat().formatByteSize(row.package.bytes), hostOf(row.package.url)));
             }
@@ -357,6 +396,25 @@ void ToolInstaller::buildRows(const QList<Tool> &missing)
         m_rows.append(row);
         if (row.byPackage) {
             m_queue.append(tool);
+        }
+    }
+}
+
+bool ToolInstaller::hasDownloadOffer() const
+{
+    for (const Row &row : m_rows) {
+        if (!row.package.url.isEmpty() && !toolAvailable(row.tool)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ToolInstaller::failRunningRows(const QString &detail)
+{
+    for (Row &row : m_rows) {
+        if (row.state == RowState::Installing || row.state == RowState::Waiting) {
+            setRowState(row, RowState::Failed, detail);
         }
     }
 }
@@ -375,6 +433,7 @@ void ToolInstaller::installMissing()
         return;
     }
 
+    m_cancelRequested = false;
     buildRows(missing);
     m_error.clear();
 
@@ -385,8 +444,11 @@ void ToolInstaller::installMissing()
         }
     }
     if (!supported() && !canDownload) {
-        finish(i18n("Automatic installation is unavailable. Install the missing tools and select Re-check Tools in "
-                    "Settings."));
+        const QString message = i18n("Automatic installation is unavailable. Install the missing tools and select "
+                                     "Re-check Tools in Settings.");
+        m_queue.clear();
+        failRunningRows(message);
+        finish(message);
         return;
     }
 
@@ -406,7 +468,7 @@ void ToolInstaller::startNext()
     // Gnuplot.
     while (!m_queue.isEmpty() && toolAvailable(m_queue.first())) {
         if (Row *row = rowFor(m_queue.first())) {
-            setRowState(*row, QStringLiteral("installed"), resolvedPath(row->tool));
+            setRowState(*row, RowState::Installed, resolvedPath(row->tool));
         }
         m_queue.removeFirst();
     }
@@ -423,7 +485,7 @@ void ToolInstaller::startNext()
         if (!package.isEmpty()) {
             packages << package;
             if (Row *row = rowFor(tool)) {
-                setRowState(*row, QStringLiteral("installing"));
+                setRowState(*row, RowState::Installing);
             }
         }
     } else {
@@ -432,7 +494,7 @@ void ToolInstaller::startNext()
             if (!package.isEmpty()) {
                 packages << package;
                 if (Row *row = rowFor(tool)) {
-                    setRowState(*row, QStringLiteral("installing"));
+                    setRowState(*row, RowState::Installing);
                 }
             }
         }
@@ -447,6 +509,7 @@ void ToolInstaller::startNext()
     // Let a running package transaction outlive the window if the app exits.
     m_backendOutput.clear();
     auto *process = new QProcess;
+    m_process = process;
     process->setStandardInputFile(QProcess::nullDevice());
     process->setProcessChannelMode(QProcess::MergedChannels);
     connect(process, &QProcess::readyRead, this, [this, process]() {
@@ -463,37 +526,64 @@ void ToolInstaller::startNext()
             process->deleteLater();
         }
     });
-    connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            finish(i18n("Could not start the installer. Install the missing tools manually and select Re-check Tools "
-                        "in Settings."));
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
         }
+        if (m_process == process) {
+            m_process.clear();
+        }
+        const QString detail = process->errorString();
+        failRunningRows(detail);
+        m_queue.clear();
+        if (m_cancelRequested) {
+            m_cancelRequested = false;
+            finish(i18n("Installation was canceled."));
+            return;
+        }
+        if (hasDownloadOffer()) {
+            askForDownloads();
+            return;
+        }
+        finish(i18n("Could not start the installer. Install the missing tools manually and select Re-check Tools "
+                    "in Settings."));
     });
     connect(process, &QProcess::finished, process, &QObject::deleteLater);
-    connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
+        if (m_process == process) {
+            m_process.clear();
+        }
         m_settings.refreshToolStatus();
+        // Record tools that did install before judging the exit code, so one
+        // failing package cannot mark its successful siblings as failed.
+        for (Row &row : m_rows) {
+            if (toolAvailable(row.tool)) {
+                setRowState(row, RowState::Installed, resolvedPath(row.tool));
+            }
+        }
         const bool failed = status != QProcess::NormalExit || code != 0;
-        // A failing package must not hide one that did install, and a manager can
-        // report an error for a tool another package already brought along.
-        if (failed && !missingTools().isEmpty()) {
+        if (failed) {
             QString detail;
             const QStringList lines = m_backendOutput.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
             if (!lines.isEmpty()) {
                 detail = lines.last().trimmed();
             }
-            for (Row &row : m_rows) {
-                if (row.state == QLatin1String("installing") || row.state == QLatin1String("waiting")) {
-                    setRowState(row, QStringLiteral("failed"), detail);
-                }
+            failRunningRows(detail);
+            m_queue.clear();
+            if (m_cancelRequested) {
+                m_cancelRequested = false;
+                finish(i18n("Installation was canceled."));
+                return;
+            }
+            // A package-manager failure must not hide a download offer for a
+            // tool the manager does not carry.
+            if (hasDownloadOffer()) {
+                askForDownloads();
+                return;
             }
             finish(i18n("Installation was canceled or failed. Check your connection and permissions, then try "
                         "again."));
             return;
-        }
-        for (Row &row : m_rows) {
-            if (row.byPackage && toolAvailable(row.tool)) {
-                setRowState(row, QStringLiteral("installed"), resolvedPath(row.tool));
-            }
         }
         startNext();
     });
@@ -505,14 +595,14 @@ void ToolInstaller::askForDownloads()
     m_settings.refreshToolStatus();
     for (Row &row : m_rows) {
         if (row.byPackage && toolAvailable(row.tool)) {
-            setRowState(row, QStringLiteral("installed"), resolvedPath(row.tool));
+            setRowState(row, RowState::Installed, resolvedPath(row.tool));
         }
     }
     bool anyDownload = false;
     for (Row &row : m_rows) {
         if (!row.package.url.isEmpty() && !toolAvailable(row.tool)) {
             row.percent = 0;
-            setRowState(row, QStringLiteral("approval"));
+            setRowState(row, RowState::Approval);
             anyDownload = true;
         }
     }
@@ -533,59 +623,95 @@ void ToolInstaller::confirmDownloads()
     }
     m_awaitingConfirmation = false;
     m_busy = true;
+    m_cancelRequested = false;
     Q_EMIT stateChanged();
     runDownloads();
 }
 
 void ToolInstaller::runDownloads()
 {
-    QStringList warnings;
-    for (Row &row : m_rows) {
+    m_downloadJobs.clear();
+    m_downloadWarnings.clear();
+    for (const Row &row : std::as_const(m_rows)) {
         if (row.package.url.isEmpty() || toolAvailable(row.tool)) {
             continue;
         }
-        setRowState(row, QStringLiteral("downloading"));
-        row.percent = 0;
-        Q_EMIT stateChanged();
+        DownloadJob job;
+        job.tool = row.tool;
+        job.name = row.name;
+        job.package = row.package;
+        m_downloadJobs.append(job);
+    }
+    startNextDownload();
+}
 
-        int lastEmitted = -1;
-        const auto progress = [&row, &lastEmitted, this](qint64 received, qint64 total) {
-            const qint64 effective = total > 0 ? total : row.package.bytes;
-            if (effective <= 0) {
-                return;
+void ToolInstaller::startNextDownload()
+{
+    while (!m_downloadJobs.isEmpty()) {
+        const DownloadJob job = m_downloadJobs.takeFirst();
+        if (toolAvailable(job.tool)) {
+            if (Row *row = rowFor(job.tool)) {
+                setRowState(*row, RowState::Installed, resolvedPath(job.tool));
+                row->percent = 100;
             }
-            const int percent = int(qBound<qint64>(qint64(0), received * 100 / effective, qint64(100)));
-            // Ten steps are enough for a compact list, and the throttle keeps the
-            // QML rebuilds down while a download runs.
-            if (percent == row.percent || (lastEmitted >= 0 && percent < 100 && percent - lastEmitted < 10)) {
-                return;
-            }
-            lastEmitted = percent;
-            row.percent = percent;
-            Q_EMIT stateChanged();
-        };
-        const auto result = m_packageInstaller.install(row.package, ToolInstaller::managedDirectory(), progress);
-        m_settings.refreshToolStatus();
-        if (toolAvailable(row.tool)) {
-            setRowState(row, QStringLiteral("installed"), resolvedPath(row.tool));
-            row.percent = 100;
-            if (!result.message.isEmpty()) {
-                row.detail = result.message;
-                warnings << QStringLiteral("%1: %2").arg(row.name, result.message);
-            }
-        } else {
-            setRowState(row, QStringLiteral("failed"), result.message);
+            continue;
+        }
+        m_currentDownload = job;
+        if (Row *row = rowFor(job.tool)) {
+            row->percent = 0;
+            setRowState(*row, RowState::Downloading);
         }
         Q_EMIT stateChanged();
+
+        auto cancelFlag = std::make_shared<std::atomic_bool>(false);
+        m_downloadCancel = cancelFlag;
+        ToolPackageInstaller installer = m_packageInstaller;
+        const QString root = managedDirectory();
+        const Tool tool = job.tool;
+        const qint64 expectedBytes = job.package.bytes;
+        m_downloadWatcher.setFuture(QtConcurrent::run(
+            [this, installer, job, root, cancelFlag, tool, expectedBytes]() mutable {
+                int lastEmitted = -1;
+                const ToolPackageInstaller::Progress progress =
+                    [this, cancelFlag, tool, expectedBytes, lastEmitted](qint64 received,
+                                                                         qint64 total) mutable {
+                        if (cancelFlag->load()) {
+                            return;
+                        }
+                        const qint64 effective = total > 0 ? total : expectedBytes;
+                        if (effective <= 0) {
+                            return;
+                        }
+                        const int percent = int(qBound<qint64>(qint64(0), received * 100 / effective, qint64(100)));
+                        if (percent == lastEmitted
+                            || (lastEmitted >= 0 && percent < 100 && percent - lastEmitted < 10)) {
+                            return;
+                        }
+                        lastEmitted = percent;
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this, tool, percent]() {
+                                if (Row *row = rowFor(tool); row && row->state == RowState::Downloading) {
+                                    row->percent = percent;
+                                    Q_EMIT stateChanged();
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    };
+                const ToolPackageInstaller::Cancel cancel = [cancelFlag]() { return cancelFlag->load(); };
+                return installer.install(job.package, root, progress, cancel);
+            }));
+        return;
     }
 
-    if (warnings.isEmpty()) {
+    m_downloadCancel.reset();
+    if (m_downloadWarnings.isEmpty()) {
         conclude();
         return;
     }
     m_settings.refreshToolStatus();
     const QList<Tool> stillMissing = missingTools();
-    QString message = warnings.join(QLatin1Char(' '));
+    QString message = m_downloadWarnings.join(QLatin1Char(' '));
     if (!stillMissing.isEmpty()) {
         message = i18n("%1 Install %2 manually, then select Re-check Tools in Settings.", message,
                        toolList(stillMissing));
@@ -593,18 +719,75 @@ void ToolInstaller::runDownloads()
     finish(message);
 }
 
-void ToolInstaller::cancel()
+void ToolInstaller::handleDownloadFinished(const ToolPackageInstaller::Result &result)
 {
-    if (!m_awaitingConfirmation) {
+    m_downloadCancel.reset();
+    m_settings.refreshToolStatus();
+    Row *row = rowFor(m_currentDownload.tool);
+    if (m_cancelRequested) {
+        if (row && row->state == RowState::Downloading) {
+            setRowState(*row, RowState::Manual, i18n("Download canceled."));
+        }
+        for (const DownloadJob &job : std::as_const(m_downloadJobs)) {
+            if (Row *remaining = rowFor(job.tool)) {
+                if (remaining->state == RowState::Approval || remaining->state == RowState::Downloading) {
+                    setRowState(*remaining, RowState::Manual, i18n("Download canceled."));
+                }
+            }
+        }
+        m_downloadJobs.clear();
+        m_cancelRequested = false;
+        m_busy = false;
+        m_awaitingConfirmation = false;
+        Q_EMIT stateChanged();
+        conclude();
         return;
     }
-    for (Row &row : m_rows) {
-        if (row.state == QLatin1String("approval")) {
-            setRowState(row, QStringLiteral("manual"), i18n("Download declined."));
+    if (row) {
+        if (toolAvailable(row->tool)) {
+            setRowState(*row, RowState::Installed, resolvedPath(row->tool));
+            row->percent = 100;
+            if (!result.message.isEmpty()) {
+                row->detail = result.message;
+                m_downloadWarnings << i18nc("%1 is the tool name, %2 is the error message", "%1: %2",
+                                            row->name, result.message);
+            }
+        } else {
+            setRowState(*row, RowState::Failed,
+                        result.message.isEmpty() ? i18n("The download did not install the tool.") : result.message);
+            if (!result.message.isEmpty()) {
+                m_downloadWarnings << result.message;
+            }
         }
     }
-    m_awaitingConfirmation = false;
-    conclude();
+    Q_EMIT stateChanged();
+    startNextDownload();
+}
+
+void ToolInstaller::cancel()
+{
+    if (m_awaitingConfirmation) {
+        for (Row &row : m_rows) {
+            if (row.state == RowState::Approval) {
+                setRowState(row, RowState::Manual, i18n("Download declined."));
+            }
+        }
+        m_awaitingConfirmation = false;
+        m_cancelRequested = false;
+        conclude();
+        return;
+    }
+    if (!m_busy) {
+        return;
+    }
+    m_cancelRequested = true;
+    if (m_downloadCancel) {
+        m_downloadCancel->store(true);
+    }
+    if (m_process) {
+        m_process->kill();
+    }
+    Q_EMIT stateChanged();
 }
 
 void ToolInstaller::conclude()
@@ -612,10 +795,10 @@ void ToolInstaller::conclude()
     m_settings.refreshToolStatus();
     for (Row &row : m_rows) {
         if (toolAvailable(row.tool)) {
-            setRowState(row, QStringLiteral("installed"), resolvedPath(row.tool));
+            setRowState(row, RowState::Installed, resolvedPath(row.tool));
             row.percent = 100;
-        } else if (row.state != QLatin1String("failed") && row.state != QLatin1String("manual")) {
-            setRowState(row, QStringLiteral("manual"),
+        } else if (row.state != RowState::Failed && row.state != RowState::Manual) {
+            setRowState(row, RowState::Manual,
                         i18n("No package and no download for this system. Install it by hand, then select Re-check "
                              "Tools."));
         }
@@ -633,5 +816,7 @@ void ToolInstaller::finish(const QString &error)
     m_error = error;
     m_busy = false;
     m_awaitingConfirmation = false;
+    m_cancelRequested = false;
+    m_downloadCancel.reset();
     Q_EMIT stateChanged();
 }

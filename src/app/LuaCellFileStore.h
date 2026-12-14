@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include <functional>
@@ -38,10 +39,14 @@ public:
     static QString sanitizedStem(const QString &notebookPath);
     static QString notebookKey(const QString &notebookPath, const QString &documentId);
     static QString notebookDirectoryName(const QString &notebookPath, const QString &documentId);
+    // Cell ids come from untrusted .smax files, so only a conservative portable
+    // subset may become a file name. Invalid ids yield an empty file name.
+    static bool isValidCellId(const QString &cellId);
     static QString fileNameForCell(const QString &cellId);
-    // Substitutes %f, or appends the path when the template has no placeholder.
-    // An empty template means "not configured" and yields an empty string.
-    static QString buildEditorCommand(const QString &commandTemplate, const QString &filePath);
+    // Splits the configured template first and then substitutes %f inside each
+    // argument, or appends the path as one argument when no %f is present. An
+    // empty template means "not configured" and yields an empty list.
+    static QStringList buildEditorArguments(const QString &commandTemplate, const QString &filePath);
 
     QString directoryForNotebook(const QString &notebookPath, const QString &documentId) const;
     QString cellFilePath(const QString &notebookPath, const QString &documentId,
@@ -71,6 +76,7 @@ public:
                               QString *error) const;
 
     static QString ownerLockFileName();
+    static QString ownershipMarkerFileName();
 
 private:
     static QString lockPath(const QString &directory);

@@ -20,8 +20,37 @@ class TestToolPackageInstaller : public QObject
 
     static QByteArray payload(const char *text) { return QByteArray(text).repeated(64); }
 
+    static QString executableName(const QString &base)
+    {
+#ifdef Q_OS_WIN
+        return base + QStringLiteral(".exe");
+#else
+        return base;
+#endif
+    }
+
+    static bool isExecutableFile(const QString &path)
+    {
+#ifdef Q_OS_WIN
+        return QFileInfo(path).isFile();
+#else
+        return QFileInfo(path).isExecutable();
+#endif
+    }
+
     static QString tarProgram()
     {
+#ifdef Q_OS_WIN
+        for (const char *variable : {"SystemRoot", "WINDIR"}) {
+            const QString systemRoot = qEnvironmentVariable(variable);
+            if (!systemRoot.isEmpty()) {
+                const QString candidate = QDir(systemRoot).filePath(QStringLiteral("System32/tar.exe"));
+                if (QFileInfo::exists(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+#endif
         const QString tar = QStandardPaths::findExecutable(QStringLiteral("tar"));
         if (!tar.isEmpty()) {
             return tar;
@@ -46,8 +75,12 @@ class TestToolPackageInstaller : public QObject
         }
         file.close();
         if (executable) {
-            return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
-                                       | QFileDevice::ReadGroup | QFileDevice::ExeGroup);
+#ifndef Q_OS_WIN
+            return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                       | QFileDevice::ExeOwner);
+#else
+            return true;
+#endif
         }
         return true;
     }
@@ -56,8 +89,8 @@ class TestToolPackageInstaller : public QObject
     QByteArray languageServerArchive(const QString &stage)
     {
         const QDir root(stage);
-        if (!writeFile(root.filePath(QStringLiteral("bin/lua-language-server")), QByteArrayLiteral("#!/bin/sh\n"),
-                       true)
+        if (!writeFile(root.filePath(QStringLiteral("bin/") + executableName(QStringLiteral("lua-language-server"))),
+                       QByteArrayLiteral("#!/bin/sh\n"), true)
             || !writeFile(root.filePath(QStringLiteral("main.lua")), QByteArrayLiteral("-- runtime\n"))) {
             return {};
         }
@@ -81,7 +114,7 @@ class TestToolPackageInstaller : public QObject
         package.sha256 = ToolPackageInstaller::sha256Hex(archive);
         package.bytes = archive.size();
         package.archive = true;
-        package.executable = QStringLiteral("bin/lua-language-server");
+        package.executable = QStringLiteral("bin/") + executableName(QStringLiteral("lua-language-server"));
         return package;
     }
 
@@ -93,7 +126,7 @@ class TestToolPackageInstaller : public QObject
         package.url = QStringLiteral("https://example.invalid/luacheck");
         package.sha256 = ToolPackageInstaller::sha256Hex(content);
         package.bytes = content.size();
-        package.executable = QStringLiteral("bin/luacheck");
+        package.executable = QStringLiteral("bin/") + executableName(QStringLiteral("luacheck"));
         return package;
     }
 
@@ -115,7 +148,11 @@ class TestToolPackageInstaller : public QObject
         });
     }
 
-    QString root() const { return m_temp.filePath(QStringLiteral("tools")); }
+    QString root() const
+    {
+        return m_temp.filePath(QStringLiteral("tools-")
+                               + QString::fromLatin1(QTest::currentTestFunction()));
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -123,6 +160,12 @@ private Q_SLOTS:
         QStandardPaths::setTestModeEnabled(true);
         KLocalizedString::setApplicationDomain(QByteArrayLiteral("smaxplus"));
         QVERIFY(m_temp.isValid());
+    }
+
+    void cleanup()
+    {
+        QDir(root()).removeRecursively();
+        QDir(root() + QStringLiteral("-other")).removeRecursively();
     }
 
     void digestHandling()
@@ -134,8 +177,11 @@ private Q_SLOTS:
         QVERIFY(ToolPackageInstaller::digestMatches(data, ToolPackageInstaller::sha256Hex(data)));
         QVERIFY(ToolPackageInstaller::digestMatches(data, ToolPackageInstaller::sha256Hex(data).toUpper()));
         QVERIFY(!ToolPackageInstaller::digestMatches(data, QByteArray(64, '0')));
-        // An unpinned package is not a mismatch.
-        QVERIFY(ToolPackageInstaller::digestMatches(data, QByteArray()));
+        // An unpinned package fails closed.
+        QVERIFY(!ToolPackageInstaller::digestMatches(data, QByteArray()));
+        QVERIFY(ToolPackageInstaller::packageFor(QStringLiteral("luacheck"),
+                                                 {QStringLiteral("plan9"), QStringLiteral("x86_64")})
+                    .url.isEmpty());
     }
 
     void pinnedTableCoversThePlatformsThatHaveAssets()
@@ -219,22 +265,61 @@ private Q_SLOTS:
         QVERIFY2(result.message.isEmpty(), qPrintable(result.message));
 
         const QString executable = ToolPackageInstaller::executablePath(package, root());
-        QCOMPARE(executable, QDir(root()).filePath(QStringLiteral("luacheck/bin/luacheck")));
+        QCOMPARE(executable, QDir(root()).filePath(QStringLiteral("luacheck/bin/") + executableName(QStringLiteral("luacheck"))));
         QFile file(executable);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), content);
-        QVERIFY(QFileInfo(executable).isExecutable());
+        QVERIFY(isExecutableFile(executable));
+#ifndef Q_OS_WIN
+        const QFile::Permissions permissions = QFile::permissions(executable);
+        QVERIFY(permissions.testFlag(QFileDevice::ReadOwner));
+        QVERIFY(permissions.testFlag(QFileDevice::WriteOwner));
+        QVERIFY(permissions.testFlag(QFileDevice::ExeOwner));
+        QVERIFY(!permissions.testFlag(QFileDevice::ReadGroup));
+        QVERIFY(!permissions.testFlag(QFileDevice::ReadOther));
+#endif
     }
 
-    void digestMismatchWarnsButStillInstalls()
+    void digestMismatchIsRejectedWithoutTouchingDisk()
     {
         const QByteArray content = payload("luacheck");
         auto package = filePackage(content);
         package.sha256 = QByteArray(64, '0');
         const auto result = installerReturning(content).install(package, root());
-        QVERIFY(result.installed);
+        QVERIFY(!result.installed);
         QVERIFY2(result.message.contains(QStringLiteral("checksum")), qPrintable(result.message));
-        QVERIFY(QFileInfo(ToolPackageInstaller::executablePath(package, root())).isFile());
+        QVERIFY(!QFileInfo::exists(ToolPackageInstaller::executablePath(package, root())));
+        QVERIFY(!QFileInfo::exists(ToolPackageInstaller::installDirectory(package.key, root())));
+
+        auto unpinned = package;
+        unpinned.sha256.clear();
+        const auto emptyDigest = installerReturning(content).install(unpinned, root());
+        QVERIFY(!emptyDigest.installed);
+        QVERIFY2(emptyDigest.message.contains(QStringLiteral("checksum")), qPrintable(emptyDigest.message));
+        QVERIFY(!QFileInfo::exists(ToolPackageInstaller::installDirectory(package.key, root())));
+    }
+
+    void failedReinstallKeepsTheWorkingInstallation()
+    {
+        const QByteArray first = payload("first");
+        const auto package = filePackage(first);
+        QVERIFY(installerReturning(first).install(package, root()).installed);
+        const QString executable = ToolPackageInstaller::executablePath(package, root());
+        QFile before(executable);
+        QVERIFY(before.open(QIODevice::ReadOnly));
+        const QByteArray installedBefore = before.readAll();
+        before.close();
+
+        auto tampered = package;
+        tampered.sha256 = QByteArray(64, '0');
+        const auto result = installerReturning(payload("tampered")).install(tampered, root());
+        QVERIFY(!result.installed);
+        QFile after(executable);
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), installedBefore);
+        const QDir rootDir(root());
+        QVERIFY(rootDir.entryList({QStringLiteral(".staging-*"), QStringLiteral(".*-old-*")},
+                                  QDir::Dirs | QDir::Hidden).isEmpty());
     }
 
     void emptyAndFailedDownloadsInstallNothing()
@@ -297,7 +382,7 @@ private Q_SLOTS:
         QVERIFY2(result.installed, qPrintable(result.message));
         const QString executable = ToolPackageInstaller::executablePath(package, root());
         QVERIFY(QFileInfo(executable).isFile());
-        QVERIFY(QFileInfo(executable).isExecutable());
+        QVERIFY(isExecutableFile(executable));
         // The runtime the executable needs is unpacked with it.
         QVERIFY(QFileInfo::exists(QDir(root()).filePath(QStringLiteral("lua-language-server/main.lua"))));
         // The archive itself is not left behind.
@@ -337,6 +422,74 @@ private Q_SLOTS:
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("/etc/passwd")}));
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("C:/Windows/system32/x.dll")}));
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin\\..\\..\\x")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/trailing.")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/trailing ")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/stream:ads")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/evil\\nname")}));
+    }
+
+    void verboseListingRejectsLinksSpecialFilesAndBombs()
+    {
+        const QByteArray gnu =
+            QByteArrayLiteral("-rw-r--r-- owner/group 5 2026-12-14 12:00 ./bin/a\n"
+                              "drwxr-xr-x owner/group 0 2026-12-14 12:00 ./bin/\n");
+        qint64 total = 0;
+        int count = 0;
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(gnu, &total, &count));
+        QCOMPARE(total, 5);
+        QCOMPARE(count, 2);
+
+        const QByteArray bsdtar =
+            QByteArrayLiteral("-rw-r--r--  0 1000   1000        7 dec 14 17:08 bin/z file\n");
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(bsdtar, &total, &count));
+        QCOMPARE(total, 7);
+        QCOMPARE(count, 1);
+
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(
+            QByteArrayLiteral("lrwxrwxrwx owner/group 0 2026-12-14 12:00 ./link -> /etc/passwd\n")));
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(
+            QByteArrayLiteral("hrw-r--r-- owner/group 0 2026-12-14 12:00 ./hard link to ./a\n")));
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(
+            QByteArrayLiteral("crw-rw-rw- owner/group 0 2026-12-14 12:00 ./dev\n")));
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(
+            QByteArrayLiteral("-rw-r--r-- owner/group %1 2026-12-14 12:00 ./huge\n")
+                .replace("%1", QByteArray::number(ToolPackageInstaller::maximumArchiveBytes + 1))));
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(QByteArrayLiteral("not a tar listing\n")));
+        QByteArray tooMany;
+        for (int i = 0; i <= ToolPackageInstaller::maximumArchiveEntries; ++i) {
+            tooMany += QByteArrayLiteral("drwxr-xr-x owner/group 0 2026-12-14 12:00 ./d\n");
+        }
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(tooMany));
+    }
+
+    void archiveWithASymlinkIsRefused()
+    {
+        if (tarProgram().isEmpty()) {
+            QSKIP("No tar program on this machine");
+        }
+#ifndef Q_OS_WIN
+        const QString stage = m_temp.filePath(QStringLiteral("stage-link"));
+        QVERIFY(QDir().mkpath(QDir(stage).filePath(QStringLiteral("bin"))));
+        QVERIFY(writeFile(QDir(stage).filePath(QStringLiteral("bin/target")), QByteArrayLiteral("payload\n")));
+        QVERIFY(QFile::link(QDir(stage).filePath(QStringLiteral("bin/target")),
+                            QDir(stage).filePath(QStringLiteral("bin/link"))));
+        QProcess tar;
+        tar.setWorkingDirectory(stage);
+        tar.start(tarProgram(), {QStringLiteral("-czf"), QDir(stage).filePath(QStringLiteral("hostile.tar.gz")),
+                                 QStringLiteral("bin")});
+        QVERIFY(tar.waitForFinished(60000));
+        QCOMPARE(tar.exitCode(), 0);
+        QFile archiveFile(QDir(stage).filePath(QStringLiteral("hostile.tar.gz")));
+        QVERIFY(archiveFile.open(QIODevice::ReadOnly));
+        const QByteArray archive = archiveFile.readAll();
+        const auto result = installerReturning(archive).install(serverPackage(archive), root());
+        QVERIFY(!result.installed);
+        QVERIFY2(!result.message.isEmpty(), qPrintable(result.message));
+        QVERIFY(!QFileInfo::exists(ToolPackageInstaller::installDirectory(
+            QStringLiteral("lua-language-server"), root())));
+#else
+        QSKIP("Creating symlinks in archive fixtures needs extra privileges on Windows");
+#endif
     }
 
     // The real network, off by default so the suite stays offline in CI.
@@ -355,8 +508,8 @@ private Q_SLOTS:
         QVERIFY2(result.installed, qPrintable(result.message));
         // The pinned digest has to match the file the release serves right now.
         QVERIFY2(result.message.isEmpty(), qPrintable(result.message));
-        QVERIFY(QFileInfo(ToolPackageInstaller::executablePath(package, target.filePath(QStringLiteral("tools"))))
-                    .isExecutable());
+        QVERIFY(isExecutableFile(
+            ToolPackageInstaller::executablePath(package, target.filePath(QStringLiteral("tools")))));
     }
 
     void reinstallingReplacesStaleFiles()
@@ -365,7 +518,8 @@ private Q_SLOTS:
         QVERIFY(installerReturning(payload("first")).install(package, root()).installed);
         const QString stale = QDir(root()).filePath(QStringLiteral("luacheck/stale.txt"));
         QVERIFY(writeFile(stale, QByteArrayLiteral("old")));
-        QVERIFY(installerReturning(payload("second")).install(package, root()).installed);
+        const auto second = filePackage(payload("second"));
+        QVERIFY(installerReturning(payload("second")).install(second, root()).installed);
         QVERIFY(!QFileInfo::exists(stale));
     }
 };

@@ -72,7 +72,7 @@ are opened through `Workspace.openNotebookUrl()` before the engine loads; otherw
 
 | Context property | C++ type | What QML reads / calls | QML-only caveat |
 | --- | --- | --- | --- |
-| `ToolInstaller` | `ToolInstaller` | `supported`, `busy`, `error`, `installMissing()` | Shared by the notebook and Settings. |
+| `ToolInstaller` | `ToolInstaller` | `supported`, `busy`, `error`, `progress`, `activity`, `awaitingConfirmation`, `managedDirectory`, `installMissing()`, `confirmDownloads()`, `cancel()` | Shared by the notebook and Settings; downloads run off the GUI thread and can be cancelled. |
 | `AppSettings` | `AppSettings` | Preferences (`defaultPlotStyle`, `plotWidth`, `plotHeight`, `editorFontSize`, `plotConfigAutoUpdate`, `maximaAvailable`, `gnuplotAvailable`, panel lists/visibility/widths, view IDs, MCP toggles) and layout `Q_INVOKABLE`s | Writing a property persists immediately (`save()` in the setter, see [SETTINGS.md](SETTINGS.md)). |
 | `Workspace` | `WorkspaceManager` | `currentDocument`, `documents`, `currentIndex`, `inspectorCellId`, `inspectorCellRow`, `notificationText/Type`, `referenceQuery/Exact`, save/open/export/clipboard/theme methods, `openCellInInspector`, `openReference`, `consumeReferenceRequest` | Also a `Q_SIGNALS` source: `inspectorRequested`, `referenceRequested`. |
 | `MaximaRef` | `MaximaReference` | `categories`, `indexedSymbolCount`, `manualLoading`, `currentManual*`, `ghostCompletion`, `completions`, `calltipContext`, `symbolForHelpLookup`, `searchReference`, `lookupEntry`, `fetchManualEntry`, `refreshSymbolIndex` | `indexedSymbolsChanged` triggers completion/reference refresh. |
@@ -1096,14 +1096,19 @@ The control-to-property matrix is maintained in [SETTINGS.md](SETTINGS.md) §9.1
 when adding a setting. QML-specific details worth keeping in mind:
 
 - The engine section reuses `ToolInstallMessage` with `showSettingsAction: false`. **Use Auto-Detection** clears only unresolved custom paths. Both engine fields are disabled during installation.
+- The **Lua cell files** controls show `resolvedLuaCellFilesDirectory`, **Change…** (a `FolderDialog`
+  kept outside `FormLayout` and converting through `AppSettings.localFileUrl()` /
+  `localFilePath()`), **Clear now** (`Workspace.clearLuaCellFiles()` plus removed-count status), and
+  the **Open Lua files with** field (`luaCellExternalEditorCommand`).
 - The **Lua Tooling** section holds the Lua feature toggles (linting, language server, and
   **Formatting warnings:** to hide style/formatting findings, on by default), the luacheck and
   lua-language-server path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
   **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`, the
   `ToolInstaller.activity` line, one row per tool from `ToolInstaller.progress` (`name`, `state`,
   `detail`, `percent`), the `error` line, and the **Download folder**
-  (`ToolInstaller.managedDirectory`). The section carries its own install action because the
-  notebook banner only covers Maxima and Gnuplot.
+  (`ToolInstaller.managedDirectory`). Text labels for activity, progress detail, errors, and status
+  use `Text.PlainText`; the install action is disabled while busy or awaiting confirmation. The
+  section carries its own install action because the notebook banner only covers Maxima and Gnuplot.
 - Executable fields show `resolved*Path` as a placeholder and use `data-success` / `data-error`
   / `data-warning` status icons.
 - Spin-box ranges mirror the C++ clamps (`numericPrecision` 4–64, `editorFontSize` 8–28,
@@ -1145,8 +1150,9 @@ capped at `min(pageWidth - 2*largeSpacing, gridUnit * 54)` and centered:
 - **Gnuplot Guide** — quick reference, supported modes, built-in functions, and four preset
   cards (**Add Plot Cell**) for 2D, 3D, parametric, and polar.
 - **Lua Tools** — the three checking layers (syntax, luacheck, language server), what each one
-  reports, how to install the tools per package manager, and the privacy note; two documentation
-  buttons in their own row, because next to the heading they overflowed the page width.
+  reports, how to install the tools per package manager, checksum/archive verification, and the
+  privacy note; two documentation buttons in their own row, because next to the heading they
+  overflowed the page width. The Help menu has a direct **Lua Tools Guide** entry that opens this tab.
 
 Examples call the page signals, then pop the layer. `Main` implements the example runners with
 undo macros (§4.1), so examples are undoable and immediately evaluated/rendered.

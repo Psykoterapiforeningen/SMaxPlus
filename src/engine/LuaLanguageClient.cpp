@@ -1,18 +1,45 @@
 #include "LuaLanguageClient.h"
 
+#include "app/LuaCellFileStore.h"
+
+#include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
 
 const QByteArray kContentLength = QByteArrayLiteral("content-length:");
+
+QString normalizedUriForComparison(const QString &uri)
+{
+    const QUrl url(uri);
+    if (url.isLocalFile()) {
+        QString local = QDir::cleanPath(url.toLocalFile());
+        if (local.size() >= 2 && local.at(1) == QLatin1Char(':')) {
+            local[0] = local.at(0).toLower();
+        }
+#ifdef Q_OS_WIN
+        return local.toLower();
+#else
+        return local;
+#endif
+    }
+    return url.isValid() ? url.toString(QUrl::FullyEncoded) : uri;
+}
+
+bool sameDocumentUri(const QString &first, const QString &second)
+{
+    return normalizedUriForComparison(first) == normalizedUriForComparison(second);
+}
 
 QJsonObject request(int id, const QString &method, const QJsonObject &params)
 {
@@ -44,7 +71,7 @@ LuaLanguageClient::~LuaLanguageClient()
 
 bool LuaLanguageClient::isOpen() const
 {
-    return m_open;
+    return m_open && m_process.state() == QProcess::Running;
 }
 
 QByteArray LuaLanguageClient::encode(const QJsonObject &message)
@@ -64,11 +91,18 @@ QVector<QJsonObject> LuaLanguageClient::decode(QByteArray *buffer)
         return messages;
     }
     while (true) {
-        const int headerEnd = buffer->indexOf("\r\n\r\n");
+        const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
         if (headerEnd < 0) {
+            if (buffer->size() > kMaxHeaderBytes) {
+                buffer->clear();
+            }
             return messages;
         }
-        int contentLength = -1;
+        if (headerEnd > kMaxHeaderBytes) {
+            buffer->clear();
+            return messages;
+        }
+        qsizetype contentLength = -1;
         const QList<QByteArray> headerLines = buffer->left(headerEnd).split('\n');
         for (const QByteArray &headerLine : headerLines) {
             const QByteArray line = headerLine.trimmed();
@@ -76,8 +110,10 @@ QVector<QJsonObject> LuaLanguageClient::decode(QByteArray *buffer)
                 continue;
             }
             bool ok = false;
-            contentLength = line.mid(kContentLength.size()).trimmed().toInt(&ok);
-            if (!ok) {
+            const qlonglong parsed = line.mid(kContentLength.size()).trimmed().toLongLong(&ok);
+            if (ok && parsed >= 0) {
+                contentLength = static_cast<qsizetype>(parsed);
+            } else {
                 contentLength = -1;
             }
         }
@@ -87,7 +123,7 @@ QVector<QJsonObject> LuaLanguageClient::decode(QByteArray *buffer)
             buffer->clear();
             return messages;
         }
-        const int frameEnd = headerEnd + 4 + contentLength;
+        const qsizetype frameEnd = headerEnd + 4 + contentLength;
         if (buffer->size() < frameEnd) {
             return messages;
         }
@@ -120,9 +156,10 @@ QJsonObject LuaLanguageClient::initializeParams(const QString &workspaceDirector
         params.insert(QStringLiteral("workspaceFolders"), QJsonValue::Null);
     } else {
         const QUrl root = QUrl::fromLocalFile(workspaceDirectory);
-        params.insert(QStringLiteral("rootUri"), root.toString());
+        const QString rootUri = root.toString(QUrl::FullyEncoded);
+        params.insert(QStringLiteral("rootUri"), rootUri);
         params.insert(QStringLiteral("workspaceFolders"),
-                      QJsonArray{QJsonObject{{QStringLiteral("uri"), root.toString()},
+                      QJsonArray{QJsonObject{{QStringLiteral("uri"), rootUri},
                                              {QStringLiteral("name"), QStringLiteral("SMaxPlus")}}});
     }
     params.insert(QStringLiteral("capabilities"),
@@ -189,48 +226,56 @@ QString LuaLanguageClient::prepareWorkspace(const QString &directory, bool hideF
 )JSON";
     const QByteArray wanted(hideFormattingWarnings ? kHiddenConfig : kBaseConfig);
     const QString configPath = QDir(directory).filePath(QStringLiteral(".luarc.json"));
-    QFile config(configPath);
-    if (config.open(QIODevice::ReadOnly) && config.readAll() == wanted) {
-        return directory;
+    {
+        QFile config(configPath);
+        if (config.open(QIODevice::ReadOnly) && config.readAll() == wanted) {
+            return directory;
+        }
     }
-    config.close();
-    if (!config.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile config(configPath);
+    if (!config.open(QIODevice::WriteOnly) || config.write(wanted) != wanted.size()
+        || !config.commit()) {
         return {};
     }
-    config.write(wanted);
-    config.close();
     return directory;
 }
 
 QString LuaLanguageClient::documentUri(const QString &directory, const QString &cellId)
 {
+    if (directory.isEmpty() || !LuaCellFileStore::isValidCellId(cellId)) {
+        return {};
+    }
     const QDir dir(directory);
     return QUrl::fromLocalFile(dir.filePath(cellId + QStringLiteral(".lua"))).toString(QUrl::FullyEncoded);
 }
 
-QJsonObject LuaLanguageClient::didOpenParams(const QString &uri, const QString &source)
+QJsonObject LuaLanguageClient::didOpenParams(const QString &uri, const QString &source,
+                                             bool expressionCell, int version)
 {
     // The server reads line by line; a trailing newline keeps the last line from
-    // looking truncated.
-    const QString text = source.endsWith(u'\n') ? source : source + u'\n';
+    // looking truncated. Expression cells need the same "return " wrapper the
+    // engine compiles them with, or every expression cell is a syntax error.
+    const QString wrapped = (expressionCell ? QStringLiteral("return ") : QString()) + source;
+    const QString text = wrapped.endsWith(u'\n') ? wrapped : wrapped + u'\n';
     return QJsonObject{
         {QStringLiteral("textDocument"),
          QJsonObject{
              {QStringLiteral("uri"), uri},
              {QStringLiteral("languageId"), QStringLiteral("lua")},
-             {QStringLiteral("version"), 1},
+             {QStringLiteral("version"), version},
              {QStringLiteral("text"), text},
          }},
     };
 }
 
 QVector<LuaDiagnostic> LuaLanguageClient::parsePublishDiagnostics(const QJsonObject &notification,
-                                                                 const QString &uri)
+                                                                 const QString &uri,
+                                                                 bool expressionCell)
 {
     QVector<LuaDiagnostic> diagnostics;
     const QJsonObject params = notification.value(QStringLiteral("params")).toObject();
     const QString published = params.value(QStringLiteral("uri")).toString();
-    if (!uri.isEmpty() && published != uri) {
+    if (!uri.isEmpty() && !sameDocumentUri(published, uri)) {
         return diagnostics;
     }
 
@@ -243,6 +288,9 @@ QVector<LuaDiagnostic> LuaLanguageClient::parsePublishDiagnostics(const QJsonObj
         // The protocol counts lines and columns from zero, the editor from one.
         diagnostic.line = start.value(QStringLiteral("line")).toInt(-1) + 1;
         diagnostic.column = start.value(QStringLiteral("character")).toInt(-1) + 1;
+        if (expressionCell && diagnostic.line == 1 && diagnostic.column > 0) {
+            diagnostic.column = std::max(1, diagnostic.column - 7);
+        }
         QString message = item.value(QStringLiteral("message")).toString().trimmed();
         const QString code = item.value(QStringLiteral("code")).toString();
         if (!code.isEmpty() && !message.contains(code)) {
@@ -260,13 +308,23 @@ QVector<LuaDiagnostic> LuaLanguageClient::parsePublishDiagnostics(const QJsonObj
 bool LuaLanguageClient::send(const QJsonObject &message)
 {
     if (m_process.state() != QProcess::Running) {
+        m_open = false;
         return false;
     }
     const QByteArray frame = encode(message);
     if (m_process.write(frame) != frame.size()) {
         return false;
     }
-    return m_process.waitForBytesWritten(kExitTimeoutMs);
+    while (m_process.bytesToWrite() > 0) {
+        if (m_process.state() != QProcess::Running) {
+            m_open = false;
+            return false;
+        }
+        if (!m_process.waitForBytesWritten(kExitTimeoutMs)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool LuaLanguageClient::takeMessage(QJsonObject *message, int timeoutMs)
@@ -300,7 +358,9 @@ bool LuaLanguageClient::takeMessage(QJsonObject *message, int timeoutMs)
         if (remaining <= 0) {
             return false;
         }
-        m_process.waitForReadyRead(remaining);
+        if (!m_process.waitForReadyRead(remaining)) {
+            break;
+        }
     }
     // The server may have answered and exited in one go.
     drain();
@@ -356,10 +416,12 @@ bool LuaLanguageClient::open(const QString &serverPath, const QString &workspace
         return false;
     }
 
+    m_process.setStandardErrorFile(QProcess::nullDevice());
     m_process.setProgram(program);
     m_process.start();
     if (!m_process.waitForStarted(kStartTimeoutMs)) {
         qWarning() << "lua-language-server did not start:" << m_process.errorString();
+        close();
         return false;
     }
 
@@ -388,10 +450,11 @@ bool LuaLanguageClient::open(const QString &serverPath, const QString &workspace
     return true;
 }
 
-LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const QString &source, int timeoutMs)
+LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const QString &source,
+                                                      bool expressionCell, int timeoutMs)
 {
     Result result;
-    if (!m_open || uri.isEmpty()) {
+    if (!isOpen() || uri.isEmpty()) {
         return result;
     }
     if (source.toUtf8().size() > kMaxDocumentBytes) {
@@ -399,7 +462,20 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
         return result;
     }
 
-    const QJsonObject open = didOpenParams(uri, source);
+    // Drain and discard notifications left over from the previous document
+    // (notably the empty publishDiagnostics a server sends after didClose).
+    m_buffer += m_process.readAllStandardOutput();
+    const QVector<QJsonObject> stale = decode(&m_buffer);
+    for (const QJsonObject &message : stale) {
+        const QString method = message.value(QStringLiteral("method")).toString();
+        if (!method.isEmpty() && message.contains(QStringLiteral("id"))) {
+            answerServerRequest(message);
+        }
+    }
+    m_pending.clear();
+
+    const int version = ++m_nextDocumentVersion;
+    const QJsonObject open = didOpenParams(uri, source, expressionCell, version);
     // didOpen is a notification: giving it an id would make the server answer it.
     if (!send(notification(QStringLiteral("textDocument/didOpen"), open))) {
         return result;
@@ -420,13 +496,17 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
             continue;
         }
         const QJsonObject params = message.value(QStringLiteral("params")).toObject();
-        if (params.value(QStringLiteral("uri")).toString() != uri) {
+        if (!sameDocumentUri(params.value(QStringLiteral("uri")).toString(), uri)) {
+            continue;
+        }
+        if (params.contains(QStringLiteral("version"))
+            && params.value(QStringLiteral("version")).toInt(-1) != version) {
             continue;
         }
         // The first publication for the document is the answer; the server may
         // revise it later, but a cell is never worth a second wait.
         result.ran = true;
-        result.diagnostics = parsePublishDiagnostics(message, uri);
+        result.diagnostics = parsePublishDiagnostics(message, uri, expressionCell);
         break;
     }
 
@@ -439,21 +519,24 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
 
 void LuaLanguageClient::close()
 {
-    if (m_process.state() == QProcess::NotRunning) {
-        m_open = false;
-        return;
-    }
-    if (m_open) {
-        m_open = false;
-        if (send(request(kShutdownId, QStringLiteral("shutdown"), QJsonObject()))) {
-            QJsonObject ignored;
-            readResponse(kShutdownId, &ignored, kShutdownTimeoutMs);
-            send(notification(QStringLiteral("exit"), QJsonObject()));
+    const bool wasOpen = m_open;
+    m_open = false;
+    if (m_process.state() != QProcess::NotRunning) {
+        if (wasOpen && m_process.state() == QProcess::Running) {
+            if (send(request(kShutdownId, QStringLiteral("shutdown"), QJsonObject()))) {
+                QJsonObject ignored;
+                readResponse(kShutdownId, &ignored, kShutdownTimeoutMs);
+                send(notification(QStringLiteral("exit"), QJsonObject()));
+            }
         }
-    }
-    if (!m_process.waitForFinished(kExitTimeoutMs)) {
-        m_process.kill();
-        m_process.waitForFinished(1000);
+        if (!wasOpen) {
+            // A failed or timed-out handshake has no protocol state to preserve.
+            m_process.kill();
+            m_process.waitForFinished(kKillTimeoutMs);
+        } else if (!m_process.waitForFinished(kExitTimeoutMs)) {
+            m_process.kill();
+            m_process.waitForFinished(kKillTimeoutMs);
+        }
     }
     m_buffer.clear();
     m_pending.clear();

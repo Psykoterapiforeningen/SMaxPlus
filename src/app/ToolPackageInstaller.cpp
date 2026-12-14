@@ -4,6 +4,7 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -11,9 +12,15 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QTimer>
+#include <QUuid>
 
 namespace {
 
@@ -57,6 +64,11 @@ constexpr Asset kLanguageServerAssets[] = {
      "bin/lua-language-server.exe"},
 };
 
+constexpr int kStartTimeoutMs = 5000;
+constexpr int kKillTimeoutMs = 1000;
+constexpr int kNetworkTimeoutMs = 30000;
+constexpr int kArchiveTimeoutMs = 120000;
+
 QString languageServerUrl(const Asset &asset)
 {
     return QStringLiteral("https://github.com/LuaLS/lua-language-server/releases/download/%1/lua-language-server-%1-%2")
@@ -65,17 +77,32 @@ QString languageServerUrl(const Asset &asset)
 
 // A blocking GET that keeps the event loop running, so the window still paints
 // while the download arrives.
-QByteArray networkFetcher(const QUrl &url, const ToolPackageInstaller::Progress &progress, QString *error)
+QByteArray networkFetcher(const QUrl &url, const ToolPackageInstaller::Progress &progress,
+                          QString *error, const ToolPackageInstaller::Cancel &cancel)
 {
     QNetworkAccessManager manager;
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(kNetworkTimeoutMs);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("SMaxPlus/" SMAXPLUS_VERSION).toUtf8());
     QNetworkReply *reply = manager.get(request);
 
     QEventLoop loop;
     bool tooLarge = false;
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    bool canceled = false;
+    bool finished = false;
+    QTimer cancelTimer;
+    cancelTimer.setInterval(50);
+    QObject::connect(&cancelTimer, &QTimer::timeout, &loop, [&]() {
+        if (!finished && cancel && cancel()) {
+            canceled = true;
+            reply->abort();
+        }
+    });
+    QObject::connect(reply, &QNetworkReply::finished, &loop, [&]() {
+        finished = true;
+        loop.quit();
+    });
     QObject::connect(reply, &QNetworkReply::downloadProgress, &loop, [&](qint64 received, qint64 total) {
         if (received > ToolPackageInstaller::maximumDownload) {
             tooLarge = true;
@@ -86,37 +113,131 @@ QByteArray networkFetcher(const QUrl &url, const ToolPackageInstaller::Progress 
             progress(received, total);
         }
     });
-    loop.exec();
+    cancelTimer.start();
+    if (cancel && cancel()) {
+        canceled = true;
+        reply->abort();
+    }
+    if (!finished) {
+        loop.exec();
+    }
+    cancelTimer.stop();
+
+    const QNetworkReply::NetworkError replyError = reply->error();
+    const QString replyErrorString = reply->errorString();
+    const QByteArray data = reply->readAll();
     reply->deleteLater();
 
+    if (canceled) {
+        if (error) {
+            *error = i18n("The download was canceled.");
+        }
+        return {};
+    }
     if (tooLarge) {
         if (error) {
             *error = i18n("The download from %1 is unexpectedly large and was stopped.", url.host());
         }
         return {};
     }
-    if (reply->error() != QNetworkReply::NoError) {
+    if (!finished) {
         if (error) {
-            *error = reply->errorString();
+            *error = i18n("The download was interrupted.");
         }
         return {};
     }
-    return reply->readAll();
+    if (replyError != QNetworkReply::NoError) {
+        if (error) {
+            if (replyError == QNetworkReply::OperationCanceledError) {
+                *error = i18n("The download timed out or was interrupted.");
+            } else {
+                *error = replyErrorString;
+            }
+        }
+        return {};
+    }
+    return data;
 }
 
 QString tarProgram()
 {
+#ifdef Q_OS_WIN
+    // Prefer the bsdtar shipped with Windows: it handles both tar.gz and zip
+    // archives and Windows paths. MSYS2/Git GNU tar cannot read zip files.
+    for (const char *variable : {"SystemRoot", "WINDIR"}) {
+        const QString root = qEnvironmentVariable(variable);
+        if (root.isEmpty()) {
+            continue;
+        }
+        const QString candidate = QDir(root).filePath(QStringLiteral("System32/tar.exe"));
+        if (QFileInfo(candidate).isFile()) {
+            return candidate;
+        }
+    }
+#endif
     const QString fromPath = QStandardPaths::findExecutable(QStringLiteral("tar"));
     if (!fromPath.isEmpty()) {
         return fromPath;
     }
     // Windows has carried tar since Windows 10, but not on PATH everywhere.
-    for (const QString &candidate : {QStringLiteral("/usr/bin/tar"), QStringLiteral("/bin/tar")}) {
+    for (const QString &candidate : {QStringLiteral("/usr/bin/tar"), QStringLiteral("/bin/tar"),
+                                     QStringLiteral("C:/Windows/System32/tar.exe")}) {
         if (QFileInfo(candidate).isFile()) {
             return candidate;
         }
     }
     return {};
+}
+
+QProcessEnvironment canonicalLocaleEnvironment()
+{
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    environment.insert(QStringLiteral("LANG"), QStringLiteral("C"));
+    return environment;
+}
+
+bool waitForProcess(QProcess &process, int timeoutMs, const ToolPackageInstaller::Cancel &cancel,
+                    QString *error, const QString &cancelMessage, const QString &timeoutMessage)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (process.state() != QProcess::NotRunning) {
+        if (cancel && cancel()) {
+            process.kill();
+            process.waitForFinished(kKillTimeoutMs);
+            if (error) {
+                *error = cancelMessage;
+            }
+            return false;
+        }
+        const int remaining = timeoutMs - static_cast<int>(timer.elapsed());
+        if (remaining <= 0) {
+            process.kill();
+            process.waitForFinished(kKillTimeoutMs);
+            if (error) {
+                *error = timeoutMessage;
+            }
+            return false;
+        }
+        process.waitForFinished(qMin(remaining, 100));
+    }
+    return true;
+}
+
+bool pathStaysInside(const QString &root, const QString &path)
+{
+    const QString rootClean = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
+    const QString pathClean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    if (rootClean.isEmpty() || pathClean.isEmpty()) {
+        return false;
+    }
+    const QString prefix = rootClean + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    return pathClean.startsWith(prefix, Qt::CaseInsensitive);
+#else
+    return pathClean.startsWith(prefix, Qt::CaseSensitive);
+#endif
 }
 
 } // namespace
@@ -128,16 +249,17 @@ ToolPackageInstaller::Platform ToolPackageInstaller::currentPlatform()
     platform.os = QStringLiteral("windows");
 #elif defined(Q_OS_MACOS)
     platform.os = QStringLiteral("macos");
-#else
+#elif defined(Q_OS_LINUX)
     platform.os = QStringLiteral("linux");
 #endif
-    const QString architecture = QSysInfo::currentCpuArchitecture();
+    const QString architecture = QSysInfo::currentCpuArchitecture().toLower();
     if (architecture == QLatin1String("arm64") || architecture == QLatin1String("aarch64")) {
         platform.architecture = QStringLiteral("arm64");
     } else if (architecture == QLatin1String("i386") || architecture == QLatin1String("i686")
                || architecture == QLatin1String("x86")) {
         platform.architecture = QStringLiteral("x86");
-    } else {
+    } else if (architecture == QLatin1String("x86_64") || architecture == QLatin1String("amd64")
+               || architecture == QLatin1String("x64")) {
         platform.architecture = QStringLiteral("x86_64");
     }
     return platform;
@@ -151,6 +273,9 @@ QStringList ToolPackageInstaller::keys()
 ToolPackageInstaller::Package ToolPackageInstaller::packageFor(const QString &key, const Platform &platform)
 {
     Package package;
+    if (platform.os.isEmpty() || platform.architecture.isEmpty()) {
+        return package;
+    }
     const Asset *assets = nullptr;
     size_t count = 0;
     if (key == QLatin1String("luacheck")) {
@@ -218,7 +343,7 @@ bool ToolPackageInstaller::digestMatches(const QByteArray &data, const QByteArra
 {
     const QByteArray expected = expectedSha256.trimmed().toLower();
     if (expected.isEmpty()) {
-        return true;
+        return false;
     }
     return sha256Hex(data) == expected;
 }
@@ -226,26 +351,118 @@ bool ToolPackageInstaller::digestMatches(const QByteArray &data, const QByteArra
 bool ToolPackageInstaller::entriesStayInside(const QStringList &entries)
 {
     for (const QString &raw : entries) {
-        QString name = raw.trimmed();
-        if (name.isEmpty()) {
+        if (raw.isEmpty()) {
             continue;
         }
-        name.replace(QLatin1Char('\\'), QLatin1Char('/'));
-        if (name.startsWith(QLatin1Char('/'))) {
+        if (raw.contains(QChar('\0')) || raw.contains(QLatin1Char('\r'))
+            || raw.contains(QLatin1Char('\n'))) {
             return false;
         }
-        // "C:/..." is absolute too.
-        if (name.size() > 1 && name.at(1) == QLatin1Char(':')) {
+        // Backslashes are either a Windows separator in a non-portable archive
+        // or a GNU tar escape sequence; neither is accepted in a member path.
+        if (raw.contains(QLatin1Char('\\'))) {
             return false;
         }
-        if (name.split(QLatin1Char('/')).contains(QStringLiteral(".."))) {
+        QString name = raw;
+        while (name.startsWith(QStringLiteral("./"))) {
+            name.remove(0, 2);
+        }
+        if (name == QLatin1String(".")) {
+            continue;
+        }
+        if (name.startsWith(QLatin1Char('/')) || name.contains(QLatin1Char(':'))) {
             return false;
+        }
+        const QStringList parts = name.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        for (const QString &part : parts) {
+            if (part == QLatin1String(".")) {
+                continue;
+            }
+            if (part == QLatin1String("..")) {
+                return false;
+            }
+            // Windows strips trailing dots and spaces, which would let two
+            // different archive names collide with a sensitive file.
+            if (part.endsWith(QLatin1Char('.')) || part.endsWith(QLatin1Char(' '))) {
+                return false;
+            }
+            if (part.isEmpty()) {
+                return false;
+            }
         }
     }
     return true;
 }
 
-bool ToolPackageInstaller::extractArchive(const QString &archive, const QString &destination, QString *error)
+bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64 *totalBytes,
+                                              int *entryCount, QString *error)
+{
+    qint64 total = 0;
+    int count = 0;
+    const QStringList lines = QString::fromLocal8Bit(listing).split(QLatin1Char('\n'));
+    static const QRegularExpression isoDate(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
+    static const QRegularExpression monthDate(
+        QStringLiteral("^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+
+    auto fail = [error](const QString &message) {
+        if (error) {
+            *error = message;
+        }
+        return false;
+    };
+
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r'))) {
+            line.chop(1);
+        }
+        if (line.trimmed().isEmpty()) {
+            continue;
+        }
+        const QChar type = line.at(0);
+        if (type != QLatin1Char('-') && type != QLatin1Char('d')) {
+            return fail(i18n("The download contains a link or special file and was not unpacked."));
+        }
+        const QStringList tokens = line.split(whitespace, Qt::SkipEmptyParts);
+        int dateIndex = -1;
+        for (int i = 1; i < tokens.size(); ++i) {
+            if (isoDate.match(tokens.at(i)).hasMatch() || monthDate.match(tokens.at(i)).hasMatch()) {
+                dateIndex = i;
+                break;
+            }
+        }
+        if (dateIndex < 1) {
+            return fail(i18n("The download could not be read as an archive."));
+        }
+        bool ok = false;
+        const qint64 size = tokens.at(dateIndex - 1).toLongLong(&ok);
+        if (!ok || size < 0) {
+            return fail(i18n("The download could not be read as an archive."));
+        }
+        if (++count > maximumArchiveEntries) {
+            return fail(i18n("The archive contains too many files and was not unpacked."));
+        }
+        if (size > maximumArchiveBytes - total) {
+            return fail(i18n("The archive would unpack to an unexpectedly large size and was not unpacked."));
+        }
+        total += size;
+    }
+
+    if (totalBytes) {
+        *totalBytes = total;
+    }
+    if (entryCount) {
+        *entryCount = count;
+    }
+    if (error) {
+        error->clear();
+    }
+    return true;
+}
+
+bool ToolPackageInstaller::extractArchive(const QString &archive, const QString &destination,
+                                          QString *error, const Cancel &cancel)
 {
     const QString tar = tarProgram();
     if (tar.isEmpty()) {
@@ -260,21 +477,57 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
         }
         return false;
     }
-    // List first: an archive that names a parent hop or an absolute path is refused
-    // before anything is written.
-    QProcess listing;
-    listing.setStandardInputFile(QProcess::nullDevice());
-    listing.start(tar, {QStringLiteral("-tf"), archive});
-    if (!listing.waitForStarted() || !listing.waitForFinished(120000) || listing.exitStatus() != QProcess::NormalExit
-        || listing.exitCode() != 0) {
-        if (error) {
+    const QProcessEnvironment environment = canonicalLocaleEnvironment();
+
+    // Inspect the verbose listing first: it carries the entry types, sizes, and
+    // link targets that a plain name listing hides.
+    QProcess verboseListing;
+    verboseListing.setStandardInputFile(QProcess::nullDevice());
+    verboseListing.setProcessEnvironment(environment);
+    verboseListing.start(tar, {QStringLiteral("-tvf"), archive});
+    if (!verboseListing.waitForStarted(kStartTimeoutMs)
+        || !waitForProcess(verboseListing, kArchiveTimeoutMs, cancel, error,
+                           i18n("The download was canceled."),
+                           i18n("The archive could not be read in time."))
+        || verboseListing.exitStatus() != QProcess::NormalExit || verboseListing.exitCode() != 0) {
+        if (error && error->isEmpty()) {
             *error = i18n("The download could not be read as an archive.");
         }
         return false;
     }
-    const QStringList entries =
-        QString::fromLocal8Bit(listing.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    if (!entriesStayInside(entries)) {
+    const QByteArray verboseOutput = verboseListing.readAllStandardOutput();
+    qint64 totalBytes = 0;
+    int verboseCount = 0;
+    QString parseError;
+    if (!parseVerboseListing(verboseOutput, &totalBytes, &verboseCount, &parseError)) {
+        if (error) {
+            *error = parseError;
+        }
+        return false;
+    }
+
+    // Separate plain name listing: entriesStayInside() checks absolute paths,
+    // parent hops, drive letters, and Windows aliases.
+    QProcess namesListing;
+    namesListing.setStandardInputFile(QProcess::nullDevice());
+    namesListing.setProcessEnvironment(environment);
+    namesListing.start(tar, {QStringLiteral("-tf"), archive});
+    if (!namesListing.waitForStarted(kStartTimeoutMs)
+        || !waitForProcess(namesListing, kArchiveTimeoutMs, cancel, error,
+                           i18n("The download was canceled."),
+                           i18n("The archive could not be read in time."))
+        || namesListing.exitStatus() != QProcess::NormalExit || namesListing.exitCode() != 0) {
+        if (error && error->isEmpty()) {
+            *error = i18n("The download could not be read as an archive.");
+        }
+        return false;
+    }
+    QStringList entries =
+        QString::fromLocal8Bit(namesListing.readAllStandardOutput()).split(QLatin1Char('\n'));
+    if (!entries.isEmpty() && entries.last().isEmpty()) {
+        entries.removeLast();
+    }
+    if (entries.size() != verboseCount || !entriesStayInside(entries)) {
         if (error) {
             *error = i18n("The download contains paths outside its own folder and was not unpacked.");
         }
@@ -283,10 +536,14 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
 
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
+    process.setProcessEnvironment(environment);
     process.start(tar, {QStringLiteral("-xf"), archive, QStringLiteral("-C"), destination});
-    if (!process.waitForStarted() || !process.waitForFinished(120000) || process.exitStatus() != QProcess::NormalExit
-        || process.exitCode() != 0) {
-        if (error) {
+    if (!process.waitForStarted(kStartTimeoutMs)
+        || !waitForProcess(process, kArchiveTimeoutMs, cancel, error,
+                           i18n("The download was canceled."),
+                           i18n("The archive could not be unpacked in time."))
+        || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        if (error && error->isEmpty()) {
             *error = i18n("The download could not be unpacked.");
         }
         return false;
@@ -300,28 +557,42 @@ ToolPackageInstaller::ToolPackageInstaller(Fetcher fetcher)
 }
 
 ToolPackageInstaller::Result ToolPackageInstaller::install(const Package &package, const QString &root,
-                                                           const Progress &progress) const
+                                                           const Progress &progress,
+                                                           const Cancel &cancel) const
 {
     Result result;
     if (package.url.isEmpty() || package.key.isEmpty()) {
         result.message = i18n("There is no download for this system.");
         return result;
     }
-    const QString directory = installDirectory(package.key, root);
-    if (directory.isEmpty() || !QDir().mkpath(directory)) {
-        result.message = i18n("Could not create the folder %1.", directory);
+    if (root.isEmpty()) {
+        result.message = i18n("The download folder is not available.");
         return result;
     }
-    // A second install must not keep files from the first one.
-    QDir(directory).removeRecursively();
-    if (!QDir().mkpath(directory)) {
-        result.message = i18n("Could not create the folder %1.", directory);
+    if (package.executable.isEmpty() || !entriesStayInside({package.executable})) {
+        result.message = i18n("The download names an unsafe executable path.");
+        return result;
+    }
+    if (package.sha256.trimmed().isEmpty()) {
+        result.message = i18n("The download has no pinned checksum and was not installed.");
+        return result;
+    }
+    if (!QDir().mkpath(root)) {
+        result.message = i18n("Could not create the folder %1.", root);
         return result;
     }
 
     QString error;
-    const Fetcher &fetch = m_fetcher ? m_fetcher : Fetcher(&networkFetcher);
-    const QByteArray payload = fetch(QUrl(package.url), progress, &error);
+    QByteArray payload;
+    if (m_fetcher) {
+        payload = m_fetcher(QUrl(package.url), progress, &error);
+    } else {
+        payload = networkFetcher(QUrl(package.url), progress, &error, cancel);
+    }
+    if (cancel && cancel()) {
+        result.message = i18n("The download was canceled.");
+        return result;
+    }
     if (payload.isEmpty()) {
         result.message = error.isEmpty() ? i18n("The download was empty.") : error;
         return result;
@@ -330,47 +601,93 @@ ToolPackageInstaller::Result ToolPackageInstaller::install(const Package &packag
         result.message = i18n("The download is unexpectedly large and was not installed.");
         return result;
     }
-
-    QString warning;
     if (!digestMatches(payload, package.sha256)) {
-        warning = i18n("The downloaded file does not match the expected checksum. It was installed anyway.");
+        result.message = i18n("The downloaded file does not match the expected checksum and was not installed.");
+        return result;
+    }
+
+    QTemporaryDir staging(QDir(root).filePath(QStringLiteral(".staging-XXXXXX")));
+    if (!staging.isValid()) {
+        result.message = i18n("Could not create a staging folder in %1.", root);
+        return result;
+    }
+    const QString stageRoot = staging.path();
+    const QString stageDirectory = installDirectory(package.key, stageRoot);
+    if (stageDirectory.isEmpty() || !QDir().mkpath(stageDirectory)) {
+        result.message = i18n("Could not create the folder %1.", stageDirectory);
+        return result;
     }
 
     if (package.archive) {
-        QTemporaryFile archive(QDir(root).filePath(QStringLiteral("download-XXXXXX")));
+        QTemporaryFile archive(QDir(stageRoot).filePath(QStringLiteral("download-XXXXXX")));
         if (!archive.open()) {
             result.message = i18n("Could not write the download to disk.");
             return result;
         }
-        archive.write(payload);
-        archive.flush();
-        if (!extractArchive(archive.fileName(), directory, &error)) {
+        if (archive.write(payload) != payload.size() || !archive.flush()) {
+            result.message = i18n("Could not write the download to disk.");
+            return result;
+        }
+        // Windows refuses to let tar open a file that is still held by Qt.
+        archive.close();
+        if (!extractArchive(archive.fileName(), stageDirectory, &error, cancel)) {
             result.message = error;
             return result;
         }
     } else {
-        const QString target = executablePath(package, root);
+        const QString target = executablePath(package, stageRoot);
         if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
             result.message = i18n("Could not create the folder %1.", QFileInfo(target).absolutePath());
             return result;
         }
-        QFile file(target);
+        QSaveFile file(target);
         if (!file.open(QIODevice::WriteOnly) || file.write(payload) != payload.size()) {
             result.message = i18n("Could not write %1.", target);
             return result;
         }
-        file.close();
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
-                            | QFileDevice::ReadGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther
-                            | QFileDevice::ExeOther);
+        if (!file.commit()) {
+            result.message = i18n("Could not write %1.", target);
+            return result;
+        }
+#ifndef Q_OS_WIN
+        QFile permissionFile(target);
+        if (!permissionFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                           | QFileDevice::ExeOwner)) {
+            result.message = i18n("Could not make %1 executable.", target);
+            return result;
+        }
+#endif
     }
 
-    const QString executable = executablePath(package, root);
-    if (!QFileInfo(executable).isFile()) {
+    const QString stagedExecutable = executablePath(package, stageRoot);
+    const QFileInfo stagedInfo(stagedExecutable);
+    if (stagedExecutable.isEmpty() || !pathStaysInside(stageDirectory, stagedExecutable)
+        || !stagedInfo.isFile() || stagedInfo.isSymLink()) {
         result.message = i18n("The download did not contain %1.", package.executable);
         return result;
     }
+
+    // Swap the verified staging folder into place only after everything above
+    // succeeded, so a failed download never destroys a working installation.
+    const QString finalDirectory = installDirectory(package.key, root);
+    const QString backup = QDir(root).filePath(
+        QStringLiteral(".%1-old-%2").arg(package.key, QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    const bool existed = QFileInfo::exists(finalDirectory);
+    if (existed && !QDir().rename(finalDirectory, backup)) {
+        result.message = i18n("Could not replace the existing %1 folder.", package.key);
+        return result;
+    }
+    if (!QDir().rename(stageDirectory, finalDirectory)) {
+        if (existed) {
+            QDir().rename(backup, finalDirectory);
+        }
+        result.message = i18n("Could not place the installed %1 folder.", package.key);
+        return result;
+    }
+    if (existed) {
+        QDir(backup).removeRecursively();
+    }
     result.installed = true;
-    result.message = warning;
+    result.message.clear();
     return result;
 }

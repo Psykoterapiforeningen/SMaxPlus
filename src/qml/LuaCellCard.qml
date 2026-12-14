@@ -40,6 +40,8 @@ Kirigami.AbstractCard {
     // binding would never re-evaluate, so file writes and deletes would not
     // update this button's visibility.
     function luaFileExists() {
+        if (!card.document)
+            return false
         const _revision = card.document.luaCellFilesRevision
         return card.document.luaCellFileExists(card.cellId)
     }
@@ -169,7 +171,8 @@ Kirigami.AbstractCard {
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: i18n("Reload from file")
                 onClicked: {
-                    if (!card.document.reloadLuaCellFromFile(card.cellId)) {
+                    if (!card.document.reloadLuaCellFromFile(card.cellId)
+                        && card.document.luaCellReloadConflict(card.cellId)) {
                         reloadConflictDialog.open()
                     }
                 }
@@ -322,17 +325,17 @@ Kirigami.AbstractCard {
                 }
 
                 Repeater {
-                    model: Math.min(3, card.luaDiagnostics.length)
+                    model: card.luaDiagnostics.slice(0, 3)
                     Controls.Label {
+                        required property var modelData
                         Layout.fillWidth: true
                         // The parser reports only a line; luacheck and the language
                         // server also report a column.
-                        text: card.luaDiagnostics[index].column > 0
-                              ? i18n("Line %1, column %2: %3", card.luaDiagnostics[index].line,
-                                     card.luaDiagnostics[index].column,
-                                     card.luaDiagnostics[index].message)
-                              : i18n("Line %1: %2", card.luaDiagnostics[index].line,
-                                     card.luaDiagnostics[index].message)
+                        text: modelData.column > 0
+                              ? i18n("Line %1, column %2: %3", modelData.line,
+                                     modelData.column, modelData.message)
+                              : i18n("Line %1: %2", modelData.line, modelData.message)
+                        textFormat: Text.PlainText
                         font: Kirigami.Theme.smallFont
                         color: Kirigami.Theme.negativeTextColor
                         wrapMode: Text.WordWrap

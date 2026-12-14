@@ -24,6 +24,19 @@
 #include <algorithm>
 #include <cmath>
 
+namespace {
+
+QString normalizedPathForComparison(const QString &path)
+{
+    QString cleaned = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+#ifdef Q_OS_WIN
+    cleaned = cleaned.toLower();
+#endif
+    return cleaned;
+}
+
+} // namespace
+
 NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     : QObject(parent)
     , m_settings(settings)
@@ -86,6 +99,7 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     connect(&m_latex, &LatexEngine::renderFinished, this, &NotebookDocument::handleLatexFinished);
 
     if (m_settings) {
+        m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
         connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {
             syncToolPaths();
             renderAllLatexCells();
@@ -108,17 +122,18 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         connect(m_settings, &AppSettings::cellFilesChanged, this, [this]() {
             // A different root only matters once this document has files in
             // the old one; the command changing must not throw them away.
-            if (m_luaFileDir.isEmpty()
-                || QFileInfo(m_luaFileDir).absolutePath()
-                    == m_settings->resolvedLuaCellFilesDirectory()) {
+            if (m_luaFileDir.isEmpty()) {
+                m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
                 return;
             }
-            m_luaFiles.removeNotebookDirectory(m_luaFileDir);
-            m_luaFileDir.clear();
-            m_luaFileTracked.clear();
-            m_luaFileWrittenText.clear();
-            m_luaFileFingerprints.clear();
-            ++m_luaFilesRevision;
+            const QString currentRoot = normalizedPathForComparison(QFileInfo(m_luaFileDir).absolutePath());
+            const QString wantedRoot =
+                normalizedPathForComparison(m_settings->resolvedLuaCellFilesDirectory());
+            if (currentRoot == wantedRoot) {
+                return;
+            }
+            resetLuaCellFileState(true);
+            m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
             Q_EMIT cellFilesChanged();
         });
     }
@@ -127,10 +142,14 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 NotebookDocument::~NotebookDocument()
 {
     cancelEvalQueue();
-    // A syntax check may still run on the thread pool; its result would touch
-    // cells that are already gone.
+    // A syntax check may still run on the thread pool. Signal it to stop and
+    // let it finish independently: waiting here could freeze the window for the
+    // duration of luacheck or language-server timeouts.
     m_luaCheckTimer.stop();
-    m_luaCheckWatcher.waitForFinished();
+    if (m_luaCheckCancel) {
+        m_luaCheckCancel->store(true);
+    }
+    m_luaCheckWatcher.disconnect(this);
     // Cell files never outlive the document; the root directory does.
     m_luaFileWriteTimer.stop();
     m_luaFiles.removeNotebookDirectory(m_luaFileDir);
@@ -173,7 +192,7 @@ void NotebookDocument::configurePage(NotebookPage &page)
                         continue;
                     }
                     scheduleLuaSyntaxCheck(cell->id);
-                    if (m_luaFileTracked.contains(cell->id)) {
+                    if (m_luaFileTracked.contains(cell->id) && !m_luaReloadingCells.contains(cell->id)) {
                         scheduleLuaCellFileWrite(cell->id);
                     }
                 }
@@ -337,19 +356,11 @@ void NotebookDocument::setExportTexNumberedHeadings(bool enabled)
 }
 
 QString NotebookDocument::filePath() const { return m_filePath; }
-void NotebookDocument::updateLuaCellFileDirectory()
+QString NotebookDocument::luaCellFileDirectoryForNotebook() const
 {
-    if (m_settings) {
-        m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
-    }
     const QString absolutePath =
         m_filePath.isEmpty() ? QString() : QFileInfo(m_filePath).absoluteFilePath();
-    m_luaFileDir = m_luaFiles.directoryForNotebook(absolutePath, m_id);
-}
-
-QString NotebookDocument::luaCellFileDirectory() const
-{
-    return m_luaFileDir;
+    return m_luaFiles.directoryForNotebook(absolutePath, m_id);
 }
 
 void NotebookDocument::setFilePath(const QString &path)
@@ -492,6 +503,9 @@ void NotebookDocument::scheduleLuaSyntaxCheck(const QString &cellId)
     if (cellId.isEmpty()) {
         return;
     }
+    // Bump immediately, not when a round starts: an in-flight result must be
+    // discarded even while the next round is still inside the debounce window.
+    ++m_luaCheckGenerations[cellId];
     m_luaCheckPending.insert(cellId);
     m_luaCheckTimer.start();
 }
@@ -504,6 +518,7 @@ void NotebookDocument::scheduleLuaSyntaxChecksForAllLuaCells()
         for (int row = 0; row < model->rowCount(); ++row) {
             const NotebookCell *cell = model->cellAt(row);
             if (cell && cell->type == CellType::Lua && !cell->input.trimmed().isEmpty()) {
+                ++m_luaCheckGenerations[cell->id];
                 m_luaCheckPending.insert(cell->id);
             }
         }
@@ -538,7 +553,10 @@ void NotebookDocument::startLuaSyntaxChecks()
         LuaCheckRequest request;
         request.cellId = cellId;
         request.source = cell->input;
-        request.generation = ++m_luaCheckGenerations[cellId];
+        request.generation = m_luaCheckGenerations.value(cellId);
+        if (request.generation == 0) {
+            request.generation = ++m_luaCheckGenerations[cellId];
+        }
         requests.append(request);
     }
     m_luaCheckPending.clear();
@@ -548,15 +566,17 @@ void NotebookDocument::startLuaSyntaxChecks()
 
     // Read on the GUI thread: the pool thread must never touch AppSettings.
     const LuaToolSettings tools = luaToolSettings();
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    m_luaCheckCancel = cancel;
 
-    m_luaCheckWatcher.setFuture(QtConcurrent::run([requests, tools]() {
+    m_luaCheckWatcher.setFuture(QtConcurrent::run([requests, tools, cancel]() {
         QVector<LuaCheckRequest> results;
         results.reserve(requests.size());
 
         // One language server for the whole round: a startup per cell would cost
         // more than the check itself.
         std::unique_ptr<LuaLanguageClient> client;
-        if (tools.languageServer) {
+        if (tools.languageServer && !cancel->load()) {
             client = std::make_unique<LuaLanguageClient>();
             // The server needs a workspace before it reports anything, and the
             // workspace carries the settings it reads from .luarc.json.
@@ -570,6 +590,9 @@ void NotebookDocument::startLuaSyntaxChecks()
         }
 
         for (const LuaCheckRequest &request : requests) {
+            if (cancel->load()) {
+                break;
+            }
             LuaCheckRequest result = request;
             result.source.clear();
             const LuaSyntaxChecker::Result syntax = LuaSyntaxChecker::analyze(request.source);
@@ -578,7 +601,7 @@ void NotebookDocument::startLuaSyntaxChecks()
             // Linters only run on a cell the parser accepted: their syntax opinions
             // would duplicate the diagnostic above with different wording.
             if (result.diagnostics.isEmpty() && !request.source.trimmed().isEmpty()) {
-                if (tools.lint) {
+                if (tools.lint && !cancel->load()) {
                     const LuaLinter::Result lint =
                         LuaLinter::run(tools.luacheckPath, request.source, syntax.expression,
                                        tools.hideFormattingWarnings);
@@ -586,10 +609,10 @@ void NotebookDocument::startLuaSyntaxChecks()
                         result.diagnostics += lint.diagnostics;
                     }
                 }
-                if (client) {
+                if (client && !cancel->load()) {
                     const LuaLanguageClient::Result published = client->diagnose(
                         LuaLanguageClient::documentUri(tools.languageServerDirectory, request.cellId),
-                        request.source);
+                        request.source, syntax.expression);
                     if (published.ran) {
                         result.diagnostics += published.diagnostics;
                     }
@@ -688,17 +711,23 @@ QSet<QString> NotebookDocument::liveLuaCellIds() const
     return ids;
 }
 
-QString NotebookDocument::luaCellFilePath(const QString &cellId)
+QString NotebookDocument::luaCellFilePath(const QString &cellId) const
 {
-    if (m_luaFileDir.isEmpty()) {
-        updateLuaCellFileDirectory();
+    const QString fileName = LuaCellFileStore::fileNameForCell(cellId);
+    if (fileName.isEmpty()) {
+        return {};
     }
-    return m_luaFileDir + QLatin1Char('/') + LuaCellFileStore::fileNameForCell(cellId);
+    const QString directory = m_luaFileDir.isEmpty() ? luaCellFileDirectoryForNotebook() : m_luaFileDir;
+    if (directory.isEmpty()) {
+        return {};
+    }
+    return QDir(directory).filePath(fileName);
 }
 
-bool NotebookDocument::luaCellFileExists(const QString &cellId)
+bool NotebookDocument::luaCellFileExists(const QString &cellId) const
 {
-    return QFileInfo::exists(luaCellFilePath(cellId));
+    const QString path = luaCellFilePath(cellId);
+    return !path.isEmpty() && QFileInfo::exists(path);
 }
 
 bool NotebookDocument::luaCellFileChangedOnDisk(const QString &cellId) const
@@ -707,9 +736,11 @@ bool NotebookDocument::luaCellFileChangedOnDisk(const QString &cellId) const
     if (known == m_luaFileFingerprints.constEnd()) {
         return false;
     }
-    const QByteArray current =
-        fileFingerprint(m_luaFileDir + QLatin1Char('/') + LuaCellFileStore::fileNameForCell(cellId));
-    return current != known.value();
+    const QString path = luaCellFilePath(cellId);
+    if (path.isEmpty()) {
+        return true;
+    }
+    return fileFingerprint(path) != known.value();
 }
 
 bool NotebookDocument::writeLuaCellFileFor(const QString &cellId, QString *error)
@@ -721,23 +752,34 @@ bool NotebookDocument::writeLuaCellFileFor(const QString &cellId, QString *error
         }
         return false;
     }
-    if (m_luaFileDir.isEmpty()) {
-        updateLuaCellFileDirectory();
-    }
-    if (!m_luaFiles.acquireNotebookDirectory(m_luaFileDir, error)) {
+    const QString directory =
+        m_luaFileDir.isEmpty() ? luaCellFileDirectoryForNotebook() : m_luaFileDir;
+    if (directory.isEmpty() || !m_luaFiles.acquireNotebookDirectory(directory, error)) {
+        if (directory.isEmpty() && error && error->isEmpty()) {
+            *error = i18n("The Lua cell file directory is not set.");
+        }
         return false;
+    }
+    if (m_luaFileDir.isEmpty()) {
+        // Only remember the directory after the lock was acquired, so a
+        // non-owning document never deletes another window's files on close.
+        m_luaFileDir = directory;
     }
     m_luaFiles.pruneToLiveCells(m_luaFileDir, liveLuaCellIds());
     if (!m_luaFiles.writeCellFile(m_luaFileDir, cellId, location.cell->input, error)) {
         return false;
     }
     m_luaFileWrittenText.insert(cellId, location.cell->input);
-    m_luaFileFingerprints.insert(cellId, fileFingerprint(luaCellFilePath(cellId)));
+    const QString path = luaCellFilePath(cellId);
+    m_luaFileFingerprints.insert(cellId, path.isEmpty() ? QByteArray() : fileFingerprint(path));
     return true;
 }
 
 void NotebookDocument::scheduleLuaCellFileWrite(const QString &cellId)
 {
+    if (m_luaReloadingCells.contains(cellId)) {
+        return;
+    }
     m_luaFileWritePending.insert(cellId);
     m_luaFileWriteTimer.start();
 }
@@ -748,7 +790,7 @@ void NotebookDocument::flushLuaCellFileWrites()
     m_luaFileWritePending.clear();
     bool changed = false;
     for (const QString &cellId : pending) {
-        if (!m_luaFileTracked.contains(cellId)) {
+        if (!m_luaFileTracked.contains(cellId) || m_luaReloadingCells.contains(cellId)) {
             continue;
         }
         if (luaCellFileChangedOnDisk(cellId)) {
@@ -777,62 +819,118 @@ bool NotebookDocument::openLuaCellExternally(const QString &cellId)
         return false;
     }
     m_luaFileTracked.insert(cellId);
+    ++m_luaFilesRevision;
+    Q_EMIT cellFilesChanged();
     const QString command = m_settings ? m_settings->luaCellExternalEditorCommand() : QString();
     if (!m_luaFiles.openInExternalEditor(luaCellFilePath(cellId), command, &error)) {
         setLastError(error);
         return false;
     }
-    m_lastError.clear();
-    ++m_luaFilesRevision;
-    Q_EMIT cellFilesChanged();
+    clearLastError();
     return true;
+}
+
+bool NotebookDocument::luaCellReloadConflict(const QString &cellId) const
+{
+    return !cellId.isEmpty() && m_luaReloadConflictCellId == cellId;
 }
 
 bool NotebookDocument::reloadLuaCellFromFile(const QString &cellId, bool force)
 {
+    m_luaReloadConflictCellId.clear();
     const CellLocation location = findCellById(cellId);
     if (!location || location.cell->type != CellType::Lua) {
         setLastError(i18n("That cell is not a Lua cell."));
         return false;
     }
-    if (m_luaFileDir.isEmpty()) {
-        updateLuaCellFileDirectory();
-    }
-    QString text;
+    const QString directory =
+        m_luaFileDir.isEmpty() ? luaCellFileDirectoryForNotebook() : m_luaFileDir;
     QString error;
-    if (!m_luaFiles.readCellFile(m_luaFileDir, cellId, &text, &error)) {
+    if (directory.isEmpty() || !m_luaFiles.acquireNotebookDirectory(directory, &error)) {
+        if (directory.isEmpty()) {
+            error = i18n("The Lua cell file directory is not set.");
+        }
         setLastError(error);
         return false;
     }
-    if (text == m_luaFileWrittenText.value(cellId)) {
+    if (m_luaFileDir.isEmpty()) {
+        m_luaFileDir = directory;
+    }
+
+    QString rawText;
+    if (!m_luaFiles.readCellFile(m_luaFileDir, cellId, &rawText, &error)) {
+        setLastError(error);
+        return false;
+    }
+    // Windows editors save CRLF; the cell model stores LF.
+    rawText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+
+    const QString path = luaCellFilePath(cellId);
+    auto refreshTracking = [&](const QString &cellText) {
+        m_luaFileTracked.insert(cellId);
+        m_luaFileWrittenText.insert(cellId, cellText);
+        if (!path.isEmpty()) {
+            m_luaFileFingerprints.insert(cellId, fileFingerprint(path));
+        }
+    };
+    auto expectedFileContent = [](const QString &cellText) {
+        QString content = cellText;
+        content.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        if (!content.isEmpty() && !content.endsWith(QLatin1Char('\n'))) {
+            content += QLatin1Char('\n');
+        }
+        return content;
+    };
+
+    const auto lastWritten = m_luaFileWrittenText.constFind(cellId);
+    if (lastWritten != m_luaFileWrittenText.constEnd()
+        && rawText == expectedFileContent(lastWritten.value())) {
         // The file still holds exactly what was written: nothing to import.
+        const bool wasTracked = m_luaFileTracked.contains(cellId);
+        refreshTracking(lastWritten.value());
+        if (!wasTracked) {
+            ++m_luaFilesRevision;
+            Q_EMIT cellFilesChanged();
+        }
         return true;
     }
+
     // The writer appends one newline when the cell text lacks one.
+    QString text = rawText;
     if (text.endsWith(QLatin1Char('\n'))) {
         text.chop(1);
     }
     if (text == location.cell->input) {
+        const bool wasTracked = m_luaFileTracked.contains(cellId);
+        refreshTracking(text);
+        if (!wasTracked) {
+            ++m_luaFilesRevision;
+            Q_EMIT cellFilesChanged();
+        }
         return true;
     }
 
-    const auto lastWritten = m_luaFileWrittenText.constFind(cellId);
     if (!force && lastWritten != m_luaFileWrittenText.constEnd()
         && location.cell->input != lastWritten.value()) {
+        m_luaReloadConflictCellId = cellId;
         setLastError(i18n("This cell changed since its file was written. Reload anyway to "
                           "discard the cell text."));
         return false;
     }
 
     // Going through updateInput keeps the reload undoable and marks the
-    // document dirty exactly like typing would.
+    // document dirty exactly like typing would. Suppress the debounced
+    // write-through for this edit: the file is already the source we imported.
+    m_luaFileWritePending.remove(cellId);
+    m_luaReloadingCells.insert(cellId);
     location.model->updateInput(location.row, text);
-    m_luaFileWrittenText.insert(cellId, text);
-    m_luaFileTracked.insert(cellId);
-    if (!m_luaFiles.writeCellFile(m_luaFileDir, cellId, text, &error)) {
-        setLastError(error);
+    m_luaReloadingCells.remove(cellId);
+    refreshTracking(text);
+    if (path.isEmpty() || !m_luaFiles.writeCellFile(m_luaFileDir, cellId, text, &error)) {
+        setLastError(error.isEmpty() ? i18n("Could not write the Lua cell file.") : error);
+    } else {
+        m_luaFileFingerprints.insert(cellId, fileFingerprint(path));
     }
-    m_luaFileFingerprints.insert(cellId, fileFingerprint(luaCellFilePath(cellId)));
     ++m_luaFilesRevision;
     Q_EMIT cellFilesChanged();
     return true;
@@ -844,17 +942,40 @@ int NotebookDocument::clearLuaCellFiles()
         m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
     }
     // Release this document's own directory first so the sweep may remove it.
-    m_luaFiles.removeNotebookDirectory(m_luaFileDir);
-    m_luaFileDir.clear();
+    resetLuaCellFileState(true);
+    const int removed = m_luaFiles.sweepStale(m_luaFiles.rootDirectory());
+    Q_EMIT cellFilesChanged();
+    return removed;
+}
+
+void NotebookDocument::resetLuaCellFileState(bool removeDirectory)
+{
     m_luaFileWriteTimer.stop();
     m_luaFileWritePending.clear();
+    m_luaReloadingCells.clear();
+    m_luaReloadConflictCellId.clear();
+    if (removeDirectory && !m_luaFileDir.isEmpty()) {
+        m_luaFiles.removeNotebookDirectory(m_luaFileDir);
+    }
+    m_luaFileDir.clear();
     m_luaFileTracked.clear();
     m_luaFileWrittenText.clear();
     m_luaFileFingerprints.clear();
-    const int removed = m_luaFiles.sweepStale(m_luaFiles.rootDirectory());
     ++m_luaFilesRevision;
-    Q_EMIT cellFilesChanged();
-    return removed;
+}
+
+bool NotebookDocument::forgetLuaCellFile(const QString &cellId)
+{
+    bool changed = false;
+    changed = m_luaFileWritePending.remove(cellId) || changed;
+    changed = m_luaReloadingCells.remove(cellId) || changed;
+    changed = m_luaFileTracked.remove(cellId) || changed;
+    changed = m_luaFileWrittenText.remove(cellId) || changed;
+    changed = m_luaFileFingerprints.remove(cellId) || changed;
+    if (!m_luaFileDir.isEmpty() && m_luaFiles.removeCellFile(m_luaFileDir, cellId)) {
+        changed = true;
+    }
+    return changed;
 }
 
 
@@ -1422,6 +1543,7 @@ void NotebookDocument::removePageDirect(int index)
     NotebookPage &page = m_pages[index];
     QVector<QString> boundMathIds;
     bool symbolsRemoved = false;
+    bool luaFilesChanged = false;
     if (page.cells) {
         for (int row = 0; row < page.cells->rowCount(); ++row) {
             const NotebookCell *cell = page.cells->cellAt(row);
@@ -1430,6 +1552,11 @@ void NotebookDocument::removePageDirect(int index)
             m_pendingUpdates.remove(cell->id);
             m_evaluatedSources.remove(cell->id);
             m_plotTraces.remove(cell->id);
+            m_luaCheckPending.remove(cell->id);
+            m_luaCheckGenerations.remove(cell->id);
+            if (cell->type == CellType::Lua && forgetLuaCellFile(cell->id)) {
+                luaFilesChanged = true;
+            }
             if (m_symbolRegistry.removeSymbolsForCell(cell->id)) {
                 symbolsRemoved = true;
             }
@@ -1443,6 +1570,10 @@ void NotebookDocument::removePageDirect(int index)
     }
     if (symbolsRemoved) {
         Q_EMIT symbolsChanged();
+    }
+    if (luaFilesChanged) {
+        ++m_luaFilesRevision;
+        Q_EMIT cellFilesChanged();
     }
 
     m_pageModel.beginRemovePage(index);
@@ -1586,13 +1717,35 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
         pages.append(fallback);
     }
 
+    bool luaFilesChanged = false;
     for (NotebookPage &page : m_pages) {
         if (!page.cells) continue;
         for (int row = 0; row < page.cells->rowCount(); ++row) {
             if (const NotebookCell *cell = page.cells->cellAt(row)) {
                 cancelPendingJobsForCell(cell->id);
+                m_luaCheckPending.remove(cell->id);
+                m_luaCheckGenerations.remove(cell->id);
+                if (cell->type == CellType::Lua && forgetLuaCellFile(cell->id)) {
+                    luaFilesChanged = true;
+                }
             }
         }
+    }
+    m_luaCheckTimer.stop();
+    m_luaCheckPending.clear();
+    m_luaCheckGenerations.clear();
+    if (!m_luaFileDir.isEmpty() && m_luaFiles.pruneToLiveCells(m_luaFileDir, {}) > 0) {
+        luaFilesChanged = true;
+    }
+    m_luaFileWriteTimer.stop();
+    m_luaFileWritePending.clear();
+    m_luaFileTracked.clear();
+    m_luaFileWrittenText.clear();
+    m_luaFileFingerprints.clear();
+    m_luaReloadingCells.clear();
+    if (luaFilesChanged) {
+        ++m_luaFilesRevision;
+        Q_EMIT cellFilesChanged();
     }
     m_sliderTimer.stop();
     m_sliderDependencies.clear();
@@ -1882,14 +2035,14 @@ void NotebookDocument::removeCellInPageDirect(int pageIndex, int row)
     m_evaluatedSources.remove(cellId);
     m_plotTraces.remove(cellId);
     model->removeCell(row);
-    if (type == CellType::Lua && m_luaFileTracked.remove(cellId)) {
-        // The cell is gone, so its file must not linger as a stale mirror.
-        m_luaFileWritePending.remove(cellId);
-        m_luaFileWrittenText.remove(cellId);
-        m_luaFileFingerprints.remove(cellId);
-        m_luaFiles.removeCellFile(m_luaFileDir, cellId);
-        ++m_luaFilesRevision;
-        Q_EMIT cellFilesChanged();
+    if (type == CellType::Lua) {
+        m_luaCheckPending.remove(cellId);
+        m_luaCheckGenerations.remove(cellId);
+        if (forgetLuaCellFile(cellId)) {
+            // The cell is gone, so its file must not linger as a stale mirror.
+            ++m_luaFilesRevision;
+            Q_EMIT cellFilesChanged();
+        }
     }
     if (m_symbolRegistry.removeSymbolsForCell(cellId)) {
         Q_EMIT symbolsChanged();

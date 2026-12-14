@@ -14,6 +14,11 @@
 #include <cstdlib>
 #include <cstring>
 
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 namespace {
 
 void writeFrame(const QJsonObject &message)
@@ -26,6 +31,22 @@ void writeFrame(const QJsonObject &message)
 QJsonValue idOf(const QJsonObject &message)
 {
     return message.value(QStringLiteral("id"));
+}
+
+QJsonObject diagnosticsFrame(const QString &uri, const QJsonArray &diagnostics, int version = -1)
+{
+    QJsonObject params{
+        {QStringLiteral("uri"), uri},
+        {QStringLiteral("diagnostics"), diagnostics},
+    };
+    if (version >= 0) {
+        params.insert(QStringLiteral("version"), version);
+    }
+    return QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), QStringLiteral("textDocument/publishDiagnostics")},
+        {QStringLiteral("params"), params},
+    };
 }
 
 QJsonObject publishFrame(const QString &uri)
@@ -47,12 +68,7 @@ QJsonObject publishFrame(const QString &uri)
                       QJsonObject{{QStringLiteral("line"), 2}, {QStringLiteral("character"), 0}}}}},
         {QStringLiteral("message"), QStringLiteral("Unused local y.")},
     });
-    return QJsonObject{
-        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-        {QStringLiteral("method"), QStringLiteral("textDocument/publishDiagnostics")},
-        {QStringLiteral("params"),
-         QJsonObject{{QStringLiteral("uri"), uri}, {QStringLiteral("diagnostics"), diagnostics}}},
-    };
+    return diagnosticsFrame(uri, diagnostics);
 }
 
 // A stand-in for lua-language-server, run by re-executing this test binary. It
@@ -63,9 +79,15 @@ QJsonObject publishFrame(const QString &uri)
 // but never publishes.
 int runFakeServer(const QString &mode)
 {
+#ifdef Q_OS_WIN
+    // The protocol framing is binary; Windows text mode would rewrite \r\n.
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     setvbuf(stdout, nullptr, _IONBF, 0);
     const bool silentInitialize = (mode == QLatin1String("silent"));
     const bool silentDiagnostics = (mode == QLatin1String("no-diagnostics"));
+    const bool clearOnClose = (mode == QLatin1String("clear-on-close"));
 
     char line[512];
     int contentLength = -1;
@@ -121,6 +143,16 @@ int runFakeServer(const QString &mode)
                                     .value(QStringLiteral("uri"))
                                     .toString();
             writeFrame(publishFrame(uri));
+        } else if (method == QLatin1String("textDocument/didClose") && clearOnClose) {
+            // Real servers publish an empty diagnostic list when a document is
+            // closed; a reused client must not mistake that for the next answer.
+            const QString uri = message.value(QStringLiteral("params"))
+                                    .toObject()
+                                    .value(QStringLiteral("textDocument"))
+                                    .toObject()
+                                    .value(QStringLiteral("uri"))
+                                    .toString();
+            writeFrame(diagnosticsFrame(uri, QJsonArray(), 1));
         } else if (method == QLatin1String("exit")) {
             return 0;
         } else if (isRequest) {
@@ -145,6 +177,7 @@ private Q_SLOTS:
     // the server with an empty command line.
     void initTestCase()
     {
+        QStandardPaths::setTestModeEnabled(true);
         qputenv("SMAX_FAKE_LSP_MODE", "normal");
     }
 
@@ -233,6 +266,16 @@ private Q_SLOTS:
         QByteArray buffer = QByteArrayLiteral("Content-Length: not-a-number\r\n\r\n{}");
         QVERIFY(LuaLanguageClient::decode(&buffer).isEmpty());
         QVERIFY2(buffer.isEmpty(), "The stream must be dropped so the caller times out.");
+
+        // An overlong unterminated header is dropped instead of buffered forever.
+        QByteArray unterminated(int(LuaLanguageClient::kMaxHeaderBytes) + 16, 'A');
+        QVERIFY(LuaLanguageClient::decode(&unterminated).isEmpty());
+        QVERIFY(unterminated.isEmpty());
+
+        // An oversized content-length is rejected before integer overflow.
+        QByteArray oversized = QByteArrayLiteral("Content-Length: 999999999999999999999\r\n\r\n{}");
+        QVERIFY(LuaLanguageClient::decode(&oversized).isEmpty());
+        QVERIFY(oversized.isEmpty());
     }
 
     // --- protocol payloads ------------------------------------------------
@@ -254,10 +297,11 @@ private Q_SLOTS:
         const QString directory = QDir::tempPath() + QStringLiteral("/smax lsp workspace");
         const QJsonObject params = LuaLanguageClient::initializeParams(directory);
         const QUrl root = QUrl::fromLocalFile(directory);
-        QCOMPARE(params.value(QStringLiteral("rootUri")).toString(), root.toString());
+        const QString encodedRoot = root.toString(QUrl::FullyEncoded);
+        QCOMPARE(params.value(QStringLiteral("rootUri")).toString(), encodedRoot);
         const QJsonArray folders = params.value(QStringLiteral("workspaceFolders")).toArray();
         QCOMPARE(folders.size(), 1);
-        QCOMPARE(folders.first().toObject().value(QStringLiteral("uri")).toString(), root.toString());
+        QCOMPARE(folders.first().toObject().value(QStringLiteral("uri")).toString(), encodedRoot);
         QCOMPARE(folders.first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("SMaxPlus"));
     }
 
@@ -354,6 +398,14 @@ private Q_SLOTS:
                                                                         QStringLiteral("local a = 1\n"));
         QCOMPARE(withNewline.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("text")).toString(),
                  QStringLiteral("local a = 1\n"));
+
+        // Expression cells get the same "return " wrapper as the engine and a
+        // caller-chosen document version.
+        const QJsonObject expression = LuaLanguageClient::didOpenParams(
+            QStringLiteral("file:///tmp/c.lua"), QStringLiteral("2 + 2"), true, 7);
+        const QJsonObject expressionDocument = expression.value(QStringLiteral("textDocument")).toObject();
+        QCOMPARE(expressionDocument.value(QStringLiteral("text")).toString(), QStringLiteral("return 2 + 2\n"));
+        QCOMPARE(expressionDocument.value(QStringLiteral("version")).toInt(), 7);
     }
 
     void testDocumentUriIsASyntheticFileUri()
@@ -363,6 +415,10 @@ private Q_SLOTS:
         QVERIFY2(uri.startsWith(QStringLiteral("file://")), qPrintable(uri));
         QVERIFY2(uri.endsWith(QStringLiteral("cell-42.lua")), qPrintable(uri));
         QVERIFY2(uri.contains(QStringLiteral("/lua-cells/")), qPrintable(uri));
+
+        // A cell id from an untrusted notebook must not escape the workspace.
+        QVERIFY(LuaLanguageClient::documentUri(QStringLiteral("/tmp/lua-cells"),
+                                               QStringLiteral("../../escape")).isEmpty());
     }
 
     void testParsePublishDiagnostics()
@@ -379,6 +435,15 @@ private Q_SLOTS:
         QCOMPARE(diagnostics.at(1).line, 3);
         QCOMPARE(diagnostics.at(1).column, 1);
         QCOMPARE(diagnostics.at(1).message, QStringLiteral("Unused local y."));
+
+        // Expression cells shift line-1 columns back by the 7-character prefix.
+        const QVector<LuaDiagnostic> expression =
+            LuaLanguageClient::parsePublishDiagnostics(publishFrame(uri), uri, true);
+        QCOMPARE(expression.size(), 2);
+        QCOMPARE(expression.at(0).line, 1);
+        QCOMPARE(expression.at(0).column, 1);
+        QCOMPARE(expression.at(1).line, 3);
+        QCOMPARE(expression.at(1).column, 1);
     }
 
     void testParsePublishDiagnosticsIgnoresOtherDocuments()
@@ -387,6 +452,13 @@ private Q_SLOTS:
                                                            QStringLiteral("cell-1"));
         QVERIFY(LuaLanguageClient::parsePublishDiagnostics(publishFrame(uri),
                                                            QStringLiteral("file:///tmp/other.lua")).isEmpty());
+
+        // Percent-encoding differences in the published URI still identify the
+        // same synthetic document.
+        const QString spaced = LuaLanguageClient::documentUri(QStringLiteral("/tmp/smax lsp"),
+                                                              QStringLiteral("cell-1"));
+        const QJsonObject frame = publishFrame(spaced);
+        QCOMPARE(LuaLanguageClient::parsePublishDiagnostics(frame, spaced).size(), 2);
     }
 
     void testParsePublishDiagnosticsSkipsUnusableItems()
@@ -415,7 +487,8 @@ private Q_SLOTS:
         QVERIFY(client.isOpen());
 
         const QString uri = LuaLanguageClient::documentUri(QDir::tempPath(), QStringLiteral("cell-1"));
-        const LuaLanguageClient::Result result = client.diagnose(uri, QStringLiteral("x = 1\nlocal y = 2\n"), 5000);
+        const LuaLanguageClient::Result result =
+            client.diagnose(uri, QStringLiteral("x = 1\nlocal y = 2\n"), false, 5000);
         QVERIFY(result.ran);
         QCOMPARE(result.diagnostics.size(), 2);
         QCOMPARE(result.diagnostics.first().line, 1);
@@ -449,9 +522,27 @@ private Q_SLOTS:
         LuaLanguageClient client;
         QVERIFY(client.open(applicationFilePath(), QString(), 5000));
         const LuaLanguageClient::Result result =
-            client.diagnose(QStringLiteral("file:///tmp/a.lua"), QStringLiteral("x = 1"), 400);
+            client.diagnose(QStringLiteral("file:///tmp/a.lua"), QStringLiteral("x = 1"), false, 400);
         QVERIFY2(!result.ran, "A silent server must not look like a clean cell.");
         QVERIFY(result.diagnostics.isEmpty());
+        qputenv("SMAX_FAKE_LSP_MODE", "normal");
+    }
+
+    void testClearOnCloseDoesNotPoisonTheNextDiagnosis()
+    {
+        qputenv("SMAX_FAKE_LSP_MODE", "clear-on-close");
+        LuaLanguageClient client;
+        QVERIFY(client.open(applicationFilePath(), QString(), 5000));
+        const QString uri = LuaLanguageClient::documentUri(QDir::tempPath(), QStringLiteral("reused-cell"));
+        const LuaLanguageClient::Result first =
+            client.diagnose(uri, QStringLiteral("x = 1"), false, 5000);
+        QVERIFY(first.ran);
+        QCOMPARE(first.diagnostics.size(), 2);
+        const LuaLanguageClient::Result second =
+            client.diagnose(uri, QStringLiteral("x = 2"), false, 5000);
+        QVERIFY2(second.ran, "The clear notification from didClose must not satisfy the next wait");
+        QCOMPARE(second.diagnostics.size(), 2);
+        client.close();
         qputenv("SMAX_FAKE_LSP_MODE", "normal");
     }
 
@@ -475,7 +566,7 @@ private Q_SLOTS:
         QVERIFY2(client.open(server, directory, 20000), qPrintable(server));
         const QString uri = LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell"));
         const LuaLanguageClient::Result result =
-            client.diagnose(uri, QStringLiteral("local value = undefinedHelper(1)\nprint(value)\n"), 20000);
+            client.diagnose(uri, QStringLiteral("local value = undefinedHelper(1)\nprint(value)\n"), false, 20000);
         if (!result.ran) {
             // A first run may still be indexing its standard library.
             QSKIP("The installed server did not answer in time");
@@ -494,8 +585,7 @@ private Q_SLOTS:
         // which is what the workspace .luarc.json is for.
         const LuaLanguageClient::Result sandbox = client.diagnose(
             LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell-2")),
-            QStringLiteral("local value = smax.get(\"x\")\nprint(value)\n"), 20000);
-        client.close();
+            QStringLiteral("local value = smax.get(\"x\")\nprint(value)\n"), false, 20000);
         if (sandbox.ran) {
             for (const LuaDiagnostic &diagnostic : sandbox.diagnostics) {
                 QVERIFY2(!diagnostic.message.contains(QStringLiteral("smax")),
@@ -507,7 +597,7 @@ private Q_SLOTS:
         // such as a lowercase global and trailing whitespace.
         const LuaLanguageClient::Result formatting = client.diagnose(
             LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell-3")),
-            QStringLiteral("x = 1\nprint(x)   \n"), 20000);
+            QStringLiteral("x = 1\nprint(x)   \n"), false, 20000);
         if (formatting.ran) {
             for (const LuaDiagnostic &diagnostic : formatting.diagnostics) {
                 QVERIFY2(!diagnostic.message.contains(QStringLiteral("lowercase-global")),
@@ -516,6 +606,7 @@ private Q_SLOTS:
                          qPrintable(diagnostic.message));
             }
         }
+        client.close();
     }
 
     void testMissingBinaryDoesNothing()

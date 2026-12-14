@@ -10,11 +10,47 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUuid>
 
 namespace {
 
 constexpr int kStaleLockTimeMs = 30000;
 constexpr int kMaxStemLength = 40;
+constexpr qsizetype kMaxCellIdLength = 128;
+
+QString normalizedPathForContainment(const QString &path)
+{
+    QString cleaned = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+#ifdef Q_OS_WIN
+    cleaned = cleaned.toLower();
+#endif
+    return cleaned;
+}
+
+bool pathStaysInside(const QString &directory, const QString &path)
+{
+    const QString root = normalizedPathForContainment(directory);
+    const QString resolved = normalizedPathForContainment(path);
+    if (root.isEmpty() || resolved.isEmpty()) {
+        return false;
+    }
+    const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    return resolved.startsWith(prefix, Qt::CaseInsensitive);
+#else
+    return resolved.startsWith(prefix, Qt::CaseSensitive);
+#endif
+}
+
+QString resolvedCellPath(const QString &directory, const QString &cellId)
+{
+    const QString fileName = LuaCellFileStore::fileNameForCell(cellId);
+    if (fileName.isEmpty() || directory.isEmpty()) {
+        return {};
+    }
+    const QString path = QDir(directory).filePath(fileName);
+    return pathStaysInside(directory, path) ? path : QString();
+}
 
 #ifndef Q_OS_WIN
 // Directories hold user cell text, so only the owner may read them.
@@ -50,8 +86,11 @@ void LuaCellFileStore::setUrlOpener(UrlOpener opener)
 
 QString LuaCellFileStore::defaultRootDirectory()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-        + QStringLiteral("/lua-cells");
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (data.isEmpty()) {
+        return {};
+    }
+    return QDir(data).filePath(QStringLiteral("lua-cells"));
 }
 
 QString LuaCellFileStore::rootDirectory() const
@@ -62,11 +101,19 @@ QString LuaCellFileStore::rootDirectory() const
 void LuaCellFileStore::setRootDirectory(const QString &path)
 {
     m_rootDirectory = path.trimmed();
+    if (!m_rootDirectory.isEmpty()) {
+        m_rootDirectory = QDir::cleanPath(m_rootDirectory);
+    }
 }
 
 QString LuaCellFileStore::ownerLockFileName()
 {
     return QStringLiteral(".owner.lock");
+}
+
+QString LuaCellFileStore::ownershipMarkerFileName()
+{
+    return QStringLiteral(".smaxplus-owned");
 }
 
 QString LuaCellFileStore::sanitizedStem(const QString &notebookPath)
@@ -120,33 +167,73 @@ QString LuaCellFileStore::notebookDirectoryName(const QString &notebookPath,
     return sanitizedStem(notebookPath) + QLatin1Char('-') + notebookKey(notebookPath, documentId);
 }
 
+bool LuaCellFileStore::isValidCellId(const QString &cellId)
+{
+    if (cellId.isEmpty() || cellId == QLatin1String(".") || cellId == QLatin1String("..")
+        || cellId.size() > kMaxCellIdLength) {
+        return false;
+    }
+    for (const QChar ch : cellId) {
+        const ushort code = ch.unicode();
+        const bool allowed = (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z')
+            || (code >= '0' && code <= '9') || code == '_' || code == '-';
+        if (!allowed) {
+            return false;
+        }
+    }
+    static const QRegularExpression reserved(
+        QStringLiteral("^(con|prn|aux|nul|com[1-9]|lpt[1-9])$"),
+        QRegularExpression::CaseInsensitiveOption);
+    return !reserved.match(cellId).hasMatch();
+}
+
 QString LuaCellFileStore::fileNameForCell(const QString &cellId)
 {
+    if (!isValidCellId(cellId)) {
+        return {};
+    }
     return cellId + QStringLiteral(".lua");
 }
 
-QString LuaCellFileStore::buildEditorCommand(const QString &commandTemplate, const QString &filePath)
+QStringList LuaCellFileStore::buildEditorArguments(const QString &commandTemplate,
+                                                   const QString &filePath)
 {
     const QString trimmed = commandTemplate.trimmed();
     if (trimmed.isEmpty()) {
         return {};
     }
-    if (trimmed.contains(QStringLiteral("%f"))) {
-        return QString(trimmed).replace(QStringLiteral("%f"), filePath);
+    QStringList arguments = QProcess::splitCommand(trimmed);
+    if (arguments.isEmpty()) {
+        return {};
     }
-    return trimmed + QLatin1Char(' ') + filePath;
+    bool substituted = false;
+    for (QString &argument : arguments) {
+        if (argument.contains(QStringLiteral("%f"))) {
+            argument.replace(QStringLiteral("%f"), filePath);
+            substituted = true;
+        }
+    }
+    if (!substituted) {
+        arguments.append(filePath);
+    }
+    return arguments;
 }
 
 QString LuaCellFileStore::directoryForNotebook(const QString &notebookPath,
                                                const QString &documentId) const
 {
-    return rootDirectory() + QLatin1Char('/') + notebookDirectoryName(notebookPath, documentId);
+    const QString root = rootDirectory();
+    if (root.isEmpty()) {
+        return {};
+    }
+    return QDir(root).filePath(notebookDirectoryName(notebookPath, documentId));
 }
 
 QString LuaCellFileStore::cellFilePath(const QString &notebookPath, const QString &documentId,
                                        const QString &cellId) const
 {
-    return directoryForNotebook(notebookPath, documentId) + QLatin1Char('/') + fileNameForCell(cellId);
+    const QString directory = directoryForNotebook(notebookPath, documentId);
+    return resolvedCellPath(directory, cellId);
 }
 
 QString LuaCellFileStore::lockPath(const QString &directory)
@@ -162,11 +249,36 @@ bool LuaCellFileStore::ensureDirectory(const QString &directory, QString *error)
         }
         return false;
     }
+    const bool existed = QDir(directory).exists();
     if (!QDir().mkpath(directory)) {
         if (error) {
             *error = i18n("Could not create the Lua cell file directory %1.", directory);
         }
         return false;
+    }
+    const QString markerPath = QDir(directory).filePath(ownershipMarkerFileName());
+    const QFileInfo markerInfo(markerPath);
+    const bool markerValid = markerInfo.exists() && markerInfo.isFile() && !markerInfo.isSymLink();
+    if (!markerValid) {
+        if (existed) {
+            // Never claim an existing directory that we did not create: it may
+            // contain the user's own files and must never be swept or deleted.
+            if (error) {
+                *error = i18n("The Lua cell file directory %1 exists but is not marked as owned by SMaxPlus.",
+                              directory);
+            }
+            return false;
+        }
+        const QByteArray markerText = QByteArrayLiteral("SMaxPlus Lua cell directory\n");
+        QSaveFile marker(markerPath);
+        if (!marker.open(QIODevice::WriteOnly) || marker.write(markerText) != markerText.size()
+            || !marker.commit()) {
+            if (error) {
+                *error = i18n("Could not mark the Lua cell file directory %1 as owned by SMaxPlus.",
+                              directory);
+            }
+            return false;
+        }
     }
 #ifndef Q_OS_WIN
     applyDirectoryPermissions(directory);
@@ -177,6 +289,13 @@ bool LuaCellFileStore::ensureDirectory(const QString &directory, QString *error)
 bool LuaCellFileStore::writeCellFile(const QString &directory, const QString &cellId,
                                      const QString &text, QString *error) const
 {
+    const QString path = resolvedCellPath(directory, cellId);
+    if (path.isEmpty()) {
+        if (error) {
+            *error = i18n("The cell id is not valid for a Lua cell file.");
+        }
+        return false;
+    }
     if (!ensureDirectory(directory, error)) {
         return false;
     }
@@ -187,7 +306,6 @@ bool LuaCellFileStore::writeCellFile(const QString &directory, const QString &ce
         content += QLatin1Char('\n');
     }
 
-    const QString path = directory + QLatin1Char('/') + fileNameForCell(cellId);
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         if (error) {
@@ -218,7 +336,13 @@ bool LuaCellFileStore::writeCellFile(const QString &directory, const QString &ce
 bool LuaCellFileStore::readCellFile(const QString &directory, const QString &cellId, QString *text,
                                     QString *error) const
 {
-    const QString path = directory + QLatin1Char('/') + fileNameForCell(cellId);
+    const QString path = resolvedCellPath(directory, cellId);
+    if (path.isEmpty()) {
+        if (error) {
+            *error = i18n("The cell id is not valid for a Lua cell file.");
+        }
+        return false;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error) {
@@ -235,7 +359,8 @@ bool LuaCellFileStore::readCellFile(const QString &directory, const QString &cel
 
 bool LuaCellFileStore::removeCellFile(const QString &directory, const QString &cellId) const
 {
-    return QFile::remove(directory + QLatin1Char('/') + fileNameForCell(cellId));
+    const QString path = resolvedCellPath(directory, cellId);
+    return !path.isEmpty() && QFile::remove(path);
 }
 
 int LuaCellFileStore::pruneToLiveCells(const QString &directory, const QSet<QString> &liveCellIds) const
@@ -297,30 +422,91 @@ void LuaCellFileStore::removeNotebookDirectory(const QString &directory)
     if (directory.isEmpty()) {
         return;
     }
-    releaseNotebookDirectory(directory);
-    QDir(directory).removeRecursively();
+    const auto it = m_locks.find(lockPath(directory));
+    if (it == m_locks.end()) {
+        // Never delete a directory this instance does not own: another window
+        // may be using it, and a path without a lock is not ours to remove.
+        return;
+    }
+    // Move the directory aside while still holding the lock, so another
+    // instance cannot acquire it between unlocking and deleting. Deleting the
+    // renamed tombstone after unlocking also works on Windows, where the open
+    // lock file can prevent removing the original directory in place.
+    const QFileInfo info(directory);
+    const QString parent = info.absolutePath();
+    const QString tombstone = QDir(parent).filePath(
+        QStringLiteral(".%1.delete-%2")
+            .arg(info.fileName(), QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    const bool moved = QDir().rename(directory, tombstone);
+    if (!moved) {
+        QDir(directory).removeRecursively();
+    }
+    it.value()->unlock();
+    m_locks.erase(it);
+    if (moved) {
+        QDir(tombstone).removeRecursively();
+    }
 }
 
 int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
 {
-    // Only directories whose lock can be acquired are leftovers: a held lock
-    // means another live instance is still using the files.
-    QDir root(rootDirectoryPath);
+    if (rootDirectoryPath.trimmed().isEmpty()) {
+        return 0;
+    }
+    const QString rootAbsolute =
+        normalizedPathForContainment(rootDirectoryPath);
+    const QString home = normalizedPathForContainment(QDir::homePath());
+    const QString filesystemRoot = normalizedPathForContainment(QDir::rootPath());
+    if (rootAbsolute.isEmpty() || rootAbsolute == home || rootAbsolute == filesystemRoot) {
+        return 0;
+    }
+
+    // Only directories marked as ours whose lock can be acquired are leftovers:
+    // a held lock means another live instance is still using the files.
+    QDir root(rootAbsolute);
     if (!root.exists()) {
         return 0;
     }
     int removed = 0;
-    const QStringList names =
-        root.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-    for (const QString &name : names) {
-        const QString directory = root.filePath(name);
+    const QFileInfoList children = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &info : children) {
+        if (info.isSymLink()) {
+            continue;
+        }
+        const QString directory = info.absoluteFilePath();
+        if (!pathStaysInside(rootAbsolute, directory)) {
+            continue;
+        }
+        const QString markerPath = QDir(directory).filePath(ownershipMarkerFileName());
+        const auto hasOwnershipMarker = [&markerPath]() {
+            const QFileInfo marker(markerPath);
+            return marker.exists() && marker.isFile() && !marker.isSymLink();
+        };
+        if (!hasOwnershipMarker()) {
+            continue;
+        }
         QLockFile lock(lockPath(directory));
         lock.setStaleLockTime(kStaleLockTimeMs);
         if (!lock.tryLock(0)) {
             continue;
         }
+        if (!hasOwnershipMarker()) {
+            lock.unlock();
+            continue;
+        }
+        const QString tombstone = root.filePath(
+            QStringLiteral(".%1.delete-%2")
+                .arg(info.fileName(), QUuid::createUuid().toString(QUuid::WithoutBraces)));
+        const bool moved = QDir().rename(directory, tombstone);
+        bool deleted = moved;
+        if (!moved) {
+            deleted = QDir(directory).removeRecursively();
+        }
         lock.unlock();
-        if (QDir(directory).removeRecursively()) {
+        if (moved) {
+            deleted = QDir(tombstone).removeRecursively();
+        }
+        if (deleted) {
             ++removed;
         }
     }
@@ -330,16 +516,14 @@ int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
 bool LuaCellFileStore::openInExternalEditor(const QString &filePath, const QString &commandTemplate,
                                             QString *error) const
 {
-    const QString commandLine = buildEditorCommand(commandTemplate, filePath);
-    if (!commandLine.isEmpty()) {
+    const QStringList arguments = buildEditorArguments(commandTemplate, filePath);
+    if (!arguments.isEmpty()) {
         // No shell: only the user's own configuration is ever executed, so a
         // notebook can never smuggle a command in through a cell.
-        QStringList arguments = QProcess::splitCommand(commandLine);
-        if (!arguments.isEmpty()) {
-            const QString program = arguments.takeFirst();
-            if (QProcess::startDetached(program, arguments)) {
-                return true;
-            }
+        QStringList processArguments = arguments;
+        const QString program = processArguments.takeFirst();
+        if (QProcess::startDetached(program, processArguments)) {
+            return true;
         }
     }
 

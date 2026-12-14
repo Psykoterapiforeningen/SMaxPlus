@@ -23,6 +23,8 @@ public:
     // luacheck is one pass over one file; anything slower than this is a hang.
     static constexpr int kTimeoutMs = 20000;
     static constexpr int kStartTimeoutMs = 5000;
+    static constexpr int kTaskkillTimeoutMs = 2000;
+    static constexpr int kKillTimeoutMs = 1000;
 
     struct Result {
         // False when luacheck produced no usable answer. Callers must keep the
@@ -41,7 +43,8 @@ public:
     // length family, which does not matter in a notebook cell.
     static QByteArray configFile(const QStringList &globals, bool hideFormattingWarnings = true);
 
-    // "--no-color --formatter plain --codes --config <configPath> -"
+    // "--no-color --formatter plain --codes --no-default-config --config <configPath> -"
+    // (or --no-config instead of --config when configPath is empty).
     //
     // The stdin marker must stay last: luacheck's --globals option swallows every
     // following non-option argument, including a file name, which is why the

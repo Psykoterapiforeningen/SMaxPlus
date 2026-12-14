@@ -157,6 +157,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: dialog.luaCellFilesStatus.length > 0
             text: dialog.luaCellFilesStatus
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             font: Kirigami.Theme.smallFont
             color: Kirigami.Theme.disabledTextColor
@@ -171,14 +172,6 @@ Kirigami.Dialog {
                 placeholderText: i18n("System default, e.g. code %f")
                 onEditingFinished: AppSettings.luaCellExternalEditorCommand = text
             }
-        }
-
-        FolderDialog {
-            id: luaCellFilesFolderDialog
-            title: i18n("Choose the Lua cell file directory")
-            selectedFolder: "file://" + AppSettings.resolvedLuaCellFilesDirectory
-            onAccepted: AppSettings.luaCellFilesDirectory =
-                        selectedFolder.toString().replace(/^file:\/\//, "")
         }
 
         Kirigami.Separator {
@@ -216,7 +209,7 @@ Kirigami.Dialog {
         Controls.CheckBox {
             Kirigami.FormData.label: i18n("Language server:")
             Layout.fillWidth: true
-            text: i18n("Use lua-language-server for extra checks and completion")
+            text: i18n("Use lua-language-server for extra checks")
             checked: AppSettings.luaLanguageServerEnabled
             onToggled: AppSettings.luaLanguageServerEnabled = checked
         }
@@ -280,6 +273,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: ToolInstaller.activity.length > 0
             text: ToolInstaller.activity
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             font: Kirigami.Theme.smallFont
             color: Kirigami.Theme.disabledTextColor
@@ -319,6 +313,7 @@ Kirigami.Dialog {
                     Controls.Label {
                         Layout.fillWidth: true
                         text: stepRow.modelData.detail
+                        textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         font: Kirigami.Theme.smallFont
                         color: stepRow.modelData.state === "failed" ? Kirigami.Theme.negativeTextColor
@@ -333,6 +328,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             visible: ToolInstaller.error.length > 0
             text: ToolInstaller.error
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             font: Kirigami.Theme.smallFont
             color: Kirigami.Theme.disabledTextColor
@@ -615,5 +611,12 @@ Kirigami.Dialog {
                 onClicked: Workspace.copyToClipboard(McpServer.clientConfigSnippet)
             }
         }
+    }
+
+    FolderDialog {
+        id: luaCellFilesFolderDialog
+        title: i18n("Choose the Lua cell file directory")
+        selectedFolder: AppSettings.localFileUrl(AppSettings.resolvedLuaCellFilesDirectory)
+        onAccepted: AppSettings.luaCellFilesDirectory = AppSettings.localFilePath(selectedFolder)
     }
 }

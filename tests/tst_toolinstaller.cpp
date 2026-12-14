@@ -5,11 +5,21 @@
 #include <KLocalizedString>
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+
+static QString executableName(const QString &base)
+{
+#ifdef Q_OS_WIN
+    return base + QStringLiteral(".exe");
+#else
+    return base;
+#endif
+}
 
 static bool makeExecutable(const QString &path)
 {
@@ -18,7 +28,11 @@ static bool makeExecutable(const QString &path)
         return false;
     }
     file.close();
+#ifdef Q_OS_WIN
+    return true;
+#else
     return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+#endif
 }
 
 // Run this test executable as the package manager. Nothing in this suite needs
@@ -422,7 +436,7 @@ private Q_SLOTS:
         }
     }
 
-    void downloadedToolNeedsConsentAndLandsInTheShareFolder()
+    void downloadedToolNeedsConsentAndRejectsBadChecksum()
     {
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
@@ -435,11 +449,11 @@ private Q_SLOTS:
         QVERIFY(!settings.luacheckAvailable());
 
         const QString managed = QDir(QDir(ToolPackageInstaller::managedRoot()).filePath(QStringLiteral("luacheck")))
-                                    .filePath(QStringLiteral("bin/luacheck"));
+                                    .filePath(QStringLiteral("bin/") + executableName(QStringLiteral("luacheck")));
 
         ToolInstaller installer(settings, fake(QStringLiteral("ok")));
-        // A fake payload: the pinned checksum cannot match it, which is exactly the
-        // warn-but-continue path.
+        // A fake payload can never match the pinned checksum, so the download
+        // must be refused instead of installing an unverified file.
         installer.setFetcher([](const QUrl &, const ToolPackageInstaller::Progress &progress, QString *) {
             const QByteArray payload = QByteArrayLiteral("#!/bin/sh\nexit 0\n");
             if (progress) {
@@ -455,22 +469,87 @@ private Q_SLOTS:
 
         installer.confirmDownloads();
         QVERIFY(!installer.awaitingConfirmation());
-        QVERIFY(!installer.busy());
-        QVERIFY2(QFileInfo(managed).isFile(), qPrintable(managed));
-        QVERIFY(QFileInfo(managed).isExecutable());
-        QVERIFY(settings.luacheckAvailable());
-        QCOMPARE(settings.resolvedLuacheckPath(), managed);
+        QTRY_VERIFY(!installer.busy());
+        QVERIFY2(!QFileInfo::exists(managed), qPrintable(managed));
+        QVERIFY(!settings.luacheckAvailable());
         const auto row = installer.progress().first().toMap();
-        QCOMPARE(row.value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
-        QCOMPARE(row.value(QStringLiteral("percent")).toInt(), 100);
-        // The checksum differs from the pinned one, and that is said out loud.
-        QVERIFY2(installer.error().contains(QStringLiteral("checksum")), qPrintable(installer.error()));
+        QCOMPARE(row.value(QStringLiteral("state")).toString(), QStringLiteral("failed"));
         QVERIFY2(row.value(QStringLiteral("detail")).toString().contains(QStringLiteral("checksum")),
                  qPrintable(row.value(QStringLiteral("detail")).toString()));
+        QVERIFY2(installer.error().contains(QStringLiteral("checksum")), qPrintable(installer.error()));
 
         removeManagedTool(QStringLiteral("luacheck"));
         restorePath();
         settings.refreshToolStatus();
+    }
+
+    void cancelingADownloadLeavesNoInstallation()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        hidePathTools();
+        removeManagedTool(QStringLiteral("luacheck"));
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(QString());
+        settings.refreshToolStatus();
+        QVERIFY(!settings.luacheckAvailable());
+
+        ToolInstaller installer(settings, fake(QStringLiteral("ok")));
+        installer.setFetcher([](const QUrl &, const ToolPackageInstaller::Progress &, QString *) {
+            QTest::qSleep(200);
+            return QByteArrayLiteral("late payload");
+        });
+        installer.installMissing();
+        QVERIFY(installer.awaitingConfirmation());
+        installer.confirmDownloads();
+        QVERIFY(installer.busy());
+        installer.cancel();
+        QTRY_VERIFY(!installer.busy());
+        QVERIFY(!installer.awaitingConfirmation());
+        QVERIFY(!settings.luacheckAvailable());
+        const auto row = installer.progress().first().toMap();
+        QCOMPARE(row.value(QStringLiteral("state")).toString(), QStringLiteral("manual"));
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().contains(QStringLiteral("cancel")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+        QVERIFY2(installer.error().contains(QStringLiteral("Luacheck")), qPrintable(installer.error()));
+        QVERIFY(!QDir(QDir(ToolPackageInstaller::managedRoot()).filePath(QStringLiteral("luacheck"))).exists());
+    }
+
+    void failedPackageManagerStillOffersMissingDownload()
+    {
+        AppSettings settings;
+        QVERIFY(makeExecutable(settings.maximaPath()));
+        QVERIFY(makeExecutable(settings.gnuplotPath()));
+        hidePathTools();
+        settings.setLuaLintEnabled(true);
+        settings.setLuaLanguageServerEnabled(true);
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
+        settings.setLuaLanguageServerPath(QString());
+
+        auto backend = fake(QStringLiteral("partial"));
+        backend.manager = QStringLiteral("apt-get");
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        QElapsedTimer wait;
+        wait.start();
+        while (!installer.awaitingConfirmation() && wait.elapsed() < 5000) {
+            QTest::qWait(20);
+        }
+        QVERIFY2(installer.awaitingConfirmation(),
+                 qPrintable(QStringLiteral("busy=%1 error=%2 activity=%3 calls=%4")
+                                .arg(installer.busy())
+                                .arg(installer.error(), installer.activity(), QString::fromLatin1(calls()))));
+        QVERIFY(!installer.busy());
+        QVERIFY(settings.luacheckAvailable());
+        QVERIFY(!settings.luaLanguageServerAvailable());
+        const auto rows = installer.progress();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("installed"));
+        QCOMPARE(rows.at(1).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("approval"));
+        installer.cancel();
+        QVERIFY2(installer.error().contains(QStringLiteral("Lua language server")), qPrintable(installer.error()));
+        QVERIFY2(!installer.error().contains(QStringLiteral("Luacheck")), qPrintable(installer.error()));
     }
 
     void nothingIsInstalledWhenEveryToolIsPresent()
@@ -478,7 +557,7 @@ private Q_SLOTS:
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
         QVERIFY(makeExecutable(settings.gnuplotPath()));
-        const QString luacheck = QDir(m_dir).filePath(QStringLiteral("luacheck.exe"));
+        const QString luacheck = QDir(m_dir).filePath(executableName(QStringLiteral("luacheck")));
         QVERIFY(makeExecutable(luacheck));
         settings.setLuaLintEnabled(true);
         settings.setLuacheckPath(luacheck);
@@ -507,6 +586,11 @@ private Q_SLOTS:
             QVERIFY(!installer.error().isEmpty());
             QVERIFY(!settings.maximaAvailable());
             QVERIFY(!settings.gnuplotAvailable());
+            for (const QVariant &entry : installer.progress()) {
+                const QString state = entry.toMap().value(QStringLiteral("state")).toString();
+                QVERIFY2(state != QStringLiteral("installing") && state != QStringLiteral("waiting"),
+                         qPrintable(state));
+            }
         }
     }
 };

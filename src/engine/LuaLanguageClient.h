@@ -9,7 +9,7 @@
 
 #include "LuaSyntaxChecker.h"
 
-// Minimal client for lua-language-server, used to lint and complete Lua cells.
+// Minimal client for lua-language-server, used for Lua cell diagnostics.
 //
 // Option E of docs/developer/LUA_EDITOR_ASSISTANCE.md. The server is started on
 // demand, cells are opened as synthetic documents whose text arrives in
@@ -28,8 +28,11 @@ public:
     static constexpr int kDiagnosticTimeoutMs = 5000;
     static constexpr int kShutdownTimeoutMs = 2000;
     static constexpr int kExitTimeoutMs = 2000;
+    static constexpr int kKillTimeoutMs = 1000;
     // A frame larger than this is treated as a broken stream.
     static constexpr int kMaxFrameBytes = 4 * 1024 * 1024;
+    // An unterminated header larger than this is treated as a broken stream.
+    static constexpr int kMaxHeaderBytes = 64 * 1024;
     // Cells above this size are not sent, matching LuaSyntaxChecker.
     static constexpr int kMaxDocumentBytes = 512 * 1024;
 
@@ -71,8 +74,10 @@ public:
               int initializeTimeoutMs = kInitTimeoutMs);
 
     // Opens the cell as a synthetic document, waits for its diagnostics, then
-    // closes it again. Requires a successful open().
-    Result diagnose(const QString &uri, const QString &source, int timeoutMs = kDiagnosticTimeoutMs);
+    // closes it again. An expression cell is wrapped as "return <source>" so the
+    // server parses it as the engine would. Requires a successful open().
+    Result diagnose(const QString &uri, const QString &source, bool expressionCell = false,
+                    int timeoutMs = kDiagnosticTimeoutMs);
 
     // shutdown/exit, then a kill if the server lingers. Safe to call twice and
     // from the destructor.
@@ -96,13 +101,16 @@ public:
     // only travels in didOpen.
     static QString documentUri(const QString &directory, const QString &cellId);
 
-    static QJsonObject didOpenParams(const QString &uri, const QString &source);
+    static QJsonObject didOpenParams(const QString &uri, const QString &source,
+                                     bool expressionCell = false, int version = 1);
 
     // Converts the LSP's 0-based positions to the editor's 1-based ones and
     // prefixes the diagnostic code the way luacheck reports it. Notifications for
-    // another document yield nothing.
+    // another document yield nothing. Expression cells shift line-1 columns back
+    // by the width of the "return " prefix.
     static QVector<LuaDiagnostic> parsePublishDiagnostics(const QJsonObject &notification,
-                                                          const QString &uri);
+                                                          const QString &uri,
+                                                          bool expressionCell = false);
 
 private:
     bool send(const QJsonObject &message);
@@ -113,5 +121,6 @@ private:
     QProcess m_process;
     QByteArray m_buffer;
     QQueue<QJsonObject> m_pending;
+    int m_nextDocumentVersion = 0;
     bool m_open = false;
 };

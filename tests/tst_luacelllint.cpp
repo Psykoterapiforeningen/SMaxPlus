@@ -45,10 +45,15 @@ private Q_SLOTS:
 
     void testConfigEscapesGlobalNames()
     {
-        const QByteArray config =
-            LuaLinter::configFile({QStringLiteral("a\"b"), QStringLiteral("c\\d"), QString(), QStringLiteral("   ")});
+        const QString nullName(QChar(0));
+        const QByteArray config = LuaLinter::configFile(
+            {QStringLiteral("a\"b"), QStringLiteral("c\\d"), QStringLiteral("line\nbreak"),
+             QStringLiteral("carriage\rreturn"), nullName, QString(), QStringLiteral("   ")});
         QVERIFY2(config.contains("\"a\\\"b\""), config.constData());
         QVERIFY2(config.contains("\"c\\\\d\""), config.constData());
+        QVERIFY2(config.contains("\"line\\nbreak\""), config.constData());
+        QVERIFY2(config.contains("\"carriage\\rreturn\""), config.constData());
+        QVERIFY2(config.contains("\"\\000\""), config.constData());
         // Blank entries must not become empty names.
         QVERIFY2(!config.contains("\"\""), config.constData());
     }
@@ -69,6 +74,7 @@ private Q_SLOTS:
         const QStringList args = LuaLinter::arguments(QStringLiteral("/tmp/luacheckrc"));
         const QStringList expected = QStringList{QStringLiteral("--no-color"), QStringLiteral("--formatter"),
                                                  QStringLiteral("plain"), QStringLiteral("--codes"),
+                                                 QStringLiteral("--no-default-config"),
                                                  QStringLiteral("--config"), QStringLiteral("/tmp/luacheckrc"),
                                                  QStringLiteral("-")};
         QCOMPARE(args, expected);
@@ -76,6 +82,7 @@ private Q_SLOTS:
         // stdin, and --globals would swallow the marker, hence the config file.
         QCOMPARE(args.last(), QStringLiteral("-"));
         QCOMPARE(args.indexOf(QStringLiteral("--globals")), -1);
+        QVERIFY(args.contains(QStringLiteral("--no-default-config")));
     }
 
     void testArgumentsWithoutConfig()
@@ -83,9 +90,11 @@ private Q_SLOTS:
         const QStringList args = LuaLinter::arguments(QString());
         const QStringList expected = QStringList{QStringLiteral("--no-color"), QStringLiteral("--formatter"),
                                                  QStringLiteral("plain"), QStringLiteral("--codes"),
-                                                 QStringLiteral("-")};
+                                                 QStringLiteral("--no-default-config"),
+                                                 QStringLiteral("--no-config"), QStringLiteral("-")};
         QCOMPARE(args, expected);
         QCOMPARE(args.last(), QStringLiteral("-"));
+        QVERIFY(args.contains(QStringLiteral("--no-config")));
     }
 
     // --- plain formatter parser -------------------------------------------
@@ -138,6 +147,9 @@ private Q_SLOTS:
 
     void testRunSendsTheCellOnStdin()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = dir.filePath(QStringLiteral("calls.log"));
@@ -163,10 +175,14 @@ private Q_SLOTS:
         QVERIFY2(logged.contains("\"612\""), qPrintable(logged));
         QVERIFY2(logged.contains("local x = 1\nlocal y = 2"), qPrintable(logged));
         QVERIFY2(logged.contains("--stdin--"), qPrintable(logged));
+        QVERIFY2(logged.contains("--no-default-config"), qPrintable(logged));
     }
 
     void testRunCanShowFormattingWarnings()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = dir.filePath(QStringLiteral("calls.log"));
@@ -185,6 +201,9 @@ private Q_SLOTS:
 
     void testRunLeavesStatementCellsAlone()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = dir.filePath(QStringLiteral("calls.log"));
@@ -200,6 +219,9 @@ private Q_SLOTS:
 
     void testRunWrapsExpressionCells()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = dir.filePath(QStringLiteral("calls.log"));
@@ -217,6 +239,9 @@ private Q_SLOTS:
 
     void testRunReportsCleanCells()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qputenv("SMAX_LUACHECK_LOG", dir.filePath(QStringLiteral("calls.log")).toUtf8());
@@ -230,6 +255,9 @@ private Q_SLOTS:
 
     void testRunTreatsToolFailuresAsNoResult()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         // 2 (syntax), 3 (file could not be checked) and 4 (bad command line or
         // config) are tool problems: reporting them would put a bogus diagnostic in
         // the cell, and reporting "no warnings" would hide the missing lint.
@@ -254,8 +282,43 @@ private Q_SLOTS:
         QVERIFY(!LuaLinter::run(QStringLiteral("/nonexistent/luacheck"), QStringLiteral("local a = 1")).ran);
     }
 
+    void testRunShiftsExpressionColumnsOnLineOne()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("SMAX_LUACHECK_LOG", dir.filePath(QStringLiteral("calls.log")).toUtf8());
+        const QString fake = fakeLuacheck(
+            dir,
+            QByteArrayLiteral("stdin:1:9: (W211) unused variable 'x'\n"
+                              "stdin:2:4: (W211) unused variable 'y'\n"),
+            1);
+        QVERIFY(!fake.isEmpty());
+        const LuaLinter::Result result =
+            LuaLinter::run(fake, QStringLiteral("local x = 1\nlocal y = 2"), true);
+        QVERIFY(result.ran);
+        QCOMPARE(result.diagnostics.size(), 2);
+        QCOMPARE(result.diagnostics.at(0).line, 1);
+        QCOMPARE(result.diagnostics.at(0).column, 2);
+        // A column that falls inside the synthetic prefix clamps to the first
+        // real column instead of becoming zero or negative.
+        QCOMPARE(result.diagnostics.at(1).line, 2);
+        QCOMPARE(result.diagnostics.at(1).column, 4);
+
+        const QString fakeClamped = fakeLuacheck(dir, QByteArrayLiteral("stdin:1:3: (W211) near prefix\n"), 1);
+        QVERIFY(!fakeClamped.isEmpty());
+        const LuaLinter::Result clamped = LuaLinter::run(fakeClamped, QStringLiteral("local x = 1"), true);
+        QVERIFY(clamped.ran);
+        QCOMPARE(clamped.diagnostics.first().column, 1);
+    }
+
     void testRunSkipsOversizedCells()
     {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString log = dir.filePath(QStringLiteral("calls.log"));
@@ -361,7 +424,7 @@ private:
         Q_UNUSED(dir)
         Q_UNUSED(output)
         Q_UNUSED(exitCode)
-        QSKIP("The fake luacheck is a POSIX shell script.");
+        return {};
 #else
         const QString path = dir.filePath(QStringLiteral("luacheck"));
         QFile script(path);
