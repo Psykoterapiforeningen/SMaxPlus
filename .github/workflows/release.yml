@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version label for manual release archives"
+        description: "Version label for the application and archives"
         required: false
         default: "dev"
 
@@ -15,6 +15,7 @@ permissions:
 
 env:
   GIT_DEFAULT_HASH: sha256
+  VERSION: ${{ github.event.release.tag_name || inputs.version || 'dev' }}
 
 jobs:
   build-linux:
@@ -40,21 +41,12 @@ jobs:
         with:
           save-ccache: 'false'
 
-      - name: Resolve release version
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION="${{ github.event.release.tag_name }}"
-          else
-            VERSION="${{ inputs.version || 'dev' }}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
       - name: Configure & Build Release binary with tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DSMAXPLUS_BUILD_VERSION="$VERSION" \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
@@ -66,6 +58,9 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           ctest --test-dir build --output-on-failure
+
+      - name: Verify application version matches the archive
+        run: ./build/smaxplus --version | grep -Fx "smaxplus $VERSION"
 
       - name: Verify no ELF COPY relocations
         run: |
@@ -91,21 +86,21 @@ jobs:
 
       - name: Stage installation & create tarball
         run: |
-          STAGE_DIR="$PWD/dist/smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
           DESTDIR="$STAGE_DIR" cmake --install build
           cp README.md "$STAGE_DIR/"
 
           mkdir -p artifacts
-          ARCHIVE="smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz"
-          tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64"
+          ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
+          tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${VERSION}-linux-x86_64"
           (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
           ls -lh artifacts/
 
       - name: Upload Linux release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64
+          name: smaxplus-${{ env.VERSION }}-linux-x86_64
           path: artifacts/*
 
   build-windows:
@@ -130,22 +125,12 @@ jobs:
         with:
           save-ccache: 'false'
 
-      - name: Resolve release version
-        id: meta
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "release") {
-            $version = "${{ github.event.release.tag_name }}"
-          } else {
-            $version = "${{ inputs.version || 'dev' }}"
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
       - name: Configure & Build Release binary with tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DSMAXPLUS_BUILD_VERSION="$VERSION" \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
           cmake --build build -j"$(nproc)"
@@ -156,7 +141,6 @@ jobs:
 
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
-          VERSION="${{ steps.meta.outputs.version }}"
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
           mkdir -p "$STAGE_DIR"
           cp build/smaxplus.exe "$STAGE_DIR/"
@@ -197,7 +181,7 @@ jobs:
       - name: Upload Windows release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64
+          name: smaxplus-${{ env.VERSION }}-windows-x86_64
           path: artifacts/*
 
   publish-release:

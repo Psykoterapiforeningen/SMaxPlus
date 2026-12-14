@@ -92,7 +92,7 @@ and gives it:
 
 ```cmake
 target_compile_definitions(smaxplus_core PUBLIC
-    SMAXPLUS_VERSION="${PROJECT_VERSION}"
+    SMAXPLUS_VERSION="${SMAXPLUS_BUILD_VERSION}"
 )
 
 target_include_directories(smaxplus_core PUBLIC

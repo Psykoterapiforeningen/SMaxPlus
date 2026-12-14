@@ -45,6 +45,11 @@ cmake --build build -j$(nproc)
 ./build/smaxplus
 ```
 
+**Help → About SMaxPlus**, `smaxplus --version` and the MCP server report the same version.
+Source builds default to the project version in `CMakeLists.txt`. To reproduce a packaged
+build, pass its label to CMake, for example `-DSMAXPLUS_BUILD_VERSION=1.1.0-rc.1`.
+Use `-USMAXPLUS_BUILD_VERSION` to restore the default in an existing build directory.
+
 ## Running Tests
 
 Run the QtTest suite headless:

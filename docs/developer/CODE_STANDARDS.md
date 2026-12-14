@@ -88,7 +88,7 @@ exact declarations and defaults follow.
 | Core library | `add_library(smaxplus_core STATIC ...)` | Every non-`main.cpp` C++ source/header under `src/app`, `src/engine`, `src/math`, and `src/mcp` goes here so tests link it. |
 | Application target | `qt_add_executable(smaxplus src/main.cpp)` | `main.cpp` is the only application source. |
 | Core include path | `target_include_directories(smaxplus_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)` | Includes are written as `app/...`, `engine/...`, `math/...`, `mcp/...`. |
-| Core compile definition | `target_compile_definitions(smaxplus_core PUBLIC SMAXPLUS_VERSION="${PROJECT_VERSION}")` | Shared with the app and tests. |
+| Core compile definition | `target_compile_definitions(smaxplus_core PUBLIC SMAXPLUS_VERSION="${SMAXPLUS_BUILD_VERSION}")` | Shared with the app and tests. |
 | Test hook | `if(BUILD_TESTING) find_package(Qt6 REQUIRED COMPONENTS Test) add_subdirectory(tests) endif()` | No test targets are created when `BUILD_TESTING` is off. |
 
 **Test registration helper** in [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt),
@@ -375,7 +375,7 @@ components directly:
 | `QT_QPA_PLATFORM=offscreen` | CTest / smoke-test environment | Runs Qt without a display server. |
 | `XDG_RUNTIME_DIR=/tmp/xdg-runtime` | QML startup smoke test | Gives Qt a writable runtime directory. |
 | `-R <regex>` | `ctest` | Runs a subset of suites. |
-| `SMAXPLUS_VERSION` | `smaxplus_core` PUBLIC definition | Project version string from `PROJECT_VERSION`. |
+| `SMAXPLUS_VERSION` | `smaxplus_core` PUBLIC definition | Package label from `SMAXPLUS_BUILD_VERSION`, defaulting to `PROJECT_VERSION`. |
 
 ---
 
