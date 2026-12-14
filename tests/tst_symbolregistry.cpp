@@ -252,41 +252,43 @@ private Q_SLOTS:
         QVERIFY(registry.restoreForCell(QStringLiteral("cell-fn"), snapshot));
         QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
 
-        QCOMPARE(SymbolRegistry::formatForMaxima(*entry),
-                 QStringLiteral("lambda([x], x + 1)"));
-        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), entry->value);
-        SymbolRegistry::SubstitutionResult substitution =
-            registry.substituteMathPlaceholders(QStringLiteral("${f}(4)"));
-        QVERIFY2(substitution.ok, qPrintable(substitution.error));
-        QCOMPARE(substitution.output, QStringLiteral("lambda([x], x + 1)(4)"));
-        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f(4)}"));
-        QVERIFY2(substitution.ok, qPrintable(substitution.error));
-        QCOMPARE(substitution.output, QStringLiteral("4 + 1"));
-        QCOMPARE(substitution.referencedSymbols, QStringList({QStringLiteral("f")}));
+        QCOMPARE(SymbolRegistry::formatForMaxima(*entry), QString());
+        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), QString());
 
+        // Bare functions and ${f}(args) are not valid placeholders; calls use ${f(args)}.
+        SymbolRegistry::SubstitutionResult substitution =
+            registry.substituteMathPlaceholders(QStringLiteral("${f}"));
+        QVERIFY(!substitution.ok);
+        QVERIFY(substitution.output.isEmpty());
+        QVERIFY2(substitution.error.contains(QStringLiteral("must be called")),
+                 qPrintable(substitution.error));
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f}(4)"));
+        QVERIFY(!substitution.ok);
+        QVERIFY2(substitution.error.contains(QStringLiteral("must be called")),
+                 qPrintable(substitution.error));
+
+        // Function calls are collected for Lua evaluation, then substituted.
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f(4)} + ${f(4)}"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.pendingLuaCalls, QStringList({QStringLiteral("f(4)")}));
+        substitution = registry.substituteMathPlaceholders(
+            QStringLiteral("${f(4)} + ${f(4)}"), {{QStringLiteral("f(4)"), QStringLiteral("5")}});
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("5 + 5"));
+        QVERIFY(substitution.pendingLuaCalls.isEmpty());
+
+        // Multiple arguments work for call collection as well.
         QVERIFY(registry.replaceSymbolsForCell(
             QStringLiteral("cell-fn"), SymbolOrigin::Lua,
             {{QStringLiteral("area"),
-              QStringLiteral("function(a, b) return math.pi * a * b end"), false, true}}));
-        QCOMPARE(SymbolRegistry::formatForMaxima(*registry.lookup(QStringLiteral("area"))),
-                 QStringLiteral("lambda([a, b], %pi * a * b)"));
+              QStringLiteral("function(a, b) return a * b end"), false, true}}));
         substitution = registry.substituteMathPlaceholders(QStringLiteral("${area(2, 3)}"));
         QVERIFY2(substitution.ok, qPrintable(substitution.error));
-        QCOMPARE(substitution.output, QStringLiteral("%pi * 2 * 3"));
-
-        // Unsupported Lua function bodies fail fast with a clear error.
-        QVERIFY(registry.replaceSymbolsForCell(
-            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
-            {{QStringLiteral("bad"),
-              QStringLiteral("function(x) local y = x return y end"), false, true}}));
-        QCOMPARE(SymbolRegistry::formatForMaxima(*registry.lookup(QStringLiteral("bad"))), QString());
-        substitution = registry.substituteMathPlaceholders(QStringLiteral("${bad}(1)"));
-        QVERIFY(!substitution.ok);
-        QVERIFY(substitution.output.isEmpty());
-        QVERIFY2(substitution.error.contains(QStringLiteral("bad")),
-                 qPrintable(substitution.error));
-        QVERIFY2(substitution.error.contains(QStringLiteral("return")),
-                 qPrintable(substitution.error));
+        QCOMPARE(substitution.pendingLuaCalls, QStringList({QStringLiteral("area(2, 3)")}));
+        substitution = registry.substituteMathPlaceholders(
+            QStringLiteral("${area(2, 3)}"), {{QStringLiteral("area(2, 3)"), QStringLiteral("6")}});
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("6"));
 
         // Switching the same name between a function and a value is a real change.
         QVERIFY(registry.replaceSymbolsForCell(

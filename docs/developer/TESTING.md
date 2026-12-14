@@ -503,9 +503,9 @@ errors, withheld `debug`, non-blocking `io.read` / `io.stdin` / `io.lines`, `os.
 `smax.get` / `smax.set` / `smax.origin`, bare-global staging, global function source capture,
 callable retrieval and re-serialization, closure/multi-function guards, FIFO chunk source
 eviction, `local`/table exclusion, error discard, queued cancellation, restart, and
-interrupt-and-reuse. Lua is bundled, so this suite never skips. `tst_symbolregistry`,
-`tst_gnuplotengine`, and `tst_notebookdocument` also cover translating simple published Lua
-functions into Maxima/Gnuplot calls and failing fast on unsupported function bodies.
+interrupt-and-reuse. Lua is bundled, so this suite never skips. `tst_symbolregistry` and
+`tst_notebookdocument` also cover evaluating published Lua function calls in `${f(args)}`
+placeholders, rejecting `${f}`/`${f}(args)`, and propagating Lua call errors.
 
 #### 3.2.24 `tst_luasyntaxchecker` — `TestLuaSyntaxChecker`
 

@@ -1,5 +1,4 @@
 #include "GnuplotEngine.h"
-#include "LuaFunctionTranslator.h"
 #include "math/MaximaSymbolFormatter.h"
 
 #include <KLocalizedString>
@@ -1177,147 +1176,22 @@ QString GnuplotEngine::stripPlaceholderDelimiters(const QString &text, bool grou
 
 QString GnuplotEngine::substituteMaximaPlaceholders(const QString &text,
                                                     const QHash<QString, QString> &resolvedValues,
-                                                    bool forExpression,
-                                                    QString *errorOut)
+                                                    bool forExpression)
 {
-    if (errorOut) {
-        errorOut->clear();
-    }
     if (!text.contains(QStringLiteral("${"))) return text;
-
     QString out;
     out.reserve(text.size());
-    qsizetype start = 0;
-    while (true) {
-        const qsizetype pos = text.indexOf(QStringLiteral("${"), start);
-        if (pos < 0) {
-            break;
-        }
-        const bool escaped = pos > start && text.at(pos - 1) == QLatin1Char('\\');
-        if (escaped) {
-            out += QStringView(text).mid(start, pos - start - 1);
-            out += QStringLiteral("${");
-            start = pos + 2;
-            continue;
-        }
-        const qsizetype end = findPlaceholderEnd(text, pos + 1);
-        if (end < 0) {
-            break;
-        }
-        out += QStringView(text).mid(start, pos - start);
-        const QString key = text.mid(pos + 2, end - pos - 2).trimmed();
+    visitPlaceholders(text, &out, [&](const QString &key) {
         const auto it = resolvedValues.constFind(key);
         if (it == resolvedValues.constEnd()) {
-            out += QStringLiteral("${") + key + QLatin1Char('}');
-            start = end + 1;
-            continue;
+            out += QStringLiteral("${") + key + u'}';
+        } else if (forExpression) {
+            const QString value = maximaExprToGnuplot(it.value());
+            out += isAtomicGnuplotExpr(value) ? value : u'(' + value + u')';
+        } else {
+            out += it.value();
         }
-        const QString value = it.value();
-        if (!forExpression) {
-            out += value;
-            start = end + 1;
-            continue;
-        }
-        if (LuaFunctionTranslator::isFunctionSource(value)) {
-            qsizetype callStart = end + 1;
-            while (callStart < text.size() && text.at(callStart).isSpace()) {
-                ++callStart;
-            }
-            if (callStart >= text.size() || text.at(callStart) != QLatin1Char('(')) {
-                if (errorOut) {
-                    *errorOut = i18n(
-                        "Lua function '%1' must be called with arguments in a plot expression.", key);
-                }
-                return {};
-            }
-            int depth = 0;
-            qsizetype callEnd = -1;
-            for (qsizetype p = callStart; p < text.size(); ++p) {
-                const QChar ch = text.at(p);
-                if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
-                    p = quotedEnd(text, p);
-                    continue;
-                }
-                if (ch == QLatin1Char('(')) {
-                    ++depth;
-                } else if (ch == QLatin1Char(')')) {
-                    --depth;
-                    if (depth == 0) {
-                        callEnd = p;
-                        break;
-                    }
-                }
-            }
-            if (callEnd < 0) {
-                if (errorOut) {
-                    *errorOut = i18n("Unclosed argument list for Lua function '%1'.", key);
-                }
-                return {};
-            }
-            const QString inner = text.mid(callStart + 1, callEnd - callStart - 1).trimmed();
-            QStringList arguments;
-            if (!inner.isEmpty()) {
-                int argDepth = 0;
-                qsizetype argStart = 0;
-                bool parseError = false;
-                for (qsizetype j = 0; j <= inner.size(); ++j) {
-                    const bool atEnd = j == inner.size();
-                    const QChar ch = atEnd ? QChar() : inner.at(j);
-                    if (!atEnd && (ch == QLatin1Char('"') || ch == QLatin1Char('\''))) {
-                        j = quotedEnd(inner, j);
-                        continue;
-                    }
-                    if (!atEnd && (ch == QLatin1Char('(') || ch == QLatin1Char('[')
-                                   || ch == QLatin1Char('{'))) {
-                        ++argDepth;
-                        continue;
-                    }
-                    if (!atEnd && (ch == QLatin1Char(')') || ch == QLatin1Char(']')
-                                   || ch == QLatin1Char('}'))) {
-                        --argDepth;
-                        if (argDepth < 0) {
-                            parseError = true;
-                            break;
-                        }
-                        continue;
-                    }
-                    if (atEnd || (ch == QLatin1Char(',') && argDepth == 0)) {
-                        const QString argument = inner.mid(argStart, j - argStart).trimmed();
-                        if (argument.isEmpty()) {
-                            parseError = true;
-                            break;
-                        }
-                        arguments.append(argument);
-                        argStart = j + 1;
-                    }
-                }
-                if (parseError || argDepth != 0) {
-                    if (errorOut) {
-                        *errorOut = i18n("Invalid argument list for Lua function '%1'.", key);
-                    }
-                    return {};
-                }
-            }
-            QString translated;
-            QString translationError;
-            if (!LuaFunctionTranslator::toMaximaCall(value, arguments, &translated,
-                                                     &translationError)) {
-                if (errorOut) {
-                    *errorOut = i18n("Lua function '%1' cannot be used in a plot: %2",
-                                     key, translationError);
-                }
-                return {};
-            }
-            const QString converted = maximaExprToGnuplot(translated);
-            out += isAtomicGnuplotExpr(converted) ? converted : u'(' + converted + u')';
-            start = callEnd + 1;
-            continue;
-        }
-        const QString converted = maximaExprToGnuplot(value);
-        out += isAtomicGnuplotExpr(converted) ? converted : u'(' + converted + u')';
-        start = end + 1;
-    }
-    out += QStringView(text).mid(start);
+    });
     return out;
 }
 
@@ -1546,13 +1420,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
             *out = QString::number(fallback, 'g', 15);
             return true;
         }
-        QString substitutionError;
-        const QString substituted = substituteMaximaPlaceholders(
-            expr, resolvedPlaceholders, true, &substitutionError);
-        if (!substitutionError.isEmpty()) {
-            if (errorOut) *errorOut = substitutionError;
-            return false;
-        }
+        const QString substituted = substituteMaximaPlaceholders(expr, resolvedPlaceholders, true);
         const QString error = validatePlotRangeBound(substituted);
         if (!error.isEmpty()) {
             if (errorOut) *errorOut = error;
@@ -1613,10 +1481,7 @@ QString GnuplotEngine::buildScript(const PlotSpec &spec,
     gpExprs.reserve(rawExprs.size());
     legendExprs.reserve(rawExprs.size());
     for (const QString &rawExpr : rawExprs) {
-        QString substitutionError;
-        const QString substituted = substituteMaximaPlaceholders(
-            rawExpr, resolvedPlaceholders, true, &substitutionError);
-        if (!substitutionError.isEmpty()) return fail(substitutionError);
+        const QString substituted = substituteMaximaPlaceholders(rawExpr, resolvedPlaceholders, true);
         const QString error = validatePlotExpression(substituted);
         if (!error.isEmpty()) return fail(error);
         gpExprs.append(convertPowersToGnuplot(substituted));

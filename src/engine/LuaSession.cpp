@@ -1296,6 +1296,14 @@ LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
     for (int i = 1; i <= resultCount; ++i) {
         returnValues.append(formatValue(i, 0, visited, false));
     }
+    if (resultCount == 1) {
+        const int type = lua_type(m_L, 1);
+        if (type == LUA_TNUMBER || type == LUA_TSTRING || type == LUA_TBOOLEAN) {
+            result.hasReturnValue = true;
+            result.returnValue = returnValues.first();
+            result.returnIsString = (type == LUA_TSTRING);
+        }
+    }
     lua_settop(m_L, 0);
 
     result.success = true;
@@ -1379,14 +1387,16 @@ void LuaSession::stopWorker()
 
 void LuaSession::evaluate(const QString &cellId, const QString &source,
                           const QHash<QString, SymbolEntry> &registrySnapshot,
-                          const QString &requestId)
+                          const QString &requestId, bool countExecution)
 {
     if (source.trimmed().isEmpty()) {
         LuaEvalResult result;
         result.cellId = cellId;
         result.requestId = requestId;
         result.success = true;
-        result.executionCount = m_executionCount;
+        if (countExecution) {
+            result.executionCount = m_executionCount;
+        }
         QMetaObject::invokeMethod(this, [this, result]() {
             Q_EMIT evaluationFinished(result);
         }, Qt::QueuedConnection);
@@ -1399,6 +1409,7 @@ void LuaSession::evaluate(const QString &cellId, const QString &source,
     pending.source = source;
     pending.requestId = requestId;
     pending.snapshot = registrySnapshot;
+    pending.countExecution = countExecution;
     m_queue.enqueue(std::move(pending));
 
     if (!m_inFlight) {
@@ -1423,23 +1434,25 @@ void LuaSession::dispatchNext()
     m_interruptRequested.store(false, std::memory_order_release);
     LuaWorker *worker = m_worker;
     const quint64 generation = m_workerGeneration;
-    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation]() {
+    const bool countExecution = pending.countExecution;
+    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation, countExecution]() {
         const LuaEvalResult result = worker->evaluate(pending.cellId, pending.source,
                                                       pending.snapshot, pending.requestId);
-        QMetaObject::invokeMethod(this, [this, result, generation]() {
-            handleWorkerResult(result, generation);
+        QMetaObject::invokeMethod(this, [this, result, generation, countExecution]() {
+            handleWorkerResult(result, generation, countExecution);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 
-void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation)
+void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation,
+                                    bool countExecution)
 {
     if (!m_thread || generation != m_workerGeneration) {
         return;
     }
     m_inFlight = false;
     LuaEvalResult delivered = result;
-    delivered.executionCount = ++m_executionCount;
+    delivered.executionCount = countExecution ? ++m_executionCount : m_executionCount;
 
     if (m_queue.isEmpty()) {
         m_busy = false;

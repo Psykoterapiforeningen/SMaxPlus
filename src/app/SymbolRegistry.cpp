@@ -1,7 +1,6 @@
 #include "SymbolRegistry.h"
 
 #include "engine/GnuplotEngine.h"
-#include "engine/LuaFunctionTranslator.h"
 
 #include <KLocalizedString>
 #include <algorithm>
@@ -20,7 +19,148 @@ bool isNegativeNumber(const QString &value)
     return ok;
 }
 
+bool isCallIdentifierStart(QChar ch)
+{
+    return ch == QLatin1Char('_')
+        || (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+        || (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z'))
+        || ch.unicode() >= 0x80;
+}
+
+bool isCallIdentifierPart(QChar ch)
+{
+    return isCallIdentifierStart(ch)
+        || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'));
+}
+
+int callShortStringEnd(const QString &text, int pos)
+{
+    const QChar quote = text.at(pos);
+    ++pos;
+    while (pos < text.size()) {
+        if (text.at(pos) == QLatin1Char('\\')) {
+            pos += 2;
+            continue;
+        }
+        if (text.at(pos) == quote) {
+            return pos + 1;
+        }
+        ++pos;
+    }
+    return pos;
+}
+
 } // namespace
+
+bool SymbolRegistry::parseFunctionCall(const QString &text, QString *nameOut,
+                                       QStringList *argumentsOut, QString *errorOut)
+{
+    if (errorOut) {
+        errorOut->clear();
+    }
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || !isCallIdentifierStart(trimmed.at(0))) {
+        return false;
+    }
+    int i = 1;
+    while (i < trimmed.size() && isCallIdentifierPart(trimmed.at(i))) {
+        ++i;
+    }
+    const QString name = trimmed.left(i);
+    while (i < trimmed.size() && trimmed.at(i).isSpace()) {
+        ++i;
+    }
+    if (i >= trimmed.size() || trimmed.at(i) != QLatin1Char('(')) {
+        return false;
+    }
+    const int open = i;
+    int parenDepth = 0;
+    int bracketDepth = 0;
+    int braceDepth = 0;
+    int close = -1;
+    for (; i < trimmed.size(); ++i) {
+        const QChar ch = trimmed.at(i);
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+            i = callShortStringEnd(trimmed, static_cast<int>(i)) - 1;
+            continue;
+        }
+        if (ch == QLatin1Char('(')) {
+            ++parenDepth;
+        } else if (ch == QLatin1Char(')')) {
+            --parenDepth;
+            if (parenDepth == 0) {
+                close = i;
+                break;
+            }
+        } else if (ch == QLatin1Char('[')) {
+            ++bracketDepth;
+        } else if (ch == QLatin1Char(']')) {
+            --bracketDepth;
+        } else if (ch == QLatin1Char('{')) {
+            ++braceDepth;
+        } else if (ch == QLatin1Char('}')) {
+            --braceDepth;
+        }
+        if (parenDepth < 0 || bracketDepth < 0 || braceDepth < 0) {
+            return false;
+        }
+    }
+    if (close < 0) {
+        return false;
+    }
+    for (int after = close + 1; after < trimmed.size(); ++after) {
+        if (!trimmed.at(after).isSpace()) {
+            return false;
+        }
+    }
+
+    QStringList arguments;
+    const QString inner = trimmed.mid(open + 1, close - open - 1).trimmed();
+    if (!inner.isEmpty()) {
+        int depth = 0;
+        int start = 0;
+        for (int j = 0; j <= inner.size(); ++j) {
+            const bool atEnd = j == inner.size();
+            const QChar ch = atEnd ? QChar() : inner.at(j);
+            if (!atEnd && (ch == QLatin1Char('"') || ch == QLatin1Char('\''))) {
+                j = callShortStringEnd(inner, j) - 1;
+                continue;
+            }
+            if (!atEnd && (ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{'))) {
+                ++depth;
+                continue;
+            }
+            if (!atEnd && (ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}'))) {
+                --depth;
+                if (depth < 0) {
+                    return false;
+                }
+                continue;
+            }
+            if (atEnd || (ch == QLatin1Char(',') && depth == 0)) {
+                const QString argument = inner.mid(start, j - start).trimmed();
+                if (argument.isEmpty()) {
+                    if (errorOut) {
+                        *errorOut = i18n("Empty argument in Lua function call.");
+                    }
+                    return false;
+                }
+                arguments.append(argument);
+                start = j + 1;
+            }
+        }
+        if (depth != 0) {
+            return false;
+        }
+    }
+    if (nameOut) {
+        *nameOut = name;
+    }
+    if (argumentsOut) {
+        *argumentsOut = arguments;
+    }
+    return true;
+}
 
 bool SymbolRegistry::isValidIdentifier(const QString &name)
 {
@@ -53,10 +193,6 @@ QString SymbolRegistry::originToString(SymbolOrigin origin)
 QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 {
     if (entry.isFunction) {
-        QString output;
-        if (LuaFunctionTranslator::toMaximaLambda(entry.value, &output)) {
-            return output;
-        }
         return {};
     }
     if (entry.origin == SymbolOrigin::Maxima) {
@@ -77,9 +213,7 @@ QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 QString SymbolRegistry::formatForGnuplot(const SymbolEntry &entry)
 {
     if (entry.isFunction) {
-        // Gnuplot has no lambda values; keep the canonical source so the plot
-        // engine can inline-expand a following call like ${f}(x).
-        return entry.value;
+        return {};
     }
     if (entry.origin == SymbolOrigin::Maxima) {
         return GnuplotEngine::maximaExprToGnuplot(entry.value);
@@ -427,7 +561,8 @@ QString SymbolRegistry::describeForCell(const QString &cellId) const
     return lines.join(QLatin1Char('\n'));
 }
 
-SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(const QString &input) const
+SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(
+    const QString &input, const QHash<QString, QString> &resolvedLuaCalls) const
 {
     SubstitutionResult result;
     QString output;
@@ -483,21 +618,18 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
             if (!isValidIdentifier(raw)) {
                 QString callName;
                 QStringList callArguments;
-                if (LuaFunctionTranslator::parseCall(raw, &callName, &callArguments)) {
+                if (parseFunctionCall(raw, &callName, &callArguments)) {
                     const std::optional<SymbolEntry> functionEntry = lookup(callName);
                     if (functionEntry && functionEntry->isFunction) {
-                        QString translated;
-                        QString error;
-                        if (!LuaFunctionTranslator::toMaximaCall(functionEntry->value, callArguments,
-                                                                 &translated, &error)) {
-                            result.ok = false;
-                            result.error = i18n("Lua function '%1' cannot be called from Maxima: %2",
-                                                callName, error);
-                            result.output.clear();
-                            return result;
+                        if (resolvedLuaCalls.contains(raw)) {
+                            output += resolvedLuaCalls.value(raw);
+                            result.referencedSymbols.append(callName);
+                        } else {
+                            if (!result.pendingLuaCalls.contains(raw)) {
+                                result.pendingLuaCalls.append(raw);
+                            }
+                            output += input.mid(i, close + 1 - i);
                         }
-                        output += translated;
-                        result.referencedSymbols.append(callName);
                         i = close + 1;
                         continue;
                     }
@@ -515,19 +647,12 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
                 return result;
             }
             if (entry->isFunction) {
-                QString translated;
-                QString error;
-                if (!LuaFunctionTranslator::toMaximaLambda(entry->value, &translated, &error)) {
-                    result.ok = false;
-                    result.error = i18n("Lua function '%1' cannot be called from Maxima: %2",
-                                        raw, error);
-                    result.output.clear();
-                    return result;
-                }
-                output += translated;
-            } else {
-                output += formatForMaxima(*entry);
+                result.ok = false;
+                result.error = i18n("Lua function '%1' must be called as ${%1(...)}.", raw);
+                result.output.clear();
+                return result;
             }
+            output += formatForMaxima(*entry);
             result.referencedSymbols.append(raw);
             i = close + 1;
             continue;

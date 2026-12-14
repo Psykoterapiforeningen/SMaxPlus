@@ -760,55 +760,6 @@ private Q_SLOTS:
         QVERIFY(error.contains(QStringLiteral("zScale")));
     }
 
-    void testLuaFunctionPlaceholders()
-    {
-        const QHash<QString, QString> resolved = {
-            {QStringLiteral("f"), QStringLiteral("function(x) return x * x end")},
-            {QStringLiteral("add"), QStringLiteral("function(a, b) return a + b end")},
-            {QStringLiteral("wave"), QStringLiteral("function(t) return math.sin(t) + math.pi end")},
-        };
-
-        QString error;
-        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(
-                     QStringLiteral("${f}(x) + 1"), resolved, true, &error),
-                 QStringLiteral("(x * x) + 1"));
-        QVERIFY(error.isEmpty());
-        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(
-                     QStringLiteral("${f}(x + 1)"), resolved, true, &error),
-                 QStringLiteral("((x + 1) * (x + 1))"));
-        QVERIFY(error.isEmpty());
-        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(
-                     QStringLiteral("2 * ${add}(x, 3)"), resolved, true, &error),
-                 QStringLiteral("2 * (x + 3)"));
-        QVERIFY(error.isEmpty());
-        QCOMPARE(GnuplotEngine::substituteMaximaPlaceholders(
-                     QStringLiteral("${wave}(t)"), resolved, true, &error),
-                 QStringLiteral("(sin(t) + pi)"));
-        QVERIFY(error.isEmpty());
-
-        // A function placeholder must be followed by a call.
-        error.clear();
-        QVERIFY(GnuplotEngine::substituteMaximaPlaceholders(
-                    QStringLiteral("${f}"), resolved, true, &error).isEmpty());
-        QVERIFY2(error.contains(QStringLiteral("called")), qPrintable(error));
-
-        // Argument count mismatches are reported clearly.
-        error.clear();
-        QVERIFY(GnuplotEngine::substituteMaximaPlaceholders(
-                    QStringLiteral("${f}(1, 2)"), resolved, true, &error).isEmpty());
-        QVERIFY2(error.contains(QStringLiteral("argument")), qPrintable(error));
-
-        PlotSpec spec;
-        spec.mode = QStringLiteral("plot2d");
-        spec.expressions = QStringLiteral("${f}(x)");
-        GnuplotTheme theme;
-        const QString script = GnuplotEngine::buildScript(
-            spec, theme, QStringLiteral("/tmp/lua-fn.svg"), QStringLiteral("svg"), 760, 440, resolved,
-            &error);
-        QVERIFY2(!script.isEmpty(), qPrintable(error));
-        QVERIFY(script.contains(QStringLiteral("(x * x) with lines")));
-    }
-
     void testMaximaPlaceholderHelpers()
     {
         // 1. Extraction with commas, nested braces, deduplication, and escaped \${

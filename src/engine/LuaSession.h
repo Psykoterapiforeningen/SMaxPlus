@@ -21,6 +21,9 @@ struct LuaEvalResult {
     bool interrupted = false;
     int executionCount = 0;
     QString output;            // Combined plain-text stdout/print + formatted return value(s)
+    QString returnValue;       // Formatted single scalar return value (for placeholder calls)
+    bool returnIsString = false;
+    bool hasReturnValue = false;
     QString errorMessage;      // "line N: ..." formatted error message
     QVector<SymbolStagedWrite> stagedSymbols; // Symbols to commit to SymbolRegistry on success
 };
@@ -48,7 +51,7 @@ public:
 
     void evaluate(const QString &cellId, const QString &source,
                   const QHash<QString, SymbolEntry> &registrySnapshot,
-                  const QString &requestId = {});
+                  const QString &requestId = {}, bool countExecution = true);
     void cancelQueued(const QString &cellId);
     void interrupt();
     void stop();
@@ -71,12 +74,14 @@ private:
         QString source;
         QString requestId;
         QHash<QString, SymbolEntry> snapshot;
+        bool countExecution = true;
     };
 
     void startWorker();
     void stopWorker();
     void dispatchNext();
-    void handleWorkerResult(const LuaEvalResult &result, quint64 generation);
+    void handleWorkerResult(const LuaEvalResult &result, quint64 generation,
+                            bool countExecution);
     void setStatusText(const QString &text);
 
     QThread *m_thread = nullptr;

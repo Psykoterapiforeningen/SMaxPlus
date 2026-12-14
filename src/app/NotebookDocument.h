@@ -363,8 +363,40 @@ private:
     QString nextDefaultPageTitle() const;
     void cancelPendingJobsForCell(const QString &cellId);
 
+    struct PendingLuaPlaceholderCall {
+        QString groupId;
+        QString placeholderKey;
+    };
+    struct PendingLuaPlaceholderGroup {
+        enum class Target {
+            MathCell,
+            PlotCell,
+        };
+        Target target = Target::MathCell;
+        QString cellId;
+        QString requestId;
+        int pageIndex = -1;
+        int row = -1;
+        QString mathInput;
+        QStringList placeholderKeys;
+        QHash<QString, QString> resolvedCalls;
+        int remaining = 0;
+        bool failed = false;
+        QString error;
+    };
+
     void evaluateCellInPageForRequest(int pageIndex, int row, const QString &requestId);
+    void startMathEvaluationInPage(int pageIndex, int row, const QString &requestId,
+                                   const QString &input, const QString &expression);
     void renderPlotInPage(int pageIndex, int row, bool evaluatePlaceholders);
+    void resolvePlotPlaceholdersInPage(int pageIndex, int row,
+                                       const QHash<QString, QString> &resolvedLuaCalls);
+    void startLuaPlaceholderCalls(const QString &groupId);
+    void cancelLuaPlaceholderGroupsForCell(const QString &cellId);
+    void finishLuaPlaceholderGroup(const PendingLuaPlaceholderGroup &group);
+    void handleLuaPlaceholderCallFinished(const PendingLuaPlaceholderCall &call,
+                                          const LuaEvalResult &result);
+    QHash<QString, SymbolEntry> luaRegistrySnapshot() const;
     void startGnuplotPlotRenderInPage(int pageIndex, int row);
     void renderLatexInPage(int pageIndex, int row, bool closeEditorOnSuccess);
     void refreshImageInPage(int pageIndex, int row);
@@ -475,6 +507,9 @@ private:
     QHash<QString, PendingPlotPlaceholderEval> m_pendingPlotPlaceholders;
     quint64 m_nextPlotPlaceholderToken = 0;
     QHash<QString, QSet<QString>> m_pendingLuaEvaluations;
+    QHash<QString, PendingLuaPlaceholderCall> m_pendingLuaPlaceholderCalls;
+    QHash<QString, PendingLuaPlaceholderGroup> m_pendingLuaPlaceholderGroups;
+    quint64 m_nextLuaPlaceholderToken = 0;
     LuaCellFileStore m_luaFiles;
     QString m_luaFileDir;
     QSet<QString> m_luaFileTracked;

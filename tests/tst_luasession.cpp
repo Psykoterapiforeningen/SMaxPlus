@@ -507,6 +507,53 @@ private Q_SLOTS:
         QVERIFY(staged->isFunction);
     }
 
+    void testReturnValueMetadata()
+    {
+        LuaSession session;
+
+        LuaEvalResult result = evaluateSync(session, QStringLiteral("2 + 3"));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("5"));
+        QVERIFY(!result.returnIsString);
+
+        result = evaluateSync(session, QStringLiteral("\"hi\""));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("hi"));
+        QVERIFY(result.returnIsString);
+
+        result = evaluateSync(session, QStringLiteral("true"));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("true"));
+
+        result = evaluateSync(session, QStringLiteral("print(\"x\"); return 4"));
+        QVERIFY(result.success);
+        QCOMPARE(result.output, QStringLiteral("x\n4"));
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("4"));
+
+        result = evaluateSync(session, QStringLiteral("return nil"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
+        result = evaluateSync(session, QStringLiteral("return {1, 2}"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
+        // Placeholder calls do not increment the Lua cell execution counter.
+        LuaSession callSession;
+        QSignalSpy callSpy(&callSession, &LuaSession::evaluationFinished);
+        callSession.evaluate(QStringLiteral("luaph:test"), QStringLiteral("2 + 2"),
+                             {}, QStringLiteral("luaph"), false);
+        QTRY_COMPARE_WITH_TIMEOUT(callSpy.count(), 1, 5000);
+        const LuaEvalResult callResult = callSpy.first().at(0).value<LuaEvalResult>();
+        QVERIFY(callResult.success);
+        QCOMPARE(callResult.returnValue, QStringLiteral("4"));
+        QCOMPARE(callResult.executionCount, 0);
+    }
+
     void testFormatLuaErrorAndNumberExport()
     {
         QCOMPARE(LuaSession::formatLuaError(QStringLiteral("cell:3: attempt to index a nil value")),

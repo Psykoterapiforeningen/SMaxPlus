@@ -42,9 +42,12 @@ public:
         QString output;
         QString error;
         QStringList referencedSymbols;
+        QStringList pendingLuaCalls;
     };
 
     static bool isValidIdentifier(const QString &name);
+    static bool parseFunctionCall(const QString &text, QString *nameOut,
+                                  QStringList *argumentsOut, QString *errorOut = nullptr);
     static QString originToString(SymbolOrigin origin);
     static QString formatForMaxima(const SymbolEntry &entry);
     static QString formatForGnuplot(const SymbolEntry &entry);
@@ -69,7 +72,9 @@ public:
     QString describe() const;
     QString describeForCell(const QString &cellId) const;
 
-    SubstitutionResult substituteMathPlaceholders(const QString &input) const;
+    SubstitutionResult substituteMathPlaceholders(
+        const QString &input,
+        const QHash<QString, QString> &resolvedLuaCalls = {}) const;
 
 private:
     void rebuildActive();
