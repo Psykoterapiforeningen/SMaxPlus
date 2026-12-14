@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 28 CTest suites, the shared QML test harness, runtime
+registration helper, the 29 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,11 +11,11 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **28** suites: the original 12 backend and
+**Count note:** the registered count is **29** suites: the original 12 backend and
 QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_toolinstaller`,
-`tst_notebookdocument`, `tst_pages`, `tst_qml_cells`, `tst_qml_dockviews`,
-`tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`, `tst_luacellfiles`,
-`tst_luacelllint`, and `tst_lualanguageclient`.
+`tst_toolpackageinstaller`, `tst_notebookdocument`, `tst_pages`, `tst_qml_cells`,
+`tst_qml_dockviews`, `tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`,
+`tst_luacellfiles`, `tst_luacelllint`, and `tst_lualanguageclient`.
 See [§10](#10-documentation-consistency-notes).
 ---
 
@@ -209,14 +209,15 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 13 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, `InspectorView.qml`, `SymbolsView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
 | 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 7 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 20 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
-| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 9 | — | `ToolInstaller`, `AppSettings` |
+| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 16 | — (the download fetch is injected; `PATH` is emptied for the download slots) | `ToolInstaller`, `ToolPackageInstaller`, `AppSettings`; progress rows, consent gate, managed-folder install |
 | 22 | `tst_symbolregistry` | [`tests/tst_symbolregistry.cpp`](../../tests/tst_symbolregistry.cpp) | `TestSymbolRegistry` | 7 | — | `app/SymbolRegistry.h`, `engine/GnuplotEngine.h` |
 | 23 | `tst_luasession` | [`tests/tst_luasession.cpp`](../../tests/tst_luasession.cpp) | `TestLuaSession` | 12 | — (Lua is bundled) | `engine/LuaSession.h`, `app/SymbolRegistry.h` |
 | 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
 | 25 | `tst_luasyntaxchecker` | [`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp) | `TestLuaSyntaxChecker` | 14 | — (Lua is bundled) | syntax diagnostics: wrapped-then-raw parse, line numbers, CRLF, size cap, concurrency |
 | 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 13 | Unix-only permission assertions (`QSKIP` on Windows) | `app/LuaCellFileStore.h` path builders, atomic writes, prune, lock-aware sweep |
 | 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 17 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation, command line, plain-formatter parsing, stdin/exit-code contract |
-| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 16 | — (the fake server is the test binary itself, selected by `SMAX_FAKE_LSP_MODE`) | `engine/LuaLanguageClient.h` framing, initialize/didOpen payloads, diagnostics mapping, handshake and timeout degradation |
+| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 18 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` framing, initialize/didOpen payloads, workspace `.luarc.json`, diagnostics mapping, handshake and timeout degradation |
+| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 12 | Needs `tar` for the archive slots (`QSKIP` otherwise); no network | `app/ToolPackageInstaller.h` pinned table, digest check, unpacking, placement, progress |
 
 ### 3.2 Slot-level inventory
 
@@ -480,7 +481,11 @@ Uses temporary directories and a child process to check recovery after forced te
 
 #### 3.2.20 `tst_toolinstaller` — `TestToolInstaller`
 
-Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries. The suite runs its own executable as a fake installer and creates temporary files. It never invokes a system package manager.
+Tests Linux and WinGet commands, Windows installation locations, partial installs, bundled Gnuplot, cancellation and retries, the per-tool progress rows, the consent gate before a download, and a download that lands in the managed folder and is then resolved by `AppSettings`. The suite runs its own executable as a fake installer, injects the download fetch, empties `PATH` where a case needs a tool to be missing, and creates temporary files. It never invokes a system package manager and never touches the network.
+
+#### 3.2.21 `tst_toolpackageinstaller` — `TestToolPackageInstaller`
+
+Covers the pinned asset table per platform (including the combinations that have no asset), SHA-256 matching, single-file placement with its execute bits, the digest-mismatch warning that still installs, empty and failed downloads, the size cap, progress reporting, archive unpacking and a missing expected executable. Every slot injects the fetch, so nothing here depends on network access; the archive slots build their fixture with the platform `tar` and skip when it is absent.
 
 #### 3.2.22 `tst_symbolregistry` — `TestSymbolRegistry`
 
@@ -773,7 +778,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 28 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 29 CTest suites.
 
 ### 7.4 CI execution
 

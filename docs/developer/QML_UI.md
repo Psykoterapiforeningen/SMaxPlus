@@ -1097,8 +1097,12 @@ when adding a setting. QML-specific details worth keeping in mind:
 
 - The engine section reuses `ToolInstallMessage` with `showSettingsAction: false`. **Use Auto-Detection** clears only unresolved custom paths. Both engine fields are disabled during installation.
 - The **Lua Tooling** section holds the two Lua feature toggles, the luacheck, lua-language-server,
-  and selene path fields, and an **Install Missing Tools** button (`ToolInstaller.installMissing()`)
-  with the busy/error label, because the notebook banner only covers Maxima and Gnuplot.
+  and selene path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
+  **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`, the
+  `ToolInstaller.activity` line, one row per tool from `ToolInstaller.progress` (`name`, `state`,
+  `detail`, `percent`), the `error` line, and the **Download folder**
+  (`ToolInstaller.managedDirectory`). The section carries its own install action because the
+  notebook banner only covers Maxima and Gnuplot.
 - Executable fields show `resolved*Path` as a placeholder and use `data-success` / `data-error`
   / `data-warning` status icons.
 - Spin-box ranges mirror the C++ clamps (`numericPrecision` 4–64, `editorFontSize` 8–28,

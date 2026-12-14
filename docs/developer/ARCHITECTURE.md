@@ -117,6 +117,7 @@ SMaxPlus/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
 │   │   ├── LuaCellFileStore.h / .cpp    # Lua cell file workspace, external editor handoff, ownership locks
 │   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima, Gnuplot, and Lua tool installation
+│   │   ├── ToolPackageInstaller.h / .cpp # Pinned download, checksum, unpacking, placement
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, Image, and Lua cells
 │   │   ├── SymbolRegistry.h / .cpp      # Document-wide Maxima/Lua symbols, staging, snapshots, ${...} substitution
 │   │   ├── PageModel.h / .cpp           # QAbstractListModel projecting a notebook's ordered pages
@@ -227,7 +228,7 @@ Persists all user preferences in `KSharedConfig::openConfig()` across six groups
 
 Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecutable`, exposing `maximaAvailable` / `gnuplotAvailable` so the UI displays non-blocking `Kirigami.InlineMessage` guidance when a binary is missing. Also centralizes dock-layout transitions (`toggleView`, `showAndFocusView`, `moveViewToPanel`, `resetPanelLayout`) with invariant validation (`ensureValidLayout`) so every known tool view always belongs to exactly one panel.
 
-The notebook and Settings share a `ToolInstaller` that runs the system package manager asynchronously on user request. After each exit, `AppSettings` repeats detection, including registered installations on Windows. The existing `toolStatusChanged` connections propagate new paths to open notebooks and the Maxima reference. See [tool resolution](SETTINGS.md#57-tool-resolution-resolveexecutable-resolved-available).
+The notebook and Settings share a `ToolInstaller` that runs the system package manager asynchronously on user request. After each exit, `AppSettings` repeats detection, including registered installations on Windows. The existing `toolStatusChanged` connections propagate new paths to open notebooks and the Maxima reference. The installer reports one row per missing tool (`progress`) plus a one-line `activity`; a tool the active package manager has no package for becomes an offer instead, and `ToolPackageInstaller` then downloads a pinned release into `<AppLocalDataLocation>/tools/<tool>/bin`, verifying the pinned SHA-256 (a mismatch is reported, not fatal) and unpacking archives through the platform `tar`. Nothing is downloaded before `confirmDownloads()`, so the user always sees the source first. See [tool resolution](SETTINGS.md#57-tool-resolution-resolveexecutable-resolved-available).
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.

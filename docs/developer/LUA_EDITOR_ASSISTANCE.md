@@ -141,9 +141,10 @@ Every linting option has to answer the same three questions.
 | **C — selene** | JSON diagnostics from a `selene.toml` with `std = "lua54"` and `smax` declared as a global | 1.79–3.46 MB per OS (MPL-2.0) | Fast, structured, no Lua runtime needed | A new config vocabulary, exact CLI flags unverified | **M** (~2–3 dev-days) |
 | **D — LuaLS `--check`** | Write cells into a workspace, run `--check <dir> --checklevel=Warning --logpath <tmp>`, read `check.json` | LuaLS install (MIT) | Same engine as the LSP, semantic and type checks without writing a client | Startup cost, semi-stable report format, duplicates most of option E's setup | **M** (~3–4 dev-days) |
 
-`[NEEDS REVIEW: Lua.diagnostics.globals does not appear on the LuaLS configuration page that was
-checked (Lua.runtime.version does). Confirm the key in luals.github.io/wiki/settings before relying
-on it. Selene's CLI flags were likewise not verified: the documentation URL returned 404.]`
+`[RESOLVED for the language server: diagnostics.globals is correct in a workspace .luarc.json and was
+verified against 3.19.2 (§6.4); the same key is ineffective in initializationOptions.]`
+
+`[NEEDS REVIEW: Selene's CLI flags were not verified — the documentation URL returned 404.]`
 
 ### 4.1 Verified tool footprint
 
@@ -398,8 +399,8 @@ or evaluation.
 
 - One `QProcess` per check round, not per cell, started only when the toggle is on and the binary is
   resolved.
-- `initialize` with `rootUri: null`, no workspace folders, and `initializationOptions` carrying
-  `runtime.version = "Lua 5.4"` and `diagnostics.globals = ["smax"]`.
+- `initialize` with the synthetic workspace as `rootUri` and one matching workspace folder, and no
+  `initializationOptions` (see the verified behaviour below).
 - Each cell is `textDocument/didOpen` with a synthetic `file://` URI under the application data
   directory and its text inside the notification; `didClose` follows the answer. No cell file is
   created, which is why this does not reuse the P2 directory.
@@ -411,17 +412,66 @@ or evaluation.
   publication (5 s per cell) all report "no result", and the syntax check plus luacheck still apply.
   Nothing is shown in the UI about it.
 
-`[NEEDS REVIEW: no lua-language-server binary was available on the development machine, so the
-initializationOptions key names and the behaviour of a synthetic URI outside any workspace were not
-exercised against a real server. The protocol ignores unknown options, so the expected failure mode is
-extra undefined-global hints for smax rather than a broken integration.]`
+**Verified against lua-language-server 3.19.2** (probed over stdio with a hand-written client, then
+locked in by the live suite slot):
 
-The suite drives a fake server instead — this test binary re-executed under `SMAX_FAKE_LSP_MODE` — and
-covers framing, the handshake, the diagnostics mapping, and both timeout paths.
+- With `rootUri: null` the server answers the handshake and then publishes **nothing at all**, so a
+  synthetic document outside any workspace can never be diagnosed. The cells therefore get a workspace
+  of their own under the application data directory, and that directory is the `rootUri`.
+- `initializationOptions` (`runtime.version`, `diagnostics.globals`) is **ignored**: `smax` was still
+  reported as an undefined global.
+- A `workspace/didChangeConfiguration` push with `Lua.diagnostics.globals = ["smax"]` is also ignored
+  when the client did not advertise `workspace.configuration`.
+- A `.luarc.json` in the workspace root **is** read: `{"runtime": {"version": "Lua 5.4"},
+  "diagnostics": {"globals": ["smax"]}}` stops the false positive while genuine problems (an unknown
+  function, a lowercase global) are still reported.
+
+`LuaLanguageClient::prepareWorkspace()` writes that file and returns the directory, and
+`NotebookDocument` passes both to `open()`. The fake-server slots (this test binary re-executed under
+`SMAX_FAKE_LSP_MODE`) cover framing, the handshake, the diagnostics mapping, and both timeout paths;
+the live slot runs the installed server, checks that an unknown function is reported, that `smax` is
+not, and skips when no binary is installed.
 
 **Rejected for now.** Option F (completion, hover, formatting) stays out of scope: it needs popup UI,
 ranking, and snippet insertion, and Math completion already has its own design. **selene** keeps a
 settings field but no consumer; it is never installed automatically.
+
+### 6.5 P6 — installing the tools
+
+**Requirement.** A missing tool must be installable from the app, with real feedback, and without
+requiring a package the distribution does not carry.
+
+Two routes, tried in that order for each missing tool:
+
+1. **Package manager.** `ToolInstaller` asks the active manager (apt, dnf, pacman and zypper through
+   `pkexec`, or winget on Windows) for the tool's package name. The manager's output is captured (the
+   tail is kept) so a failure can quote it instead of guessing at a cause.
+2. **Pinned download.** `ToolPackageInstaller` fetches the tool's own release into
+   `<AppLocalDataLocation>/tools/<tool>/bin`, and only after the user allows that specific download.
+   Every asset is pinned by version, byte count, and SHA-256, per operating system and architecture.
+
+| Tool | Pin | Assets | Notes |
+| --- | --- | --- | --- |
+| luacheck | 1.2.0 | `luacheck` (Linux x86-64), `luacheck.exe` (Windows x86-64) | One static executable per platform; no macOS asset and no published digest, so both hashes were computed here |
+| lua-language-server | 3.19.4 | Linux x64/arm64, macOS x64/arm64, Windows x64/ia32 | `.tar.gz` / `.zip` with the runtime next to the executable; every digest comes from the release API |
+| Maxima, Gnuplot, selene | — | — | Installers or no portable asset: manual install only |
+
+Rules the implementation keeps:
+
+- **Nothing leaves the machine uninvited.** `installMissing()` installs what the package manager has and
+  then stops with `awaitingConfirmation`. Only `confirmDownloads()` fetches; `cancel()` leaves the
+  tool to a manual install. The offer names the version, the size, and the host before either happens.
+- **A checksum mismatch is reported, not fatal.** The row keeps the warning and the tool is used.
+- **`tar` does the unpacking.** GNU tar, bsdtar, and the tar shipped with Windows 10 all read
+  `.tar.gz`, and the Windows one also reads the `.zip`. A missing `tar` becomes an error message.
+- **Resolution order** is configured path, then the managed folder, then `PATH`, so an explicit install
+  wins and a stale `PATH` entry does not.
+- **Feedback is per tool.** `progress` rows carry a name, a state, a detail (source, size, placement,
+  failure), and a download percentage; `activity` is the one-line summary for the banner.
+
+The suites cover this offline: `tst_toolpackageinstaller` injects the fetch and builds its archive
+fixtures with the platform tar, and the `tst_toolinstaller` download slots inject the fetch and empty
+`PATH` so a case can require a tool to be missing. Neither suite touches the network.
 
 ---
 
@@ -467,9 +517,12 @@ Use this when deciding whether to go beyond what exists now.
 
 ## 9. Unresolved Points
 
-- **External linting and the language server are implemented but not observed live here.** P4 (luacheck)
-  and P5 (lua-language-server) are in the tree, but neither binary is installed on the development
-  machine, so their live slots skip and the LuaLS wire options stay `[NEEDS REVIEW]` (§6.4).
+- **The language server is now observed live.** luacheck 1.2.0 and lua-language-server 3.19.2 are
+  installed on the development machine, both live slots run, and the wire settings are settled (§6.4).
+  CI has neither binary, so those slots skip there.
+- **A downloaded tool is only as trustworthy as the pin.** luacheck publishes no digests, so its two
+  hashes were computed from the release assets; the app reports a mismatch and installs anyway, which is
+  a deliberate choice rather than an oversight (§6.5).
 - **P3 reports lines, not columns.** Only a real analyzer supplies a column, so the card prints
   `Line N, column M` for luacheck and language-server findings and `Line N` for parser findings.
 - **selene has no consumer.** Its path is stored and shown in Settings, and it is never installed

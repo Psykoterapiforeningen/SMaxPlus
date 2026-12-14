@@ -398,9 +398,13 @@ Algorithm ([`../../src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp)):
    returned (the user's path is used verbatim, symlink-resolved).
 3. If non-empty but not such a file, `QStandardPaths::findExecutable(trimmed)` is returned —
    so a bare command name in the setting still works, and a directory yields an empty string.
-4. If empty, try `QStandardPaths::findExecutable(defaultName)` (the default names are
+4. If empty, try the managed folder: `managedToolExecutable(defaultName)` looks for
+   `<AppLocalDataLocation>/tools/<name>/bin/<name>[.exe]`, which is where
+   [`ToolPackageInstaller`](../../src/app/ToolPackageInstaller.cpp) places a downloaded tool. An
+   explicit install beats a possibly stale `PATH` entry.
+5. If empty, try `QStandardPaths::findExecutable(defaultName)` (the default names are
    `maxima`, `gnuplot`, `pdflatex`, `dvisvgm`).
-5. On Windows, if Maxima or Gnuplot is still missing, `registeredToolPath()` checks installed
+6. On Windows, if Maxima or Gnuplot is still missing, `registeredToolPath()` checks installed
    programs in the user and machine registry views. It verifies executable files in known
    subdirectories, including Maxima's bundled Gnuplot, without changing the saved path.
 
