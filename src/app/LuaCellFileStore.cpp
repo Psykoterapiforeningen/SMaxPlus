@@ -149,7 +149,7 @@ QString LuaCellFileStore::cellFilePath(const QString &notebookPath, const QStrin
     return directoryForNotebook(notebookPath, documentId) + QLatin1Char('/') + fileNameForCell(cellId);
 }
 
-QString LuaCellFileStore::lockPath(const QString &directory) const
+QString LuaCellFileStore::lockPath(const QString &directory)
 {
     return directory + QLatin1Char('/') + ownerLockFileName();
 }

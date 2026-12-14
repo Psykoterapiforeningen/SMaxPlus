@@ -63,7 +63,8 @@ public:
     void removeNotebookDirectory(const QString &directory);
 
     // Removes notebook directories whose owner is gone; returns how many.
-    int sweepStale(const QString &rootDirectory);
+    // Static so startup cleanup can run before any document exists.
+    static int sweepStale(const QString &rootDirectory);
 
     // Opens the file with the configured command, else the system handler.
     bool openInExternalEditor(const QString &filePath, const QString &commandTemplate,
@@ -72,7 +73,7 @@ public:
     static QString ownerLockFileName();
 
 private:
-    QString lockPath(const QString &directory) const;
+    static QString lockPath(const QString &directory);
 
     QString m_rootDirectory;
     UrlOpener m_urlOpener;
