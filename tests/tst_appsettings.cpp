@@ -170,6 +170,51 @@ private Q_SLOTS:
                  QString());
     }
 
+    void testLuaToolPathsAndToggles()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        QCOMPARE(settings.luacheckPath(), QString());
+        QCOMPARE(settings.selenePath(), QString());
+        QCOMPARE(settings.luaLanguageServerPath(), QString());
+        QVERIFY(settings.luaLintEnabled());
+        QVERIFY(!settings.luaLanguageServerEnabled());
+        // Nothing is installed in the test environment, so nothing resolves.
+        QVERIFY(!settings.luacheckAvailable());
+
+        QSignalSpy pathSpy(&settings, &AppSettings::luaToolPathsChanged);
+        QSignalSpy toggleSpy(&settings, &AppSettings::luaToolSettingsChanged);
+        settings.setLuacheckPath(QStringLiteral("/opt/bin/luacheck"));
+        settings.setSelenePath(QStringLiteral("/opt/bin/selene"));
+        settings.setLuaLanguageServerPath(QStringLiteral("/opt/bin/lua-language-server"));
+        QCOMPARE(pathSpy.count(), 3);
+        QCOMPARE(settings.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
+
+        settings.setLuaLintEnabled(false);
+        settings.setLuaLanguageServerEnabled(true);
+        QCOMPARE(toggleSpy.count(), 2);
+        QVERIFY(!settings.luaLintEnabled());
+        QVERIFY(settings.luaLanguageServerEnabled());
+
+        // Duplicate assignments stay silent.
+        settings.setLuaLintEnabled(false);
+        QCOMPARE(toggleSpy.count(), 2);
+
+        {
+            AppSettings reloaded;
+            QCOMPARE(reloaded.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
+            QCOMPARE(reloaded.selenePath(), QStringLiteral("/opt/bin/selene"));
+            QCOMPARE(reloaded.luaLanguageServerPath(), QStringLiteral("/opt/bin/lua-language-server"));
+            QVERIFY(!reloaded.luaLintEnabled());
+            QVERIFY(reloaded.luaLanguageServerEnabled());
+        }
+
+        settings.resetToDefaults();
+        QCOMPARE(settings.luacheckPath(), QString());
+        QVERIFY(settings.luaLintEnabled());
+        QVERIFY(!settings.luaLanguageServerEnabled());
+    }
+
     void testPagesViewDefaultsAndMigration()
     {
         AppSettings settings;

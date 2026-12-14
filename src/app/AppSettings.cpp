@@ -241,6 +241,12 @@ void AppSettings::load()
         m_completionInsertMode = QStringLiteral("parens");
     }
 
+    m_luacheckPath = engine.readEntry(QStringLiteral("LuacheckPath"), QString());
+    m_selenePath = engine.readEntry(QStringLiteral("SelenePath"), QString());
+    m_luaLanguageServerPath = engine.readEntry(QStringLiteral("LuaLanguageServerPath"), QString());
+    m_luaLintEnabled = engine.readEntry(QStringLiteral("LuaLintEnabled"), true);
+    m_luaLanguageServerEnabled = engine.readEntry(QStringLiteral("LuaLanguageServerEnabled"), false);
+
     const KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     m_luaCellFilesDirectory = cellFiles.readEntry(QStringLiteral("LuaCellFilesDirectory"), QString()).trimmed();
     m_luaCellExternalEditorCommand =
@@ -311,6 +317,13 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
+    KConfigGroup engines = cfg->group(QStringLiteral("Engines"));
+    engines.writeEntry(QStringLiteral("LuacheckPath"), m_luacheckPath);
+    engines.writeEntry(QStringLiteral("SelenePath"), m_selenePath);
+    engines.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
+    engines.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
+    engines.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
+
     KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
     cellFiles.writeEntry(QStringLiteral("LuaCellExternalEditorCommand"), m_luaCellExternalEditorCommand);
@@ -339,12 +352,22 @@ void AppSettings::refreshToolStatus()
     const QString newGnuplot = resolveExecutable(m_gnuplotPath, QStringLiteral("gnuplot"));
     const QString newPdflatex = resolveExecutable(m_pdflatexPath, QStringLiteral("pdflatex"));
     const QString newDvisvgm = resolveExecutable(m_dvisvgmPath, QStringLiteral("dvisvgm"));
+    const QString newLuacheck = resolveExecutable(m_luacheckPath, QStringLiteral("luacheck"));
+    const QString newSelene = resolveExecutable(m_selenePath, QStringLiteral("selene"));
+    const QString newLuaLanguageServer =
+        resolveExecutable(m_luaLanguageServerPath, QStringLiteral("lua-language-server"));
     const bool latexChanged = (newPdflatex != m_resolvedPdflatexPath || newDvisvgm != m_resolvedDvisvgmPath);
-    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged) {
+    const bool luaToolsChanged = (newLuacheck != m_resolvedLuacheckPath || newSelene != m_resolvedSelenePath
+                                  || newLuaLanguageServer != m_resolvedLuaLanguageServerPath);
+    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged
+        || luaToolsChanged) {
         m_resolvedMaximaPath = newMaxima;
         m_resolvedGnuplotPath = newGnuplot;
         m_resolvedPdflatexPath = newPdflatex;
         m_resolvedDvisvgmPath = newDvisvgm;
+        m_resolvedLuacheckPath = newLuacheck;
+        m_resolvedSelenePath = newSelene;
+        m_resolvedLuaLanguageServerPath = newLuaLanguageServer;
         Q_EMIT toolStatusChanged();
         if (latexChanged) {
             Q_EMIT latexRendererChanged();
@@ -377,6 +400,9 @@ void AppSettings::resetToDefaults()
                                  || !m_parameterHintsEnabled
                                  || m_completionMinPrefixLength != 2
                                  || m_completionInsertMode != QStringLiteral("parens"));
+    const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_selenePath.isEmpty()
+                                   || !m_luaLanguageServerPath.isEmpty());
+    const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled);
     const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
                                 || !m_luaCellExternalEditorCommand.isEmpty());
     const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
@@ -406,6 +432,11 @@ void AppSettings::resetToDefaults()
     m_completionInsertMode = QStringLiteral("parens");
     m_luaCellFilesDirectory.clear();
     m_luaCellExternalEditorCommand.clear();
+    m_luacheckPath.clear();
+    m_selenePath.clear();
+    m_luaLanguageServerPath.clear();
+    m_luaLintEnabled = true;
+    m_luaLanguageServerEnabled = false;
     m_mcpEnabled = false;
     m_mcpAllowSettingsChanges = false;
 
@@ -446,6 +477,8 @@ void AppSettings::resetToDefaults()
     if (formatSymbolsDiff) Q_EMIT formatMaximaSymbolsChanged();
     if (assistanceDiff) Q_EMIT editorAssistanceChanged();
     if (cellFilesDiff) Q_EMIT cellFilesChanged();
+    if (luaToolPathsDiff) Q_EMIT luaToolPathsChanged();
+    if (luaToolSettingsDiff) Q_EMIT luaToolSettingsChanged();
     if (mcpDiff) Q_EMIT mcpSettingsChanged();
 
     Q_EMIT panelViewsChanged();
@@ -516,11 +549,75 @@ void AppSettings::setUsePdflatex(bool enabled)
     Q_EMIT latexRendererChanged();
 }
 
+void AppSettings::setLuacheckPath(const QString &path)
+{
+    if (m_luacheckPath == path) {
+        return;
+    }
+    m_luacheckPath = path;
+    save();
+    Q_EMIT luaToolPathsChanged();
+    refreshToolStatus();
+}
+
+void AppSettings::setSelenePath(const QString &path)
+{
+    if (m_selenePath == path) {
+        return;
+    }
+    m_selenePath = path;
+    save();
+    Q_EMIT luaToolPathsChanged();
+    refreshToolStatus();
+}
+
+void AppSettings::setLuaLanguageServerPath(const QString &path)
+{
+    if (m_luaLanguageServerPath == path) {
+        return;
+    }
+    m_luaLanguageServerPath = path;
+    save();
+    Q_EMIT luaToolPathsChanged();
+    refreshToolStatus();
+}
+
+void AppSettings::setLuaLintEnabled(bool enabled)
+{
+    if (m_luaLintEnabled == enabled) {
+        return;
+    }
+    m_luaLintEnabled = enabled;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
+void AppSettings::setLuaLanguageServerEnabled(bool enabled)
+{
+    if (m_luaLanguageServerEnabled == enabled) {
+        return;
+    }
+    m_luaLanguageServerEnabled = enabled;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
 QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
 QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
 QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
 QString AppSettings::resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
 bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
+QString AppSettings::luacheckPath() const { return m_luacheckPath; }
+QString AppSettings::selenePath() const { return m_selenePath; }
+QString AppSettings::luaLanguageServerPath() const { return m_luaLanguageServerPath; }
+QString AppSettings::resolvedLuacheckPath() const { return m_resolvedLuacheckPath; }
+QString AppSettings::resolvedSelenePath() const { return m_resolvedSelenePath; }
+QString AppSettings::resolvedLuaLanguageServerPath() const { return m_resolvedLuaLanguageServerPath; }
+bool AppSettings::luacheckAvailable() const { return !m_resolvedLuacheckPath.isEmpty(); }
+bool AppSettings::seleneAvailable() const { return !m_resolvedSelenePath.isEmpty(); }
+bool AppSettings::luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
+bool AppSettings::luaLintEnabled() const { return m_luaLintEnabled; }
+bool AppSettings::luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }
 bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
 bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
 bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
