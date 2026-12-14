@@ -558,7 +558,10 @@ void NotebookDocument::startLuaSyntaxChecks()
         std::unique_ptr<LuaLanguageClient> client;
         if (tools.languageServer) {
             client = std::make_unique<LuaLanguageClient>();
-            if (!client->open(tools.languageServerPath)) {
+            // The server needs a workspace before it reports anything, and the
+            // workspace carries the settings it reads from .luarc.json.
+            const QString workspace = LuaLanguageClient::prepareWorkspace(tools.languageServerDirectory);
+            if (workspace.isEmpty() || !client->open(tools.languageServerPath, workspace)) {
                 // Degrade to the syntax check and luacheck; the user opted in, so
                 // nothing is reported about it.
                 client.reset();

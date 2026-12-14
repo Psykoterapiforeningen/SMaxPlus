@@ -259,24 +259,97 @@ Kirigami.Dialog {
         RowLayout {
             Kirigami.FormData.label: i18n("Lua tools:")
             Layout.fillWidth: true
+            // Installs whatever the enabled features need; the notebook banner
+            // only knows about Maxima and Gnuplot.
             Controls.Button {
+                objectName: "installMissingToolsButton"
                 text: i18n("Install Missing Tools")
                 icon.name: "download"
-                // Installs whatever the enabled features need; the notebook banner
-                // only knows about Maxima and Gnuplot.
-                enabled: !ToolInstaller.busy && ToolInstaller.supported
+                enabled: !ToolInstaller.busy && !ToolInstaller.awaitingConfirmation
                 onClicked: ToolInstaller.installMissing()
             }
-            Controls.Label {
-                Layout.fillWidth: true
-                visible: ToolInstaller.busy || ToolInstaller.error.length > 0
-                text: ToolInstaller.busy
-                      ? i18n("Installing… Approve any prompts from your system.")
-                      : ToolInstaller.error
-                wrapMode: Text.WordWrap
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+            Controls.Button {
+                objectName: "downloadToolsButton"
+                visible: ToolInstaller.awaitingConfirmation
+                text: i18n("Download and Install")
+                icon.name: "download"
+                onClicked: ToolInstaller.confirmDownloads()
             }
+            Controls.Button {
+                objectName: "declineDownloadButton"
+                visible: ToolInstaller.awaitingConfirmation
+                text: i18n("Not Now")
+                icon.name: "dialog-cancel"
+                onClicked: ToolInstaller.cancel()
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: ToolInstaller.activity.length > 0
+            text: ToolInstaller.activity
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        // One row per tool that is missing, so a partly finished install says
+        // which tool is still pending and why.
+        ColumnLayout {
+            objectName: "toolInstallProgress"
+            Layout.fillWidth: true
+            visible: ToolInstaller.progress.length > 0
+            spacing: Kirigami.Units.smallSpacing
+
+            Repeater {
+                model: ToolInstaller.progress
+
+                delegate: RowLayout {
+                    id: stepRow
+                    required property var modelData
+                    Layout.fillWidth: true
+
+                    Controls.Label {
+                        text: stepRow.modelData.name
+                        font: Kirigami.Theme.smallFont
+                    }
+                    Controls.ProgressBar {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                        visible: stepRow.modelData.state === "downloading"
+                                 || (stepRow.modelData.state === "installed" && stepRow.modelData.percent > 0)
+                        from: 0
+                        to: 100
+                        value: stepRow.modelData.percent
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: stepRow.modelData.detail
+                        wrapMode: Text.WordWrap
+                        font: Kirigami.Theme.smallFont
+                        color: stepRow.modelData.state === "failed" ? Kirigami.Theme.negativeTextColor
+                               : stepRow.modelData.state === "installed" ? Kirigami.Theme.textColor
+                               : Kirigami.Theme.disabledTextColor
+                    }
+                }
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: ToolInstaller.error.length > 0
+            text: ToolInstaller.error
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        Controls.Label {
+            Kirigami.FormData.label: i18n("Download folder:")
+            Layout.fillWidth: true
+            text: ToolInstaller.managedDirectory
+            elide: Text.ElideMiddle
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
         }
 
 

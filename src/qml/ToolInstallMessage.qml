@@ -17,15 +17,22 @@ Kirigami.InlineMessage {
     // Kirigami's close button assigns visible directly. Reapply visibility
     // when the missing tools change, even after a plot warning was dismissed.
     Binding on visible {
-        value: ToolInstaller.busy || root.missingMaxima || root.missingGnuplot
+        value: ToolInstaller.busy || ToolInstaller.awaitingConfirmation
+               || root.missingMaxima || root.missingGnuplot
     }
     showCloseButton: showSettingsAction && !missingMaxima && !ToolInstaller.busy
-    type: ToolInstaller.busy ? Kirigami.MessageType.Information
+                     && !ToolInstaller.awaitingConfirmation
+    type: ToolInstaller.busy || ToolInstaller.awaitingConfirmation ? Kirigami.MessageType.Information
           : missingMaxima || ToolInstaller.error.length > 0 ? Kirigami.MessageType.Error
           : Kirigami.MessageType.Warning
     text: {
+        if (ToolInstaller.awaitingConfirmation)
+            return i18n("%1 Nothing is downloaded until you allow it.",
+                        ToolInstaller.activity.length > 0 ? ToolInstaller.activity : "")
         if (ToolInstaller.busy)
-            return i18n("Installing tools… Approve any prompts from your system to continue.")
+            return ToolInstaller.activity.length > 0
+                   ? ToolInstaller.activity
+                   : i18n("Installing tools… Approve any prompts from your system to continue.")
         if (invalidPath)
             return i18n("A tool could not be found at the path in Settings. Use auto-detection to clear missing paths or correct them in Settings.")
         if (ToolInstaller.error.length > 0)
@@ -62,6 +69,20 @@ Kirigami.InlineMessage {
                     ToolInstaller.installMissing()
                 }
             }
+        },
+        Kirigami.Action {
+            objectName: "downloadToolsAction"
+            visible: ToolInstaller.awaitingConfirmation
+            text: i18n("Download and Install")
+            icon.name: "download"
+            onTriggered: ToolInstaller.confirmDownloads()
+        },
+        Kirigami.Action {
+            objectName: "declineDownloadAction"
+            visible: ToolInstaller.awaitingConfirmation
+            text: i18n("Not Now")
+            icon.name: "dialog-cancel"
+            onTriggered: ToolInstaller.cancel()
         },
         Kirigami.Action {
             objectName: "getMaximaAction"

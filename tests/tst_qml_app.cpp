@@ -278,6 +278,9 @@ private Q_SLOTS:
         // Settings has its own install action because the notebook banner only covers
         // Maxima and Gnuplot.
         QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Install Missing Tools")));
+        // The folder a download goes into is named, so a manual install can be
+        // placed by hand as well.
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), ToolInstaller::managedDirectory()));
         const QString luacheckPath = QStringLiteral("/opt/lua/bin/luacheck");
         settings.setLuacheckPath(luacheckPath);
         QQuickItem *luacheckField = nullptr;
@@ -317,7 +320,15 @@ private Q_SLOTS:
                 property bool supported: true
                 property bool busy: false
                 property string error: ""
+                property var progress: []
+                property bool awaitingConfirmation: false
+                property string activity: ""
+                property string managedDirectory: "/tmp/smaxplus tools"
+                property int confirmations: 0
+                property int cancellations: 0
                 function installMissing() { busy = true }
+                function confirmDownloads() { confirmations += 1; awaitingConfirmation = false; busy = true }
+                function cancel() { cancellations += 1; awaitingConfirmation = false }
             }
         )"));
         QVERIFY(settings && installer);
@@ -375,6 +386,37 @@ private Q_SLOTS:
         QTRY_VERIFY(!message->isVisible());
         settings->setProperty("maximaAvailable", false);
         QTRY_VERIFY(message->isVisible());
+
+        // A tool the package manager cannot install is offered as a download, and
+        // the banner says so before anything is fetched.
+        settings->setProperty("maximaAvailable", true);
+        settings->setProperty("gnuplotAvailable", true);
+        settings->setProperty("gnuplotPath", QString());
+        QTRY_VERIFY(!message->isVisible());
+        installer->setProperty("awaitingConfirmation", true);
+        installer->setProperty("activity", QStringLiteral("Ready to download Luacheck."));
+        QTRY_VERIFY(message->isVisible());
+        QVERIFY(message->property("text").toString().contains(QStringLiteral("Ready to download Luacheck.")));
+        QVERIFY(message->property("text").toString().contains(QStringLiteral("Nothing is downloaded")));
+        auto *downloadAction = message->findChild<QObject *>(QStringLiteral("downloadToolsAction"));
+        auto *declineAction = message->findChild<QObject *>(QStringLiteral("declineDownloadAction"));
+        QVERIFY(downloadAction && declineAction);
+        QVERIFY(downloadAction->property("visible").toBool());
+        QVERIFY(declineAction->property("visible").toBool());
+        // The install action is not the one that starts a download.
+        QVERIFY(!action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(downloadAction, "trigger"));
+        QCOMPARE(installer->property("confirmations").toInt(), 1);
+        QVERIFY(installer->property("busy").toBool());
+        // While it runs, the banner reports the step instead of a generic sentence.
+        installer->setProperty("activity", QStringLiteral("Downloading Luacheck…"));
+        QCOMPARE(message->property("text").toString(), QStringLiteral("Downloading Luacheck…"));
+
+        installer->setProperty("busy", false);
+        installer->setProperty("awaitingConfirmation", true);
+        QVERIFY(declineAction->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(declineAction, "trigger"));
+        QCOMPARE(installer->property("cancellations").toInt(), 1);
     }
 
     void testGuidePage()

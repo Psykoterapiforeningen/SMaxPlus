@@ -49,9 +49,19 @@ public:
     LuaLanguageClient(const LuaLanguageClient &) = delete;
     LuaLanguageClient &operator=(const LuaLanguageClient &) = delete;
 
-    // Starts the server and completes initialize/initialized. Returns false and
-    // leaves the client closed when any step fails.
-    bool open(const QString &serverPath, int initializeTimeoutMs = kInitTimeoutMs);
+    // Creates the workspace the synthetic documents live in and writes the
+    // .luarc.json that declares the sandbox global. Returns the directory, or an
+    // empty string when it cannot be created. Verified against lua-language-server
+    // 3.19.2: the server reads this file, and ignores both initializationOptions
+    // and a workspace/didChangeConfiguration push.
+    static QString prepareWorkspace(const QString &directory);
+
+    // Starts the server and completes initialize/initialized. "workspaceDirectory"
+    // becomes the rootUri, because a server that gets no workspace publishes no
+    // diagnostics at all. Returns false and leaves the client closed when any step
+    // fails.
+    bool open(const QString &serverPath, const QString &workspaceDirectory,
+              int initializeTimeoutMs = kInitTimeoutMs);
 
     // Opens the cell as a synthetic document, waits for its diagnostics, then
     // closes it again. Requires a successful open().
@@ -73,7 +83,7 @@ public:
     // broken stream ends in a timeout instead of an endless parse.
     static QVector<QJsonObject> decode(QByteArray *buffer);
 
-    static QJsonObject initializeParams();
+    static QJsonObject initializeParams(const QString &workspaceDirectory = {});
 
     // file:// URI for a cell. The file does not exist and never will: its content
     // only travels in didOpen.

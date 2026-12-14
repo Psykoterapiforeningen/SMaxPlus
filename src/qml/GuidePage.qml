@@ -357,19 +357,21 @@ Kirigami.ScrollablePage {
                     "Each cell is sent to the server as an unsaved document, so no cell file is created for it. A server that is missing, slow, or refuses to start is ignored silently and the other layers still report their findings. Turning the toggle off stops the helper process immediately.\n\n" +
                     "### Installing the Tools\n" +
                     "Set the executables in **Settings → Lua Tooling**, or leave a field empty to search your PATH. The icon next to each field shows whether the tool was found, and **Re-check Tools** in Settings searches again after you install something outside SMaxPlus.\n\n" +
-                    "**Install Missing Tools** in the notebook banner installs what your enabled features need: luacheck when **Linting** is on, and lua-language-server when the language server is on. Package names differ per system, so SMaxPlus asks your package manager for the right one:\n" +
-                    "- **Debian and Ubuntu**: luacheck is packaged as **lua-check**. Neither selene nor lua-language-server is packaged, so install those from LuaRocks or their upstream releases.\n" +
+                    "**Install Missing Tools** installs what your enabled features need: luacheck when **Linting** is on, and lua-language-server when the language server is on. Every tool gets a line of its own with its state, so a partly finished install shows which tool is still pending, where it was placed, or why it failed.\n\n" +
+                    "It asks your package manager first, because package names differ per system:\n" +
+                    "- **Debian and Ubuntu**: luacheck is packaged as **lua-check**; neither selene nor lua-language-server is packaged.\n" +
                     "- **Arch Linux**: **luacheck**, **selene**, and **lua-language-server** are all in the official repositories.\n" +
-                    "- **Fedora and openSUSE**: none of the three is in the official repositories; use LuaRocks, COPR, or the upstream releases.\n" +
-                    "- **Windows**: winget provides **LuaLS.lua-language-server**. luacheck and selene have no verified winget package, so use LuaRocks there.\n\n" +
-                    "When your package manager has no package for a missing tool, SMaxPlus names it instead of finishing quietly. **selene** is configured but not used yet: nothing in SMaxPlus reads it, so it is never installed automatically.\n\n" +
+                    "- **Fedora and openSUSE**: none of the three is in the repositories.\n" +
+                    "- **Windows**: winget provides **LuaLS.lua-language-server** only.\n\n" +
+                    "When the package manager has no package, SMaxPlus offers a pinned download of the tool's own release: luacheck 1.2.0, or the lua-language-server build for your system. The offer names the version, the size, and the host before anything is fetched, and nothing is downloaded until you allow it. What arrives is checked against a pinned SHA-256: a mismatch is reported in that tool's line and the tool is installed anyway. It is unpacked into a folder of its own below the SMaxPlus data directory, shown in Settings as **Download folder**, and a tool found there is used before one on PATH.\n\n" +
+                    "If neither route can provide a tool, it is named in the message instead of being dropped quietly. **selene** is configured but not used yet: nothing in SMaxPlus reads it, so it is never installed automatically.\n\n" +
                     "### What Each Layer Reports\n" +
                     "- **Syntax check**: an unfinished string, a missing end, an incomplete assignment, an expression that is not valid Lua. Shown as a line number with the parser's wording.\n" +
                     "- **luacheck**: unused variables and arguments, redefined locals, unreachable code, impossible comparisons. Shown with a line, a column, and the luacheck code, for example (W211).\n" +
                     "- **lua-language-server**: undefined globals, unknown table fields, wrong argument counts, and type mismatches against the Lua 5.4 standard library. Shown with a line and a column.\n\n" +
                     "Up to three findings are listed under a Lua cell, and the cell header marks it as having a problem. Editing the cell clears the list until the next check finishes.\n\n" +
                     "### Privacy\n" +
-                    "Checking never writes your cell text to a file, and no cell text leaves your machine: the tools run locally. The files under **Lua cell files** are written only when you choose **Open in external editor**.")
+                    "Checking never writes your cell text to a file, and no cell text leaves your machine: the tools run locally. The only network access in Lua tooling is a tool download you allowed yourself. The files under **Lua cell files** are written only when you choose **Open in external editor**.")
             }
         }
     }

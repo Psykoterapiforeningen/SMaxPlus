@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUrl>
@@ -103,16 +104,26 @@ QVector<QJsonObject> LuaLanguageClient::decode(QByteArray *buffer)
     }
 }
 
-QJsonObject LuaLanguageClient::initializeParams()
+QJsonObject LuaLanguageClient::initializeParams(const QString &workspaceDirectory)
 {
     QJsonObject params;
-    // No workspace and no root: the cells are synthetic documents, and the server
-    // must not start indexing a project the user did not ask it to touch.
+    // The cells are synthetic documents in a workspace of their own, so the server
+    // never indexes a project the user did not ask it to touch. The root is not
+    // optional: with a null root, lua-language-server 3.19.2 answers the handshake
+    // and then publishes no diagnostics at all.
     params.insert(QStringLiteral("processId"), QJsonValue::Null);
     params.insert(QStringLiteral("clientInfo"),
                   QJsonObject{{QStringLiteral("name"), QStringLiteral("SMaxPlus")}});
-    params.insert(QStringLiteral("rootUri"), QJsonValue::Null);
-    params.insert(QStringLiteral("workspaceFolders"), QJsonValue::Null);
+    if (workspaceDirectory.isEmpty()) {
+        params.insert(QStringLiteral("rootUri"), QJsonValue::Null);
+        params.insert(QStringLiteral("workspaceFolders"), QJsonValue::Null);
+    } else {
+        const QUrl root = QUrl::fromLocalFile(workspaceDirectory);
+        params.insert(QStringLiteral("rootUri"), root.toString());
+        params.insert(QStringLiteral("workspaceFolders"),
+                      QJsonArray{QJsonObject{{QStringLiteral("uri"), root.toString()},
+                                             {QStringLiteral("name"), QStringLiteral("SMaxPlus")}}});
+    }
     params.insert(QStringLiteral("capabilities"),
                   QJsonObject{
                       {QStringLiteral("textDocument"),
@@ -125,18 +136,38 @@ QJsonObject LuaLanguageClient::initializeParams()
                             QJsonObject{{QStringLiteral("relatedInformation"), false}}},
                        }},
                   });
-    // [NEEDS REVIEW] The LuaLS-specific option names below are not verified against
-    // a running server. An unknown key is ignored by the protocol, so a wrong guess
-    // costs only extra undefined-global hints, never a broken integration.
-    params.insert(
-        QStringLiteral("initializationOptions"),
-        QJsonObject{
-            {QStringLiteral("runtime"), QJsonObject{{QStringLiteral("version"), QStringLiteral("Lua 5.4")}}},
-            {QStringLiteral("diagnostics"),
-             QJsonObject{{QStringLiteral("globals"),
-                          QJsonArray{QStringLiteral("smax")}}}},
-        });
+    // No initializationOptions: lua-language-server 3.19.2 ignores them, and a key
+    // a future version does understand would be a guess. The settings that matter
+    // travel in the workspace .luarc.json instead, which was verified to work.
     return params;
+}
+
+QString LuaLanguageClient::prepareWorkspace(const QString &directory)
+{
+    if (directory.isEmpty() || !QDir().mkpath(directory)) {
+        return {};
+    }
+    // The sandbox every cell runs in. Without this declaration the server reports
+    // an undefined global for the most ordinary cell there is.
+    static const char kConfig[] = R"JSON({
+  "runtime": {"version": "Lua 5.4"},
+  "diagnostics": {"globals": ["smax"]},
+  "workspace": {"checkThirdParty": false, "library": []}
+}
+)JSON";
+    const QString configPath = QDir(directory).filePath(QStringLiteral(".luarc.json"));
+    QFile config(configPath);
+    const QByteArray wanted(kConfig);
+    if (config.open(QIODevice::ReadOnly) && config.readAll() == wanted) {
+        return directory;
+    }
+    config.close();
+    if (!config.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return {};
+    }
+    config.write(wanted);
+    config.close();
+    return directory;
 }
 
 QString LuaLanguageClient::documentUri(const QString &directory, const QString &cellId)
@@ -285,7 +316,8 @@ bool LuaLanguageClient::readResponse(int id, QJsonObject *response, int timeoutM
     return false;
 }
 
-bool LuaLanguageClient::open(const QString &serverPath, int initializeTimeoutMs)
+bool LuaLanguageClient::open(const QString &serverPath, const QString &workspaceDirectory,
+                             int initializeTimeoutMs)
 {
     const QString program = serverPath.trimmed();
     if (program.isEmpty() || m_open) {
@@ -299,7 +331,7 @@ bool LuaLanguageClient::open(const QString &serverPath, int initializeTimeoutMs)
         return false;
     }
 
-    if (!send(request(kInitializeId, QStringLiteral("initialize"), initializeParams()))) {
+    if (!send(request(kInitializeId, QStringLiteral("initialize"), initializeParams(workspaceDirectory)))) {
         qWarning() << "lua-language-server closed its input during initialize";
         close();
         return false;

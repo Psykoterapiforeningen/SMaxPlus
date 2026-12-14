@@ -1,3 +1,4 @@
+#include "app/AppSettings.h"
 #include "engine/LuaLanguageClient.h"
 
 #include <QCoreApplication>
@@ -237,23 +238,57 @@ private Q_SLOTS:
 
     void testInitializeParamsDescribeTheClient()
     {
-        const QJsonObject params = LuaLanguageClient::initializeParams();
-        // No workspace: the server must not index a directory for synthetic cells.
-        QVERIFY(params.value(QStringLiteral("rootUri")).isNull());
-        QVERIFY(params.value(QStringLiteral("workspaceFolders")).isNull());
-        QVERIFY(params.value(QStringLiteral("processId")).isNull());
-        QCOMPARE(params.value(QStringLiteral("clientInfo")).toObject().value(QStringLiteral("name")).toString(),
+        const QJsonObject bare = LuaLanguageClient::initializeParams();
+        // Without a directory there is no root: a real server then publishes no
+        // diagnostics, but the payload stays valid.
+        QVERIFY(bare.value(QStringLiteral("rootUri")).isNull());
+        QVERIFY(bare.value(QStringLiteral("workspaceFolders")).isNull());
+        QVERIFY(bare.value(QStringLiteral("processId")).isNull());
+        QCOMPARE(bare.value(QStringLiteral("clientInfo")).toObject().value(QStringLiteral("name")).toString(),
                  QStringLiteral("SMaxPlus"));
+        // lua-language-server ignores initializationOptions, so nothing is guessed
+        // into them; the settings live in the workspace .luarc.json.
+        QVERIFY(!bare.contains(QStringLiteral("initializationOptions")));
 
-        const QJsonObject options = params.value(QStringLiteral("initializationOptions")).toObject();
-        QCOMPARE(options.value(QStringLiteral("runtime")).toObject().value(QStringLiteral("version")).toString(),
+        const QString directory = QDir::tempPath() + QStringLiteral("/smax lsp workspace");
+        const QJsonObject params = LuaLanguageClient::initializeParams(directory);
+        const QUrl root = QUrl::fromLocalFile(directory);
+        QCOMPARE(params.value(QStringLiteral("rootUri")).toString(), root.toString());
+        const QJsonArray folders = params.value(QStringLiteral("workspaceFolders")).toArray();
+        QCOMPARE(folders.size(), 1);
+        QCOMPARE(folders.first().toObject().value(QStringLiteral("uri")).toString(), root.toString());
+        QCOMPARE(folders.first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("SMaxPlus"));
+    }
+
+    void testPrepareWorkspaceWritesTheSandboxDeclaration()
+    {
+        QTemporaryDir temp;
+        const QString directory = temp.filePath(QStringLiteral("lua-cells"));
+        QCOMPARE(LuaLanguageClient::prepareWorkspace(directory), directory);
+        const QString configPath = QDir(directory).filePath(QStringLiteral(".luarc.json"));
+        QFile config(configPath);
+        QVERIFY(config.open(QIODevice::ReadOnly));
+        const QJsonDocument document = QJsonDocument::fromJson(config.readAll());
+        config.close();
+        QVERIFY(document.isObject());
+        const QJsonObject root = document.object();
+        QCOMPARE(root.value(QStringLiteral("runtime")).toObject().value(QStringLiteral("version")).toString(),
                  QStringLiteral("Lua 5.4"));
-        // The sandbox global has to be declared, or every smax call becomes an
-        // undefined-global hint.
-        const QJsonArray globals =
-            options.value(QStringLiteral("diagnostics")).toObject().value(QStringLiteral("globals")).toArray();
-        QCOMPARE(globals.size(), 1);
-        QCOMPARE(globals.first().toString(), QStringLiteral("smax"));
+        // Without this the server reports the sandbox table as an undefined global.
+        QCOMPARE(root.value(QStringLiteral("diagnostics"))
+                     .toObject()
+                     .value(QStringLiteral("globals"))
+                     .toArray()
+                     .first()
+                     .toString(),
+                 QStringLiteral("smax"));
+
+        // A second call keeps the folder usable and does not duplicate anything.
+        QCOMPARE(LuaLanguageClient::prepareWorkspace(directory), directory);
+        // The config is a hidden file, so it only shows up with QDir::Hidden.
+        QCOMPARE(QDir(directory).entryList({QStringLiteral("*.json")}, QDir::Files | QDir::Hidden).size(), 1);
+        // A folder that cannot be created is reported instead of a broken workspace.
+        QVERIFY(LuaLanguageClient::prepareWorkspace(QString()).isEmpty());
     }
 
     void testDidOpenParamsCarryTheCellText()
@@ -327,7 +362,8 @@ private Q_SLOTS:
     void testFullRoundTripAgainstAFakeServer()
     {
         LuaLanguageClient client;
-        QVERIFY2(client.open(applicationFilePath(), 5000), "The fake server did not complete the handshake.");
+        QVERIFY2(client.open(applicationFilePath(), QString(), 5000),
+                 "The fake server did not complete the handshake.");
         QVERIFY(client.isOpen());
 
         const QString uri = LuaLanguageClient::documentUri(QDir::tempPath(), QStringLiteral("cell-1"));
@@ -350,7 +386,7 @@ private Q_SLOTS:
         LuaLanguageClient client;
         QElapsedTimer timer;
         timer.start();
-        QVERIFY(!client.open(applicationFilePath(), 400));
+        QVERIFY(!client.open(applicationFilePath(), QString(), 400));
         QVERIFY(!client.isOpen());
         // The caller must get the answer quickly enough to stay in the background.
         QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
@@ -363,7 +399,7 @@ private Q_SLOTS:
     {
         qputenv("SMAX_FAKE_LSP_MODE", "no-diagnostics");
         LuaLanguageClient client;
-        QVERIFY(client.open(applicationFilePath(), 5000));
+        QVERIFY(client.open(applicationFilePath(), QString(), 5000));
         const LuaLanguageClient::Result result =
             client.diagnose(QStringLiteral("file:///tmp/a.lua"), QStringLiteral("x = 1"), 400);
         QVERIFY2(!result.ran, "A silent server must not look like a clean cell.");
@@ -371,12 +407,61 @@ private Q_SLOTS:
         qputenv("SMAX_FAKE_LSP_MODE", "normal");
     }
 
+    // The other slots fake the server so they run anywhere. This one uses the
+    // installation on this machine, which is the only way to know that the app
+    // finds it and that a real server answers the handshake.
+    void testInstalledServerIsFoundAndDiagnoses()
+    {
+        AppSettings settings;
+        const QString server = settings.resolvedLuaLanguageServerPath();
+        if (server.isEmpty()) {
+            QSKIP("lua-language-server is not installed on this machine");
+        }
+        QVERIFY2(QFileInfo(server).isExecutable(), qPrintable(server));
+
+        QTemporaryDir workspace;
+        const QString directory = LuaLanguageClient::prepareWorkspace(workspace.filePath(QStringLiteral("lua-cells")));
+        QVERIFY(!directory.isEmpty());
+
+        LuaLanguageClient client;
+        QVERIFY2(client.open(server, directory, 20000), qPrintable(server));
+        const QString uri = LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell"));
+        const LuaLanguageClient::Result result =
+            client.diagnose(uri, QStringLiteral("local value = undefinedHelper(1)\nprint(value)\n"), 20000);
+        if (!result.ran) {
+            // A first run may still be indexing its standard library.
+            QSKIP("The installed server did not answer in time");
+        }
+        bool undefinedReported = false;
+        for (const LuaDiagnostic &diagnostic : result.diagnostics) {
+            QVERIFY(diagnostic.line >= 1);
+            QVERIFY(diagnostic.column >= 1);
+            if (diagnostic.message.contains(QStringLiteral("undefinedHelper"))) {
+                undefinedReported = true;
+            }
+        }
+        QVERIFY2(undefinedReported, "The installed server did not report an unknown function");
+
+        // The sandbox the app injects must not be reported as an undefined global,
+        // which is what the workspace .luarc.json is for.
+        const LuaLanguageClient::Result sandbox = client.diagnose(
+            LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell-2")),
+            QStringLiteral("local value = smax.get(\"x\")\nprint(value)\n"), 20000);
+        client.close();
+        if (sandbox.ran) {
+            for (const LuaDiagnostic &diagnostic : sandbox.diagnostics) {
+                QVERIFY2(!diagnostic.message.contains(QStringLiteral("smax")),
+                         qPrintable(diagnostic.message));
+            }
+        }
+    }
+
     void testMissingBinaryDoesNothing()
     {
         LuaLanguageClient client;
-        QVERIFY(!client.open(QString()));
-        QVERIFY(!client.open(QStringLiteral("   ")));
-        QVERIFY(!client.open(QStringLiteral("/nonexistent/lua-language-server"), 500));
+        QVERIFY(!client.open(QString(), QString()));
+        QVERIFY(!client.open(QStringLiteral("   "), QString()));
+        QVERIFY(!client.open(QStringLiteral("/nonexistent/lua-language-server"), QString(), 500));
         QVERIFY(!client.isOpen());
     }
 
