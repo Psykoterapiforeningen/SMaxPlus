@@ -178,6 +178,89 @@ Kirigami.Dialog {
                         selectedFolder.toString().replace(/^file:\/\//, "")
         }
 
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Lua Tooling")
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Linting:")
+            Layout.fillWidth: true
+            text: i18n("Check Lua cells with luacheck while you edit")
+            checked: AppSettings.luaLintEnabled
+            onToggled: AppSettings.luaLintEnabled = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("luacheck executable:")
+            Layout.fillWidth: true
+            enabled: !ToolInstaller.busy && AppSettings.luaLintEnabled
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luacheckPath
+                placeholderText: AppSettings.resolvedLuacheckPath.length > 0
+                                 ? AppSettings.resolvedLuacheckPath
+                                 : i18n("Auto-detect (luacheck)")
+                onEditingFinished: AppSettings.luacheckPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.luacheckAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Language server:")
+            Layout.fillWidth: true
+            text: i18n("Use lua-language-server for extra checks and completion")
+            checked: AppSettings.luaLanguageServerEnabled
+            onToggled: AppSettings.luaLanguageServerEnabled = checked
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("lua-language-server executable:")
+            Layout.fillWidth: true
+            enabled: !ToolInstaller.busy && AppSettings.luaLanguageServerEnabled
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luaLanguageServerPath
+                placeholderText: AppSettings.resolvedLuaLanguageServerPath.length > 0
+                                 ? AppSettings.resolvedLuaLanguageServerPath
+                                 : i18n("Auto-detect (lua-language-server)")
+                onEditingFinished: AppSettings.luaLanguageServerPath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.luaLanguageServerAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("selene executable (not used yet):")
+            Layout.fillWidth: true
+            enabled: !ToolInstaller.busy
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.selenePath
+                placeholderText: AppSettings.resolvedSelenePath.length > 0
+                                 ? AppSettings.resolvedSelenePath
+                                 : i18n("Auto-detect (selene)")
+                onEditingFinished: AppSettings.selenePath = text
+            }
+            Kirigami.Icon {
+                source: AppSettings.seleneAvailable ? "data-success" : "data-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: Kirigami.Units.iconSizes.smallMedium
+            }
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Engine Numerics")
+        }
+
         Controls.SpinBox {
             Kirigami.FormData.label: i18n("Floating-point precision:")
             from: 4

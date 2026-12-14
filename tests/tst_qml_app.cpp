@@ -271,6 +271,23 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(copyButton, "click"));
         QCOMPARE(QGuiApplication::clipboard()->text(), mcp.clientConfigSnippet());
 
+        // The Lua tool rows are bound to the settings, not merely present: a path
+        // set on AppSettings has to reach the field that edits it.
+        QVERIFY(QmlTestHelper::findItemByText(
+            dialog.get(), QStringLiteral("Use lua-language-server for extra checks and completion")));
+        const QString luacheckPath = QStringLiteral("/opt/lua/bin/luacheck");
+        settings.setLuacheckPath(luacheckPath);
+        QQuickItem *luacheckField = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (luacheckField = QmlTestHelper::findItemByText(dialog.get(), luacheckPath)) != nullptr, 3000);
+        // The placeholder stays on auto-detect because that path does not exist, which
+        // is exactly what the availability icon reports.
+        QCOMPARE(luacheckField->property("text").toString(), luacheckPath);
+        QCOMPARE(luacheckField->property("placeholderText").toString(),
+                 QStringLiteral("Auto-detect (luacheck)"));
+        settings.setLuacheckPath(QString());
+        QTRY_VERIFY(QmlTestHelper::findItemByText(dialog.get(), luacheckPath) == nullptr);
+
         QObject *resetAction = findObjectWithProperty(dialog.get(), QStringLiteral("text"), QStringLiteral("Reset Defaults"));
         QVERIFY(resetAction);
         settings.setNumericPrecision(40);
