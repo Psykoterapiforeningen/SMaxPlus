@@ -115,7 +115,9 @@ SMaxPlus/
 │   ├── main.cpp                         # Breeze style setup, KAboutData, CLI parsing, QML registration
 │   ├── app/
 │   │   ├── AppSettings.h / .cpp         # KConfig settings, tool detection, dock panel layout state
-│   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima and Gnuplot installation
+│   │   ├── LuaCellFileStore.h / .cpp    # Lua cell file workspace, external editor handoff, ownership locks
+│   │   ├── ToolInstaller.h / .cpp       # On-demand Maxima, Gnuplot, and Lua tool installation
+│   │   ├── ToolPackageInstaller.h / .cpp # Pinned download, checksum, unpacking, placement
 │   │   ├── CellModel.h / .cpp           # QAbstractListModel for Math, Plot, Markdown, LaTeX, Image, and Lua cells
 │   │   ├── SymbolRegistry.h / .cpp      # Document-wide Maxima/Lua symbols, staging, snapshots, ${...} substitution
 │   │   ├── PageModel.h / .cpp           # QAbstractListModel projecting a notebook's ordered pages
@@ -129,6 +131,10 @@ SMaxPlus/
 │   │   ├── NotebookExporter.h / .cpp    # Export to Markdown, LaTeX, Maxima script, and PDF
 │   │   └── WorkspaceManager.h / .cpp    # Multi-tab document manager, welcome notebook, notifications
 │   ├── engine/
+│   │   ├── LuaSession.h / .cpp          # Background Lua 5.4 worker, sandbox, shared symbols
+│   │   ├── LuaSyntaxChecker.h / .cpp    # In-process Lua parse check for cell diagnostics
+│   │   ├── LuaLinter.h / .cpp           # luacheck runner: generated config, stdin input, plain-formatter parser
+│   │   ├── LuaLanguageClient.h / .cpp   # Minimal lua-language-server client: framing, didOpen, publishDiagnostics
 │   │   ├── MaximaSession.h / .cpp       # Persistent Maxima QProcess session & protocol framing
 │   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, and Maxima manual lookup
 │   │   ├── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
@@ -190,6 +196,11 @@ SMaxPlus/
     ├── tst_cellmodel.cpp                # CellModel roles, CRUD, plot fields, summaries
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
     ├── tst_toolinstaller.cpp            # Package selection, detection, progress and retries
+    ├── tst_toolpackageinstaller.cpp     # Pinned downloads, checksum, archive safety, staging
+    ├── tst_luasyntaxchecker.cpp         # In-process Lua syntax diagnostics
+    ├── tst_luacellfiles.cpp             # Lua cell files, editor handoff, locks and sweep
+    ├── tst_luacelllint.cpp              # luacheck config, argv, parser and exit codes
+    ├── tst_lualanguageclient.cpp        # LSP framing, lifecycle, diagnostics mapping
     ├── tst_notebookdocument.cpp         # Plot view transforms, images, LaTeX, help queries
     ├── tst_pages.cpp                    # Page CRUD, PageModel/OutlineModel, page undo, cross-page evaluation
     ├── QmlTestHelper.h                  # Shared QML test harness helpers
@@ -222,7 +233,7 @@ Persists all user preferences in `KSharedConfig::openConfig()` across six groups
 
 Provides auto-detection of `maxima` and `gnuplot` via `QStandardPaths::findExecutable`, exposing `maximaAvailable` / `gnuplotAvailable` so the UI displays non-blocking `Kirigami.InlineMessage` guidance when a binary is missing. Also centralizes dock-layout transitions (`toggleView`, `showAndFocusView`, `moveViewToPanel`, `resetPanelLayout`) with invariant validation (`ensureValidLayout`) so every known tool view always belongs to exactly one panel.
 
-The notebook and Settings share a `ToolInstaller` that runs the system package manager asynchronously on user request. After each exit, `AppSettings` repeats detection, including registered installations on Windows. The existing `toolStatusChanged` connections propagate new paths to open notebooks and the Maxima reference. See [tool resolution](SETTINGS.md#57-tool-resolution-resolveexecutable-resolved-available).
+The notebook and Settings share a `ToolInstaller` that runs the system package manager asynchronously on user request. After each exit, `AppSettings` repeats detection, including registered installations on Windows. The existing `toolStatusChanged` connections propagate new paths to open notebooks and the Maxima reference. The installer reports one row per missing tool (`progress`) plus a one-line `activity`; a tool the active package manager has no package for becomes an offer instead, and `ToolPackageInstaller` then downloads a pinned release off the GUI thread into a staging sibling, verifies the pinned SHA-256 (a missing or mismatched digest is a hard failure and nothing is written), validates archive entries (regular files/directories only, bounded size/count, paths contained) before unpacking through the platform `tar`, and swaps the verified result into `<AppLocalDataLocation>/tools/<tool>/bin`. Nothing is downloaded before `confirmDownloads()`, so the user always sees the source first. See [tool resolution](SETTINGS.md#57-tool-resolution-resolveexecutable-resolved-available).
 
 ### 4.3 Workspace & Document Model (`WorkspaceManager`, `NotebookDocument`, `CellModel`)
 - **`WorkspaceManager`** owns the list of open `NotebookDocument*` tabs, tracks `currentIndex` and `inspectorCellId`, retains pending Reference lookups until a dock view consumes them, handles Save / Open / Export URLs, clipboard copies, transient notifications, and propagates live `Kirigami.Theme` colors (`background`, `foreground`, `gridColor`, `accentColor`) to every open document for Breeze-matched Gnuplot rendering.
@@ -254,7 +265,7 @@ Each document stores up to 64 sliders in optional `.smax` metadata (`sliders` an
 Automatic replay requires the same Math input or Plot placeholder list already submitted during this session. Opening and recovering notebooks restore settings and stale flags without running Maxima. Restarting Maxima clears the list of eligible inputs.
 
 ### 4.4a Bundled Lua Runtime & Shared Symbols (`LuaSession`, `SymbolRegistry`)
-- **`LuaSession`** owns a lazily started `QThread` worker with a Lua 5.4.9 `lua_State` per notebook. It opens the standard libraries except `debug`, replaces `print`/`io.write`/`io.stdout`/`io.stderr` with output capture, disables `os.exit`, `io.read`, and stdin reads, and exposes the `smax.get` / `smax.set` / `smax.origin` module. A persistent proxy `_ENV` records bare global writes while `local` variables stay private. Expression-first evaluation (`return <source>`) preserves exact line numbers; a `lua_sethook` watchdog enforces `Esc` interruption and a 30-second timeout without destroying the session.
+- **`LuaSession`** owns a lazily started `QThread` worker with a Lua 5.4.9 `lua_State` per notebook. It opens the standard libraries except `debug`, replaces `print`/`io.write`/`io.stdout`/`io.stderr` with output capture, disables `os.exit`, `io.read`, and stdin reads, and exposes the `smax.get` / `smax.set` / `smax.origin` module. A persistent proxy `_ENV` records bare global writes while `local` variables stay private. Expression-first evaluation (`return <source>`) preserves exact line numbers; a `lua_sethook` watchdog enforces `Esc` interruption and a 30-second timeout without destroying the session. **`LuaSyntaxChecker`** compiles a cell with the same two attempts on a private `lua_State` (no libraries opened, nothing executed) and shares its `chunk:line: message` parsing with `LuaSession::formatLuaError`, so inline diagnostics and runtime errors agree. **`LuaCellFileStore`** materialises cells as `<cellId>.lua` (restricted to safe portable ids) under a per-notebook directory marked as SMaxPlus-owned and guarded by a `QLockFile`; only lock-owning documents may delete it, and the startup sweep requires the marker while excluding hidden, system, and symlink entries. `NotebookDocument` owns write-through, fingerprints, normalised CRLF reload, and the manual, undoable conflict-aware reload. **`LuaLinter`** runs luacheck with a generated `.luacheckrc` (`std = "lua54"`, the `smax` global, `ignore = {"111", "112", "113"}` because a cell's globals are published symbols that outlive the chunk, and by default the 6xx formatting codes behind the **Formatting warnings** setting), passes `--no-default-config`, and feeds the cell over stdin, so no cell file is involved and the user's own config is never executed; it accepts only exit codes 0 and 1, parses the plain formatter, and shifts line-1 expression columns back by 7. **`LuaLanguageClient`** speaks just enough LSP to `initialize`, `textDocument/didOpen` the cell as an unsaved synthetic document (wrapping expression cells with `return `), and read the `publishDiagnostics` it publishes, with 0-based positions converted to the editor's 1-based ones, version-filtered stale notifications, bound header/frame buffers, and normalised URI comparison. The server needs a workspace root before it publishes anything, so it gets one of its own (`<data>/lua-lsp`) with an atomically written `.luarc.json` declaring the `smax` global, Lua 5.4, and (by default) a `diagnostics.disable` list for style and formatting codes, kept apart from the cell-file folder. One server serves a whole check round, workers are cancellable on tab close, and every failure path (missing binary, failed handshake, timeout) degrades to the syntax check. See [LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md).
 - **`SymbolRegistry`** is document-owned and shared across pages. Each cell stages writes (`replaceSymbolsForCell`) and the active value is the highest revision (last writer wins), so deleting or re-evaluating a cell reveals the next writer. Snapshots/restores make delete, page delete, and insert undoable. Maxima assignments are synced from `MaximaEvalResult::variables` plus `extractAssignedVariableNames()`; `kill()` removes Maxima-origin symbols. `clearOrigin()` powers **Restart Maxima Kernel** without touching Lua symbols.
 - **Cross-engine flow:** no engine invokes another. Math cells run `substituteMathPlaceholders()` before slider binding and Maxima evaluation; Plot cells resolve registry hits first (except active Maxima-origin sliders) and send only misses to a Maxima batch. Sequential **Evaluate All**/**Evaluate Page** uses `m_evalQueue` and `advanceEvalQueue()` so Lua → Math → Plot/LaTeX complete in notebook order, including synchronous fast-fails and asynchronous engine callbacks.
 
@@ -323,10 +334,10 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   - Cell editors support **Ctrl+Tab** and **Shift+Tab** to move focus while preserving plain **Tab** for editing and completion. The Notebook Settings preamble uses plain **Tab** to move forward.
   - Notebook insertion and cell action bars wrap within their panes. Image previews use the available width while reserving height independently of scrollbar visibility.
   - The completion popup fits within the window and opens above the cursor if there is more room there. The selected row uses the theme’s highlighted text color for its badge.
-  - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted). `LuaCellCard` provides a Lua editor, execution badge, plain-text output with **Copy**, error banner, and an **Inspector** button for owned symbols.
+  - `MathCellCard` provides inline ghost-text completion, parameter calltips, `F1` reference lookup, **2D Math / 2D Text / Linear / LaTeX** output views, clipboard copy, and inline Maxima plot capture with **Extract to Plot Cell** (replaced by a compact linked badge with **Focus Plot Cell** once extracted). `LuaCellCard` provides a Lua editor, execution badge, plain-text output with **Copy**, an error banner, a **Problems** block listing up to three syntax, luacheck, or language-server findings, and an **Inspector** button for owned symbols.
 - **Built-in Interactive Guides & Settings (`GuidePage.qml`, `SettingsDialog.qml`)**:
   - Cell focus follows stable cell IDs through row insertions, moves, and removals. Dock snippets target the active expanded Math cell or create a new Math cell.
-  - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, or **Gnuplot Guide** tabs, featuring clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima and Gnuplot documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
+  - **Help** menu opens `GuidePage` directly to the **SMaxPlus Guide**, **Maxima Guide**, **Gnuplot Guide**, or **Lua Tools Guide** tabs; the **Lua Tools** tab documents the Lua checking layers and how to install them, the first guides feature clickable **Try in Notebook** / **Add Plot Cell** examples and external links to official Maxima and Gnuplot documentation, alongside **Configure SMaxPlus… (`Ctrl+,`)** and **About SMaxPlus** (`Kirigami.AboutPage`).
 
 ---
 
@@ -389,11 +400,17 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, Lua type/roles/summary, undo delegation |
 | `tst_symbolregistry` | `tests/tst_symbolregistry.cpp` | Identifier validation, per-cell staging/fallback, last-writer-wins, snapshot/restore, origin clearing, formatting, and `${...}` substitution |
 | `tst_luasession` | `tests/tst_luasession.cpp` | Bundled Lua runtime: lazy start, formatting, output capture, sandboxing, `smax` API, bare-global staging, errors, cancellation, restart, and interrupt |
-| `tst_appsettings` | `tests/tst_appsettings.cpp` | Defaults/reset, clamping, KConfig round-trip, tool resolution, color schemes, panel layout |
-| `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures and retries |
+| `tst_luasyntaxchecker` | `tests/tst_luasyntaxchecker.cpp` | Syntax diagnostics, expression/statement detection, bytecode rejection, line numbers, CRLF, size cap, concurrency |
+| `tst_luacellfiles` | `tests/tst_luacellfiles.cpp` | Safe cell ids/editor arguments, atomic writes, marker+lock ownership, pruning, sweep guards, permissions |
+| `tst_luacelllint` | `tests/tst_luacelllint.cpp` | Config escaping and isolation flags, plain-formatter parsing, expression column shifts, stdin/exit-code contract |
+| `tst_lualanguageclient` | `tests/tst_lualanguageclient.cpp` | Framing bounds, URI normalisation, expression wrapping, workspace config, fake/live LSP lifecycle and degradation |
+| `tst_toolpackageinstaller` | `tests/tst_toolpackageinstaller.cpp` | Pinned table, mandatory SHA-256, archive listing checks, links/bombs rejection, staging swap and failure preservation |
+| `tst_appsettings` | `tests/tst_appsettings.cpp` | Defaults/reset, clamping, KConfig round-trip, tool resolution, Lua cell-file paths/URLs, color schemes, panel layout |
+| `tst_toolinstaller` | `tests/tst_toolinstaller.cpp` | Linux and Windows commands, registered installations, missing tools, partial failures, async downloads, cancellation and retries |
 | `tst_notebookdocument` | `tests/tst_notebookdocument.cpp` | Plot zoom/pan/rotate/reset, image helpers and clipboard, LaTeX fallback, help queries, Lua evaluation and symbols, Math `${...}` substitution and Maxima variable sync, registry-first Plot resolution, sequential Lua→Math→Plot evaluation, and interrupt handling |
 | `tst_qml_cells` | `tests/tst_qml_cells.cpp` | EditorFocus.js, cell cards (including `LuaCellCard`), cell title editor, drag handle, Plot placeholder chips |
 | `tst_pages` | `tests/tst_pages.cpp` | Page CRUD/duplicate/move, PageModel and OutlineModel (including multi-row `dataChanged` fan-out), page undo/redo, cross-page cell moves, shared Maxima session and Evaluate Page/All |
+| `tst_interactivemath` | `tests/tst_interactivemath.cpp` | Slider persistence, dependency detection, live updates and plot tracing |
 | `tst_qml_dockviews` | `tests/tst_qml_dockviews.cpp` | DockPanel and the six dock tool views, including Pages, the collapsible Outline, its Move to Page filtering/one-page guard, and inline-rename reset |
 | `tst_qml_app` | `tests/tst_qml_app.cpp` | Notebook/Settings dialogs, GuidePage, NotebookPage, Main window integration |
 

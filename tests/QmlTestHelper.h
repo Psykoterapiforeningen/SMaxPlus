@@ -185,6 +185,19 @@ inline QQuickItem *findItemByAccessibleName(QObject *root, const QString &name)
     return nullptr;
 }
 
+inline QQuickItem *findItemByObjectName(QObject *root, const QString &objectName)
+{
+    if (!root) {
+        return nullptr;
+    }
+    for (QQuickItem *item : root->findChildren<QQuickItem *>()) {
+        if (item->objectName() == objectName) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
 inline void sendKey(QQuickItem *item,
                     Qt::Key key,
                     Qt::KeyboardModifiers mods = Qt::NoModifier,

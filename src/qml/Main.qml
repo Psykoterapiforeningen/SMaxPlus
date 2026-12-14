@@ -766,6 +766,11 @@ Kirigami.ApplicationWindow {
                             icon.name: "office-chart-line"
                             onTriggered: root.openGuide(2)
                         }
+                        Controls.Action {
+                            text: i18n("&Lua Tools Guide")
+                            icon.name: "text-x-script"
+                            onTriggered: root.openGuide(3)
+                        }
                         Controls.MenuSeparator {}
                         Controls.Menu {
                             title: i18n("Official &Documentation")

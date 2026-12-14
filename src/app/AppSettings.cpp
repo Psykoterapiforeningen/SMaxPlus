@@ -1,4 +1,5 @@
 #include "AppSettings.h"
+#include "ToolPackageInstaller.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -15,6 +16,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QUrl>
 #include <algorithm>
 
 AppSettings::AppSettings(QObject *parent)
@@ -36,6 +38,24 @@ QStringList AppSettings::allKnownViews()
     };
 }
 
+QString AppSettings::managedToolExecutable(const QString &name)
+{
+    if (name.isEmpty()) {
+        return {};
+    }
+    const QString root = ToolPackageInstaller::managedRoot();
+    if (root.isEmpty()) {
+        return {};
+    }
+    QString executableName = name;
+#ifdef Q_OS_WIN
+    executableName += QStringLiteral(".exe");
+#endif
+    const QFileInfo info(QDir(ToolPackageInstaller::installDirectory(name, root))
+                             .filePath(QStringLiteral("bin/") + executableName));
+    return info.isFile() && info.isExecutable() ? info.absoluteFilePath() : QString();
+}
+
 QString AppSettings::resolveExecutable(const QString &configuredPath, const QString &defaultName)
 {
     const QString trimmed = configuredPath.trimmed();
@@ -44,7 +64,20 @@ QString AppSettings::resolveExecutable(const QString &configuredPath, const QStr
         if (fi.isFile() && fi.isExecutable()) {
             return fi.absoluteFilePath();
         }
-        return QStandardPaths::findExecutable(trimmed);
+        const QString found = QStandardPaths::findExecutable(trimmed);
+        if (!found.isEmpty()) {
+            return found;
+        }
+        // A configured path that no longer resolves must not hide a managed
+        // download. Do not fall back to PATH here: an explicit typo should stay
+        // visible instead of silently running a different copy.
+        return managedToolExecutable(defaultName);
+    }
+    // A tool downloaded into the share directory is an explicit choice, so it is
+    // preferred over whatever PATH happens to carry.
+    const QString managed = managedToolExecutable(defaultName);
+    if (!managed.isEmpty()) {
+        return managed;
     }
     const QString path = QStandardPaths::findExecutable(defaultName);
 #ifdef Q_OS_WIN
@@ -241,6 +274,17 @@ void AppSettings::load()
         m_completionInsertMode = QStringLiteral("parens");
     }
 
+    m_luacheckPath = engine.readEntry(QStringLiteral("LuacheckPath"), QString());
+    m_luaLanguageServerPath = engine.readEntry(QStringLiteral("LuaLanguageServerPath"), QString());
+    m_luaLintEnabled = engine.readEntry(QStringLiteral("LuaLintEnabled"), true);
+    m_luaLanguageServerEnabled = engine.readEntry(QStringLiteral("LuaLanguageServerEnabled"), false);
+    m_luaHideFormattingWarnings = engine.readEntry(QStringLiteral("LuaHideFormattingWarnings"), true);
+
+    const KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
+    m_luaCellFilesDirectory = cellFiles.readEntry(QStringLiteral("LuaCellFilesDirectory"), QString()).trimmed();
+    m_luaCellExternalEditorCommand =
+        cellFiles.readEntry(QStringLiteral("LuaCellExternalEditorCommand"), QString()).trimmed();
+
     const KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
     m_mcpEnabled = mcp.readEntry(QStringLiteral("Enabled"), false);
     m_mcpAllowSettingsChanges = mcp.readEntry(QStringLiteral("AllowSettingsChanges"), false);
@@ -306,6 +350,16 @@ void AppSettings::save()
     assistance.writeEntry(QStringLiteral("CompletionMinPrefixLength"), m_completionMinPrefixLength);
     assistance.writeEntry(QStringLiteral("CompletionInsertMode"), m_completionInsertMode);
 
+    engine.writeEntry(QStringLiteral("LuacheckPath"), m_luacheckPath);
+    engine.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
+    engine.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
+    engine.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
+    engine.writeEntry(QStringLiteral("LuaHideFormattingWarnings"), m_luaHideFormattingWarnings);
+
+    KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
+    cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
+    cellFiles.writeEntry(QStringLiteral("LuaCellExternalEditorCommand"), m_luaCellExternalEditorCommand);
+
     KConfigGroup mcp = cfg->group(QStringLiteral("MCP"));
     mcp.writeEntry(QStringLiteral("Enabled"), m_mcpEnabled);
     mcp.writeEntry(QStringLiteral("AllowSettingsChanges"), m_mcpAllowSettingsChanges);
@@ -330,12 +384,20 @@ void AppSettings::refreshToolStatus()
     const QString newGnuplot = resolveExecutable(m_gnuplotPath, QStringLiteral("gnuplot"));
     const QString newPdflatex = resolveExecutable(m_pdflatexPath, QStringLiteral("pdflatex"));
     const QString newDvisvgm = resolveExecutable(m_dvisvgmPath, QStringLiteral("dvisvgm"));
+    const QString newLuacheck = resolveExecutable(m_luacheckPath, QStringLiteral("luacheck"));
+    const QString newLuaLanguageServer =
+        resolveExecutable(m_luaLanguageServerPath, QStringLiteral("lua-language-server"));
     const bool latexChanged = (newPdflatex != m_resolvedPdflatexPath || newDvisvgm != m_resolvedDvisvgmPath);
-    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged) {
+    const bool luaToolsChanged =
+        (newLuacheck != m_resolvedLuacheckPath || newLuaLanguageServer != m_resolvedLuaLanguageServerPath);
+    if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged
+        || luaToolsChanged) {
         m_resolvedMaximaPath = newMaxima;
         m_resolvedGnuplotPath = newGnuplot;
         m_resolvedPdflatexPath = newPdflatex;
         m_resolvedDvisvgmPath = newDvisvgm;
+        m_resolvedLuacheckPath = newLuacheck;
+        m_resolvedLuaLanguageServerPath = newLuaLanguageServer;
         Q_EMIT toolStatusChanged();
         if (latexChanged) {
             Q_EMIT latexRendererChanged();
@@ -368,6 +430,11 @@ void AppSettings::resetToDefaults()
                                  || !m_parameterHintsEnabled
                                  || m_completionMinPrefixLength != 2
                                  || m_completionInsertMode != QStringLiteral("parens"));
+    const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_luaLanguageServerPath.isEmpty());
+    const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled
+                                      || !m_luaHideFormattingWarnings);
+    const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
+                                || !m_luaCellExternalEditorCommand.isEmpty());
     const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
 
     m_maximaPath.clear();
@@ -393,6 +460,13 @@ void AppSettings::resetToDefaults()
     m_parameterHintsEnabled = true;
     m_completionMinPrefixLength = 2;
     m_completionInsertMode = QStringLiteral("parens");
+    m_luaCellFilesDirectory.clear();
+    m_luaCellExternalEditorCommand.clear();
+    m_luacheckPath.clear();
+    m_luaLanguageServerPath.clear();
+    m_luaLintEnabled = true;
+    m_luaLanguageServerEnabled = false;
+    m_luaHideFormattingWarnings = true;
     m_mcpEnabled = false;
     m_mcpAllowSettingsChanges = false;
 
@@ -432,6 +506,9 @@ void AppSettings::resetToDefaults()
     if (outputViewDiff) Q_EMIT defaultOutputViewChanged();
     if (formatSymbolsDiff) Q_EMIT formatMaximaSymbolsChanged();
     if (assistanceDiff) Q_EMIT editorAssistanceChanged();
+    if (cellFilesDiff) Q_EMIT cellFilesChanged();
+    if (luaToolPathsDiff) Q_EMIT luaToolPathsChanged();
+    if (luaToolSettingsDiff) Q_EMIT luaToolSettingsChanged();
     if (mcpDiff) Q_EMIT mcpSettingsChanged();
 
     Q_EMIT panelViewsChanged();
@@ -502,11 +579,72 @@ void AppSettings::setUsePdflatex(bool enabled)
     Q_EMIT latexRendererChanged();
 }
 
+void AppSettings::setLuacheckPath(const QString &path)
+{
+    if (m_luacheckPath == path) {
+        return;
+    }
+    m_luacheckPath = path;
+    save();
+    Q_EMIT luaToolPathsChanged();
+    refreshToolStatus();
+}
+
+void AppSettings::setLuaLanguageServerPath(const QString &path)
+{
+    if (m_luaLanguageServerPath == path) {
+        return;
+    }
+    m_luaLanguageServerPath = path;
+    save();
+    Q_EMIT luaToolPathsChanged();
+    refreshToolStatus();
+}
+
+void AppSettings::setLuaLintEnabled(bool enabled)
+{
+    if (m_luaLintEnabled == enabled) {
+        return;
+    }
+    m_luaLintEnabled = enabled;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
+void AppSettings::setLuaLanguageServerEnabled(bool enabled)
+{
+    if (m_luaLanguageServerEnabled == enabled) {
+        return;
+    }
+    m_luaLanguageServerEnabled = enabled;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
+void AppSettings::setLuaHideFormattingWarnings(bool hidden)
+{
+    if (m_luaHideFormattingWarnings == hidden) {
+        return;
+    }
+    m_luaHideFormattingWarnings = hidden;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
 QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
 QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
 QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
 QString AppSettings::resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
 bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
+QString AppSettings::luacheckPath() const { return m_luacheckPath; }
+QString AppSettings::luaLanguageServerPath() const { return m_luaLanguageServerPath; }
+QString AppSettings::resolvedLuacheckPath() const { return m_resolvedLuacheckPath; }
+QString AppSettings::resolvedLuaLanguageServerPath() const { return m_resolvedLuaLanguageServerPath; }
+bool AppSettings::luacheckAvailable() const { return !m_resolvedLuacheckPath.isEmpty(); }
+bool AppSettings::luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
+bool AppSettings::luaLintEnabled() const { return m_luaLintEnabled; }
+bool AppSettings::luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }
+bool AppSettings::luaHideFormattingWarnings() const { return m_luaHideFormattingWarnings; }
 bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
 bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
 bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
@@ -714,6 +852,63 @@ void AppSettings::setCompletionInsertMode(const QString &mode)
     m_completionInsertMode = normalized;
     save();
     Q_EMIT editorAssistanceChanged();
+}
+
+QString AppSettings::luaCellFilesDirectory() const { return m_luaCellFilesDirectory; }
+void AppSettings::setLuaCellFilesDirectory(const QString &path)
+{
+    QString normalized = path.trimmed();
+    if (!normalized.isEmpty()) {
+        normalized = QDir::cleanPath(normalized);
+    }
+    if (m_luaCellFilesDirectory == normalized) {
+        return;
+    }
+    m_luaCellFilesDirectory = normalized;
+    save();
+    Q_EMIT cellFilesChanged();
+}
+
+QString AppSettings::resolvedLuaCellFilesDirectory() const
+{
+    // Kept in sync with LuaCellFileStore::defaultRootDirectory() so a notebook
+    // and the Settings dialog always agree on the location.
+    if (!m_luaCellFilesDirectory.isEmpty()) {
+        return m_luaCellFilesDirectory;
+    }
+    const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (data.isEmpty()) {
+        return {};
+    }
+    return QDir(data).filePath(QStringLiteral("lua-cells"));
+}
+
+QString AppSettings::localFileUrl(const QString &path) const
+{
+    if (path.trimmed().isEmpty()) {
+        return {};
+    }
+    return QUrl::fromLocalFile(QDir::cleanPath(path.trimmed())).toString(QUrl::FullyEncoded);
+}
+
+QString AppSettings::localFilePath(const QUrl &url) const
+{
+    if (!url.isLocalFile()) {
+        return {};
+    }
+    return QDir::cleanPath(url.toLocalFile());
+}
+
+QString AppSettings::luaCellExternalEditorCommand() const { return m_luaCellExternalEditorCommand; }
+void AppSettings::setLuaCellExternalEditorCommand(const QString &command)
+{
+    const QString normalized = command.trimmed();
+    if (m_luaCellExternalEditorCommand == normalized) {
+        return;
+    }
+    m_luaCellExternalEditorCommand = normalized;
+    save();
+    Q_EMIT cellFilesChanged();
 }
 
 QStringList AppSettings::leftPanelViews() const { return m_leftPanelViews; }

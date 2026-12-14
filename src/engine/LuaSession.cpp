@@ -1,8 +1,9 @@
 #include "LuaSession.h"
 
+#include "LuaSyntaxChecker.h"
+
 #include <KLocalizedString>
 #include <QElapsedTimer>
-#include <QRegularExpression>
 #include <QSet>
 #include <QThread>
 #include <algorithm>
@@ -1130,13 +1131,14 @@ QString LuaSession::formatLuaError(const QString &rawError)
     if (text.isEmpty()) {
         return text;
     }
-    static const QRegularExpression locationRe(
-        QStringLiteral(R"(^(?:\[string "[^"]*"\]|[^\s:]+):(\d+):\s*(.*)$)"));
+    // Location parsing is shared with LuaSyntaxChecker, which reports inline
+    // diagnostics: both must agree on the line number and the wording.
     QStringList lines = text.split(QLatin1Char('\n'));
     for (QString &line : lines) {
-        const QRegularExpressionMatch match = locationRe.match(line);
-        if (match.hasMatch()) {
-            line = QStringLiteral("line %1: %2").arg(match.captured(1), match.captured(2));
+        int lineNumber = 0;
+        QString message;
+        if (LuaSyntaxChecker::parseLocation(line, &lineNumber, &message)) {
+            line = QStringLiteral("line %1: %2").arg(lineNumber).arg(message);
         }
     }
     return lines.join(QLatin1Char('\n'));

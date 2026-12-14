@@ -4,6 +4,7 @@
 #include <QPalette>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 class QSettings;
 
@@ -25,6 +26,15 @@ class AppSettings : public QObject
     Q_PROPERTY(bool pdflatexAvailable READ pdflatexAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(bool dvisvgmAvailable READ dvisvgmAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(bool latexAvailable READ latexAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(QString luacheckPath READ luacheckPath WRITE setLuacheckPath NOTIFY luaToolPathsChanged)
+    Q_PROPERTY(QString resolvedLuacheckPath READ resolvedLuacheckPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool luacheckAvailable READ luacheckAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(QString luaLanguageServerPath READ luaLanguageServerPath WRITE setLuaLanguageServerPath NOTIFY luaToolPathsChanged)
+    Q_PROPERTY(QString resolvedLuaLanguageServerPath READ resolvedLuaLanguageServerPath NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool luaLanguageServerAvailable READ luaLanguageServerAvailable NOTIFY toolStatusChanged)
+    Q_PROPERTY(bool luaLintEnabled READ luaLintEnabled WRITE setLuaLintEnabled NOTIFY luaToolSettingsChanged)
+    Q_PROPERTY(bool luaLanguageServerEnabled READ luaLanguageServerEnabled WRITE setLuaLanguageServerEnabled NOTIFY luaToolSettingsChanged)
+    Q_PROPERTY(bool luaHideFormattingWarnings READ luaHideFormattingWarnings WRITE setLuaHideFormattingWarnings NOTIFY luaToolSettingsChanged)
     Q_PROPERTY(bool latexPdflatexActive READ latexPdflatexActive NOTIFY latexRendererChanged)
 
     Q_PROPERTY(int autosaveSeconds READ autosaveSeconds WRITE setAutosaveSeconds NOTIFY autosaveSecondsChanged)
@@ -49,6 +59,9 @@ class AppSettings : public QObject
     Q_PROPERTY(bool parameterHintsEnabled READ parameterHintsEnabled WRITE setParameterHintsEnabled NOTIFY editorAssistanceChanged)
     Q_PROPERTY(int completionMinPrefixLength READ completionMinPrefixLength WRITE setCompletionMinPrefixLength NOTIFY editorAssistanceChanged)
     Q_PROPERTY(QString completionInsertMode READ completionInsertMode WRITE setCompletionInsertMode NOTIFY editorAssistanceChanged)
+    Q_PROPERTY(QString luaCellFilesDirectory READ luaCellFilesDirectory WRITE setLuaCellFilesDirectory NOTIFY cellFilesChanged)
+    Q_PROPERTY(QString resolvedLuaCellFilesDirectory READ resolvedLuaCellFilesDirectory NOTIFY cellFilesChanged)
+    Q_PROPERTY(QString luaCellExternalEditorCommand READ luaCellExternalEditorCommand WRITE setLuaCellExternalEditorCommand NOTIFY cellFilesChanged)
 
     // MCP (Model Context Protocol) server for AI agents
     Q_PROPERTY(bool mcpEnabled READ mcpEnabled WRITE setMcpEnabled NOTIFY mcpSettingsChanged)
@@ -75,6 +88,23 @@ public:
 
     QString gnuplotPath() const;
     void setGnuplotPath(const QString &path);
+
+    // Lua tooling (docs/developer/LUA_EDITOR_ASSISTANCE.md): configured paths,
+    // the resolved executables, and the two feature toggles.
+    QString luacheckPath() const;
+    void setLuacheckPath(const QString &path);
+    QString luaLanguageServerPath() const;
+    void setLuaLanguageServerPath(const QString &path);
+    QString resolvedLuacheckPath() const;
+    QString resolvedLuaLanguageServerPath() const;
+    bool luacheckAvailable() const;
+    bool luaLanguageServerAvailable() const;
+    bool luaLintEnabled() const;
+    void setLuaLintEnabled(bool enabled);
+    bool luaLanguageServerEnabled() const;
+    void setLuaLanguageServerEnabled(bool enabled);
+    bool luaHideFormattingWarnings() const;
+    void setLuaHideFormattingWarnings(bool hidden);
 
     QString pdflatexPath() const;
     void setPdflatexPath(const QString &path);
@@ -155,6 +185,18 @@ public:
     QString completionInsertMode() const;
     void setCompletionInsertMode(const QString &mode);
 
+    // Lua cell file workspace (see docs/developer/LUA_EDITOR_ASSISTANCE.md).
+    QString luaCellFilesDirectory() const;
+    void setLuaCellFilesDirectory(const QString &path);
+    // The configured directory, or the platform default when it is unset.
+    QString resolvedLuaCellFilesDirectory() const;
+    QString luaCellExternalEditorCommand() const;
+    void setLuaCellExternalEditorCommand(const QString &command);
+    // QUrl round-trips for the folder dialog, so Windows drive paths and
+    // percent-encoded characters survive intact.
+    Q_INVOKABLE QString localFileUrl(const QString &path) const;
+    Q_INVOKABLE QString localFilePath(const QUrl &url) const;
+
     bool mcpEnabled() const;
     void setMcpEnabled(bool enabled);
 
@@ -213,6 +255,8 @@ Q_SIGNALS:
     void usePdflatexChanged();
     void latexRendererChanged();
     void toolStatusChanged();
+    void luaToolPathsChanged();
+    void luaToolSettingsChanged();
     void autosaveSecondsChanged();
     void numericPrecisionChanged();
     void preferFloatOutputChanged();
@@ -230,6 +274,7 @@ Q_SIGNALS:
     void defaultOutputViewChanged();
     void formatMaximaSymbolsChanged();
     void editorAssistanceChanged();
+    void cellFilesChanged();
     void mcpSettingsChanged();
     void panelViewsChanged();
     void panelVisibilityChanged();
@@ -241,10 +286,21 @@ private:
     void save();
     void ensureValidLayout();
     static QStringList allKnownViews();
+    // Tools that were downloaded into the SMaxPlus data directory. An explicit
+    // install beats whatever a stale PATH finds, and loses to a path the user
+    // typed into Settings.
+    static QString managedToolExecutable(const QString &name);
     static QString resolveExecutable(const QString &configuredPath, const QString &defaultName);
 
     QString m_maximaPath;
     QString m_gnuplotPath;
+    QString m_luacheckPath;
+    QString m_luaLanguageServerPath;
+    QString m_resolvedLuacheckPath;
+    QString m_resolvedLuaLanguageServerPath;
+    bool m_luaLintEnabled = true;
+    bool m_luaLanguageServerEnabled = false;
+    bool m_luaHideFormattingWarnings = true;
     QString m_pdflatexPath;
     QString m_dvisvgmPath;
     bool m_usePdflatex = true;
@@ -273,6 +329,8 @@ private:
     bool m_parameterHintsEnabled = true;
     int m_completionMinPrefixLength = 2;
     QString m_completionInsertMode = QStringLiteral("parens"); // "name", "parens", "params"
+    QString m_luaCellFilesDirectory;                       // empty = platform default
+    QString m_luaCellExternalEditorCommand;
 
     bool m_mcpEnabled = false;
     bool m_mcpAllowSettingsChanges = false;

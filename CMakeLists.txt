@@ -64,6 +64,8 @@ add_library(smaxplus_core STATIC
     src/app/AppSettings.cpp
     src/app/ToolInstaller.h
     src/app/ToolInstaller.cpp
+    src/app/ToolPackageInstaller.h
+    src/app/ToolPackageInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
     src/app/SymbolRegistry.h
@@ -77,6 +79,8 @@ add_library(smaxplus_core STATIC
     src/app/NotebookDocument.h
     src/app/NotebookDocument.cpp
     src/app/NotebookSliders.cpp
+    src/app/LuaCellFileStore.h
+    src/app/LuaCellFileStore.cpp
     src/app/NotebookSerializer.h
     src/app/NotebookSerializer.cpp
     src/app/UndoCommands.h
@@ -91,6 +95,12 @@ add_library(smaxplus_core STATIC
     src/engine/MaximaSession.cpp
     src/engine/LuaSession.h
     src/engine/LuaSession.cpp
+    src/engine/LuaSyntaxChecker.h
+    src/engine/LuaSyntaxChecker.cpp
+    src/engine/LuaLinter.h
+    src/engine/LuaLinter.cpp
+    src/engine/LuaLanguageClient.h
+    src/engine/LuaLanguageClient.cpp
     src/engine/MaximaReference.h
     src/engine/MaximaReference.cpp
     src/engine/GnuplotEngine.h

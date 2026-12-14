@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/LuaSyntaxChecker.h"
+
 #include <QAbstractListModel>
 #include <QHash>
 #include <QRectF>
@@ -134,6 +136,9 @@ struct NotebookCell {
     // Lua cell output state (reuses input, executionCount, busy, errorMessage)
     QString luaOutput;
     bool luaHasValue = false;
+    // Syntax diagnostics from LuaSyntaxChecker. Derived, runtime-only state:
+    // never serialized into .smax and cleared whenever the input changes.
+    QVector<LuaDiagnostic> luaDiagnostics;
 
     // Whole-cell collapse state (applies to Math, Plot, Markdown, LaTeX, Image, and Lua cells)
     bool collapsed = false;
@@ -227,6 +232,7 @@ public:
         OutdatedRole,
         LuaOutputRole,
         LuaHasValueRole,
+        LuaDiagnosticsRole,
     };
     Q_ENUM(Roles)
 
