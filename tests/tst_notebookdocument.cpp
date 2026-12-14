@@ -129,6 +129,127 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 0);
     }
 
+    void testLuaCellFiles()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        QStringList opened;
+        NotebookDocument doc(&settings);
+        // A test must never launch an editor.
+        doc.setLuaCellFileUrlOpener([&opened](const QUrl &url) {
+            opened.append(url.toLocalFile());
+            return true;
+        });
+
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        QVERIFY(!doc.luaCellFileExists(luaId));
+
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(1)"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        const QString path = doc.luaCellFilePath(luaId);
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first(), path);
+        QCOMPARE(doc.luaCellFilesRevision() > 0, true);
+
+        auto readText = [](const QString &filePath) {
+            QFile file(filePath);
+            if (!file.open(QIODevice::ReadOnly)) {
+                return QString();
+            }
+            return QString::fromUtf8(file.readAll());
+        };
+        auto writeText = [](const QString &filePath, const QString &text) {
+            QFile file(filePath);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                return false;
+            }
+            return file.write(text.toUtf8()) == text.toUtf8().size();
+        };
+        // The file mirrors the cell exactly, with one trailing newline.
+        QCOMPARE(readText(path), QStringLiteral("print(1)\n"));
+
+        // Reloading an unchanged file is a no-op, not an undo entry.
+        QVERIFY(doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(1)"));
+
+        // An external edit is imported only when the user asks, and Undo
+        // restores the previous cell text.
+        QVERIFY(writeText(path, QStringLiteral("print(2)\n")));
+        QVERIFY(doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
+        doc.undo();
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(1)"));
+        doc.redo();
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
+
+        // A cell edited since the last write is protected from a blind reload.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("print(3)"));
+        QVERIFY(writeText(path, QStringLiteral("print(4)\n")));
+        QVERIFY(!doc.reloadLuaCellFromFile(luaId));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(3)"));
+        QVERIFY(doc.reloadLuaCellFromFile(luaId, true));
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(4)"));
+
+        // A cell that no longer exists cannot be opened or reloaded.
+        doc.removeCell(doc.cellModel()->indexOfId(luaId));
+        QVERIFY(!doc.openLuaCellExternally(luaId));
+        QVERIFY(!doc.reloadLuaCellFromFile(luaId));
+    }
+
+    void testLuaCellFilesOnAnotherPage()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+
+        const QString pageId = doc.addPage(QStringLiteral("Second"));
+        QVERIFY(!pageId.isEmpty());
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("return 1"));
+
+        // Files are addressed by cell id across the whole document, so a cell
+        // on a non-first page is no special case.
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        QVERIFY(QFile::exists(doc.luaCellFilePath(luaId)));
+        QCOMPARE(doc.pageIdOfCell(luaId), pageId);
+    }
+
+    void testLuaCellFilesAreRemovedWithTheDocument()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        QString directory;
+        {
+            NotebookDocument doc(&settings);
+            doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+            const QString luaId = doc.addLuaCell();
+            const int row = doc.cellModel()->indexOfId(luaId);
+            doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+            QVERIFY(doc.openLuaCellExternally(luaId));
+            directory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+            QVERIFY(QDir(directory).exists());
+        }
+        // The per-notebook directory goes away with the document; the root
+        // directory itself is kept.
+        QVERIFY(!QDir(directory).exists());
+        QVERIFY(QDir(cellsRoot.path() + QStringLiteral("/cells")).exists());
+    }
+
     void testLuaCellEvaluationAndSymbols()
     {
         AppSettings settings;
