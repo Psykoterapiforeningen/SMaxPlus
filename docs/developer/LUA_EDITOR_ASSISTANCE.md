@@ -20,9 +20,11 @@ their glossary meaning throughout.
 [`src/engine/LuaSession.cpp`](../../src/engine/LuaSession.cpp),
 [`src/app/CellModel.h`](../../src/app/CellModel.h),
 [`src/app/NotebookDocument.cpp`](../../src/app/NotebookDocument.cpp),
-[`src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp). The two files this document proposes
-— `src/engine/LuaSyntaxChecker.h` and `src/app/LuaCellFileStore.h` — do not exist yet and are
-described by name in §6.
+[`src/app/AppSettings.cpp`](../../src/app/AppSettings.cpp),
+[`src/engine/LuaSyntaxChecker.h`](../../src/engine/LuaSyntaxChecker.h),
+[`src/app/LuaCellFileStore.h`](../../src/app/LuaCellFileStore.h),
+[`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp), and
+[`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp).
 
 **Related documents:** [`QML_UI.md`](QML_UI.md) (cell cards and the QML ↔ C++ boundary),
 [`SETTINGS.md`](SETTINGS.md) (`CellFiles` group), [`ARCHITECTURE.md`](ARCHITECTURE.md)
@@ -218,7 +220,7 @@ installing anything.
 
 **Design.**
 
-- `src/engine/LuaSyntaxChecker.h` declares
+- [`src/engine/LuaSyntaxChecker.h`](../../src/engine/LuaSyntaxChecker.h) declares
   `struct LuaDiagnostic { int line; QString message; }` — syntax errors only, and `line` stays an
   integer because Lua 5.4 parser messages carry no column — plus a pure, thread-safe
   `static QVector<LuaDiagnostic> check(const QString &source)`.
@@ -259,7 +261,8 @@ an external editor; the **location** persists across sessions and the **files** 
 - Root: `AppSettings::resolvedLuaCellFilesDirectory()`, defaulting to
   `QStandardPaths::AppLocalDataLocation + "/lua-cells"`, overridable in Settings and persisted in the
   `CellFiles` group ([`SETTINGS.md`](SETTINGS.md)). Created lazily with mode 0700 and never deleted.
-- `src/app/LuaCellFileStore.h` owns the whole surface below. Per-notebook subdirectory
+- [`src/app/LuaCellFileStore.h`](../../src/app/LuaCellFileStore.h) owns the whole surface below.
+  Per-notebook subdirectory
   `<sanitized stem>-<key8>`: the stem is the notebook base name reduced to
   `[A-Za-z0-9._-]` and truncated to 40 characters, and `key8` is the first eight hex digits of the
   SHA-256 of the absolute notebook path — or of the document UUID when the notebook is unsaved. A saved

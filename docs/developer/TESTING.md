@@ -11,10 +11,11 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **21** suites: the original 12 backend and
+**Count note:** the registered count is **26** suites: the original 12 backend and
 QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_toolinstaller`,
-`tst_notebookdocument`, `tst_pages`, `tst_qml_cells`, `tst_qml_dockviews`, and
-`tst_qml_app`. See [§10](#10-documentation-consistency-notes).
+`tst_notebookdocument`, `tst_pages`, `tst_qml_cells`, `tst_qml_dockviews`,
+`tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`, and `tst_luacellfiles`.
+See [§10](#10-documentation-consistency-notes).
 ---
 
 ## 1. Purpose & Responsibility
@@ -211,6 +212,8 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 22 | `tst_symbolregistry` | [`tests/tst_symbolregistry.cpp`](../../tests/tst_symbolregistry.cpp) | `TestSymbolRegistry` | 7 | — | `app/SymbolRegistry.h`, `engine/GnuplotEngine.h` |
 | 23 | `tst_luasession` | [`tests/tst_luasession.cpp`](../../tests/tst_luasession.cpp) | `TestLuaSession` | 12 | — (Lua is bundled) | `engine/LuaSession.h`, `app/SymbolRegistry.h` |
 | 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
+| 25 | `tst_luasyntaxchecker` | [`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp) | `TestLuaSyntaxChecker` | 14 | — (Lua is bundled) | syntax diagnostics: wrapped-then-raw parse, line numbers, CRLF, size cap, concurrency |
+| 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 13 | Unix-only permission assertions (`QSKIP` on Windows) | `app/LuaCellFileStore.h` path builders, atomic writes, prune, lock-aware sweep |
 
 ### 3.2 Slot-level inventory
 
@@ -989,7 +992,7 @@ documents listed below.
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
 | `CI.md` | [`CI.md`](CI.md) is referenced as planned but is absent from `docs/developer/`. | `[NEEDS REVIEW: add CI.md or remove the planned link.]` |
-| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 20. | — |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 26. | — |
 
 ---
 

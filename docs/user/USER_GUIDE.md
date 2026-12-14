@@ -156,6 +156,15 @@ Lua cells run the bundled Lua 5.4 interpreter in a background worker. They do no
 
 Lua output is plain text. Print with `print(...)`, `io.write(...)`, or return a value; tables are shown in a readable Lua form. `debug`, `os.exit`, `io.read`, and reading from `io.stdin` are disabled so a cell cannot hang or terminate SMaxPlus.
 
+**Syntax errors before you evaluate.** A Lua cell is checked with the bundled Lua 5.4 parser shortly after you stop typing. A mistake is listed under the editor as `Line N: message`, the card shows an error icon, and the left accent rail turns red. Nothing is executed for this check, so it is safe for unfinished code, and evaluating the cell reports the same line and wording. Expression cells such as `2 + 2` and empty cells are never marked.
+
+**Opening a cell in your own editor.** Two buttons in the Lua cell header work with files on disk:
+
+- **Open in external editor** writes the cell to a `.lua` file and opens it. By default your system's handler for Lua files is used; set a command such as `code %f` or `kate %f` under **Settings → Open Lua files with** to use a specific editor. While the file stays open in this session, further edits to the cell are written to it automatically, unless the file was changed in the editor since the last write.
+- **Reload from file** appears once the cell has a file and imports the file's text back into the cell. If you changed the cell in SMaxPlus after the file was written, SMaxPlus asks first; an accepted reload can be undone with `Ctrl+Z`.
+
+**Where the files live.** Cell files are written to a per-notebook directory under your application data directory (`lua-cells`), shown in **Settings → Lua cell files**, where you can also choose another directory or clear leftovers. The directory survives restarts; the files do not. A notebook's files are removed when the notebook is closed, and files left behind by a crash are removed at the next start. Files belonging to another running SMaxPlus window are never touched. Nothing is written unless you press the button, so a cell you never open stays out of your home directory.
+
 ---
 
 ## 5. Evaluating

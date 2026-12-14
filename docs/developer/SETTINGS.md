@@ -42,7 +42,7 @@ it as well as the `smaxplus` executable ([`../../CMakeLists.txt`](../../CMakeLis
 1. **Owns every user preference** except per-notebook data. Notebook title, LaTeX preamble,
    export options, cell content, plot specs, and trust state live in `NotebookDocument` /
    `.smax` ([DATA_MODEL.md](DATA_MODEL.md)); nothing here is serialized into a notebook.
-2. **Persists those preferences** in seven KConfig groups through
+2. **Persists those preferences** in eight KConfig groups through
    `KSharedConfig::openConfig()` (§3).
 3. **Resolves external tools** (`maxima`, `gnuplot`, `pdflatex`, `dvisvgm`) from an optional
    user-supplied path or `PATH`, caching the result and exposing `*Available` booleans for
@@ -109,7 +109,7 @@ Test suites isolate this file with `QStandardPaths::setTestModeEnabled(true)`
 [`../../tests/tst_undo.cpp`](../../tests/tst_undo.cpp)), as required by
 [`../../AGENTS.md`](../../AGENTS.md).
 
-The configuration uses seven groups.
+The configuration uses eight groups.
 
 | Group | Read in `load()` | Written in `save()` |
 | --- | --- | --- |
@@ -118,6 +118,7 @@ The configuration uses seven groups.
 | `Appearance` | yes | yes |
 | `Plotting` | yes | yes |
 | `EditorAssistance` | yes | yes |
+| `CellFiles` | yes | yes |
 | `MCP` | yes | yes |
 | `PanelLayout` | yes (with `plot`→`inspector` migration) | yes |
 
@@ -126,7 +127,7 @@ The configuration uses seven groups.
 | Operation | When it runs | Persists? | Emits? |
 | --- | --- | --- | --- |
 | `load()` (private) | Constructor only | No — it only reads. Normalized/clamped values are **not** written back until a later `save()`. | No |
-| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all seven groups and calls `cfg->sync()` | No |
+| `save()` (private) | End of every setter, plus `resetToDefaults()`, `resetPanelLayout()`, `toggleView()`, `showAndFocusView()`, `moveViewToPanel()`, `setLeftPanelVisible()`, `setRightPanelVisible()` | Yes — writes all eight groups and calls `cfg->sync()` | No |
 | `resetToDefaults()` (`Q_INVOKABLE`) | **Reset Defaults** in `SettingsDialog.qml` | Yes (calls `ensureValidLayout()` → `save()` → conditional signals → `refreshToolStatus()`) | Conditionally, per changed value; panel signals always |
 | `refreshToolStatus()` (`Q_INVOKABLE`) | Constructor, every path setter, `resetToDefaults()`, **Re-check Tools** button | No | `toolStatusChanged` (and `latexRendererChanged`) only when a resolved path changed |
 
@@ -331,6 +332,17 @@ The allow-list is the same in `load()`, in the setters, and in
 | `ParameterHintsEnabled` | `bool` | `true` | — | Calltips inside parentheses |
 | `CompletionMinPrefixLength` | `int` | `2` | **1–4** (load and setter) | Minimum typed prefix before suggesting |
 | `CompletionInsertMode` | `QString` | `"parens"` | Allow-list: `name`, `parens`, `params`; anything else → `parens` | How a function completion is inserted |
+
+### 5.4a `CellFiles`
+
+The Lua cell file workspace described in [LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md) §6.2.
+
+| Key | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `LuaCellFilesDirectory` | `QString` | empty | Raw override, trimmed. Empty means "use the platform default", which is `QStandardPaths::AppLocalDataLocation + "/lua-cells"` and is what `resolvedLuaCellFilesDirectory()` returns. `LuaCellFileStore` writes there; the directory is kept, its per-notebook subdirectories are not. |
+| `LuaCellExternalEditorCommand` | `QString` | empty | Trimmed command template. `%f` becomes the file path; without a placeholder the path is appended. Split with `QProcess::splitCommand` and started with `QProcess::startDetached`, so no shell is involved. Empty means "use the system handler" (`QDesktopServices::openUrl`). |
+
+Both properties share `cellFilesChanged()`, and `resetToDefaults()` clears both.
 
 ### 5.5 `MCP`
 

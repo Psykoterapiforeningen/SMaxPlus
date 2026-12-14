@@ -58,6 +58,8 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | **LaTeX cell** | `CellType::Latex` (`3`). LaTeX source rendered to SVG by `pdflatex` + `dvisvgm`, or by the built-in renderer on fallback. | `../src/app/CellModel.h` |
 | **Image cell** | `CellType::Image` (`4`). Holds an `ImageSpec` and a runtime preview. | `../src/app/CellModel.h` |
 | **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes globals and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
+| **Lua cell file** | The `.lua` mirror of one Lua cell at `<AppLocalDataLocation>/lua-cells/<stem>-<key8>/<cellId>.lua`. Written only on request, deleted with the document, and swept at startup when its owner lock can be acquired. The directory survives restarts; the files never do. | `../src/app/LuaCellFileStore.h`, `../src/app/NotebookDocument.cpp` |
+| **Lua syntax diagnostic** | A parse error found by `LuaSyntaxChecker` before evaluation, carried on `NotebookCell::luaDiagnostics` and exposed to QML as the `luaDiagnostics` role (`{line, message}`). Runtime-only and never serialized. | `../src/engine/LuaSyntaxChecker.h`, `../src/app/CellModel.h` |
 | **Cell ID** | A UUID string (`QUuid::…toString(QUuid::WithoutBraces)`) uniquely identifying a cell. Stable across insert, move, and delete of other cells; persisted as the cell's `id` in `.smax` and regenerated on load if missing. MCP tools address it as `cell_id`. | `../src/app/CellModel.cpp` (`createDefaultCell`, `insertCell`), `../src/app/NotebookSerializer.cpp` |
 | **Cell row** | The 0-based index in `CellModel`. QML and MCP-facing document methods take rows for positional operations; rows shift when cells are inserted or moved, IDs do not. Convert with `indexOfId()` / `rowOfId()`. | `../src/app/CellModel.h` |
 | **Cell title** | Optional user-set label stored in `NotebookCell::title`. Shown in the cell header (expanded and collapsed) and in the Document Outline. When empty or whitespace-only, the **cell summary** fallback is used. Distinct from a Plot cell's Gnuplot canvas `plot.title`. | `../src/app/CellModel.h`, `../src/qml/CellTitleEditor.qml` |
@@ -78,6 +80,7 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | `outputLatex`, `outputLinear`, `output2D` | Cached text forms of the last result. | empty |
 | `errorMessage` | Last Maxima or Lua error for the cell. | empty |
 | `luaOutput`, `luaHasValue` | Plain-text Lua output and whether the last Lua evaluation produced output or a return value. | empty / `false` |
+| `luaDiagnostics` | Syntax problems reported before evaluation, as a list of `{line, message}` maps. Cleared whenever the input changes. | empty |
 | `outputViewMode` | Selected output view; see §4. | `"math2d"` |
 | `capturedPlotScript` | Maxima-generated `.gp` script captured inline (see **captured plot**). | empty |
 | `capturedPlotGeneratedScript`, `capturedPlotSvgPath`, `capturedPlotError`, `capturedPlotRevision` | Restyled script, rendered SVG path, error, and render generation. | empty / `0` |
