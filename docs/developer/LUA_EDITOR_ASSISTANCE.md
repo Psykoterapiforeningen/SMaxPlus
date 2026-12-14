@@ -283,11 +283,14 @@ an external editor; the **location** persists across sessions and the **files** 
 - Files are `<cellId>.lua`. A UUID is safe on Windows, avoids reserved device names, and is stable
   while the cell exists; titles are user content and change too often to appear in a file name.
 - Ownership: each subdirectory is created by SMaxPlus with a dedicated ownership marker
-  (`.smaxplus-owned`) and a `QLockFile` (`.owner.lock`) acquired before the first write and held
-  while the document is open. Existing foreign directories are never claimed, hidden/system entries
-  and symlinks are ignored, and the root/home filesystem roots are refused by the sweep. Cell ids
-  from untrusted `.smax` files must match `[A-Za-z0-9_-]+` (and not a Windows device name) before
-  becoming `<cellId>.lua`, and resolved paths are checked to stay inside the managed directory.
+  (`.smaxplus-owned`) and a sibling `QLockFile` (`.<directory>.owner.lock` in the root, never inside
+  the directory) acquired before the first write and held while the document is open. Keeping the
+  lock beside the directory means an open lock handle cannot block `rename()` or
+  `removeRecursively()` on Windows. Existing foreign directories are never claimed, hidden/system
+  entries and symlinks are ignored, and the sweep refuses empty paths, the home directory, all
+  filesystem/drive roots, and symlinks to any of them. Cell ids from untrusted `.smax` files must
+  match `[A-Za-z0-9_-]+` (and not a Windows device name) before becoming `<cellId>.lua`, and
+  resolved paths are checked to stay inside the managed directory.
 
 **Content and write policy.** UTF-8 with LF endings, exactly the cell text plus one trailing newline if
 absent — no metadata header, so line numbers match the editor and any lint tool. Writes are atomic via
@@ -305,11 +308,13 @@ absent — no metadata header, so line numbers match the editor and any lint too
    subdirectory for the sweep. Removing a page and loading replacement pages forget the removed
    cells' files and tracking state as well.
 4. Closing a document releases the lock and removes its subdirectory while keeping the root.
-5. At startup `sweepStale` refuses empty, home, and filesystem roots, and walks only non-hidden,
-   non-system, non-symlink children carrying `.smaxplus-owned`. For each it tries `.owner.lock` with a
-   zero timeout while holding it through deletion: an unreachable lock means another live instance
-   owns the directory and it is left untouched. This check is required, not optional, because there
-   is no single-instance guard in [`main.cpp`](../../src/main.cpp).
+5. At startup `sweepStale` refuses empty paths, the home directory, all filesystem/drive roots,
+   and symlinks, using canonical paths for the guard, then walks only non-hidden, non-system,
+   non-symlink children carrying `.smaxplus-owned`. It also reclaims hidden
+   `.<name>.delete-<uuid>` tombstones left by interrupted deletions. For each owned child it tries
+   the sibling lock with a zero timeout while holding it through deletion: an unreachable lock means
+   another live instance owns the directory and it is left untouched. This check is required, not
+   optional, because there is no single-instance guard in [`main.cpp`](../../src/main.cpp).
 6. "Clear files now" in Settings runs the same static sweep, removing every stale owned directory
    and never touching a foreign or live one.
 
@@ -335,8 +340,10 @@ cell text changed since the last write, the call refuses unless `force` is true 
 distinct from missing/unreadable files, so QML asks for confirmation only for a real conflict. An
 accepted reload acquires the directory lock, suppresses the debounced write-through for its own edit,
 and goes through `CellModel::updateInput`, so Undo restores the previous text and the document becomes
-dirty normally. There is no file watcher and no automatic import in v1: an external edit that is never
-reloaded is lost by design, and the user guide says so.
+dirty normally. The file is not rewritten during reload, so its bytes, inode, and mtime stay intact
+and a concurrent external save is not clobbered; a successful reload clears any previous `lastError`.
+There is no file watcher and no automatic import in v1: an external edit that is never reloaded is
+lost by design, and the user guide says so.
 
 **Ownership and concurrency.** One `LuaCellFileStore` per `NotebookDocument`, all I/O on the GUI
 thread, the debounce timer owned by the document and cancelled on destruction, and a generation counter

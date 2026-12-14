@@ -291,30 +291,36 @@ private Q_SLOTS:
         doc.redo();
         QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(2)"));
 
-        // A CRLF file saved on Windows imports as LF text, without leaking a
-        // carriage return into the cell or the canonical write-back.
+        // A CRLF file saved on Windows imports as LF text, without rewriting the
+        // file's bytes (which would change its inode/mtime and could clobber a
+        // concurrent external save).
         QVERIFY(writeText(path, QStringLiteral("print(5)\r\n")));
         QVERIFY(doc.reloadLuaCellFromFile(luaId));
         QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(5)"));
-        QCOMPARE(readText(path), QStringLiteral("print(5)\n"));
+        QCOMPARE(readText(path), QStringLiteral("print(5)\r\n"));
 
         // A cell edited since the last write is protected from a blind reload.
         doc.cellModel()->applyInputDirect(row, QStringLiteral("print(3)"));
         QVERIFY(writeText(path, QStringLiteral("print(4)\n")));
         QVERIFY(!doc.reloadLuaCellFromFile(luaId));
         QVERIFY(doc.luaCellReloadConflict(luaId));
+        QVERIFY(!doc.lastError().isEmpty());
         QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(3)"));
         QVERIFY(doc.reloadLuaCellFromFile(luaId, true));
         QVERIFY(!doc.luaCellReloadConflict(luaId));
+        QVERIFY2(doc.lastError().isEmpty(), qPrintable(doc.lastError()));
         QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("print(4)"));
 
         // A missing file is reported as an error, not as an edit conflict.
         QVERIFY(QFile::remove(path));
         QVERIFY(!doc.reloadLuaCellFromFile(luaId));
         QVERIFY(!doc.luaCellReloadConflict(luaId));
+        QVERIFY(!doc.lastError().isEmpty());
 
-        // A cell that no longer exists cannot be opened or reloaded.
+        // A cell that no longer exists cannot be opened or reloaded, and removal
+        // clears any reload-conflict state.
         doc.removeCell(doc.cellModel()->indexOfId(luaId));
+        QVERIFY(!doc.luaCellReloadConflict(luaId));
         QVERIFY(!doc.openLuaCellExternally(luaId));
         QVERIFY(!doc.reloadLuaCellFromFile(luaId));
     }

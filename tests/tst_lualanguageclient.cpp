@@ -88,6 +88,11 @@ int runFakeServer(const QString &mode)
     const bool silentInitialize = (mode == QLatin1String("silent"));
     const bool silentDiagnostics = (mode == QLatin1String("no-diagnostics"));
     const bool clearOnClose = (mode == QLatin1String("clear-on-close"));
+    const bool nullVersion = (mode == QLatin1String("null-version"));
+    const bool pendingRequest = (mode == QLatin1String("pending-request"));
+    const bool exitAfterInitialized = (mode == QLatin1String("exit-after-initialized"));
+    bool requestSent = false;
+    bool requestAcknowledged = false;
 
     char line[512];
     int contentLength = -1;
@@ -142,7 +147,36 @@ int runFakeServer(const QString &mode)
                                     .toObject()
                                     .value(QStringLiteral("uri"))
                                     .toString();
-            writeFrame(publishFrame(uri));
+            if (pendingRequest && !requestSent) {
+                const QJsonObject serverRequest{
+                    {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                    {QStringLiteral("id"), 99},
+                    {QStringLiteral("method"), QStringLiteral("client/registerCapability")},
+                    {QStringLiteral("params"), QJsonObject()},
+                };
+                // Send both frames in one write so the client reads the request
+                // into its pending queue behind the diagnostics notification.
+                const QByteArray batch = LuaLanguageClient::encode(publishFrame(uri))
+                    + LuaLanguageClient::encode(serverRequest);
+                fwrite(batch.constData(), 1, static_cast<size_t>(batch.size()), stdout);
+                fflush(stdout);
+                requestSent = true;
+            } else if (pendingRequest && !requestAcknowledged) {
+                // Stay silent until the client answers the queued request.
+            } else if (nullVersion) {
+                QJsonObject frame = publishFrame(uri);
+                QJsonObject params = frame.value(QStringLiteral("params")).toObject();
+                params.insert(QStringLiteral("version"), QJsonValue::Null);
+                frame.insert(QStringLiteral("params"), params);
+                writeFrame(frame);
+            } else {
+                writeFrame(publishFrame(uri));
+            }
+        } else if (method == QLatin1String("initialized") && exitAfterInitialized) {
+            return 0;
+        } else if (method.isEmpty() && message.contains(QStringLiteral("result"))
+                   && idOf(message).toInt(-1) == 99) {
+            requestAcknowledged = true;
         } else if (method == QLatin1String("textDocument/didClose") && clearOnClose) {
             // Real servers publish an empty diagnostic list when a document is
             // closed; a reused client must not mistake that for the next answer.
@@ -549,6 +583,55 @@ private Q_SLOTS:
     // The other slots fake the server so they run anywhere. This one uses the
     // installation on this machine, which is the only way to know that the app
     // finds it and that a real server answers the handshake.
+    void testServerStateAndVersionEdgeCases()
+    {
+        // A null "version" must not be treated as an older document revision.
+        qputenv("SMAX_FAKE_LSP_MODE", "null-version");
+        {
+            LuaLanguageClient client;
+            QVERIFY(client.open(applicationFilePath(), QString(), 5000));
+            const LuaLanguageClient::Result result = client.diagnose(
+                LuaLanguageClient::documentUri(QDir::tempPath(), QStringLiteral("null-version-cell")),
+                QStringLiteral("x = 1"), false, 5000);
+            QVERIFY(result.ran);
+            QCOMPARE(result.diagnostics.size(), 2);
+            client.close();
+        }
+
+        // A server request queued in m_pending with a prior publication must
+        // still be answered before the next diagnosis clears stale messages.
+        qputenv("SMAX_FAKE_LSP_MODE", "pending-request");
+        {
+            LuaLanguageClient client;
+            QVERIFY(client.open(applicationFilePath(), QString(), 5000));
+            const QString uri =
+                LuaLanguageClient::documentUri(QDir::tempPath(), QStringLiteral("pending-cell"));
+            const LuaLanguageClient::Result first =
+                client.diagnose(uri, QStringLiteral("x = 1"), false, 5000);
+            QVERIFY(first.ran);
+            const LuaLanguageClient::Result second =
+                client.diagnose(uri, QStringLiteral("x = 2"), false, 5000);
+            QVERIFY2(second.ran, "The queued server request must be answered before the next diagnose");
+            QCOMPARE(second.diagnostics.size(), 2);
+            client.close();
+        }
+
+        // After a server crash, m_open must not prevent starting a fresh one.
+        qputenv("SMAX_FAKE_LSP_MODE", "exit-after-initialized");
+        {
+            LuaLanguageClient client;
+            if (client.open(applicationFilePath(), QString(), 5000)) {
+                QTRY_VERIFY(!client.isOpen());
+                qputenv("SMAX_FAKE_LSP_MODE", "normal");
+                QVERIFY2(client.open(applicationFilePath(), QString(), 5000),
+                         "Reopening after a crashed server must reset stale state");
+                QVERIFY(client.isOpen());
+                client.close();
+            }
+        }
+        qputenv("SMAX_FAKE_LSP_MODE", "normal");
+    }
+
     void testInstalledServerIsFoundAndDiagnoses()
     {
         AppSettings settings;

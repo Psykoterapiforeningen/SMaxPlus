@@ -1103,7 +1103,8 @@ when adding a setting. QML-specific details worth keeping in mind:
 - The **Lua Tooling** section holds the Lua feature toggles (linting, language server, and
   **Formatting warnings:** to hide style/formatting findings, on by default), the luacheck and
   lua-language-server path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
-  **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`, the
+  **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`,
+  **Cancel** (`ToolInstaller.cancel()`) shown while `ToolInstaller.busy`, the
   `ToolInstaller.activity` line, one row per tool from `ToolInstaller.progress` (`name`, `state`,
   `detail`, `percent`), the `error` line, and the **Download folder**
   (`ToolInstaller.managedDirectory`). Text labels for activity, progress detail, errors, and status

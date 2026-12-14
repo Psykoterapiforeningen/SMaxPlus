@@ -111,13 +111,13 @@ QVector<QJsonObject> LuaLanguageClient::decode(QByteArray *buffer)
             }
             bool ok = false;
             const qlonglong parsed = line.mid(kContentLength.size()).trimmed().toLongLong(&ok);
-            if (ok && parsed >= 0) {
+            if (ok && parsed >= 0 && parsed <= kMaxFrameBytes) {
                 contentLength = static_cast<qsizetype>(parsed);
             } else {
                 contentLength = -1;
             }
         }
-        if (contentLength < 0 || contentLength > kMaxFrameBytes) {
+        if (contentLength < 0) {
             // An unusable frame cannot be resynchronized: give up on the stream so
             // that the caller times out and falls back to syntax-only diagnostics.
             buffer->clear();
@@ -412,9 +412,18 @@ bool LuaLanguageClient::open(const QString &serverPath, const QString &workspace
                              int initializeTimeoutMs)
 {
     const QString program = serverPath.trimmed();
-    if (program.isEmpty() || m_open) {
+    if (program.isEmpty() || isOpen()) {
         return false;
     }
+    // A crashed server leaves m_open set while the process is gone. Reset the
+    // stale state so a later check round can start a fresh server.
+    if (m_process.state() != QProcess::NotRunning) {
+        m_process.kill();
+        m_process.waitForFinished(kKillTimeoutMs);
+    }
+    m_open = false;
+    m_buffer.clear();
+    m_pending.clear();
 
     m_process.setStandardErrorFile(QProcess::nullDevice());
     m_process.setProgram(program);
@@ -463,16 +472,22 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
     }
 
     // Drain and discard notifications left over from the previous document
-    // (notably the empty publishDiagnostics a server sends after didClose).
-    m_buffer += m_process.readAllStandardOutput();
-    const QVector<QJsonObject> stale = decode(&m_buffer);
-    for (const QJsonObject &message : stale) {
+    // (notably the empty publishDiagnostics a server sends after didClose), but
+    // still answer server-initiated requests that were queued with them.
+    const auto handleStale = [this](const QJsonObject &message) {
         const QString method = message.value(QStringLiteral("method")).toString();
         if (!method.isEmpty() && message.contains(QStringLiteral("id"))) {
             answerServerRequest(message);
         }
+    };
+    m_buffer += m_process.readAllStandardOutput();
+    const QVector<QJsonObject> stale = decode(&m_buffer);
+    for (const QJsonObject &message : stale) {
+        handleStale(message);
     }
-    m_pending.clear();
+    while (!m_pending.isEmpty()) {
+        handleStale(m_pending.dequeue());
+    }
 
     const int version = ++m_nextDocumentVersion;
     const QJsonObject open = didOpenParams(uri, source, expressionCell, version);
@@ -499,8 +514,9 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
         if (!sameDocumentUri(params.value(QStringLiteral("uri")).toString(), uri)) {
             continue;
         }
-        if (params.contains(QStringLiteral("version"))
-            && params.value(QStringLiteral("version")).toInt(-1) != version) {
+        const QJsonValue publishedVersion = params.value(QStringLiteral("version"));
+        if (!publishedVersion.isUndefined() && !publishedVersion.isNull()
+            && publishedVersion.toInt(-1) != version) {
             continue;
         }
         // The first publication for the document is the answer; the server may

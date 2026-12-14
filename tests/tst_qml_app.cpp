@@ -336,9 +336,10 @@ private Q_SLOTS:
                 property bool awaitingConfirmation: true
                 property string activity: "Ready to download Luacheck."
                 property string managedDirectory: "/tmp/smaxplus tools"
+                property int cancellations: 0
                 function installMissing() {}
                 function confirmDownloads() {}
-                function cancel() {}
+                function cancel() { cancellations += 1; awaitingConfirmation = false; busy = false }
             }
         )"));
         QVERIFY(installer);
@@ -375,6 +376,16 @@ private Q_SLOTS:
             QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("bad <eof>")), 3000);
         QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Download and Install")));
         QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Not Now")));
+        QQuickItem *cancelButton =
+            dialog->findChild<QQuickItem *>(QStringLiteral("cancelInstallButton"));
+        QVERIFY(cancelButton);
+        QCOMPARE(cancelButton->property("text").toString(), QStringLiteral("Cancel"));
+
+        // While a download or install runs, the dialog exposes a Cancel button.
+        installer->setProperty("awaitingConfirmation", false);
+        installer->setProperty("busy", true);
+        QVERIFY(QMetaObject::invokeMethod(cancelButton, "click"));
+        QCOMPARE(installer->property("cancellations").toInt(), 1);
 
         QQuickItem *clearButton = QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Clear now"));
         QVERIFY(QMetaObject::invokeMethod(clearButton, "click"));
@@ -409,7 +420,7 @@ private Q_SLOTS:
                 property int cancellations: 0
                 function installMissing() { busy = true }
                 function confirmDownloads() { confirmations += 1; awaitingConfirmation = false; busy = true }
-                function cancel() { cancellations += 1; awaitingConfirmation = false }
+                function cancel() { cancellations += 1; awaitingConfirmation = false; busy = false }
             }
         )"));
         QVERIFY(settings && installer);
@@ -492,12 +503,18 @@ private Q_SLOTS:
         // While it runs, the banner reports the step instead of a generic sentence.
         installer->setProperty("activity", QStringLiteral("Downloading Luacheck…"));
         QCOMPARE(message->property("text").toString(), QStringLiteral("Downloading Luacheck…"));
+        auto *cancelInstallAction = message->findChild<QObject *>(QStringLiteral("cancelInstallAction"));
+        QVERIFY(cancelInstallAction);
+        QVERIFY(cancelInstallAction->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(cancelInstallAction, "trigger"));
+        QCOMPARE(installer->property("cancellations").toInt(), 1);
+        QVERIFY(!cancelInstallAction->property("visible").toBool());
 
         installer->setProperty("busy", false);
         installer->setProperty("awaitingConfirmation", true);
         QVERIFY(declineAction->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(declineAction, "trigger"));
-        QCOMPARE(installer->property("cancellations").toInt(), 1);
+        QCOMPARE(installer->property("cancellations").toInt(), 2);
 
         // The engine banner in Settings must not turn into a Lua download offer,
         // and no install action may appear while the engines are installed.

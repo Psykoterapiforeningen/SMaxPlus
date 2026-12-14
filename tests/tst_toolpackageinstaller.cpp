@@ -387,6 +387,19 @@ private Q_SLOTS:
         QVERIFY(QFileInfo::exists(QDir(root()).filePath(QStringLiteral("lua-language-server/main.lua"))));
         // The archive itself is not left behind.
         QVERIFY(QDir(root()).entryList({QStringLiteral("*.tar.gz"), QStringLiteral("download-*")}, QDir::Files).isEmpty());
+
+        // extractArchive clears a stale error message on success.
+        QTemporaryDir directRoot;
+        QVERIFY(directRoot.isValid());
+        QTemporaryFile archiveFile(QDir(directRoot.path()).filePath(QStringLiteral("download-XXXXXX")));
+        QVERIFY(archiveFile.open());
+        QVERIFY(archiveFile.write(archive) == archive.size());
+        archiveFile.close();
+        QString error = QStringLiteral("stale error");
+        const QString destination = directRoot.filePath(QStringLiteral("unpacked"));
+        QVERIFY2(ToolPackageInstaller::extractArchive(archiveFile.fileName(), destination, &error),
+                 qPrintable(error));
+        QVERIFY(error.isEmpty());
     }
 
     void archiveWithoutTheExecutableIsRejected()
@@ -425,7 +438,7 @@ private Q_SLOTS:
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/trailing.")}));
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/trailing ")}));
         QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/stream:ads")}));
-        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/evil\\nname")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/evil\nname")}));
     }
 
     void verboseListingRejectsLinksSpecialFilesAndBombs()
@@ -444,6 +457,33 @@ private Q_SLOTS:
         QVERIFY(ToolPackageInstaller::parseVerboseListing(bsdtar, &total, &count));
         QCOMPARE(total, 7);
         QCOMPARE(count, 1);
+
+        // Windows tar.exe localizes month names even when LC_ALL/LANG are C.
+        const QByteArray localized = QByteArrayLiteral("-rw-r--r--  0 1000 1000 42 M")
+            + "\xc3\xa4" + QByteArrayLiteral("r 14 2024 bin/datei\n");
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(localized, &total, &count));
+        QCOMPARE(total, 42);
+        QCOMPARE(count, 1);
+        const QByteArray localizedFrench = QByteArrayLiteral("-rw-r--r--  0 1000 1000 42 d")
+            + "\xc3\xa9" + QByteArrayLiteral("c. 14 17:08 bin/fichier\n");
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(localizedFrench, &total, &count));
+        QCOMPARE(total, 42);
+        QCOMPARE(count, 1);
+
+        // A month-like owner/group name must never be mistaken for the date; the
+        // real size field still feeds the decompression-bomb limit.
+        const QByteArray monthOwner =
+            "-rw-r--r--  0 jan mar 12345 2026-12-14 12:00 bin/x\n";
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(monthOwner, &total, &count));
+        QCOMPARE(total, 12345);
+        QCOMPARE(count, 1);
+        const QByteArray monthOwnerTraditional = QByteArrayLiteral("-rw-r--r--  0 jan mar 12345 d")
+            + "\xc3\xa9" + QByteArrayLiteral("c. 14 2024 bin/x\n");
+        QVERIFY(ToolPackageInstaller::parseVerboseListing(monthOwnerTraditional, &total, &count));
+        QCOMPARE(total, 12345);
+        QVERIFY(!ToolPackageInstaller::parseVerboseListing(
+            QByteArrayLiteral("-rw-r--r--  0 jan mar %1 2026-12-14 12:00 bin/huge\n")
+                .replace("%1", QByteArray::number(ToolPackageInstaller::maximumArchiveBytes + 1))));
 
         QVERIFY(!ToolPackageInstaller::parseVerboseListing(
             QByteArrayLiteral("lrwxrwxrwx owner/group 0 2026-12-14 12:00 ./link -> /etc/passwd\n")));

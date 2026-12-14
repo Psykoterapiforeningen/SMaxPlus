@@ -209,15 +209,15 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 18 | `tst_qml_dockviews` | [`tests/tst_qml_dockviews.cpp`](../../tests/tst_qml_dockviews.cpp) | `TestQmlDockViews` | 13 | `maxima` (live symbols slot) | `DockPanel.qml`, `PagesView.qml`, `OutlineView.qml`, `InspectorView.qml`, `SymbolsView.qml`, dock tool views; `SMAXPLUS_QML_URL` |
 | 19 | `tst_qml_app` | [`tests/tst_qml_app.cpp`](../../tests/tst_qml_app.cpp) | `TestQmlApp` | 11 | — | dialogs, `ToolInstallMessage.qml`, `GuidePage.qml`, `NotebookPage.qml`, `Main.qml`; `SMAXPLUS_QML_URL` |
 | 20 | `tst_recovery` | [`tests/tst_recovery.cpp`](../../tests/tst_recovery.cpp) | `TestRecovery` | 8 | — | autosave, process interruption, save conflicts, failed calculations and cleanup |
-| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 18 | — (the download fetch is injected; `PATH` is emptied for the download slots) | `ToolInstaller`, `ToolPackageInstaller`, `AppSettings`; progress rows, consent gate, managed-folder install |
+| 21 | `tst_toolinstaller` | [`tests/tst_toolinstaller.cpp`](../../tests/tst_toolinstaller.cpp) | `TestToolInstaller` | 18 | — (the download fetch is injected; absent tools use explicit nonexistent paths) | `ToolInstaller`, `ToolPackageInstaller`, `AppSettings`; progress rows, consent gate, managed-folder install |
 | 22 | `tst_symbolregistry` | [`tests/tst_symbolregistry.cpp`](../../tests/tst_symbolregistry.cpp) | `TestSymbolRegistry` | 7 | — | `app/SymbolRegistry.h`, `engine/GnuplotEngine.h` |
 | 23 | `tst_luasession` | [`tests/tst_luasession.cpp`](../../tests/tst_luasession.cpp) | `TestLuaSession` | 12 | — (Lua is bundled) | `engine/LuaSession.h`, `app/SymbolRegistry.h` |
 | 24 | `tst_interactivemath` | [`tests/tst_interactivemath.cpp`](../../tests/tst_interactivemath.cpp) | `TestInteractiveMath` | 10 | `maxima`/`gnuplot` for live slider slots | slider validation, binding, dependency detection, playback and plot tracing |
 | 25 | `tst_luasyntaxchecker` | [`tests/tst_luasyntaxchecker.cpp`](../../tests/tst_luasyntaxchecker.cpp) | `TestLuaSyntaxChecker` | 15 | — (Lua is bundled) | syntax diagnostics: wrapped-then-raw parse, bytecode rejection, line numbers, CRLF, size cap, concurrency |
-| 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 16 | Unix-only permission assertions and symlink archive fixture (`QSKIP` on Windows) | `app/LuaCellFileStore.h` safe ids/arguments, atomic writes, marker+lock ownership, prune, guarded sweep |
+| 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 16 | Unix-only permission and symlink-root assertions (not run on Windows) | `app/LuaCellFileStore.h` safe ids/arguments, atomic writes, marker+sibling-lock ownership, prune, tombstone cleanup, guarded sweep |
 | 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 20 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation/isolation, command line, plain-formatter parsing, expression columns, stdin/exit-code contract |
-| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 21 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` bounded framing, URI normalisation, expression wrapping, workspace `.luarc.json`, diagnostics mapping, handshake/timeout degradation |
-| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 17 | Needs `tar` for the archive slots (`QSKIP` otherwise); the one network slot runs only with `SMAX_LIVE_DOWNLOAD=1` | `app/ToolPackageInstaller.h` pinned table, mandatory digest, archive listing safety, staging swap, placement, progress |
+| 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 22 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` bounded framing, URI normalisation, expression wrapping, workspace `.luarc.json`, diagnostics mapping, null-version and queued-request handling, crash recovery, handshake/timeout degradation |
+| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 17 | Needs `tar` for the archive slots (`QSKIP` otherwise); the symlink archive fixture `QSKIP`s on Windows; the one network slot runs only with `SMAX_LIVE_DOWNLOAD=1` | `app/ToolPackageInstaller.h` pinned table, mandatory digest, localized/CRC listing safety, staging swap, placement, progress |
 
 ### 3.2 Slot-level inventory
 
@@ -514,9 +514,9 @@ calls, and concurrent calls on separate Lua states. Lua is bundled, so this suit
 
 Covers path/notebook-key builders, cell-id validation and path containment, editor argument
 splitting with spaces/injection attempts and template execution, newline normalisation, atomic
-writes, pruning with marker/lock files, exclusive locking, ownership checks before deletion,
-CRLF/unsafe-id guards, marker-required sweep with foreign/hidden/root protections, injected
-openers, and Unix permission bits.
+writes, pruning with marker/lock files, exclusive sibling locking, ownership checks before
+deletion, CRLF/unsafe-id guards, marker-required sweep with foreign/hidden/root/symlink protections
+and tombstone cleanup, injected openers, and Unix permission bits.
 
 #### 3.2.26 `tst_luacelllint` — `TestLuaCellLint`
 
@@ -530,8 +530,9 @@ cells, missing binaries, and the live `luacheck` slot.
 Covers `Content-Length` framing (including header/frame bounds, malformed bodies and oversized
 lengths), initialize payload URI encoding, workspace `.luarc.json` sandbox/formatting toggles,
 expression wrapping and versioning, synthetic URI validation and normalisation, diagnostic mapping
-and expression column shifts, fake-server round trips and coalesced-close clears, handshake and
-diagnostic timeouts, missing binaries, and the live `lua-language-server` slot.
+and expression column shifts, fake-server round trips and coalesced-close clears, null-version
+publications, queued server-request answers, crash recovery, handshake and diagnostic timeouts,
+missing binaries, and the live `lua-language-server` slot.
 
 ## 4. Key Data Flows & Dependencies
 
@@ -1040,7 +1041,7 @@ documents listed below.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — subsystems, data flow, CI narrative, repository map.
 - [BUILDING.md](BUILDING.md) — dependencies, build commands, run commands, installers.
 - [CODE_STANDARDS.md](CODE_STANDARDS.md) — C++/QML/CMake conventions, test-registration checklist (§4.4), KConfig isolation, external-tool skips.
-- [CI.md](CI.md) *(planned; not present)* — intended CI detail document.
+- [CI.md](CI.md) — CI workflows, composite actions, caching, packaging, artifacts, and checksums.
 - [Glossary](../GLOSSARY.md) — canonical terms used by tests, code, and UI.
 - [`.github/workflows/`](../../.github/workflows) — actual PR, main, and release test invocations.
 - [`.github/actions/setup-linux/action.yml`](../../.github/actions/setup-linux/action.yml) and [`.github/actions/setup-windows/action.yml`](../../.github/actions/setup-windows/action.yml) — CI tool availability (`maxima`, `gnuplot`, LaTeX).

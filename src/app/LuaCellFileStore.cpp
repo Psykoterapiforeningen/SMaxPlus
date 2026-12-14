@@ -238,7 +238,21 @@ QString LuaCellFileStore::cellFilePath(const QString &notebookPath, const QStrin
 
 QString LuaCellFileStore::lockPath(const QString &directory)
 {
-    return directory + QLatin1Char('/') + ownerLockFileName();
+    if (directory.isEmpty()) {
+        return {};
+    }
+    const QString absolute = QDir::cleanPath(QFileInfo(directory).absoluteFilePath());
+    const QFileInfo info(absolute);
+    const QString name = info.fileName();
+    if (name.isEmpty()) {
+        return {};
+    }
+    // Keep the lock file beside the directory, not inside it: on Windows an open
+    // handle inside the directory prevents rename() and removeRecursively().
+    const QString parent = info.absolutePath();
+    const QString canonicalParent = QDir(parent).canonicalPath();
+    const QString lockParent = canonicalParent.isEmpty() ? parent : canonicalParent;
+    return QDir(lockParent).filePath(QLatin1Char('.') + name + ownerLockFileName());
 }
 
 bool LuaCellFileStore::ensureDirectory(const QString &directory, QString *error) const
@@ -390,6 +404,12 @@ bool LuaCellFileStore::acquireNotebookDirectory(const QString &directory, QStrin
         return false;
     }
     const QString path = lockPath(directory);
+    if (path.isEmpty()) {
+        if (error) {
+            *error = i18n("Could not use the Lua cell file directory %1.", directory);
+        }
+        return false;
+    }
     const auto existing = m_locks.find(path);
     if (existing != m_locks.end() && existing.value()->isLocked()) {
         return true;
@@ -409,7 +429,11 @@ bool LuaCellFileStore::acquireNotebookDirectory(const QString &directory, QStrin
 
 void LuaCellFileStore::releaseNotebookDirectory(const QString &directory)
 {
-    const auto it = m_locks.find(lockPath(directory));
+    const QString path = lockPath(directory);
+    if (path.isEmpty()) {
+        return;
+    }
+    const auto it = m_locks.find(path);
     if (it == m_locks.end()) {
         return;
     }
@@ -422,16 +446,19 @@ void LuaCellFileStore::removeNotebookDirectory(const QString &directory)
     if (directory.isEmpty()) {
         return;
     }
-    const auto it = m_locks.find(lockPath(directory));
+    const QString path = lockPath(directory);
+    if (path.isEmpty()) {
+        return;
+    }
+    const auto it = m_locks.find(path);
     if (it == m_locks.end()) {
         // Never delete a directory this instance does not own: another window
         // may be using it, and a path without a lock is not ours to remove.
         return;
     }
     // Move the directory aside while still holding the lock, so another
-    // instance cannot acquire it between unlocking and deleting. Deleting the
-    // renamed tombstone after unlocking also works on Windows, where the open
-    // lock file can prevent removing the original directory in place.
+    // instance cannot acquire it between unlocking and deleting. The lock file
+    // is a sibling, so the open handle does not block rename() on Windows.
     const QFileInfo info(directory);
     const QString parent = info.absolutePath();
     const QString tombstone = QDir(parent).filePath(
@@ -453,11 +480,24 @@ int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
     if (rootDirectoryPath.trimmed().isEmpty()) {
         return 0;
     }
-    const QString rootAbsolute =
-        normalizedPathForContainment(rootDirectoryPath);
-    const QString home = normalizedPathForContainment(QDir::homePath());
-    const QString filesystemRoot = normalizedPathForContainment(QDir::rootPath());
-    if (rootAbsolute.isEmpty() || rootAbsolute == home || rootAbsolute == filesystemRoot) {
+    const QFileInfo rootInfo(rootDirectoryPath.trimmed());
+    if (!rootInfo.exists() || !rootInfo.isDir() || rootInfo.isSymLink()) {
+        return 0;
+    }
+    const QString canonicalRoot = rootInfo.canonicalFilePath();
+    if (canonicalRoot.isEmpty()) {
+        return 0;
+    }
+    const QString rootAbsolute = normalizedPathForContainment(canonicalRoot);
+    const auto canonicalOrAbsolute = [](const QString &path) {
+        const QFileInfo info(path);
+        const QString canonical = info.canonicalFilePath();
+        return normalizedPathForContainment(canonical.isEmpty() ? info.absoluteFilePath() : canonical);
+    };
+    const QString home = canonicalOrAbsolute(QDir::homePath());
+    const QString filesystemRoot = canonicalOrAbsolute(QDir::rootPath());
+    if (rootAbsolute.isEmpty() || rootAbsolute == home || rootAbsolute == filesystemRoot
+        || QDir(rootAbsolute).isRoot()) {
         return 0;
     }
 
@@ -468,6 +508,26 @@ int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
         return 0;
     }
     int removed = 0;
+
+    // Interrupted deletions leave a hidden tombstone behind. Only remove names
+    // that match the tombstones this class creates.
+    static const QRegularExpression tombstonePattern(
+        QStringLiteral("^\\..+\\.delete-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    const QFileInfoList tombstones = root.entryInfoList(
+        QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &info : tombstones) {
+        if (info.isSymLink() || !tombstonePattern.match(info.fileName()).hasMatch()) {
+            continue;
+        }
+        const QString path = info.absoluteFilePath();
+        if (!pathStaysInside(rootAbsolute, path)) {
+            continue;
+        }
+        if (QDir(path).removeRecursively()) {
+            ++removed;
+        }
+    }
+
     const QFileInfoList children = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (const QFileInfo &info : children) {
         if (info.isSymLink()) {
@@ -485,7 +545,11 @@ int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
         if (!hasOwnershipMarker()) {
             continue;
         }
-        QLockFile lock(lockPath(directory));
+        const QString lockFile = lockPath(directory);
+        if (lockFile.isEmpty()) {
+            continue;
+        }
+        QLockFile lock(lockFile);
         lock.setStaleLockTime(kStaleLockTimeMs);
         if (!lock.tryLock(0)) {
             continue;

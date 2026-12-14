@@ -225,19 +225,101 @@ bool waitForProcess(QProcess &process, int timeoutMs, const ToolPackageInstaller
     return true;
 }
 
+QString resolvedPathForContainment(const QString &path)
+{
+    if (path.isEmpty()) {
+        return {};
+    }
+    const QFileInfo info(path);
+    QString resolved = info.canonicalFilePath();
+    if (resolved.isEmpty()) {
+        QString absolute = QDir::cleanPath(info.absoluteFilePath());
+        QStringList suffix;
+        QString candidate = absolute;
+        while (!candidate.isEmpty() && !QFileInfo::exists(candidate)) {
+            const QFileInfo candidateInfo(candidate);
+            const QString name = candidateInfo.fileName();
+            if (name.isEmpty()) {
+                break;
+            }
+            suffix.prepend(name);
+            const QString parent = candidateInfo.absolutePath();
+            if (parent == candidate) {
+                break;
+            }
+            candidate = parent;
+        }
+        const QFileInfo baseInfo(candidate);
+        const QString baseCanonical = baseInfo.canonicalFilePath();
+        resolved = baseCanonical.isEmpty() ? candidate : baseCanonical;
+        for (const QString &part : suffix) {
+            resolved = QDir(resolved).filePath(part);
+        }
+        resolved = QDir::cleanPath(resolved);
+    }
+#ifdef Q_OS_WIN
+    resolved = resolved.toLower();
+#endif
+    return resolved;
+}
+
 bool pathStaysInside(const QString &root, const QString &path)
 {
-    const QString rootClean = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
-    const QString pathClean = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    const QString rootClean = resolvedPathForContainment(root);
+    const QString pathClean = resolvedPathForContainment(path);
     if (rootClean.isEmpty() || pathClean.isEmpty()) {
         return false;
     }
-    const QString prefix = rootClean + QLatin1Char('/');
+    const QString prefix = rootClean.endsWith(QLatin1Char('/')) ? rootClean : rootClean + QLatin1Char('/');
 #ifdef Q_OS_WIN
     return pathClean.startsWith(prefix, Qt::CaseInsensitive);
 #else
     return pathClean.startsWith(prefix, Qt::CaseSensitive);
 #endif
+}
+
+bool parseVerboseDate(const QStringList &tokens, int index)
+{
+    if (index < 0 || index >= tokens.size()) {
+        return false;
+    }
+    static const QRegularExpression isoDate(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
+    static const QRegularExpression timeToken(QStringLiteral("^\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?$"));
+    static const QRegularExpression yearToken(QStringLiteral("^\\d{4}$"));
+    static const QRegularExpression digit(QStringLiteral("\\d"));
+
+    const QString &first = tokens.at(index);
+    if (isoDate.match(first).hasMatch()) {
+        return index + 1 < tokens.size() && timeToken.match(tokens.at(index + 1)).hasMatch();
+    }
+    // Traditional month-day-time/year, with the month name in the user's
+    // locale (Windows tar.exe ignores LC_ALL for month names).
+    if (index + 2 >= tokens.size()) {
+        return false;
+    }
+    if (first.isEmpty() || first.contains(digit)) {
+        return false;
+    }
+    bool dayOk = false;
+    const int day = tokens.at(index + 1).toInt(&dayOk);
+    if (!dayOk || day < 1 || day > 31) {
+        return false;
+    }
+    const QString &third = tokens.at(index + 2);
+    return timeToken.match(third).hasMatch() || yearToken.match(third).hasMatch();
+}
+
+bool isDecimalToken(const QString &token)
+{
+    if (token.isEmpty()) {
+        return false;
+    }
+    for (const QChar ch : token) {
+        if (!ch.isDigit()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -400,10 +482,6 @@ bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64
     qint64 total = 0;
     int count = 0;
     const QStringList lines = QString::fromLocal8Bit(listing).split(QLatin1Char('\n'));
-    static const QRegularExpression isoDate(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
-    static const QRegularExpression monthDate(
-        QStringLiteral("^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$"),
-        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression whitespace(QStringLiteral("\\s+"));
 
     auto fail = [error](const QString &message) {
@@ -425,19 +503,37 @@ bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64
             return fail(i18n("The download contains a link or special file and was not unpacked."));
         }
         const QStringList tokens = line.split(whitespace, Qt::SkipEmptyParts);
-        int dateIndex = -1;
-        for (int i = 1; i < tokens.size(); ++i) {
-            if (isoDate.match(tokens.at(i)).hasMatch() || monthDate.match(tokens.at(i)).hasMatch()) {
-                dateIndex = i;
-                break;
-            }
-        }
-        if (dateIndex < 1) {
+        if (tokens.size() < 5) {
             return fail(i18n("The download could not be read as an archive."));
         }
-        bool ok = false;
-        const qint64 size = tokens.at(dateIndex - 1).toLongLong(&ok);
-        if (!ok || size < 0) {
+
+        // Known verbose layouts:
+        //   GNU:  <perm> <owner/group> <size> <date> <time> <name...>
+        //   BSD:  <perm> <nlink> <owner> <group> <size> <date> <name...>
+        // Parsing at fixed offsets avoids mistaking a month-like owner or group
+        // name for the date, and accepts localized month names.
+        auto sizeAt = [&](int sizeIndex, int dateIndex, qint64 *size) {
+            if (sizeIndex < 0 || dateIndex < 0 || sizeIndex >= tokens.size()
+                || dateIndex >= tokens.size()) {
+                return false;
+            }
+            bool ok = false;
+            const qint64 parsed = tokens.at(sizeIndex).toLongLong(&ok);
+            if (!ok || parsed < 0 || !parseVerboseDate(tokens, dateIndex)) {
+                return false;
+            }
+            *size = parsed;
+            return true;
+        };
+
+        qint64 size = -1;
+        bool parsed = false;
+        if (tokens.size() > 1 && isDecimalToken(tokens.at(1)) && sizeAt(4, 5, &size)) {
+            parsed = true;
+        } else if (sizeAt(2, 3, &size)) {
+            parsed = true;
+        }
+        if (!parsed) {
             return fail(i18n("The download could not be read as an archive."));
         }
         if (++count > maximumArchiveEntries) {
@@ -464,6 +560,9 @@ bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64
 bool ToolPackageInstaller::extractArchive(const QString &archive, const QString &destination,
                                           QString *error, const Cancel &cancel)
 {
+    if (error) {
+        error->clear();
+    }
     const QString tar = tarProgram();
     if (tar.isEmpty()) {
         if (error) {
@@ -524,6 +623,11 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
     }
     QStringList entries =
         QString::fromLocal8Bit(namesListing.readAllStandardOutput()).split(QLatin1Char('\n'));
+    for (QString &entry : entries) {
+        if (entry.endsWith(QLatin1Char('\r'))) {
+            entry.chop(1);
+        }
+    }
     if (!entries.isEmpty() && entries.last().isEmpty()) {
         entries.removeLast();
     }

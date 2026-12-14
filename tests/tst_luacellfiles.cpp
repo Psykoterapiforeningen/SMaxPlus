@@ -30,6 +30,16 @@ private:
         return QDir(path).entryList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name);
     }
 
+    static QString siblingLockPath(const QString &directory)
+    {
+        const QFileInfo info(QDir::cleanPath(QFileInfo(directory).absoluteFilePath()));
+        const QString parent = info.absolutePath();
+        const QString canonicalParent = QDir(parent).canonicalPath();
+        return QDir(canonicalParent.isEmpty() ? parent : canonicalParent)
+            .filePath(QStringLiteral(".") + info.fileName()
+                      + LuaCellFileStore::ownerLockFileName());
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -213,9 +223,11 @@ private Q_SLOTS:
 
         const QSet<QString> live = {QStringLiteral("live-1"), QStringLiteral("live-2")};
         QCOMPARE(store.pruneToLiveCells(directory, live), 1);
+        // The lock is a sibling of the directory, never inside it: an open
+        // handle inside blocks rename/removal on Windows.
+        QVERIFY(!QFile::exists(directory + QStringLiteral("/.owner.lock")));
         QCOMPARE(entries(directory),
-                 QStringList({QStringLiteral(".owner.lock"),
-                              LuaCellFileStore::ownershipMarkerFileName(),
+                 QStringList({LuaCellFileStore::ownershipMarkerFileName(),
                               QStringLiteral("live-1.lua"), QStringLiteral("live-2.lua"),
                               QStringLiteral("notes.txt")}));
         store.releaseNotebookDirectory(directory);
@@ -225,9 +237,11 @@ private Q_SLOTS:
     {
         LuaCellFileStore store;
         const QString directory = m_root.filePath(QStringLiteral("lock"));
+        const QString lockPath = siblingLockPath(directory);
         QString error;
         QVERIFY(store.acquireNotebookDirectory(directory, &error));
-        QVERIFY(QFile::exists(directory + QStringLiteral("/.owner.lock")));
+        QVERIFY(QFile::exists(lockPath));
+        QVERIFY(!QFile::exists(directory + QStringLiteral("/.owner.lock")));
 
         // A second owner is refused while the first still holds the directory.
         LuaCellFileStore other;
@@ -236,9 +250,11 @@ private Q_SLOTS:
         QVERIFY(!otherError.isEmpty());
 
         store.releaseNotebookDirectory(directory);
-        QVERIFY(!QFile::exists(directory + QStringLiteral("/.owner.lock")));
+        QVERIFY(!QFile::exists(lockPath));
         QVERIFY(other.acquireNotebookDirectory(directory, &otherError));
+        QVERIFY(QFile::exists(lockPath));
         other.releaseNotebookDirectory(directory);
+        QVERIFY(!QFile::exists(lockPath));
     }
 
     void testRemoveNotebookDirectoryKeepsRoot()
@@ -253,6 +269,8 @@ private Q_SLOTS:
         store.removeNotebookDirectory(directory);
         QVERIFY(!QDir(directory).exists());
         QVERIFY(QDir(root).exists());
+        QVERIFY(!QFile::exists(siblingLockPath(directory)));
+        QVERIFY(QDir(root).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     }
 
     void testRemoveNotebookDirectoryRequiresOwnership()
@@ -306,9 +324,20 @@ private Q_SLOTS:
             file.write("keep");
         }
 
+        // A tombstone left by an interrupted delete is reclaimed by a later sweep.
+        const QString tombstone = root
+            + QStringLiteral("/.old-book.delete-123e4567-e89b-12d3-a456-426614174000");
+        QVERIFY(QDir().mkpath(tombstone));
+        {
+            QFile file(tombstone + QStringLiteral("/cell.lua"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x = 1");
+        }
+
         const int removed = store.sweepStale(root);
-        QCOMPARE(removed, 1);
+        QCOMPARE(removed, 2);
         QVERIFY(!QDir(stale).exists());
+        QVERIFY(!QDir(tombstone).exists());
         QVERIFY(QDir(held).exists());
         QVERIFY(QFile::exists(held + QStringLiteral("/cell.lua")));
         QVERIFY(QDir(foreign).exists());
@@ -319,6 +348,14 @@ private Q_SLOTS:
         QCOMPARE(LuaCellFileStore::sweepStale(QString()), 0);
         QCOMPARE(LuaCellFileStore::sweepStale(QDir::homePath()), 0);
         QCOMPARE(LuaCellFileStore::sweepStale(QDir::rootPath()), 0);
+#ifdef Q_OS_UNIX
+        // A symlink pointing at the home directory must not bypass the guard.
+        const QString linkRoot = m_root.filePath(QStringLiteral("sweep-root-link"));
+        QVERIFY(QFile::link(QDir::homePath(), linkRoot));
+        QCOMPARE(LuaCellFileStore::sweepStale(linkRoot), 0);
+        QVERIFY(QDir(QDir::homePath()).exists());
+        QVERIFY(QFile::remove(linkRoot));
+#endif
 
         store.releaseNotebookDirectory(held);
     }

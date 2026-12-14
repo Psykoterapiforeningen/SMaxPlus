@@ -72,25 +72,6 @@ class TestToolInstaller : public QObject
 
     QTemporaryDir m_temp;
     QString m_dir;
-    QByteArray m_previousPath;
-
-    // Empties PATH so a case can assert "missing" without depending on which
-    // tools this machine happens to have installed.
-    void hidePathTools()
-    {
-        if (m_previousPath.isNull()) {
-            m_previousPath = qgetenv("PATH");
-        }
-        qputenv("PATH", m_dir.toUtf8());
-    }
-
-    void restorePath()
-    {
-        if (!m_previousPath.isNull()) {
-            qputenv("PATH", m_previousPath);
-            m_previousPath.clear();
-        }
-    }
 
     void removeManagedTool(const QString &key) const
     {
@@ -132,7 +113,6 @@ private Q_SLOTS:
 
     void cleanup()
     {
-        restorePath();
         removeManagedTool(QStringLiteral("luacheck"));
         removeManagedTool(QStringLiteral("lua-language-server"));
         AppSettings settings;
@@ -441,10 +421,9 @@ private Q_SLOTS:
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
         QVERIFY(makeExecutable(settings.gnuplotPath()));
-        hidePathTools();
         removeManagedTool(QStringLiteral("luacheck"));
         settings.setLuaLintEnabled(true);
-        settings.setLuacheckPath(QString());
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
         settings.refreshToolStatus();
         QVERIFY(!settings.luacheckAvailable());
 
@@ -479,7 +458,6 @@ private Q_SLOTS:
         QVERIFY2(installer.error().contains(QStringLiteral("checksum")), qPrintable(installer.error()));
 
         removeManagedTool(QStringLiteral("luacheck"));
-        restorePath();
         settings.refreshToolStatus();
     }
 
@@ -488,10 +466,9 @@ private Q_SLOTS:
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
         QVERIFY(makeExecutable(settings.gnuplotPath()));
-        hidePathTools();
         removeManagedTool(QStringLiteral("luacheck"));
         settings.setLuaLintEnabled(true);
-        settings.setLuacheckPath(QString());
+        settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
         settings.refreshToolStatus();
         QVERIFY(!settings.luacheckAvailable());
 
@@ -521,11 +498,12 @@ private Q_SLOTS:
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
         QVERIFY(makeExecutable(settings.gnuplotPath()));
-        hidePathTools();
+        removeManagedTool(QStringLiteral("lua-language-server"));
         settings.setLuaLintEnabled(true);
         settings.setLuaLanguageServerEnabled(true);
         settings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("luacheck.exe")));
-        settings.setLuaLanguageServerPath(QString());
+        settings.setLuaLanguageServerPath(
+            QDir(m_dir).filePath(QStringLiteral("missing-lua-language-server.exe")));
 
         auto backend = fake(QStringLiteral("partial"));
         backend.manager = QStringLiteral("apt-get");
@@ -592,6 +570,33 @@ private Q_SLOTS:
                          qPrintable(state));
             }
         }
+
+        // An unsupported backend must not queue an empty package-manager command
+        // for a tool that has a download offer: Maxima becomes manual and the
+        // download question is asked immediately.
+        AppSettings luaSettings;
+        luaSettings.resetToDefaults();
+        luaSettings.setMaximaPath(QDir(m_dir).filePath(QStringLiteral("missing-maxima.exe")));
+        luaSettings.setGnuplotPath(QDir(m_dir).filePath(QStringLiteral("gnuplot.exe")));
+        QVERIFY(makeExecutable(luaSettings.gnuplotPath()));
+        removeManagedTool(QStringLiteral("luacheck"));
+        luaSettings.setLuaLintEnabled(true);
+        luaSettings.setLuaLanguageServerEnabled(false);
+        luaSettings.setLuacheckPath(QDir(m_dir).filePath(QStringLiteral("missing-luacheck.exe")));
+        luaSettings.refreshToolStatus();
+        QVERIFY(!luaSettings.maximaAvailable());
+        QVERIFY(!luaSettings.luacheckAvailable());
+
+        ToolInstaller luaInstaller(luaSettings, {});
+        QVERIFY(!luaInstaller.supported());
+        luaInstaller.installMissing();
+        QVERIFY(!luaInstaller.busy());
+        QVERIFY(luaInstaller.awaitingConfirmation());
+        const QVariantList luaRows = luaInstaller.progress();
+        QCOMPARE(luaRows.size(), 2);
+        QCOMPARE(luaRows.at(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("manual"));
+        QCOMPARE(luaRows.at(1).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("approval"));
+        luaInstaller.cancel();
     }
 };
 

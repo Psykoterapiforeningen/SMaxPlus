@@ -741,7 +741,7 @@ back from a change handler):
 | Open Lua files with | `luaCellExternalEditorCommand` | Placeholder `System default, e.g. code %f` |
 | Lua linting / Language server / Formatting warnings | `luaLintEnabled`, `luaLanguageServerEnabled`, `luaHideFormattingWarnings` | Checkboxes; path fields disable while a feature is off or installation is busy |
 | luacheck / lua-language-server fields | `luacheckPath`, `luaLanguageServerPath` | Placeholders from `resolved*Path`; status icons from `*Available` |
-| Lua tools actions | `ToolInstaller.installMissing()`, `confirmDownloads()`, `cancel()` | **Install Missing Tools** disabled while busy or awaiting confirmation; **Download and Install** / **Not Now** shown while confirming |
+| Lua tools actions | `ToolInstaller.installMissing()`, `confirmDownloads()`, `cancel()` | **Install Missing Tools** disabled while busy or awaiting confirmation; **Download and Install** / **Not Now** shown while confirming; **Cancel** shown while busy |
 | Lua progress / activity / error / Download folder | *(read-only)* | Binds `ToolInstaller.progress` rows (`name`, `state`, `detail`, `percent`), `activity`, `error`, and `managedDirectory`; text labels use `Text.PlainText` |
 | Floating-point precision | `numericPrecision` | SpinBox `4..64` — the same range as the clamp |
 | Prefer floating-point approximations | `preferFloatOutput` | — |
@@ -921,7 +921,7 @@ derived sync flag flips).
   become a `GnuplotTheme`.
 - [LATEX_ENGINE.md](LATEX_ENGINE.md) — how `usePdflatex`, `latexAvailable()`, and
   `latexPdflatexActive()` gate external LaTeX.
-- [MCP.md](MCP.md) *(planned)* — `get_settings` / `update_settings`, the read-only path keys,
+- [MCP.md](MCP.md) — `get_settings` / `update_settings`, the read-only path keys,
   and the `mcpSettingsChanged` → `tools/list_changed` bridge.
 - [Glossary](../GLOSSARY.md) — **dock panel**, **tool view**, **active view**, **hidden view**,
   **pdflatex active**.

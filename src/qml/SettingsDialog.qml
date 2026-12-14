@@ -267,6 +267,13 @@ Kirigami.Dialog {
                 icon.name: "dialog-cancel"
                 onClicked: ToolInstaller.cancel()
             }
+            Controls.Button {
+                objectName: "cancelInstallButton"
+                visible: ToolInstaller.busy
+                text: i18n("Cancel")
+                icon.name: "dialog-cancel"
+                onClicked: ToolInstaller.cancel()
+            }
         }
 
         Controls.Label {

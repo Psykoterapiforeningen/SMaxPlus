@@ -93,6 +93,13 @@ Kirigami.InlineMessage {
             onTriggered: ToolInstaller.cancel()
         },
         Kirigami.Action {
+            objectName: "cancelInstallAction"
+            visible: ToolInstaller.busy
+            text: i18n("Cancel")
+            icon.name: "dialog-cancel"
+            onTriggered: ToolInstaller.cancel()
+        },
+        Kirigami.Action {
             objectName: "getMaximaAction"
             visible: !ToolInstaller.supported && root.missingMaxima && !root.invalidPath
             text: i18n("Get Maxima…")

@@ -122,6 +122,9 @@ QString ToolInstaller::stateName(RowState state)
 
 QString ToolInstaller::Backend::packageFor(Tool tool) const
 {
+    if (program.trimmed().isEmpty()) {
+        return {};
+    }
     if (winget) {
         switch (tool) {
         case Tool::Maxima:

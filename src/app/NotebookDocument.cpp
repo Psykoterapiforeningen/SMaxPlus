@@ -28,6 +28,9 @@ namespace {
 
 QString normalizedPathForComparison(const QString &path)
 {
+    if (path.isEmpty()) {
+        return {};
+    }
     QString cleaned = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 #ifdef Q_OS_WIN
     cleaned = cleaned.toLower();
@@ -368,6 +371,7 @@ void NotebookDocument::setFilePath(const QString &path)
     if (m_filePath == path) return;
     const QString oldPath = m_filePath;
     m_filePath = path;
+    m_luaReloadConflictCellId.clear();
     if (!m_luaFileDir.isEmpty()) {
         // The cell file directory is keyed by the notebook path, so a Save As
         // starts a new one; the old directory is unlocked here and swept at
@@ -892,6 +896,7 @@ bool NotebookDocument::reloadLuaCellFromFile(const QString &cellId, bool force)
             ++m_luaFilesRevision;
             Q_EMIT cellFilesChanged();
         }
+        clearLastError();
         return true;
     }
 
@@ -907,6 +912,7 @@ bool NotebookDocument::reloadLuaCellFromFile(const QString &cellId, bool force)
             ++m_luaFilesRevision;
             Q_EMIT cellFilesChanged();
         }
+        clearLastError();
         return true;
     }
 
@@ -921,16 +927,14 @@ bool NotebookDocument::reloadLuaCellFromFile(const QString &cellId, bool force)
     // Going through updateInput keeps the reload undoable and marks the
     // document dirty exactly like typing would. Suppress the debounced
     // write-through for this edit: the file is already the source we imported.
+    // The file is deliberately not rewritten here: keeping its bytes intact
+    // avoids changing its inode/mtime and clobbering a concurrent external save.
     m_luaFileWritePending.remove(cellId);
     m_luaReloadingCells.insert(cellId);
     location.model->updateInput(location.row, text);
     m_luaReloadingCells.remove(cellId);
     refreshTracking(text);
-    if (path.isEmpty() || !m_luaFiles.writeCellFile(m_luaFileDir, cellId, text, &error)) {
-        setLastError(error.isEmpty() ? i18n("Could not write the Lua cell file.") : error);
-    } else {
-        m_luaFileFingerprints.insert(cellId, fileFingerprint(path));
-    }
+    clearLastError();
     ++m_luaFilesRevision;
     Q_EMIT cellFilesChanged();
     return true;
@@ -972,6 +976,9 @@ bool NotebookDocument::forgetLuaCellFile(const QString &cellId)
     changed = m_luaFileTracked.remove(cellId) || changed;
     changed = m_luaFileWrittenText.remove(cellId) || changed;
     changed = m_luaFileFingerprints.remove(cellId) || changed;
+    if (m_luaReloadConflictCellId == cellId) {
+        m_luaReloadConflictCellId.clear();
+    }
     if (!m_luaFileDir.isEmpty() && m_luaFiles.removeCellFile(m_luaFileDir, cellId)) {
         changed = true;
     }
@@ -1732,6 +1739,9 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
         }
     }
     m_luaCheckTimer.stop();
+    if (m_luaCheckCancel) {
+        m_luaCheckCancel->store(true);
+    }
     m_luaCheckPending.clear();
     m_luaCheckGenerations.clear();
     if (!m_luaFileDir.isEmpty() && m_luaFiles.pruneToLiveCells(m_luaFileDir, {}) > 0) {
@@ -1743,6 +1753,7 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
     m_luaFileWrittenText.clear();
     m_luaFileFingerprints.clear();
     m_luaReloadingCells.clear();
+    m_luaReloadConflictCellId.clear();
     if (luaFilesChanged) {
         ++m_luaFilesRevision;
         Q_EMIT cellFilesChanged();
