@@ -14,6 +14,7 @@
 #include "engine/MaximaSession.h"
 
 #include <QColor>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QQueue>
 #include <QSet>
@@ -381,6 +382,20 @@ private:
     void handleCellInputEdit(CellModel *model, int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(CellModel *model, int row, const QString &field, const QVariant &value);
     void handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle);
+
+    // Lua syntax diagnostics. Edits only mark a cell as pending; a debounced
+    // check compiles the sources off the GUI thread and a per-cell generation
+    // drops results that a newer edit has already superseded.
+    struct LuaCheckRequest {
+        QString cellId;
+        QString source;
+        quint64 generation = 0;
+        QVector<LuaDiagnostic> diagnostics;
+    };
+    void scheduleLuaSyntaxCheck(const QString &cellId);
+    void scheduleLuaSyntaxChecksForAllLuaCells();
+    void startLuaSyntaxChecks();
+    void applyLuaSyntaxChecks(const QVector<LuaCheckRequest> &results);
     void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
@@ -424,6 +439,10 @@ private:
     QHash<QString, PendingPlotPlaceholderEval> m_pendingPlotPlaceholders;
     quint64 m_nextPlotPlaceholderToken = 0;
     QHash<QString, QSet<QString>> m_pendingLuaEvaluations;
+    QTimer m_luaCheckTimer;
+    QSet<QString> m_luaCheckPending;
+    QHash<QString, quint64> m_luaCheckGenerations;
+    QFutureWatcher<QVector<LuaCheckRequest>> m_luaCheckWatcher;
     struct QueuedEvalItem {
         QString cellId;
         QString requestId;

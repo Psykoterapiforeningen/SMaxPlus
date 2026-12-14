@@ -3,6 +3,7 @@
 #include "engine/MaximaReference.h"
 
 #include <KLocalizedString>
+#include <QtConcurrent>
 #include <QBuffer>
 #include <QClipboard>
 #include <QDir>
@@ -54,6 +55,13 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
     m_sliderTimer.setInterval(80);
     connect(&m_sliderTimer, &QTimer::timeout, this, &NotebookDocument::recalculateOutdated);
 
+    m_luaCheckTimer.setSingleShot(true);
+    m_luaCheckTimer.setInterval(300);
+    connect(&m_luaCheckTimer, &QTimer::timeout, this, &NotebookDocument::startLuaSyntaxChecks);
+    connect(&m_luaCheckWatcher, &QFutureWatcherBase::finished, this, [this]() {
+        applyLuaSyntaxChecks(m_luaCheckWatcher.result());
+    });
+
     connect(&m_maxima, &MaximaSession::runningChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::busyChanged, this, &NotebookDocument::sessionStateChanged);
     connect(&m_maxima, &MaximaSession::statusTextChanged, this, &NotebookDocument::sessionStateChanged);
@@ -79,6 +87,10 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
 NotebookDocument::~NotebookDocument()
 {
     cancelEvalQueue();
+    // A syntax check may still run on the thread pool; its result would touch
+    // cells that are already gone.
+    m_luaCheckTimer.stop();
+    m_luaCheckWatcher.waitForFinished();
     m_pendingLatexRenders.clear();
     m_latex.cancelAll();
     m_lua.stop();
@@ -104,6 +116,21 @@ void NotebookDocument::configurePage(NotebookPage &page)
     model->setLinkedPlotResolver([this](const QString &mathCellId) {
         return findLinkedPlotCellId(mathCellId);
     });
+    // Every text change - typing, undo/redo, MCP update_cell, a reload from the
+    // cell file - invalidates the old diagnostics and schedules a fresh check.
+    connect(model, &QAbstractItemModel::dataChanged, this,
+            [this, model](const QModelIndex &topLeft, const QModelIndex &bottomRight,
+                          const QVector<int> &roles) {
+                if (!roles.isEmpty() && !roles.contains(CellModel::InputRole)) {
+                    return;
+                }
+                for (int row = topLeft.row(); row <= bottomRight.row(); ++row) {
+                    const NotebookCell *cell = model->cellAt(row);
+                    if (cell && cell->type == CellType::Lua) {
+                        scheduleLuaSyntaxCheck(cell->id);
+                    }
+                }
+            });
     connect(model, &QAbstractItemModel::modelAboutToBeReset, this, [this, model]() {
         m_sliderTimer.stop();
         m_sliderDependencies.clear();
@@ -382,6 +409,98 @@ void NotebookDocument::handleCellInputEdit(CellModel *model, int row, const QStr
         : (cell->type == CellType::Latex ? i18n("Edit LaTeX Cell")
         : (cell->type == CellType::Lua ? i18n("Edit Lua Cell") : i18n("Edit Math Cell")));
     m_undoStack.push(new EditCellInputCommand(this, cell->id, oldText, newText, label));
+}
+
+void NotebookDocument::scheduleLuaSyntaxCheck(const QString &cellId)
+{
+    if (cellId.isEmpty()) {
+        return;
+    }
+    m_luaCheckPending.insert(cellId);
+    m_luaCheckTimer.start();
+}
+
+void NotebookDocument::scheduleLuaSyntaxChecksForAllLuaCells()
+{
+    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+        const CellModel *model = cellModelForPage(pageIndex);
+        if (!model) continue;
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const NotebookCell *cell = model->cellAt(row);
+            if (cell && cell->type == CellType::Lua && !cell->input.trimmed().isEmpty()) {
+                m_luaCheckPending.insert(cell->id);
+            }
+        }
+    }
+    if (!m_luaCheckPending.isEmpty()) {
+        m_luaCheckTimer.start();
+    }
+}
+
+void NotebookDocument::startLuaSyntaxChecks()
+{
+    if (m_luaCheckPending.isEmpty()) {
+        return;
+    }
+    if (m_luaCheckWatcher.isRunning()) {
+        // Let the running check finish first; its results are stale anyway and
+        // the pending set is checked immediately afterwards.
+        m_luaCheckTimer.start();
+        return;
+    }
+
+    QVector<LuaCheckRequest> requests;
+    requests.reserve(m_luaCheckPending.size());
+    for (const QString &cellId : std::as_const(m_luaCheckPending)) {
+        int pageIndex = -1;
+        int row = -1;
+        const NotebookCell *cell = findCellConstById(cellId, &pageIndex, &row);
+        if (!cell || cell->type != CellType::Lua) {
+            m_luaCheckGenerations.remove(cellId);
+            continue;
+        }
+        LuaCheckRequest request;
+        request.cellId = cellId;
+        request.source = cell->input;
+        request.generation = ++m_luaCheckGenerations[cellId];
+        requests.append(request);
+    }
+    m_luaCheckPending.clear();
+    if (requests.isEmpty()) {
+        return;
+    }
+
+    m_luaCheckWatcher.setFuture(QtConcurrent::run([requests]() {
+        QVector<LuaCheckRequest> results;
+        results.reserve(requests.size());
+        for (const LuaCheckRequest &request : requests) {
+            LuaCheckRequest result = request;
+            result.source.clear();
+            result.diagnostics = LuaSyntaxChecker::check(request.source);
+            results.append(result);
+        }
+        return results;
+    }));
+}
+
+void NotebookDocument::applyLuaSyntaxChecks(const QVector<LuaCheckRequest> &results)
+{
+    for (const LuaCheckRequest &result : results) {
+        if (m_luaCheckGenerations.value(result.cellId) != result.generation) {
+            continue;
+        }
+        const CellLocation location = findCellById(result.cellId);
+        if (!location || location.cell->type != CellType::Lua) {
+            continue;
+        }
+        if (location.cell->luaDiagnostics == result.diagnostics) {
+            continue;
+        }
+        location.cell->luaDiagnostics = result.diagnostics;
+        // Diagnostics are derived state: never dirty the document, never touch
+        // the undo stack.
+        location.model->notifyCellChanged(location.row, {CellModel::LuaDiagnosticsRole});
+    }
 }
 
 void NotebookDocument::handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle)
@@ -1156,6 +1275,8 @@ void NotebookDocument::loadPages(QVector<SerializedPage> pages, const QString &a
     m_activePageIndex = requestedIndex >= 0 ? requestedIndex : 0;
     m_pageModel.notifyAllChanged();
     m_outlineModel.rebuild();
+    // Loaded Lua cells get their diagnostics without waiting for an edit.
+    scheduleLuaSyntaxChecksForAllLuaCells();
     Q_EMIT pagesChanged();
     Q_EMIT contentModified();
     Q_EMIT activePageChanged();

@@ -95,6 +95,40 @@ private Q_SLOTS:
                  QStringLiteral("lua"));
     }
 
+    void testLuaSyntaxDiagnosticsAreScheduled()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+
+        // An edit schedules a debounced, off-thread syntax check.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(!doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+        const QVector<LuaDiagnostic> reported = doc.cellModel()->cellAt(row)->luaDiagnostics;
+        QCOMPARE(reported.size(), 1);
+        QCOMPARE(reported.first().line, 1);
+
+        // Editing invalidates the old diagnostics: they describe the old text.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 10000);
+
+        // Rapid edits leave only the final text's verdict, never an intermediate
+        // result applied over a newer one.
+        for (int i = 0; i < 10; ++i) {
+            doc.cellModel()->applyInputDirect(
+                row, i % 2 == 0 ? QStringLiteral("local = 1") : QStringLiteral("local y = 1"));
+        }
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local y = 2"));
+        QTest::qWait(700);
+        QVERIFY(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty());
+
+        // Diagnostics never change the text and never start an evaluation.
+        QCOMPARE(doc.cellModel()->cellAt(row)->input, QStringLiteral("local y = 2"));
+        QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 0);
+    }
+
     void testLuaCellEvaluationAndSymbols()
     {
         AppSettings settings;
