@@ -486,6 +486,9 @@ private Q_SLOTS:
             luaCard = luaCard->parentItem();
         }
         QVERIFY(luaCard);
+        // The delegate must supply the luaDiagnostics role: without it the Lua
+        // card cannot be instantiated at all.
+        QVERIFY(luaCard->metaObject()->indexOfProperty("luaDiagnostics") >= 0);
         QMetaObject::invokeMethod(luaCard, "focusPrimaryEditor");
         QTRY_VERIFY(page->property("activeEditorItem").value<QObject *>() != nullptr);
         doc->cellModel()->setCollapsed(luaRow, true);

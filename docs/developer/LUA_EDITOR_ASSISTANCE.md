@@ -302,11 +302,11 @@ user configuration is executed. Otherwise `QDesktopServices::openUrl(QUrl::fromL
 behind an injectable opener, so tests never launch anything. If both fail, `lastError` is set, the
 call returns `false`, and the card re-enables its button.
 
-**Write-through must not clobber external edits.** Each write records the file's size, modification
-time, and a text hash. Before a debounced write, a fingerprint mismatch means the write is skipped, the
-cell is flagged as having external changes pending through `luaCellFilesRevision`, and the in-app text
-stays authoritative until the user reloads. The explicit open path performs the same check and asks
-before overwriting.
+**Write-through must not clobber external edits.** Each write records a hash of the exact bytes it
+wrote. Before a debounced write, a fingerprint mismatch means the write is skipped and the in-app text
+stays authoritative until the user reloads; the reload action stays available because the file exists.
+An explicit "Open in external editor" always rewrites the file, because handing over that cell's current
+text is the point of the action — only the automatic write-through refuses.
 
 **Sync back is manual and conflict-aware.** Reload reads the file and is a no-op when the text matches.
 If the cell text changed since the last write, the call refuses unless `force` is true, and QML asks
