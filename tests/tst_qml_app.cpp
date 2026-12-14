@@ -275,6 +275,9 @@ private Q_SLOTS:
         // set on AppSettings has to reach the field that edits it.
         QVERIFY(QmlTestHelper::findItemByText(
             dialog.get(), QStringLiteral("Use lua-language-server for extra checks and completion")));
+        // Settings has its own install action because the notebook banner only covers
+        // Maxima and Gnuplot.
+        QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Install Missing Tools")));
         const QString luacheckPath = QStringLiteral("/opt/lua/bin/luacheck");
         settings.setLuacheckPath(luacheckPath);
         QQuickItem *luacheckField = nullptr;
