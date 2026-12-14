@@ -286,13 +286,18 @@ private Q_SLOTS:
         QCOMPARE(root.value(QStringLiteral("runtime")).toObject().value(QStringLiteral("version")).toString(),
                  QStringLiteral("Lua 5.4"));
         // Without this the server reports the sandbox table as an undefined global.
-        QCOMPARE(root.value(QStringLiteral("diagnostics"))
-                     .toObject()
-                     .value(QStringLiteral("globals"))
-                     .toArray()
-                     .first()
-                     .toString(),
+        const QJsonObject diagnostics = root.value(QStringLiteral("diagnostics")).toObject();
+        QCOMPARE(diagnostics.value(QStringLiteral("globals")).toArray().first().toString(),
                  QStringLiteral("smax"));
+        // Style and formatting findings are off by default, matching the luacheck
+        // layer, but real semantic findings stay on.
+        QStringList disabled;
+        for (const QJsonValue &value : diagnostics.value(QStringLiteral("disable")).toArray()) {
+            disabled.append(value.toString());
+        }
+        QVERIFY2(disabled.contains(QStringLiteral("lowercase-global")), qPrintable(disabled.join(", ")));
+        QVERIFY2(disabled.contains(QStringLiteral("trailing-space")), qPrintable(disabled.join(", ")));
+        QVERIFY2(!disabled.contains(QStringLiteral("undefined-global")), qPrintable(disabled.join(", ")));
 
         // A second call keeps the folder usable and does not duplicate anything.
         QCOMPARE(LuaLanguageClient::prepareWorkspace(directory), directory);
@@ -300,6 +305,38 @@ private Q_SLOTS:
         QCOMPARE(QDir(directory).entryList({QStringLiteral("*.json")}, QDir::Files | QDir::Hidden).size(), 1);
         // A folder that cannot be created is reported instead of a broken workspace.
         QVERIFY(LuaLanguageClient::prepareWorkspace(QString()).isEmpty());
+    }
+
+    void testPrepareWorkspaceCanShowFormattingWarnings()
+    {
+        QTemporaryDir temp;
+        const QString directory = temp.filePath(QStringLiteral("lua-cells"));
+        QCOMPARE(LuaLanguageClient::prepareWorkspace(directory, false), directory);
+
+        const QString configPath = QDir(directory).filePath(QStringLiteral(".luarc.json"));
+        auto readConfig = [&configPath]() {
+            QFile config(configPath);
+            if (!config.open(QIODevice::ReadOnly)) {
+                return QJsonObject();
+            }
+            return QJsonDocument::fromJson(config.readAll()).object();
+        };
+        QJsonObject diagnostics = readConfig().value(QStringLiteral("diagnostics")).toObject();
+        QVERIFY(diagnostics.value(QStringLiteral("disable")).toArray().isEmpty());
+        QCOMPARE(diagnostics.value(QStringLiteral("globals")).toArray().first().toString(),
+                 QStringLiteral("smax"));
+
+        // Flipping the setting back rewrites the existing file instead of keeping
+        // the stale disable list.
+        QCOMPARE(LuaLanguageClient::prepareWorkspace(directory, true), directory);
+        diagnostics = readConfig().value(QStringLiteral("diagnostics")).toObject();
+        bool disabledLowercaseGlobal = false;
+        for (const QJsonValue &value : diagnostics.value(QStringLiteral("disable")).toArray()) {
+            if (value.toString() == QLatin1String("lowercase-global")) {
+                disabledLowercaseGlobal = true;
+            }
+        }
+        QVERIFY(disabledLowercaseGlobal);
     }
 
     void testDidOpenParamsCarryTheCellText()
@@ -462,6 +499,20 @@ private Q_SLOTS:
         if (sandbox.ran) {
             for (const LuaDiagnostic &diagnostic : sandbox.diagnostics) {
                 QVERIFY2(!diagnostic.message.contains(QStringLiteral("smax")),
+                         qPrintable(diagnostic.message));
+            }
+        }
+
+        // The default workspace hides the style diagnostics that do not fit cells,
+        // such as a lowercase global and trailing whitespace.
+        const LuaLanguageClient::Result formatting = client.diagnose(
+            LuaLanguageClient::documentUri(directory, QStringLiteral("live-cell-3")),
+            QStringLiteral("x = 1\nprint(x)   \n"), 20000);
+        if (formatting.ran) {
+            for (const LuaDiagnostic &diagnostic : formatting.diagnostics) {
+                QVERIFY2(!diagnostic.message.contains(QStringLiteral("lowercase-global")),
+                         qPrintable(diagnostic.message));
+                QVERIFY2(!diagnostic.message.contains(QStringLiteral("trailing-space")),
                          qPrintable(diagnostic.message));
             }
         }

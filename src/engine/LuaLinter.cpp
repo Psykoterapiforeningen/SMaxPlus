@@ -21,7 +21,7 @@ QStringList LuaLinter::sandboxGlobals()
     return {QStringLiteral("smax")};
 }
 
-QByteArray LuaLinter::configFile(const QStringList &globals)
+QByteArray LuaLinter::configFile(const QStringList &globals, bool hideFormattingWarnings)
 {
     QByteArray config = QByteArrayLiteral("std = \"lua54\"\n");
     // Always written, even when empty: an empty array reads better in a bug
@@ -51,7 +51,16 @@ QByteArray LuaLinter::configFile(const QStringList &globals)
     // globals persist across evaluations and cells, so a read of a name that another
     // cell assigned is legitimate but invisible to a single-chunk analysis (113
     // accessing). Locals, branches, and read-only globals are still checked.
-    config += QByteArrayLiteral("ignore = {\"111\", \"112\", \"113\"}\n");
+    config += QByteArrayLiteral("ignore = {");
+    const QByteArray baseIgnores = QByteArrayLiteral("\"111\", \"112\", \"113\"");
+    config += baseIgnores;
+    if (hideFormattingWarnings) {
+        // 6xx is the formatting family: only-whitespace lines, trailing
+        // whitespace, whitespace in strings/comments, mixed indentation, and
+        // lines longer than 120 characters. None of it affects a cell's meaning.
+        config += QByteArrayLiteral(", \"611\", \"612\", \"613\", \"614\", \"621\", \"631\"");
+    }
+    config += QByteArrayLiteral("}\n");
     return config;
 }
 
@@ -105,7 +114,8 @@ QVector<LuaDiagnostic> LuaLinter::parseOutput(const QString &output)
     return diagnostics;
 }
 
-LuaLinter::Result LuaLinter::run(const QString &luacheckPath, const QString &source, bool expressionCell)
+LuaLinter::Result LuaLinter::run(const QString &luacheckPath, const QString &source, bool expressionCell,
+                                 bool hideFormattingWarnings)
 {
     Result result;
 
@@ -137,7 +147,7 @@ LuaLinter::Result LuaLinter::run(const QString &luacheckPath, const QString &sou
             qWarning() << "luacheck skipped: cannot write the config file" << configPath;
             return result;
         }
-        config.write(configFile(sandboxGlobals()));
+        config.write(configFile(sandboxGlobals(), hideFormattingWarnings));
     }
 
     QProcess process;

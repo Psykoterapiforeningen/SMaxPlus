@@ -414,6 +414,7 @@ private:
         bool languageServer = false;
         QString languageServerPath;
         QString languageServerDirectory;
+        bool hideFormattingWarnings = true;
     };
     LuaToolSettings luaToolSettings() const;
     QString luaCellFileDirectory() const;

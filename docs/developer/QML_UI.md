@@ -1096,8 +1096,9 @@ The control-to-property matrix is maintained in [SETTINGS.md](SETTINGS.md) §9.1
 when adding a setting. QML-specific details worth keeping in mind:
 
 - The engine section reuses `ToolInstallMessage` with `showSettingsAction: false`. **Use Auto-Detection** clears only unresolved custom paths. Both engine fields are disabled during installation.
-- The **Lua Tooling** section holds the two Lua feature toggles, the luacheck and lua-language-server
-  path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
+- The **Lua Tooling** section holds the Lua feature toggles (linting, language server, and
+  **Formatting warnings:** to hide style/formatting findings, on by default), the luacheck and
+  lua-language-server path fields, **Install Missing Tools** (`ToolInstaller.installMissing()`), the
   **Download and Install** / **Not Now** pair shown while `ToolInstaller.awaitingConfirmation`, the
   `ToolInstaller.activity` line, one row per tool from `ToolInstaller.progress` (`name`, `state`,
   `detail`, `percent`), the `error` line, and the **Download folder**

@@ -560,7 +560,8 @@ void NotebookDocument::startLuaSyntaxChecks()
             client = std::make_unique<LuaLanguageClient>();
             // The server needs a workspace before it reports anything, and the
             // workspace carries the settings it reads from .luarc.json.
-            const QString workspace = LuaLanguageClient::prepareWorkspace(tools.languageServerDirectory);
+            const QString workspace = LuaLanguageClient::prepareWorkspace(tools.languageServerDirectory,
+                                                                          tools.hideFormattingWarnings);
             if (workspace.isEmpty() || !client->open(tools.languageServerPath, workspace)) {
                 // Degrade to the syntax check and luacheck; the user opted in, so
                 // nothing is reported about it.
@@ -579,7 +580,8 @@ void NotebookDocument::startLuaSyntaxChecks()
             if (result.diagnostics.isEmpty() && !request.source.trimmed().isEmpty()) {
                 if (tools.lint) {
                     const LuaLinter::Result lint =
-                        LuaLinter::run(tools.luacheckPath, request.source, syntax.expression);
+                        LuaLinter::run(tools.luacheckPath, request.source, syntax.expression,
+                                       tools.hideFormattingWarnings);
                     if (lint.ran) {
                         result.diagnostics += lint.diagnostics;
                     }
@@ -643,6 +645,7 @@ NotebookDocument::LuaToolSettings NotebookDocument::luaToolSettings() const
         // this, the text only travels in didOpen.
         tools.languageServerDirectory = LuaLanguageClient::defaultWorkspaceDirectory();
     }
+    tools.hideFormattingWarnings = m_settings->luaHideFormattingWarnings();
     return tools;
 }
 

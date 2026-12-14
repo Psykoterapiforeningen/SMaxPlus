@@ -355,6 +355,8 @@ Kirigami.ScrollablePage {
                     "### Language Server (opt-in)\n" +
                     "**Use lua-language-server for extra checks and completion** adds the lua-language-server, which contributes checks luacheck does not make: undefined globals, unknown fields, wrong argument counts, and type mismatches. It is off by default because it starts a background process; turn the toggle on only if you want it.\n\n" +
                     "Each cell is sent to the server as an unsaved document, so no cell file is created for it. A server that is missing, slow, or refuses to start is ignored silently and the other layers still report their findings. Turning the toggle off stops the helper process immediately.\n\n" +
+                    "### Formatting Warnings (hidden by default)\n" +
+                    "Formatting and style findings - trailing whitespace, long lines, mixed indentation, naming conventions such as lowercase global variables, and similar style checks - do not matter inside notebook cells, so they are hidden by default in both luacheck and lua-language-server. Turn off **Hide formatting and style warnings in Lua cells** under **Settings → Lua Tooling** to see them. Syntax errors, unused locals, undefined names, and type mismatches stay reported either way.\n\n" +
                     "### Installing the Tools\n" +
                     "Set the executables in **Settings → Lua Tooling**, or leave a field empty to search your PATH. The icon next to each field shows whether the tool was found, and **Re-check Tools** in Settings searches again after you install something outside SMaxPlus.\n\n" +
                     "**Install Missing Tools** installs what your enabled features need: luacheck when **Linting** is on, and lua-language-server when the language server is on. Every tool gets a line of its own with its state, so a partly finished install shows which tool is still pending, where it was placed, or why it failed.\n\n" +
@@ -367,8 +369,8 @@ Kirigami.ScrollablePage {
                     "If neither route can provide a tool, it is named in the message instead of being dropped quietly.\n\n" +
                     "### What Each Layer Reports\n" +
                     "- **Syntax check**: an unfinished string, a missing end, an incomplete assignment, an expression that is not valid Lua. Shown as a line number with the parser's wording.\n" +
-                    "- **luacheck**: unused variables and arguments, redefined locals, unreachable code, impossible comparisons. Shown with a line, a column, and the luacheck code, for example (W211).\n" +
-                    "- **lua-language-server**: undefined globals, unknown table fields, wrong argument counts, and type mismatches against the Lua 5.4 standard library. Shown with a line and a column.\n\n" +
+                    "- **luacheck**: unused variables and arguments, redefined locals, unreachable code, impossible comparisons. Shown with a line, a column, and the luacheck code, for example (W211). Formatting codes (whitespace, indentation, line length) are hidden by default.\n" +
+                    "- **lua-language-server**: undefined globals, unknown table fields, wrong argument counts, and type mismatches against the Lua 5.4 standard library. Shown with a line and a column. Style findings such as lowercase globals and trailing whitespace are hidden by default.\n\n" +
                     "Up to three findings are listed under a Lua cell, and the cell header marks it as having a problem. Editing the cell clears the list until the next check finishes.\n\n" +
                     "### Privacy\n" +
                     "Checking never writes your cell text to a file, and no cell text leaves your machine: the tools run locally. The only network access in Lua tooling is a tool download you allowed yourself. The files under **Lua cell files** are written only when you choose **Open in external editor**.")

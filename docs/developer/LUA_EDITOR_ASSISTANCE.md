@@ -357,7 +357,7 @@ second syntax opinion.
 - The cell travels over stdin, so no cell file is involved and the P2 directory stays untouched.
 - The globals travel in a generated config file passed with `--config`, not on the command line:
   `--globals` consumes every following non-option argument, which would swallow the stdin marker.
-  The config is `std = "lua54"`, `globals = {"smax"}`, and `ignore = {"111", "112"}`; `std` stays a named
+  The config is `std = "lua54"`, `globals = {"smax"}`, and an `ignore` list; `std` stays a named
   standard rather than a custom table so the whole Lua 5.4 library stays known.
 - The argv is `--no-color --formatter plain --codes --config <file> -`, with the marker last.
   `--codes` is required: the plain formatter drops the code without it, so the card would show
@@ -365,10 +365,14 @@ second syntax opinion.
 - The whole 1xx global family is ignored: 111 (setting), 112 (mutating), and 113 (accessing) a
   non-standard global. Assigning a global is exactly how a cell publishes a shared symbol, and the
   notebook's globals persist across evaluations and cells, so a read of a name another cell assigned
-  is legitimate but invisible to a single-chunk analysis. Nothing else is muted — locals, branches,
-  and read-only globals are still checked. Verified with luacheck 1.2.0: `x = 1` followed by
-  `print(x)` is clean, while `local unused = 2` still reports W211 and `math = 1`
-  still reports W121.
+  is legitimate but invisible to a single-chunk analysis. The 6xx formatting family — 611
+  (only-whitespace line), 612–614 (trailing whitespace), 621 (mixed indentation), and 631 (line too
+  long) — is ignored by default behind **Settings → Lua Tooling → Formatting warnings**
+  (`LuaHideFormattingWarnings`, default `true`), since whitespace and line length do not matter in a
+  notebook cell. Nothing else is muted — locals, branches, and read-only globals are still checked.
+  Verified with luacheck 1.2.0: `x = 1` followed by `print(x)` is clean, while `local unused = 2`
+  still reports W211, `math = 1` still reports W121, and `local value = 2   ` reports W211 but no
+  W612 by default (both when the toggle is off).
 - Only exit codes 0 and 1 are answers. 2 (syntax), 3 (a file could not be checked) and 4 (bad command
   line or config) report nothing at all, because a tool failure must never appear as a problem in the
   cell, and "no warnings" would hide a missing lint.
@@ -421,13 +425,17 @@ locked in by the live suite slot):
   when the client did not advertise `workspace.configuration`.
 - A `.luarc.json` in the workspace root **is** read: `{"runtime": {"version": "Lua 5.4"},
   "diagnostics": {"globals": ["smax"]}}` stops the false positive while genuine problems (an unknown
-  function, a lowercase global) are still reported.
+  function) are still reported. `diagnostics.disable` is also read: by default the generated file
+  disables style and formatting codes (`lowercase-global`, `trailing-space`, `codestyle-check`,
+  `name-style-check`, `spell-check`, `newline-call`, `newfield-call`, and `global-element`), and the
+  **Formatting warnings** toggle writes the base config without that list when turned off.
+  Semantic checks such as `undefined-global` and the type-check family stay enabled either way.
 
 `LuaLanguageClient::prepareWorkspace()` writes that file and returns the directory, and
 `NotebookDocument` passes both to `open()`. The fake-server slots (this test binary re-executed under
 `SMAX_FAKE_LSP_MODE`) cover framing, the handshake, the diagnostics mapping, and both timeout paths;
-the live slot runs the installed server, checks that an unknown function is reported, that `smax` is
-not, and skips when no binary is installed.
+the live slot runs the installed server, checks that an unknown function is reported, that `smax`
+and the default-hidden formatting findings are not, and skips when no binary is installed.
 
 **Rejected for now.** Option F (completion, hover, formatting) stays out of scope: it needs popup UI,
 ranking, and snippet insertion, and Math completion already has its own design.

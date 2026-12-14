@@ -275,6 +275,18 @@ private Q_SLOTS:
         // set on AppSettings has to reach the field that edits it.
         QVERIFY(QmlTestHelper::findItemByText(
             dialog.get(), QStringLiteral("Use lua-language-server for extra checks and completion")));
+        // Formatting warnings are hidden by default, and the checkbox reflects and
+        // drives the AppSettings toggle.
+        const QString formattingText =
+            QStringLiteral("Hide formatting and style warnings in Lua cells");
+        QQuickItem *formattingBox = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (formattingBox = QmlTestHelper::findItemByText(dialog.get(), formattingText)) != nullptr, 3000);
+        QVERIFY(formattingBox->property("checked").toBool());
+        settings.setLuaHideFormattingWarnings(false);
+        QTRY_VERIFY(!formattingBox->property("checked").toBool());
+        settings.setLuaHideFormattingWarnings(true);
+        QTRY_VERIFY(formattingBox->property("checked").toBool());
         // Settings has its own install action because the notebook banner only covers
         // Maxima and Gnuplot.
         QVERIFY(QmlTestHelper::findItemByText(dialog.get(), QStringLiteral("Install Missing Tools")));

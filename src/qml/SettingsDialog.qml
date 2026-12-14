@@ -240,6 +240,14 @@ Kirigami.Dialog {
             }
         }
 
+        Controls.CheckBox {
+            Kirigami.FormData.label: i18n("Formatting warnings:")
+            Layout.fillWidth: true
+            text: i18n("Hide formatting and style warnings in Lua cells")
+            checked: AppSettings.luaHideFormattingWarnings
+            onToggled: AppSettings.luaHideFormattingWarnings = checked
+        }
+
         RowLayout {
             Kirigami.FormData.label: i18n("Lua tools:")
             Layout.fillWidth: true

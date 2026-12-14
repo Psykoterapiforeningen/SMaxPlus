@@ -59,8 +59,9 @@ public:
     // .luarc.json that declares the sandbox global. Returns the directory, or an
     // empty string when it cannot be created. Verified against lua-language-server
     // 3.19.2: the server reads this file, and ignores both initializationOptions
-    // and a workspace/didChangeConfiguration push.
-    static QString prepareWorkspace(const QString &directory);
+    // and a workspace/didChangeConfiguration push. "hideFormattingWarnings"
+    // disables the style/formatting diagnostics that do not fit notebook cells.
+    static QString prepareWorkspace(const QString &directory, bool hideFormattingWarnings = true);
 
     // Starts the server and completes initialize/initialized. "workspaceDirectory"
     // becomes the rootUri, because a server that gets no workspace publishes no

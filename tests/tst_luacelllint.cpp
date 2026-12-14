@@ -26,9 +26,21 @@ private Q_SLOTS:
         QVERIFY2(config.contains("globals = {\"smax\"}"), config.constData());
         // Assigning a global publishes a shared symbol, and a global assigned by an
         // earlier evaluation is readable here, so the whole 1xx global family is off.
-        QVERIFY2(config.contains("ignore = {\"111\", \"112\", \"113\"}"), config.constData());
+        // The 6xx formatting family is hidden by default as well; whitespace and
+        // line length do not matter in a notebook cell.
+        QVERIFY2(config.contains("ignore = {\"111\", \"112\", \"113\", \"611\", \"612\", \"613\", "
+                                 "\"614\", \"621\", \"631\"}"),
+                 config.constData());
         // Locals stay checked; the ignore list must not grow into a blanket mute.
         QVERIFY2(!config.contains("\"211\""), config.constData());
+    }
+
+    void testConfigCanShowFormattingWarnings()
+    {
+        const QByteArray config = LuaLinter::configFile(LuaLinter::sandboxGlobals(), false);
+        QVERIFY2(config.contains("ignore = {\"111\", \"112\", \"113\"}"), config.constData());
+        QVERIFY2(!config.contains("\"612\""), config.constData());
+        QVERIFY2(!config.contains("\"631\""), config.constData());
     }
 
     void testConfigEscapesGlobalNames()
@@ -44,6 +56,9 @@ private Q_SLOTS:
     void testConfigWithoutGlobals()
     {
         QCOMPARE(LuaLinter::configFile({}),
+                 QByteArray("std = \"lua54\"\nglobals = {}\nignore = {\"111\", \"112\", \"113\", "
+                            "\"611\", \"612\", \"613\", \"614\", \"621\", \"631\"}\n"));
+        QCOMPARE(LuaLinter::configFile({}, false),
                  QByteArray("std = \"lua54\"\nglobals = {}\nignore = {\"111\", \"112\", \"113\"}\n"));
     }
 
@@ -145,8 +160,27 @@ private Q_SLOTS:
         // globals; the cell must arrive on stdin and nowhere else.
         QVERIFY2(logged.contains("std = \"lua54\""), qPrintable(logged));
         QVERIFY2(logged.contains("globals = {\"smax\"}"), qPrintable(logged));
+        QVERIFY2(logged.contains("\"612\""), qPrintable(logged));
         QVERIFY2(logged.contains("local x = 1\nlocal y = 2"), qPrintable(logged));
         QVERIFY2(logged.contains("--stdin--"), qPrintable(logged));
+    }
+
+    void testRunCanShowFormattingWarnings()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath(QStringLiteral("calls.log"));
+        qputenv("SMAX_LUACHECK_LOG", log.toUtf8());
+        const QString fake = fakeLuacheck(dir, QByteArray(), 0);
+        QVERIFY(!fake.isEmpty());
+
+        const LuaLinter::Result result =
+            LuaLinter::run(fake, QStringLiteral("local value = 1   "), false, false);
+        QVERIFY(result.ran);
+        QVERIFY(result.diagnostics.isEmpty());
+        const QString logged = readLog(log);
+        QVERIFY2(logged.contains("ignore = {\"111\", \"112\", \"113\"}"), qPrintable(logged));
+        QVERIFY2(!logged.contains("\"612\""), qPrintable(logged));
     }
 
     void testRunLeavesStatementCellsAlone()
@@ -281,6 +315,26 @@ private Q_SLOTS:
         QCOMPARE(readOnly.diagnostics.size(), 1);
         QVERIFY2(readOnly.diagnostics.first().message.contains(QStringLiteral("W121")),
                  qPrintable(readOnly.diagnostics.first().message));
+
+        // Formatting warnings are hidden by default, while the real finding in the
+        // same cell stays. Turning the suppression off brings them back.
+        const LuaLinter::Result formattingHidden =
+            LuaLinter::run(luacheck, QStringLiteral("local value = 2   "));
+        QVERIFY(formattingHidden.ran);
+        QCOMPARE(formattingHidden.diagnostics.size(), 1);
+        QVERIFY2(formattingHidden.diagnostics.first().message.contains(QStringLiteral("W211")),
+                 qPrintable(formattingHidden.diagnostics.first().message));
+
+        const LuaLinter::Result formattingShown =
+            LuaLinter::run(luacheck, QStringLiteral("local value = 2   "), false, false);
+        QVERIFY(formattingShown.ran);
+        bool trailingSpaceReported = false;
+        for (const LuaDiagnostic &diagnostic : formattingShown.diagnostics) {
+            if (diagnostic.message.contains(QStringLiteral("W612"))) {
+                trailingSpaceReported = true;
+            }
+        }
+        QVERIFY2(trailingSpaceReported, qPrintable(firstMessage(formattingShown)));
     }
 
 private:

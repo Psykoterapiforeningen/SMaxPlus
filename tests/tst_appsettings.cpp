@@ -181,6 +181,7 @@ private Q_SLOTS:
         QCOMPARE(settings.luaLanguageServerPath(), QString());
         QVERIFY(settings.luaLintEnabled());
         QVERIFY(!settings.luaLanguageServerEnabled());
+        QVERIFY(settings.luaHideFormattingWarnings());
         // A configured path that does not exist must never resolve, whatever the
         // machine happens to have on PATH (CI has no luacheck, a developer box may).
         settings.setLuacheckPath(QStringLiteral("/nonexistent/luacheck"));
@@ -200,9 +201,14 @@ private Q_SLOTS:
         QVERIFY(!settings.luaLintEnabled());
         QVERIFY(settings.luaLanguageServerEnabled());
 
+        // Formatting warnings are hidden by default and remain an explicit toggle.
+        settings.setLuaHideFormattingWarnings(false);
+        QCOMPARE(toggleSpy.count(), 3);
+        QVERIFY(!settings.luaHideFormattingWarnings());
+
         // Duplicate assignments stay silent.
         settings.setLuaLintEnabled(false);
-        QCOMPARE(toggleSpy.count(), 2);
+        QCOMPARE(toggleSpy.count(), 3);
 
         {
             AppSettings reloaded;
@@ -210,12 +216,14 @@ private Q_SLOTS:
             QCOMPARE(reloaded.luaLanguageServerPath(), QStringLiteral("/opt/bin/lua-language-server"));
             QVERIFY(!reloaded.luaLintEnabled());
             QVERIFY(reloaded.luaLanguageServerEnabled());
+            QVERIFY(!reloaded.luaHideFormattingWarnings());
         }
 
         settings.resetToDefaults();
         QCOMPARE(settings.luacheckPath(), QString());
         QVERIFY(settings.luaLintEnabled());
         QVERIFY(!settings.luaLanguageServerEnabled());
+        QVERIFY(settings.luaHideFormattingWarnings());
     }
 
     void testManagedToolResolution()

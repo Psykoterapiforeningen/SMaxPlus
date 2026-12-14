@@ -270,6 +270,7 @@ void AppSettings::load()
     m_luaLanguageServerPath = engine.readEntry(QStringLiteral("LuaLanguageServerPath"), QString());
     m_luaLintEnabled = engine.readEntry(QStringLiteral("LuaLintEnabled"), true);
     m_luaLanguageServerEnabled = engine.readEntry(QStringLiteral("LuaLanguageServerEnabled"), false);
+    m_luaHideFormattingWarnings = engine.readEntry(QStringLiteral("LuaHideFormattingWarnings"), true);
 
     const KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     m_luaCellFilesDirectory = cellFiles.readEntry(QStringLiteral("LuaCellFilesDirectory"), QString()).trimmed();
@@ -346,6 +347,7 @@ void AppSettings::save()
     engines.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
     engines.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
     engines.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
+    engines.writeEntry(QStringLiteral("LuaHideFormattingWarnings"), m_luaHideFormattingWarnings);
 
     KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
@@ -422,7 +424,8 @@ void AppSettings::resetToDefaults()
                                  || m_completionMinPrefixLength != 2
                                  || m_completionInsertMode != QStringLiteral("parens"));
     const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_luaLanguageServerPath.isEmpty());
-    const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled);
+    const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled
+                                      || !m_luaHideFormattingWarnings);
     const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
                                 || !m_luaCellExternalEditorCommand.isEmpty());
     const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
@@ -456,6 +459,7 @@ void AppSettings::resetToDefaults()
     m_luaLanguageServerPath.clear();
     m_luaLintEnabled = true;
     m_luaLanguageServerEnabled = false;
+    m_luaHideFormattingWarnings = true;
     m_mcpEnabled = false;
     m_mcpAllowSettingsChanges = false;
 
@@ -610,6 +614,16 @@ void AppSettings::setLuaLanguageServerEnabled(bool enabled)
     Q_EMIT luaToolSettingsChanged();
 }
 
+void AppSettings::setLuaHideFormattingWarnings(bool hidden)
+{
+    if (m_luaHideFormattingWarnings == hidden) {
+        return;
+    }
+    m_luaHideFormattingWarnings = hidden;
+    save();
+    Q_EMIT luaToolSettingsChanged();
+}
+
 QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
 QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
 QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
@@ -623,6 +637,7 @@ bool AppSettings::luacheckAvailable() const { return !m_resolvedLuacheckPath.isE
 bool AppSettings::luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
 bool AppSettings::luaLintEnabled() const { return m_luaLintEnabled; }
 bool AppSettings::luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }
+bool AppSettings::luaHideFormattingWarnings() const { return m_luaHideFormattingWarnings; }
 bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
 bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
 bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }

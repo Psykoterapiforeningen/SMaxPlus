@@ -152,22 +152,44 @@ QString LuaLanguageClient::defaultWorkspaceDirectory()
     return QDir(data).filePath(QStringLiteral("lua-lsp"));
 }
 
-QString LuaLanguageClient::prepareWorkspace(const QString &directory)
+QString LuaLanguageClient::prepareWorkspace(const QString &directory, bool hideFormattingWarnings)
 {
     if (directory.isEmpty() || !QDir().mkpath(directory)) {
         return {};
     }
     // The sandbox every cell runs in. Without this declaration the server reports
     // an undefined global for the most ordinary cell there is.
-    static const char kConfig[] = R"JSON({
+    static const char kBaseConfig[] = R"JSON({
   "runtime": {"version": "Lua 5.4"},
   "diagnostics": {"globals": ["smax"]},
   "workspace": {"checkThirdParty": false, "library": []}
 }
 )JSON";
+    // Style, whitespace, naming, and ambiguity diagnostics do not matter for a
+    // notebook cell: assigning a lowercase global is how a cell publishes a shared
+    // symbol, and formatting is the editor's business. Semantic checks such as
+    // undefined-global and type-check stay enabled.
+    static const char kHiddenConfig[] = R"JSON({
+  "runtime": {"version": "Lua 5.4"},
+  "diagnostics": {
+    "globals": ["smax"],
+    "disable": [
+      "lowercase-global",
+      "trailing-space",
+      "codestyle-check",
+      "name-style-check",
+      "spell-check",
+      "newline-call",
+      "newfield-call",
+      "global-element"
+    ]
+  },
+  "workspace": {"checkThirdParty": false, "library": []}
+}
+)JSON";
+    const QByteArray wanted(hideFormattingWarnings ? kHiddenConfig : kBaseConfig);
     const QString configPath = QDir(directory).filePath(QStringLiteral(".luarc.json"));
     QFile config(configPath);
-    const QByteArray wanted(kConfig);
     if (config.open(QIODevice::ReadOnly) && config.readAll() == wanted) {
         return directory;
     }

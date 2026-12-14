@@ -182,6 +182,54 @@ private Q_SLOTS:
 #endif
     }
 
+    void testLuaFormattingWarningsSettingReachesTheLinter()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fake = dir.filePath(QStringLiteral("luacheck"));
+        QFile script(fake);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\n"
+                     "config=\"\"\nprevious=\"\"\n"
+                     "for argument in \"$@\"; do\n"
+                     "    if [ \"$previous\" = \"--config\" ]; then config=\"$argument\"; fi\n"
+                     "    previous=\"$argument\"\n"
+                     "done\n"
+                     "cat > /dev/null\n"
+                     "if grep -q '\"612\"' \"$config\" 2>/dev/null; then exit 0; fi\n"
+                     "echo \"stdin:1:1: (W612) line contains trailing whitespace\"\n"
+                     "exit 1\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(fake, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                               | QFileDevice::ExeOwner));
+
+        AppSettings settings;
+        settings.setLuaLintEnabled(true);
+        settings.setLuaHideFormattingWarnings(false);
+        settings.setLuacheckPath(fake);
+        QVERIFY(settings.luacheckAvailable());
+
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1   "));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W612")),
+            15000);
+
+        // Turning the default-on suppression back on rechecks the cell and drops the
+        // formatting finding.
+        settings.setLuaHideFormattingWarnings(true);
+        QTRY_VERIFY_WITH_TIMEOUT(doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty(), 15000);
+#endif
+    }
+
     void testLuaCellFiles()
     {
         QTemporaryDir cellsRoot;

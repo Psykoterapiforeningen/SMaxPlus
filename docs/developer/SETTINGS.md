@@ -302,12 +302,13 @@ The `Recovery` group stores `AutosaveSeconds` as an integer from 0 to 3600. The 
 | `LuaLanguageServerPath` | `QString` | `""` | same | Empty = auto-detect `lua-language-server` |
 | `LuaLintEnabled` | `bool` | `true` | — | Gates luacheck in the Lua check round; an unresolved binary also disables it |
 | `LuaLanguageServerEnabled` | `bool` | `false` | — | Opt-in: starts `lua-language-server` for Lua cells |
+| `LuaHideFormattingWarnings` | `bool` | `true` | — | Hides luacheck's 6xx formatting family and lua-language-server's style/formatting diagnostics; semantic findings stay on |
 
-The five Lua tool keys are the only ones filtered by a feature toggle: the Lua
+The Lua tool keys are the only ones filtered by feature toggles: the Lua
 check round snapshots them on the GUI thread through
 `NotebookDocument::luaToolSettings()` before an off-thread pass, so the pool thread
 never reads `AppSettings`. `luaToolPathsChanged()` reports edited paths,
-`luaToolSettingsChanged()` the two toggles, and `toolStatusChanged()` fires when a
+`luaToolSettingsChanged()` the toggles, and `toolStatusChanged()` fires when a
 resolved binary actually changed ([LUA_EDITOR_ASSISTANCE.md](LUA_EDITOR_ASSISTANCE.md) §6.3).
 
 ### 5.2 `Appearance`

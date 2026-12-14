@@ -33,6 +33,7 @@ class AppSettings : public QObject
     Q_PROPERTY(bool luaLanguageServerAvailable READ luaLanguageServerAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(bool luaLintEnabled READ luaLintEnabled WRITE setLuaLintEnabled NOTIFY luaToolSettingsChanged)
     Q_PROPERTY(bool luaLanguageServerEnabled READ luaLanguageServerEnabled WRITE setLuaLanguageServerEnabled NOTIFY luaToolSettingsChanged)
+    Q_PROPERTY(bool luaHideFormattingWarnings READ luaHideFormattingWarnings WRITE setLuaHideFormattingWarnings NOTIFY luaToolSettingsChanged)
     Q_PROPERTY(bool latexPdflatexActive READ latexPdflatexActive NOTIFY latexRendererChanged)
 
     Q_PROPERTY(int autosaveSeconds READ autosaveSeconds WRITE setAutosaveSeconds NOTIFY autosaveSecondsChanged)
@@ -101,6 +102,8 @@ public:
     void setLuaLintEnabled(bool enabled);
     bool luaLanguageServerEnabled() const;
     void setLuaLanguageServerEnabled(bool enabled);
+    bool luaHideFormattingWarnings() const;
+    void setLuaHideFormattingWarnings(bool hidden);
 
     QString pdflatexPath() const;
     void setPdflatexPath(const QString &path);
@@ -292,6 +295,7 @@ private:
     QString m_resolvedLuaLanguageServerPath;
     bool m_luaLintEnabled = true;
     bool m_luaLanguageServerEnabled = false;
+    bool m_luaHideFormattingWarnings = true;
     QString m_pdflatexPath;
     QString m_dvisvgmPath;
     bool m_usePdflatex = true;

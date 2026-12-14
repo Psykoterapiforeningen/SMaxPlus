@@ -37,7 +37,9 @@ public:
 
     // Content of the generated luacheckrc. "std" stays "lua54" rather than a
     // custom table so that the whole Lua 5.4 standard library stays known.
-    static QByteArray configFile(const QStringList &globals);
+    // "hideFormattingWarnings" ignores the 6xx whitespace, indentation, and line
+    // length family, which does not matter in a notebook cell.
+    static QByteArray configFile(const QStringList &globals, bool hideFormattingWarnings = true);
 
     // "--no-color --formatter plain --codes --config <configPath> -"
     //
@@ -57,5 +59,6 @@ public:
     // Lints one cell. expressionCell wraps the source as "return <source>", the
     // shape LuaWorker::evaluate() compiles, so that an expression cell is not
     // reported as a syntax error.
-    static Result run(const QString &luacheckPath, const QString &source, bool expressionCell = false);
+    static Result run(const QString &luacheckPath, const QString &source, bool expressionCell = false,
+                      bool hideFormattingWarnings = true);
 };
