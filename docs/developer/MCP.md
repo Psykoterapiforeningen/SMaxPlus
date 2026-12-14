@@ -547,7 +547,7 @@ with a captured Maxima plot; the transform tools accept **dedicated Plot cells o
 | Tool | R/D | Arguments | Returns |
 | --- | --- | --- | --- |
 | `get_session_state` | `T/F` | `notebook_id`? | `notebook_id`, `maxima_running`, `maxima_busy`, `lua_running`, `lua_busy`, `session_status`, `last_error`. |
-| `get_symbols` | `T/F` | `notebook_id`? | `notebook_id`, `variables[]`, `functions[]`, `session_symbols[]`, `shared_symbols[]` (`name`, `value`, `origin`, `owner_cell_id`). |
+| `get_symbols` | `T/F` | `notebook_id`? | `notebook_id`, `variables[]`, `functions[]`, `session_symbols[]`, `shared_symbols[]` (`name`, `value`, `origin`, `owner_cell_id`, `is_function`). |
 
 #### Export
 

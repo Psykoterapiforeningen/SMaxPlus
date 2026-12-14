@@ -584,6 +584,279 @@ private Q_SLOTS:
         QVERIFY(doc.symbolsForCell(luaId).isEmpty());
     }
 
+    void testLuaFunctionsPublishedToSharedSymbols()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(
+            row, QStringLiteral("function square(x) return x * x end"));
+
+        QSignalSpy spy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+
+        const QVariantList shared = doc.sharedSymbols();
+        QCOMPARE(shared.size(), 1);
+        const QVariantMap symbol = shared.first().toMap();
+        QCOMPARE(symbol.value(QStringLiteral("name")).toString(), QStringLiteral("square"));
+        QCOMPARE(symbol.value(QStringLiteral("value")).toString(),
+                 QStringLiteral("function(x) return x * x end"));
+        QCOMPARE(symbol.value(QStringLiteral("origin")).toString(), QStringLiteral("lua"));
+        QCOMPARE(symbol.value(QStringLiteral("ownerCellId")).toString(), luaId);
+        QVERIFY(symbol.value(QStringLiteral("isFunction")).toBool());
+
+        // A later Lua cell can retrieve and call the published function through smax.get.
+        const QString callerId = doc.addLuaCell();
+        const int callerRow = doc.cellModel()->indexOfId(callerId);
+        doc.cellModel()->applyInputDirect(
+            callerRow, QStringLiteral("smax.set(\"answer\", smax.get(\"square\")(5))"));
+        spy.clear();
+        doc.evaluateCell(callerRow);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QCOMPARE(spy.last().at(2).toBool(), true);
+        const QVariantList updated = doc.sharedSymbols();
+        auto findValue = [&updated](const QString &name) -> QString {
+            for (const QVariant &entry : std::as_const(updated)) {
+                const QVariantMap map = entry.toMap();
+                if (map.value(QStringLiteral("name")).toString() == name) {
+                    return map.value(QStringLiteral("value")).toString();
+                }
+            }
+            return {};
+        };
+        QCOMPARE(findValue(QStringLiteral("answer")), QStringLiteral("25"));
+
+        // Re-evaluating the defining cell drops the function symbol again.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local only = 1"));
+        spy.clear();
+        doc.evaluateCell(row);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 15000);
+        QVERIFY(doc.symbolsForCell(luaId).isEmpty());
+    }
+
+    void testLuaFunctionsCalledFromMathAndPlot()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int luaRow = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(
+            luaRow, QStringLiteral("function square(x)\n"
+                                   "  local result = x * x\n"
+                                   "  return result\n"
+                                   "end\n"
+                                   "function tableSum(t) return t[1] + t[2] + t[3] end\n"
+                                   "function braceLen(s) return #s end"));
+
+        QSignalSpy evalSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(luaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 15000);
+        QCOMPARE(evalSpy.last().at(2).toBool(), true);
+
+        if (!QStandardPaths::findExecutable(QStringLiteral("maxima")).isEmpty()) {
+            const QString mathId = doc.addMathCell();
+            const int mathRow = doc.cellModel()->indexOfId(mathId);
+            doc.cellModel()->applyInputDirect(
+                mathRow,
+                QStringLiteral("${square(5)} + ${square(2)} + ${tableSum({1, 2, 3})} + ${braceLen(\"}\")}"));
+            evalSpy.clear();
+            doc.evaluateCell(mathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(evalSpy.count() >= 1, 30000);
+            QCOMPARE(evalSpy.last().at(2).toBool(), true);
+            const NotebookCell *mathCell = doc.cellModel()->cellAt(mathRow);
+            QVERIFY(mathCell);
+            QCOMPARE(mathCell->outputLinear, QStringLiteral("36"));
+
+            // smax.set functions are resolved through the active registry entry.
+            NotebookDocument setDoc(&settings);
+            const QString setLuaId = setDoc.addLuaCell();
+            const int setLuaRow = setDoc.cellModel()->indexOfId(setLuaId);
+            setDoc.cellModel()->applyInputDirect(
+                setLuaRow, QStringLiteral("smax.set(\"h\", function(x) return x * 3 end)"));
+            QSignalSpy setEvalSpy(&setDoc, &NotebookDocument::cellEvaluationFinished);
+            setDoc.evaluateCell(setLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(setEvalSpy.count() >= 1, 15000);
+            QCOMPARE(setEvalSpy.last().at(2).toBool(), true);
+            int setMathRow = setDoc.cellModel()->indexOfId(setDoc.addMathCell());
+            setDoc.cellModel()->applyInputDirect(setMathRow, QStringLiteral("${h(5)}"));
+            setEvalSpy.clear();
+            setDoc.evaluateCell(setMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(setEvalSpy.count() >= 1, 30000);
+            QCOMPARE(setEvalSpy.last().at(2).toBool(), true);
+            const NotebookCell *setMathCell = setDoc.cellModel()->cellAt(setMathRow);
+            QVERIFY(setMathCell);
+            QCOMPARE(setMathCell->outputLinear, QStringLiteral("15"));
+
+            // Deleting the later writer reverts the active registry function
+            // even though Lua's global still points at the later definition.
+            NotebookDocument fallbackDoc(&settings);
+            const QString firstLuaId = fallbackDoc.addLuaCell();
+            const int firstLuaRow = fallbackDoc.cellModel()->indexOfId(firstLuaId);
+            fallbackDoc.cellModel()->applyInputDirect(
+                firstLuaRow, QStringLiteral("function f(x) return x + 1 end"));
+            QSignalSpy fallbackSpy(&fallbackDoc, &NotebookDocument::cellEvaluationFinished);
+            fallbackDoc.evaluateCell(firstLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 15000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            const QString secondLuaId = fallbackDoc.addLuaCell();
+            const int secondLuaRow = fallbackDoc.cellModel()->indexOfId(secondLuaId);
+            fallbackDoc.cellModel()->applyInputDirect(
+                secondLuaRow, QStringLiteral("function f(x) return x * 10 end"));
+            fallbackSpy.clear();
+            fallbackDoc.evaluateCell(secondLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 15000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            fallbackDoc.removeCell(fallbackDoc.cellModel()->indexOfId(secondLuaId));
+            int fallbackMathRow = fallbackDoc.cellModel()->indexOfId(fallbackDoc.addMathCell());
+            fallbackDoc.cellModel()->applyInputDirect(
+                fallbackMathRow, QStringLiteral("${f(5)}"));
+            fallbackSpy.clear();
+            fallbackDoc.evaluateCell(fallbackMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(fallbackSpy.count() >= 1, 30000);
+            QCOMPARE(fallbackSpy.last().at(2).toBool(), true);
+            const NotebookCell *fallbackMathCell = fallbackDoc.cellModel()->cellAt(fallbackMathRow);
+            QVERIFY(fallbackMathCell);
+            QCOMPARE(fallbackMathCell->outputLinear, QStringLiteral("6"));
+        }
+
+        // Only ${f(args)} is accepted; Lua failures fail fast before Maxima.
+        {
+            NotebookDocument badDoc(&settings);
+            const QString badLuaId = badDoc.addLuaCell();
+            const int badLuaRow = badDoc.cellModel()->indexOfId(badLuaId);
+            badDoc.cellModel()->applyInputDirect(
+                badLuaRow, QStringLiteral("function fail(x)\n return x + nil\nend"));
+            QSignalSpy badEvalSpy(&badDoc, &NotebookDocument::cellEvaluationFinished);
+            badDoc.evaluateCell(badLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), true);
+
+            int badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${fail}(1)"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *syntaxCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(syntaxCell);
+            QVERIFY2(syntaxCell->errorMessage.contains(QStringLiteral("must be called")),
+                     qPrintable(syntaxCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
+
+            badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${fail(1)}"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *failedCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(failedCell);
+            QVERIFY2(failedCell->errorMessage.contains(QStringLiteral("fail")),
+                     qPrintable(failedCell->errorMessage));
+            QVERIFY(!failedCell->busy);
+            QVERIFY(!badDoc.maximaRunning());
+
+            // Non-finite Lua results are rejected instead of substituted.
+            badDoc.cellModel()->applyInputDirect(
+                badLuaRow, QStringLiteral("function badNum() return 0/0 end"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badLuaRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), true);
+            badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${badNum()}"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *nonFiniteCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(nonFiniteCell);
+            QVERIFY2(nonFiniteCell->errorMessage.contains(QStringLiteral("finite")),
+                     qPrintable(nonFiniteCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
+
+            // Malformed argument lists report the parser error.
+            badMathRow = badDoc.cellModel()->indexOfId(badDoc.addMathCell());
+            badDoc.cellModel()->applyInputDirect(badMathRow, QStringLiteral("${badNum(1, )}"));
+            badEvalSpy.clear();
+            badDoc.evaluateCell(badMathRow);
+            QTRY_VERIFY_WITH_TIMEOUT(badEvalSpy.count() >= 1, 15000);
+            QCOMPARE(badEvalSpy.last().at(2).toBool(), false);
+            const NotebookCell *malformedCell = badDoc.cellModel()->cellAt(badMathRow);
+            QVERIFY(malformedCell);
+            QVERIFY2(malformedCell->errorMessage.contains(QStringLiteral("Empty argument")),
+                     qPrintable(malformedCell->errorMessage));
+            QVERIFY(!badDoc.maximaRunning());
+        }
+
+        if (QStandardPaths::findExecutable(QStringLiteral("gnuplot")).isEmpty()) {
+            return;
+        }
+        NotebookDocument plotDoc(&settings);
+        const QString plotLuaId = plotDoc.addLuaCell();
+        const int plotLuaRow = plotDoc.cellModel()->indexOfId(plotLuaId);
+        plotDoc.cellModel()->applyInputDirect(
+            plotLuaRow, QStringLiteral("x = 4\n"
+                                       "function scale(v)\n"
+                                       "  local result = v * 2\n"
+                                       "  return result\n"
+                                       "end"));
+        QSignalSpy plotEvalSpy(&plotDoc, &NotebookDocument::cellEvaluationFinished);
+        plotDoc.evaluateCell(plotLuaRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotEvalSpy.count() >= 1, 15000);
+        QCOMPARE(plotEvalSpy.last().at(2).toBool(), true);
+
+        const QString plotId = plotDoc.addPlotCell();
+        const int plotRow = plotDoc.cellModel()->indexOfId(plotId);
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${ scale(x) } * x"));
+        QSignalSpy plotSpy(&plotDoc, &NotebookDocument::plotUpdated);
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 30000);
+        NotebookCell *plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY(!plotCell->plotBusy);
+        QVERIFY2(plotCell->plotError.isEmpty(), qPrintable(plotCell->plotError));
+        QCOMPARE(plotCell->plotResolvedPlaceholders.value(QStringLiteral("scale(x)")),
+                 QStringLiteral("8"));
+        QVERIFY2(plotCell->plotGeneratedScript.contains(QStringLiteral("8 * x")),
+                 qPrintable(plotCell->plotGeneratedScript));
+        const QVariantList chips = plotDoc.plotPlaceholderInfo(plotRow);
+        QCOMPARE(chips.size(), 1);
+        const QVariantMap chip = chips.first().toMap();
+        QCOMPARE(chip.value(QStringLiteral("found")).toBool(), true);
+        QCOMPARE(chip.value(QStringLiteral("origin")).toString(), QStringLiteral("lua"));
+        QCOMPARE(chip.value(QStringLiteral("value")).toString(), QStringLiteral("8"));
+        QCOMPARE(chip.value(QStringLiteral("ownerCellId")).toString(), plotLuaId);
+        QVERIFY(!plotDoc.maximaRunning());
+
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${scale}(x)"));
+        plotSpy.clear();
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY(!plotCell->plotBusy);
+        QVERIFY2(plotCell->plotError.contains(QStringLiteral("must be called")),
+                 qPrintable(plotCell->plotError));
+        QVERIFY(!plotDoc.maximaRunning());
+
+        plotDoc.cellModel()->updatePlotField(plotRow, QStringLiteral("expressions"),
+                                             QStringLiteral("${scale(1, )} * x"));
+        plotSpy.clear();
+        plotDoc.renderPlotCell(plotRow);
+        QTRY_VERIFY_WITH_TIMEOUT(plotSpy.count() >= 1, 15000);
+        plotCell = plotDoc.cellModel()->mutableCellAt(plotRow);
+        QVERIFY(plotCell);
+        QVERIFY2(plotCell->plotError.contains(QStringLiteral("Empty argument")),
+                 qPrintable(plotCell->plotError));
+        QVERIFY(!plotDoc.maximaRunning());
+    }
+
     void testLuaReevaluationReclaimsSharedSymbol()
     {
         AppSettings settings;

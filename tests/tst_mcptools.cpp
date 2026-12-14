@@ -1340,7 +1340,7 @@ private Q_SLOTS:
             {QStringLiteral("notebook_id"), notebookId},
             {QStringLiteral("type"), QStringLiteral("lua")},
             {QStringLiteral("title"), QStringLiteral("Setup")},
-            {QStringLiteral("input"), QStringLiteral("k = 7\nsmax.set(\"label\", \"hi\")\nprint(\"k=\" .. k)")},
+            {QStringLiteral("input"), QStringLiteral("k = 7\nsmax.set(\"label\", \"hi\")\nfunction twice(x) return x * 2 end\nprint(\"k=\" .. k)")},
         });
         QVERIFY2(!add.value(QStringLiteral("isError")).toBool(), qPrintable(add.value(QStringLiteral("content")).toArray().first().toObject().value(QStringLiteral("text")).toString()));
         QJsonObject luaCell = payloadOf(add);
@@ -1348,7 +1348,7 @@ private Q_SLOTS:
         QCOMPARE(luaCell.value(QStringLiteral("type")).toString(), QStringLiteral("lua"));
         QCOMPARE(luaCell.value(QStringLiteral("title")).toString(), QStringLiteral("Setup"));
         QCOMPARE(luaCell.value(QStringLiteral("input")).toString(),
-                 QStringLiteral("k = 7\nsmax.set(\"label\", \"hi\")\nprint(\"k=\" .. k)"));
+                 QStringLiteral("k = 7\nsmax.set(\"label\", \"hi\")\nfunction twice(x) return x * 2 end\nprint(\"k=\" .. k)"));
         QVERIFY(luaCell.value(QStringLiteral("symbols")).toArray().isEmpty());
 
         QJsonObject eval = callSync(tools, QStringLiteral("evaluate_cell"), QJsonObject{
@@ -1362,7 +1362,7 @@ private Q_SLOTS:
         QCOMPARE(evaluated.value(QStringLiteral("has_value")).toBool(), true);
         QCOMPARE(evaluated.value(QStringLiteral("execution_count")).toInt(), 1);
         const QJsonArray cellSymbols = evaluated.value(QStringLiteral("symbols")).toArray();
-        QCOMPARE(cellSymbols.size(), 2);
+        QCOMPARE(cellSymbols.size(), 3);
         auto symbolValue = [](const QJsonArray &symbols, const QString &name) -> QJsonObject {
             for (const QJsonValue &entry : symbols) {
                 const QJsonObject obj = entry.toObject();
@@ -1376,29 +1376,37 @@ private Q_SLOTS:
                  QStringLiteral("7"));
         QCOMPARE(symbolValue(cellSymbols, QStringLiteral("label")).value(QStringLiteral("origin")).toString(),
                  QStringLiteral("lua"));
+        QCOMPARE(symbolValue(cellSymbols, QStringLiteral("label")).value(QStringLiteral("is_function")).toBool(),
+                 false);
         QCOMPARE(symbolValue(cellSymbols, QStringLiteral("k")).value(QStringLiteral("owner_cell_id")).toString(),
                  cellId);
+        const QJsonObject twice = symbolValue(cellSymbols, QStringLiteral("twice"));
+        QCOMPARE(twice.value(QStringLiteral("value")).toString(),
+                 QStringLiteral("function(x) return x * 2 end"));
+        QCOMPARE(twice.value(QStringLiteral("is_function")).toBool(), true);
 
         QJsonObject getCell = payloadOf(callSync(tools, QStringLiteral("get_cell"), QJsonObject{
             {QStringLiteral("notebook_id"), notebookId},
             {QStringLiteral("cell_id"), cellId},
         }));
-        QCOMPARE(getCell.value(QStringLiteral("symbols")).toArray().size(), 2);
+        QCOMPARE(getCell.value(QStringLiteral("symbols")).toArray().size(), 3);
 
         QJsonObject notebook = payloadOf(callSync(tools, QStringLiteral("get_notebook"), QJsonObject{
             {QStringLiteral("notebook_id"), notebookId},
         }));
         QCOMPARE(notebook.value(QStringLiteral("lua_running")).toBool(), true);
         QCOMPARE(notebook.value(QStringLiteral("lua_busy")).toBool(), false);
-        QCOMPARE(notebook.value(QStringLiteral("symbols")).toArray().size(), 2);
+        QCOMPARE(notebook.value(QStringLiteral("symbols")).toArray().size(), 3);
 
         QJsonObject symbols = payloadOf(callSync(tools, QStringLiteral("get_symbols"), QJsonObject{
             {QStringLiteral("notebook_id"), notebookId},
         }));
         const QJsonArray shared = symbols.value(QStringLiteral("shared_symbols")).toArray();
-        QCOMPARE(shared.size(), 2);
+        QCOMPARE(shared.size(), 3);
         QCOMPARE(symbolValue(shared, QStringLiteral("k")).value(QStringLiteral("value")).toString(),
                  QStringLiteral("7"));
+        QCOMPARE(symbolValue(shared, QStringLiteral("twice")).value(QStringLiteral("is_function")).toBool(),
+                 true);
 
         QJsonObject session = payloadOf(callSync(tools, QStringLiteral("get_session_state"), QJsonObject{
             {QStringLiteral("notebook_id"), notebookId},

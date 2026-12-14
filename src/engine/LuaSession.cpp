@@ -8,6 +8,7 @@
 #include <QThread>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 #include "lua.hpp"
@@ -22,6 +23,231 @@ constexpr int kMaxTableEntries = 100;
 
 constexpr const char *kBackingGlobalsKey = "SMAX_BACKING_GLOBALS";
 constexpr const char *kCellEnvKey = "SMAX_CELL_ENV";
+constexpr const char *kFunctionSourcesKey = "SMAX_FUNCTION_SOURCES";
+constexpr int kMaxChunkSources = 128;
+
+bool isLuaIdentifierStart(QChar ch)
+{
+    return ch == QLatin1Char('_')
+        || (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+        || (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z'))
+        || ch.unicode() >= 0x80;
+}
+
+bool isLuaIdentifierPart(QChar ch)
+{
+    return isLuaIdentifierStart(ch)
+        || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'));
+}
+
+int longBracketEnd(const QString &text, int pos)
+{
+    if (pos < 0 || pos >= text.size() || text.at(pos) != QLatin1Char('[')) {
+        return -1;
+    }
+    int i = pos + 1;
+    while (i < text.size() && text.at(i) == QLatin1Char('=')) {
+        ++i;
+    }
+    if (i >= text.size() || text.at(i) != QLatin1Char('[')) {
+        return -1;
+    }
+    const int level = i - pos - 1;
+    const QString closing = QLatin1Char(']') + QString(level, QLatin1Char('=')) + QLatin1Char(']');
+    const qsizetype end = text.indexOf(closing, i + 1);
+    return end < 0 ? static_cast<int>(text.size()) : static_cast<int>(end) + closing.size();
+}
+
+// Find the source expression of the first Lua function in a source window.
+// Named declarations (`function f(x) ... end`) are normalized to the
+// equivalent anonymous expression (`function(x) ... end`).
+QString extractLuaFunctionExpression(const QString &source, int firstLine, int lastLine)
+{
+    if (firstLine < 1 || lastLine < firstLine) {
+        return {};
+    }
+    const QStringList lines = source.split(QLatin1Char('\n'));
+    if (lastLine > lines.size()) {
+        return {};
+    }
+    int startOffset = 0;
+    for (int i = 0; i < firstLine - 1; ++i) {
+        startOffset += lines.at(i).size() + 1;
+    }
+    int endOffset = startOffset;
+    for (int i = firstLine - 1; i < lastLine; ++i) {
+        endOffset += lines.at(i).size();
+        if (i + 1 < lastLine) {
+            endOffset += 1;
+        }
+    }
+    if (startOffset < 0 || endOffset > source.size() || endOffset <= startOffset) {
+        return {};
+    }
+    const QString window = source.mid(startOffset, endOffset - startOffset);
+
+    int functionStart = -1;
+    int functionEnd = -1;
+    int openParen = -1;
+    bool named = false;
+    int depth = 0;
+    bool sawFunction = false;
+    bool firstClosed = false;
+    int functionTokenCount = 0;
+
+    const auto skipShortString = [&window](int pos, QChar quote) {
+        ++pos;
+        while (pos < window.size()) {
+            if (window.at(pos) == QLatin1Char('\\')) {
+                pos += 2;
+                continue;
+            }
+            if (window.at(pos) == quote) {
+                return pos + 1;
+            }
+            ++pos;
+        }
+        return pos;
+    };
+
+    const auto skipSpaceAndComments = [&window](int pos) {
+        while (pos < window.size()) {
+            if (window.at(pos).isSpace()) {
+                ++pos;
+                continue;
+            }
+            if (window.at(pos) == QLatin1Char('-') && pos + 1 < window.size()
+                && window.at(pos + 1) == QLatin1Char('-')) {
+                int commentEnd = pos + 2;
+                if (commentEnd < window.size() && window.at(commentEnd) == QLatin1Char('[')) {
+                    const int longEnd = longBracketEnd(window, commentEnd);
+                    if (longEnd > commentEnd) {
+                        pos = longEnd;
+                        continue;
+                    }
+                }
+                while (commentEnd < window.size() && window.at(commentEnd) != QLatin1Char('\n')) {
+                    ++commentEnd;
+                }
+                pos = commentEnd;
+                continue;
+            }
+            break;
+        }
+        return pos;
+    };
+
+    int i = 0;
+    while (i < window.size()) {
+        const QChar ch = window.at(i);
+        if (ch.isSpace()) {
+            ++i;
+            continue;
+        }
+        if (ch == QLatin1Char('-') && i + 1 < window.size()
+            && window.at(i + 1) == QLatin1Char('-')) {
+            int commentEnd = i + 2;
+            if (commentEnd < window.size() && window.at(commentEnd) == QLatin1Char('[')) {
+                const int longEnd = longBracketEnd(window, commentEnd);
+                if (longEnd > commentEnd) {
+                    i = longEnd;
+                    continue;
+                }
+            }
+            while (commentEnd < window.size() && window.at(commentEnd) != QLatin1Char('\n')) {
+                ++commentEnd;
+            }
+            i = commentEnd;
+            continue;
+        }
+        if (ch == QLatin1Char('[')) {
+            const int longEnd = longBracketEnd(window, i);
+            if (longEnd > i) {
+                i = longEnd;
+                continue;
+            }
+        }
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+            i = skipShortString(i, ch);
+            continue;
+        }
+        if (isLuaIdentifierStart(ch)) {
+            const int tokenStart = i;
+            ++i;
+            while (i < window.size() && isLuaIdentifierPart(window.at(i))) {
+                ++i;
+            }
+            const QString token = window.mid(tokenStart, i - tokenStart);
+            if (token == QStringLiteral("function")) {
+                ++functionTokenCount;
+                if (functionTokenCount > 1) {
+                    // Line bounds alone cannot distinguish multiple functions on
+                    // one line or a returned nested function; refuse rather than
+                    // publish the wrong body.
+                    return {};
+                }
+                sawFunction = true;
+                functionStart = tokenStart;
+                depth = 1;
+                int k = skipSpaceAndComments(i);
+                if (k < window.size() && isLuaIdentifierStart(window.at(k))) {
+                    bool qualified = true;
+                    while (true) {
+                        while (k < window.size() && isLuaIdentifierPart(window.at(k))) {
+                            ++k;
+                        }
+                        k = skipSpaceAndComments(k);
+                        if (k < window.size() && window.at(k) == QLatin1Char('.')) {
+                            ++k;
+                            k = skipSpaceAndComments(k);
+                            if (k >= window.size() || !isLuaIdentifierStart(window.at(k))) {
+                                qualified = false;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (k < window.size() && window.at(k) == QLatin1Char(':')) {
+                            // Method declarations need an implicit self parameter.
+                            qualified = false;
+                        }
+                        break;
+                    }
+                    if (qualified && k < window.size() && window.at(k) == QLatin1Char('(')) {
+                        named = true;
+                        openParen = k;
+                    }
+                }
+            } else if (!firstClosed && sawFunction
+                       && (token == QStringLiteral("if")
+                           || token == QStringLiteral("do")
+                           || token == QStringLiteral("repeat"))) {
+                ++depth;
+            } else if (!firstClosed && sawFunction
+                       && (token == QStringLiteral("end")
+                           || token == QStringLiteral("until"))) {
+                --depth;
+                if (depth == 0) {
+                    functionEnd = i;
+                    firstClosed = true;
+                }
+            }
+            continue;
+        }
+        ++i;
+    }
+
+    if (functionTokenCount != 1 || functionStart < 0 || functionEnd <= functionStart) {
+        return {};
+    }
+    QString expression;
+    if (named && openParen >= functionStart && openParen < functionEnd) {
+        expression = QStringLiteral("function")
+            + window.mid(openParen, functionEnd - openParen);
+    } else {
+        expression = window.mid(functionStart, functionEnd - functionStart);
+    }
+    return expression.trimmed();
+}
 
 QString quoteLuaString(const QString &value)
 {
@@ -112,6 +338,9 @@ public:
     {
         const auto explicitIt = m_explicit.constFind(name);
         if (explicitIt != m_explicit.cend()) {
+            if (explicitIt->isFunction) {
+                return pushFunctionValue(L, explicitIt->value);
+            }
             pushStringValue(L, explicitIt->value, explicitIt->isString);
             return 1;
         }
@@ -120,13 +349,51 @@ public:
             lua_pushnil(L);
             return 1;
         }
+        if (entry->isFunction) {
+            return pushFunctionValue(L, entry->value);
+        }
         pushStringValue(L, entry->value, entry->isString);
         return 1;
     }
 
     bool ensureState();
+    QString captureFunctionSource(int index);
 
 private:
+    static int pushFunctionValue(lua_State *L, const QString &source)
+    {
+        QByteArray code = QByteArrayLiteral("return ");
+        code += source.toUtf8();
+        const int status = luaL_loadbufferx(L, code.constData(), static_cast<size_t>(code.size()),
+                                            "=symbol", nullptr);
+        if (status != LUA_OK) {
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
+        }
+        lua_getfield(L, LUA_REGISTRYINDEX, kCellEnvKey);
+        if (!lua_setupvalue(L, -2, 1)) {
+            lua_pop(L, 1);
+        }
+        if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
+        }
+        if (!lua_isfunction(L, -1)) {
+            lua_pop(L, 1);
+            lua_pushnil(L);
+            return 1;
+        }
+        lua_getfield(L, LUA_REGISTRYINDEX, kFunctionSourcesKey);
+        const int cache = lua_absindex(L, -1);
+        lua_pushvalue(L, -2);
+        const QByteArray utf8 = source.toUtf8();
+        lua_pushlstring(L, utf8.constData(), static_cast<size_t>(utf8.size()));
+        lua_rawset(L, cache);
+        lua_pop(L, 1);
+        return 1;
+    }
     void appendOutput(QByteArray &buffer, const QByteArray &data)
     {
         if (data.isEmpty()) {
@@ -190,6 +457,9 @@ private:
     QStringList m_writtenGlobals;
     QSet<QString> m_writtenGlobalSet;
     QHash<QString, SymbolStagedWrite> m_explicit;
+    QHash<QString, QString> m_chunkSources;
+    QQueue<QString> m_chunkOrder;
+    int m_chunkCounter = 0;
     QByteArray m_stdout;
     QByteArray m_stderr;
     bool m_outputTruncated = false;
@@ -361,8 +631,17 @@ int l_smax_set(lua_State *L)
         write.isString = true;
         break;
     }
+    case LUA_TFUNCTION: {
+        const QString source = worker ? worker->captureFunctionSource(2) : QString();
+        if (source.isEmpty()) {
+            return luaL_error(L, "smax.set: could not serialize this function");
+        }
+        write.value = source;
+        write.isFunction = true;
+        break;
+    }
     default:
-        return luaL_error(L, "smax.set only accepts numbers, booleans, or strings");
+        return luaL_error(L, "smax.set only accepts numbers, booleans, strings, or functions");
     }
 
     if (worker) {
@@ -488,6 +767,14 @@ bool LuaWorker::ensureState()
     lua_pushvalue(m_L, 1);
     lua_rawseti(m_L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
 
+    // Weak-key cache from Lua function values to their captured source text.
+    lua_newtable(m_L);
+    lua_newtable(m_L);
+    lua_pushliteral(m_L, "k");
+    lua_setfield(m_L, -2, "__mode");
+    lua_setmetatable(m_L, -2);
+    lua_setfield(m_L, LUA_REGISTRYINDEX, kFunctionSourcesKey);
+
     // The persistent cell environment proxy: reads fall through to backing,
     // writes go to backing and are recorded for symbol staging.
     lua_newtable(m_L); // proxy at 2
@@ -507,6 +794,88 @@ bool LuaWorker::ensureState()
     collectBuiltinKeys();
     lua_pop(m_L, 1); // backing
     return true;
+}
+
+QString LuaWorker::captureFunctionSource(int index)
+{
+    if (!m_L) {
+        return {};
+    }
+    const int abs = lua_absindex(m_L, index);
+    lua_getfield(m_L, LUA_REGISTRYINDEX, kFunctionSourcesKey);
+    const int cache = lua_absindex(m_L, -1);
+
+    lua_pushvalue(m_L, abs);
+    lua_rawget(m_L, cache);
+    QString cached;
+    if (lua_type(m_L, -1) == LUA_TSTRING) {
+        size_t len = 0;
+        const char *text = lua_tolstring(m_L, -1, &len);
+        cached = QString::fromUtf8(text, static_cast<int>(len));
+    }
+    lua_pop(m_L, 1);
+    if (!cached.isEmpty()) {
+        lua_pop(m_L, 1);
+        return cached;
+    }
+
+    lua_pushvalue(m_L, abs);
+    lua_Debug ar;
+    std::memset(&ar, 0, sizeof(ar));
+    const bool gotInfo = lua_getinfo(m_L, ">Su", &ar) != 0;
+    if (!gotInfo || !ar.what || qstrcmp(ar.what, "Lua") != 0
+        || ar.linedefined <= 0 || ar.lastlinedefined < ar.linedefined) {
+        lua_pop(m_L, 1);
+        return {};
+    }
+    for (int i = 1; i <= ar.nups; ++i) {
+        const char *upName = lua_getupvalue(m_L, abs, i);
+        if (!upName) {
+            continue;
+        }
+        const QString upValueName = QString::fromUtf8(upName);
+        lua_pop(m_L, 1);
+        if (upValueName != QStringLiteral("_ENV")) {
+            // Reject closures capturing locals; their reconstructed source
+            // would silently resolve those names as globals instead.
+            lua_pop(m_L, 1);
+            return {};
+        }
+    }
+
+    const QString chunkName = QString::fromUtf8(ar.source ? ar.source : "");
+    QString chunkSource = m_chunkSources.value(chunkName);
+    if (chunkSource.isEmpty() && chunkName.startsWith(QLatin1Char('='))) {
+        chunkSource = m_chunkSources.value(chunkName.mid(1));
+    }
+    if (chunkSource.isEmpty()) {
+        lua_pop(m_L, 1);
+        return {};
+    }
+
+    const QString expression =
+        extractLuaFunctionExpression(chunkSource, ar.linedefined, ar.lastlinedefined);
+    if (expression.isEmpty()) {
+        lua_pop(m_L, 1);
+        return {};
+    }
+
+    QByteArray code = QByteArrayLiteral("return ");
+    code += expression.toUtf8();
+    if (luaL_loadbufferx(m_L, code.constData(), static_cast<size_t>(code.size()),
+                         "=symbol", nullptr) != LUA_OK) {
+        lua_pop(m_L, 1);
+        lua_pop(m_L, 1);
+        return {};
+    }
+    lua_pop(m_L, 1);
+
+    lua_pushvalue(m_L, abs);
+    const QByteArray utf8 = expression.toUtf8();
+    lua_pushlstring(m_L, utf8.constData(), static_cast<size_t>(utf8.size()));
+    lua_rawset(m_L, cache);
+    lua_pop(m_L, 1);
+    return expression;
 }
 
 void LuaWorker::installOverrides()
@@ -757,12 +1126,13 @@ QVector<SymbolStagedWrite> LuaWorker::collectStagedSymbols()
         SymbolStagedWrite write;
         write.name = name;
         bool valid = false;
-        switch (lua_type(m_L, -1)) {
+        const int valueIndex = lua_absindex(m_L, -1);
+        switch (lua_type(m_L, valueIndex)) {
         case LUA_TNUMBER:
-            if (lua_isinteger(m_L, -1)) {
-                write.value = QString::number(static_cast<qlonglong>(lua_tointeger(m_L, -1)));
+            if (lua_isinteger(m_L, valueIndex)) {
+                write.value = QString::number(static_cast<qlonglong>(lua_tointeger(m_L, valueIndex)));
             } else {
-                const double number = static_cast<double>(lua_tonumber(m_L, -1));
+                const double number = static_cast<double>(lua_tonumber(m_L, valueIndex));
                 if (!std::isfinite(number)) {
                     break;
                 }
@@ -771,15 +1141,24 @@ QVector<SymbolStagedWrite> LuaWorker::collectStagedSymbols()
             valid = true;
             break;
         case LUA_TBOOLEAN:
-            write.value = lua_toboolean(m_L, -1) ? QStringLiteral("true") : QStringLiteral("false");
+            write.value = lua_toboolean(m_L, valueIndex) ? QStringLiteral("true") : QStringLiteral("false");
             valid = true;
             break;
         case LUA_TSTRING: {
             size_t len = 0;
-            const char *text = lua_tolstring(m_L, -1, &len);
+            const char *text = lua_tolstring(m_L, valueIndex, &len);
             write.value = QString::fromUtf8(text, static_cast<int>(len));
             write.isString = true;
             valid = true;
+            break;
+        }
+        case LUA_TFUNCTION: {
+            const QString functionSource = captureFunctionSource(valueIndex);
+            if (!functionSource.isEmpty()) {
+                write.value = functionSource;
+                write.isFunction = true;
+                valid = true;
+            }
             break;
         }
         default:
@@ -858,12 +1237,24 @@ LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
     const QByteArray utf8Source = source.toUtf8();
     QByteArray wrapped = QByteArrayLiteral("return ");
     wrapped += utf8Source;
+    const QString wrappedChunk = QStringLiteral("=cell%1").arg(++m_chunkCounter);
+    const QByteArray wrappedChunkUtf8 = wrappedChunk.toUtf8();
     int status = luaL_loadbufferx(m_L, wrapped.constData(), static_cast<size_t>(wrapped.size()),
-                                  "=cell", nullptr);
+                                  wrappedChunkUtf8.constData(), nullptr);
+    QString loadedChunk = wrappedChunk;
     if (status != LUA_OK) {
         lua_pop(m_L, 1);
+        loadedChunk = QStringLiteral("=cell%1").arg(++m_chunkCounter);
+        const QByteArray loadedChunkUtf8 = loadedChunk.toUtf8();
         status = luaL_loadbufferx(m_L, utf8Source.constData(), static_cast<size_t>(utf8Source.size()),
-                                  "=cell", nullptr);
+                                  loadedChunkUtf8.constData(), nullptr);
+    }
+    if (status == LUA_OK) {
+        while (m_chunkSources.size() >= kMaxChunkSources && !m_chunkOrder.isEmpty()) {
+            m_chunkSources.remove(m_chunkOrder.dequeue());
+        }
+        m_chunkSources.insert(loadedChunk, source);
+        m_chunkOrder.enqueue(loadedChunk);
     }
     if (status != LUA_OK) {
         const char *raw = lua_tostring(m_L, -1);
@@ -904,6 +1295,19 @@ LuaEvalResult LuaWorker::evaluate(const QString &cellId, const QString &source,
     QSet<const void *> visited;
     for (int i = 1; i <= resultCount; ++i) {
         returnValues.append(formatValue(i, 0, visited, false));
+    }
+    if (resultCount == 1) {
+        const int type = lua_type(m_L, 1);
+        bool validScalar = type == LUA_TSTRING || type == LUA_TBOOLEAN;
+        if (type == LUA_TNUMBER) {
+            validScalar = lua_isinteger(m_L, 1)
+                || std::isfinite(static_cast<double>(lua_tonumber(m_L, 1)));
+        }
+        if (validScalar) {
+            result.hasReturnValue = true;
+            result.returnValue = returnValues.first();
+            result.returnIsString = (type == LUA_TSTRING);
+        }
     }
     lua_settop(m_L, 0);
 
@@ -988,14 +1392,16 @@ void LuaSession::stopWorker()
 
 void LuaSession::evaluate(const QString &cellId, const QString &source,
                           const QHash<QString, SymbolEntry> &registrySnapshot,
-                          const QString &requestId)
+                          const QString &requestId, bool countExecution)
 {
     if (source.trimmed().isEmpty()) {
         LuaEvalResult result;
         result.cellId = cellId;
         result.requestId = requestId;
         result.success = true;
-        result.executionCount = m_executionCount;
+        if (countExecution) {
+            result.executionCount = m_executionCount;
+        }
         QMetaObject::invokeMethod(this, [this, result]() {
             Q_EMIT evaluationFinished(result);
         }, Qt::QueuedConnection);
@@ -1008,6 +1414,7 @@ void LuaSession::evaluate(const QString &cellId, const QString &source,
     pending.source = source;
     pending.requestId = requestId;
     pending.snapshot = registrySnapshot;
+    pending.countExecution = countExecution;
     m_queue.enqueue(std::move(pending));
 
     if (!m_inFlight) {
@@ -1032,23 +1439,25 @@ void LuaSession::dispatchNext()
     m_interruptRequested.store(false, std::memory_order_release);
     LuaWorker *worker = m_worker;
     const quint64 generation = m_workerGeneration;
-    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation]() {
+    const bool countExecution = pending.countExecution;
+    QMetaObject::invokeMethod(worker, [this, worker, pending = std::move(pending), generation, countExecution]() {
         const LuaEvalResult result = worker->evaluate(pending.cellId, pending.source,
                                                       pending.snapshot, pending.requestId);
-        QMetaObject::invokeMethod(this, [this, result, generation]() {
-            handleWorkerResult(result, generation);
+        QMetaObject::invokeMethod(this, [this, result, generation, countExecution]() {
+            handleWorkerResult(result, generation, countExecution);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 
-void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation)
+void LuaSession::handleWorkerResult(const LuaEvalResult &result, quint64 generation,
+                                    bool countExecution)
 {
     if (!m_thread || generation != m_workerGeneration) {
         return;
     }
     m_inFlight = false;
     LuaEvalResult delivered = result;
-    delivered.executionCount = ++m_executionCount;
+    delivered.executionCount = countExecution ? ++m_executionCount : m_executionCount;
 
     if (m_queue.isEmpty()) {
         m_busy = false;

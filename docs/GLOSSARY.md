@@ -57,7 +57,7 @@ are wrapped in `i18n()` / `i18nc()` in the code, so other locales may translate 
 | **Markdown cell** | `CellType::Markdown` (`2`). Editable Markdown note; called **Markdown note** in the **Cell** menu and in the collapsed summary fallback. | `../src/app/CellModel.h`, `../src/qml/Main.qml` (`Insert Markdown &Note`) |
 | **LaTeX cell** | `CellType::Latex` (`3`). LaTeX source rendered to SVG by `pdflatex` + `dvisvgm`, or by the built-in renderer on fallback. | `../src/app/CellModel.h` |
 | **Image cell** | `CellType::Image` (`4`). Holds an `ImageSpec` and a runtime preview. | `../src/app/CellModel.h` |
-| **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes globals and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
+| **Lua cell** | `CellType::Lua` (`5`). Lua 5.4 script evaluated by the document-owned `LuaSession`; publishes scalar globals, global function source, and `smax.set` values to the shared symbol registry. Output is plain text. | `../src/app/CellModel.h`, `../src/engine/LuaSession.h`, `../src/qml/LuaCellCard.qml` |
 | **Lua cell file** | The `.lua` mirror of one Lua cell at `<AppLocalDataLocation>/lua-cells/<stem>-<key8>/<cellId>.lua`. Written only on request, deleted with the document, and swept at startup when its owner lock can be acquired. The directory survives restarts; the files never do. | `../src/app/LuaCellFileStore.h`, `../src/app/NotebookDocument.cpp` |
 | **Lua diagnostic** | One problem reported for a Lua cell, carried on `NotebookCell::luaDiagnostics` and exposed to QML as the `luaDiagnostics` role (`{line, column, message}`; `column` is `0` when the producer reports only a line). Three producers share the type: `LuaSyntaxChecker` (always on), `LuaLinter` (luacheck), and `LuaLanguageClient` (lua-language-server). Runtime-only and never serialized. | `../src/engine/LuaSyntaxChecker.h`, `../src/app/CellModel.h` |
 | **Lua linting** | The optional luacheck layer behind **Settings → Lua Tooling → Linting**. `LuaLinter` writes a generated `.luacheckrc` (`std = "lua54"`, `globals = {"smax"}`, `ignore = {"111", "112", "113"}` so notebook globals are not reported, and by default the 6xx formatting codes 611–614, 621, and 631), sends the cell over stdin, and accepts exit codes 0 and 1 only, so a tool failure reports nothing. Runs only on a cell whose syntax check passed. | `../src/engine/LuaLinter.h`, `../src/app/NotebookDocument.cpp` |
@@ -199,9 +199,9 @@ Related terms:
 | --- | --- | --- |
 | **Shared symbol registry** | Document-owned `SymbolRegistry` shared by every page of one notebook. Tracks each cell's owned symbol writes and exposes the active value per name using last-writer-wins revision order. | `../src/app/SymbolRegistry.h`, `../src/app/NotebookDocument.h` |
 | **Symbol origin** | `SymbolOrigin::Maxima` or `SymbolOrigin::Lua`; serialized as `"maxima"` / `"lua"`. Used to quote Lua strings for Maxima and to clear only one engine's symbols on restart. | `../src/app/SymbolRegistry.h` |
-| **Shared symbol** | A registry entry with `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, and `isString`. Shown in **Symbols → Shared Symbols** and in the **Inspector** owned-symbols list. | `../src/app/SymbolRegistry.h` |
-| **Placeholder (`${...}`)** | Math/Plot substitution syntax resolved before Maxima or Gnuplot sees the text. `\${...}` escapes it; unknown or malformed placeholders fail fast. Math cells quote Lua strings and wrap negative Lua numbers for precedence. | `../src/app/SymbolRegistry.cpp` (`substituteMathPlaceholders`), `../src/app/NotebookDocument.cpp` |
-| **`smax` Lua module** | Lua-side API: `smax.get(name)`, `smax.set(name, value)`, and `smax.origin(name)`. Only numbers, booleans, and strings can be set. | `../src/engine/LuaSession.cpp` |
+| **Shared symbol** | A registry entry with `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString`, and `isFunction`. Lua global functions are stored as their canonical anonymous Lua source expression (`function(...) ... end`) with `isFunction = true`; closures capturing locals and ambiguous line windows are not published. Shown in **Symbols → Shared Symbols** and in the **Inspector** owned-symbols list. | `../src/app/SymbolRegistry.h` |
+| **Placeholder (`${...}`)** | Math/Plot substitution syntax resolved before Maxima or Gnuplot sees the text. `\${...}` escapes it; unknown or malformed placeholders fail fast. Published Lua functions are called only as `${f(args)}`, evaluated in the Lua worker through the active registry entry, and replaced by their finite scalar result; `${f}` and `${f}(args)` are rejected. Math cells quote Lua strings and wrap negative Lua numbers for precedence. | `../src/app/SymbolRegistry.cpp` (`substituteMathPlaceholders`), `../src/app/NotebookDocument.cpp` |
+| **`smax` Lua module** | Lua-side API: `smax.get(name)`, `smax.set(name, value)`, and `smax.origin(name)`. Numbers, booleans, strings, and functions can be set; published functions are reconstructed as callable Lua functions by `smax.get`. | `../src/engine/LuaSession.cpp` |
 
 ---
 
@@ -367,6 +367,7 @@ struct SymbolEntry {
     QString ownerCellId;
     quint64 revision = 0;
     bool isString = false;
+    bool isFunction = false;
 };
 
 struct LuaEvalResult {

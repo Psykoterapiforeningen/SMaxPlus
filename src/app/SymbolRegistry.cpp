@@ -19,7 +19,172 @@ bool isNegativeNumber(const QString &value)
     return ok;
 }
 
+bool isCallIdentifierStart(QChar ch)
+{
+    return ch == QLatin1Char('_')
+        || (ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+        || (ch >= QLatin1Char('A') && ch <= QLatin1Char('Z'))
+        || ch.unicode() >= 0x80;
+}
+
+bool isCallIdentifierPart(QChar ch)
+{
+    return isCallIdentifierStart(ch)
+        || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'));
+}
+
+int callShortStringEnd(const QString &text, int pos)
+{
+    const QChar quote = text.at(pos);
+    ++pos;
+    while (pos < text.size()) {
+        if (text.at(pos) == QLatin1Char('\\')) {
+            pos += 2;
+            continue;
+        }
+        if (text.at(pos) == quote) {
+            return pos + 1;
+        }
+        ++pos;
+    }
+    return pos;
+}
+
+qsizetype mathPlaceholderEnd(const QString &text, qsizetype openBraceIndex)
+{
+    int depth = 1;
+    for (qsizetype i = openBraceIndex + 1; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+            i = callShortStringEnd(text, static_cast<int>(i)) - 1;
+            if (i < openBraceIndex) {
+                return -1;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('{')) {
+            ++depth;
+        } else if (ch == QLatin1Char('}')) {
+            --depth;
+            if (depth == 0) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 } // namespace
+
+bool SymbolRegistry::parseFunctionCall(const QString &text, QString *nameOut,
+                                       QStringList *argumentsOut, QString *errorOut)
+{
+    if (errorOut) {
+        errorOut->clear();
+    }
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || !isCallIdentifierStart(trimmed.at(0))) {
+        return false;
+    }
+    int i = 1;
+    while (i < trimmed.size() && isCallIdentifierPart(trimmed.at(i))) {
+        ++i;
+    }
+    const QString name = trimmed.left(i);
+    while (i < trimmed.size() && trimmed.at(i).isSpace()) {
+        ++i;
+    }
+    if (i >= trimmed.size() || trimmed.at(i) != QLatin1Char('(')) {
+        return false;
+    }
+    const int open = i;
+    int parenDepth = 0;
+    int bracketDepth = 0;
+    int braceDepth = 0;
+    int close = -1;
+    for (; i < trimmed.size(); ++i) {
+        const QChar ch = trimmed.at(i);
+        if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+            i = callShortStringEnd(trimmed, static_cast<int>(i)) - 1;
+            continue;
+        }
+        if (ch == QLatin1Char('(')) {
+            ++parenDepth;
+        } else if (ch == QLatin1Char(')')) {
+            --parenDepth;
+            if (parenDepth == 0) {
+                close = i;
+                break;
+            }
+        } else if (ch == QLatin1Char('[')) {
+            ++bracketDepth;
+        } else if (ch == QLatin1Char(']')) {
+            --bracketDepth;
+        } else if (ch == QLatin1Char('{')) {
+            ++braceDepth;
+        } else if (ch == QLatin1Char('}')) {
+            --braceDepth;
+        }
+        if (parenDepth < 0 || bracketDepth < 0 || braceDepth < 0) {
+            return false;
+        }
+    }
+    if (close < 0) {
+        return false;
+    }
+    for (int after = close + 1; after < trimmed.size(); ++after) {
+        if (!trimmed.at(after).isSpace()) {
+            return false;
+        }
+    }
+
+    QStringList arguments;
+    const QString inner = trimmed.mid(open + 1, close - open - 1).trimmed();
+    if (!inner.isEmpty()) {
+        int depth = 0;
+        int start = 0;
+        for (int j = 0; j <= inner.size(); ++j) {
+            const bool atEnd = j == inner.size();
+            const QChar ch = atEnd ? QChar() : inner.at(j);
+            if (!atEnd && (ch == QLatin1Char('"') || ch == QLatin1Char('\''))) {
+                j = callShortStringEnd(inner, j) - 1;
+                continue;
+            }
+            if (!atEnd && (ch == QLatin1Char('(') || ch == QLatin1Char('[') || ch == QLatin1Char('{'))) {
+                ++depth;
+                continue;
+            }
+            if (!atEnd && (ch == QLatin1Char(')') || ch == QLatin1Char(']') || ch == QLatin1Char('}'))) {
+                --depth;
+                if (depth < 0) {
+                    return false;
+                }
+                continue;
+            }
+            if (atEnd || (ch == QLatin1Char(',') && depth == 0)) {
+                const QString argument = inner.mid(start, j - start).trimmed();
+                if (argument.isEmpty()) {
+                    if (errorOut) {
+                        *errorOut = i18n("Empty argument in Lua function call.");
+                    }
+                    return false;
+                }
+                arguments.append(argument);
+                start = j + 1;
+            }
+        }
+        if (depth != 0) {
+            return false;
+        }
+    }
+    if (nameOut) {
+        *nameOut = name;
+    }
+    if (argumentsOut) {
+        *argumentsOut = arguments;
+    }
+    return true;
+}
 
 bool SymbolRegistry::isValidIdentifier(const QString &name)
 {
@@ -51,6 +216,9 @@ QString SymbolRegistry::originToString(SymbolOrigin origin)
 
 QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 {
+    if (entry.isFunction) {
+        return {};
+    }
     if (entry.origin == SymbolOrigin::Maxima) {
         return entry.value;
     }
@@ -68,6 +236,9 @@ QString SymbolRegistry::formatForMaxima(const SymbolEntry &entry)
 
 QString SymbolRegistry::formatForGnuplot(const SymbolEntry &entry)
 {
+    if (entry.isFunction) {
+        return {};
+    }
     if (entry.origin == SymbolOrigin::Maxima) {
         return GnuplotEngine::maximaExprToGnuplot(entry.value);
     }
@@ -121,7 +292,8 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
             && isCurrentOwner
             && previousIt->value == write.value
             && previousIt->origin == origin
-            && previousIt->isString == write.isString) {
+            && previousIt->isString == write.isString
+            && previousIt->isFunction == write.isFunction) {
             next.insert(write.name, previousIt.value());
             continue;
         }
@@ -132,6 +304,7 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
         entry.ownerCellId = cellId;
         entry.revision = m_nextRevision++;
         entry.isString = write.isString;
+        entry.isFunction = write.isFunction;
         next.insert(write.name, entry);
     }
 
@@ -151,7 +324,7 @@ bool SymbolRegistry::replaceSymbolsForCell(const QString &cellId, SymbolOrigin o
 }
 
 bool SymbolRegistry::setSymbol(const QString &name, const QString &value, SymbolOrigin origin,
-                               const QString &ownerCellId, bool isString)
+                               const QString &ownerCellId, bool isString, bool isFunction)
 {
     if (!isValidIdentifier(name) || ownerCellId.isEmpty()) {
         return false;
@@ -164,7 +337,8 @@ bool SymbolRegistry::setSymbol(const QString &name, const QString &value, Symbol
         && isCurrentOwner
         && existing->value == value
         && existing->origin == origin
-        && existing->isString == isString) {
+        && existing->isString == isString
+        && existing->isFunction == isFunction) {
         return false;
     }
     SymbolEntry entry;
@@ -174,6 +348,7 @@ bool SymbolRegistry::setSymbol(const QString &name, const QString &value, Symbol
     entry.ownerCellId = ownerCellId;
     entry.revision = m_nextRevision++;
     entry.isString = isString;
+    entry.isFunction = isFunction;
     cellSymbols.insert(name, entry);
     rebuildActive();
     return true;
@@ -362,6 +537,7 @@ QVariantList SymbolRegistry::toVariantList() const
             {QStringLiteral("origin"), originToString(entry.origin)},
             {QStringLiteral("ownerCellId"), entry.ownerCellId},
             {QStringLiteral("isString"), entry.isString},
+            {QStringLiteral("isFunction"), entry.isFunction},
         });
     }
     return list;
@@ -379,6 +555,7 @@ QVariantList SymbolRegistry::toVariantListForCell(const QString &cellId) const
             {QStringLiteral("origin"), originToString(entry.origin)},
             {QStringLiteral("ownerCellId"), entry.ownerCellId},
             {QStringLiteral("isString"), entry.isString},
+            {QStringLiteral("isFunction"), entry.isFunction},
         });
     }
     return list;
@@ -408,7 +585,8 @@ QString SymbolRegistry::describeForCell(const QString &cellId) const
     return lines.join(QLatin1Char('\n'));
 }
 
-SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(const QString &input) const
+SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(
+    const QString &input, const QHash<QString, QString> &resolvedLuaCalls) const
 {
     SubstitutionResult result;
     QString output;
@@ -447,7 +625,7 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
         }
 
         if (ch == QLatin1Char('$') && i + 1 < input.size() && input.at(i + 1) == QLatin1Char('{')) {
-            const qsizetype close = input.indexOf(QLatin1Char('}'), i + 2);
+            const qsizetype close = mathPlaceholderEnd(input, i + 1);
             if (close < 0) {
                 result.ok = false;
                 result.error = i18n("Unclosed placeholder starting with '${'.");
@@ -462,6 +640,32 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
                 return result;
             }
             if (!isValidIdentifier(raw)) {
+                QString callName;
+                QStringList callArguments;
+                QString callError;
+                if (parseFunctionCall(raw, &callName, &callArguments, &callError)) {
+                    const std::optional<SymbolEntry> functionEntry = lookup(callName);
+                    if (functionEntry && functionEntry->isFunction) {
+                        if (resolvedLuaCalls.contains(raw)) {
+                            output += resolvedLuaCalls.value(raw);
+                            result.referencedSymbols.append(callName);
+                        } else {
+                            if (!result.pendingLuaCalls.contains(raw)) {
+                                result.pendingLuaCalls.append(raw);
+                            }
+                            output += input.mid(i, close + 1 - i);
+                        }
+                        i = close + 1;
+                        continue;
+                    }
+                }
+                if (!callError.isEmpty()) {
+                    result.ok = false;
+                    result.error = i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                                        raw, callError);
+                    result.output.clear();
+                    return result;
+                }
                 result.ok = false;
                 result.error = i18n("Invalid symbol name in placeholder: ${%1}", raw);
                 result.output.clear();
@@ -471,6 +675,12 @@ SymbolRegistry::SubstitutionResult SymbolRegistry::substituteMathPlaceholders(co
             if (!entry) {
                 result.ok = false;
                 result.error = i18n("Unknown symbol in placeholder: ${%1}", raw);
+                result.output.clear();
+                return result;
+            }
+            if (entry->isFunction) {
+                result.ok = false;
+                result.error = i18n("Lua function '%1' must be called as ${%1(...)}.", raw);
                 result.output.clear();
                 return result;
             }

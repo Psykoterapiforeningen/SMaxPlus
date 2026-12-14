@@ -249,6 +249,14 @@ private Q_SLOTS:
         negativeValue.origin = SymbolOrigin::Lua;
         snapshot.insert(negativeValue.name, negativeValue);
 
+        SymbolEntry functionValue;
+        functionValue.name = QStringLiteral("fn");
+        functionValue.value = QStringLiteral("function(x) return x * 2 end");
+        functionValue.origin = SymbolOrigin::Lua;
+        functionValue.ownerCellId = QStringLiteral("lua-cell");
+        functionValue.isFunction = true;
+        snapshot.insert(functionValue.name, functionValue);
+
         auto check = [&session, &snapshot](const QString &source, const QString &expected) {
             const LuaEvalResult result = evaluateSync(session, source, snapshot);
             QVERIFY2(result.success, qPrintable(result.errorMessage));
@@ -266,6 +274,28 @@ private Q_SLOTS:
         check(QStringLiteral("return smax.origin(\"m\")"), QStringLiteral("maxima"));
         check(QStringLiteral("smax.set(\"q\", 1); return smax.origin(\"q\")"), QStringLiteral("lua"));
         check(QStringLiteral("return smax.origin(\"missing\")"), QStringLiteral("nil"));
+        check(QStringLiteral("return smax.get(\"fn\")(4)"), QStringLiteral("8"));
+        check(QStringLiteral("return smax.origin(\"fn\")"), QStringLiteral("lua"));
+        check(QStringLiteral("smax.set(\"tmpfn\", function(x) return x - 1 end); return smax.get(\"tmpfn\")(5)"),
+              QStringLiteral("4"));
+        check(QStringLiteral("smax.set(\"tmpfn\", function(x) return x - 1 end); return smax.origin(\"tmpfn\")"),
+              QStringLiteral("lua"));
+
+        // Functions reconstructed by smax.get remain serializable when aliased or re-set.
+        LuaEvalResult aliasEval = evaluateSync(session, QStringLiteral("alias = smax.get(\"fn\")"), snapshot);
+        QVERIFY2(aliasEval.success, qPrintable(aliasEval.errorMessage));
+        const SymbolStagedWrite *aliasWrite = findStaged(aliasEval.stagedSymbols, QStringLiteral("alias"));
+        QVERIFY(aliasWrite);
+        QCOMPARE(aliasWrite->value, QStringLiteral("function(x) return x * 2 end"));
+        QVERIFY(aliasWrite->isFunction);
+
+        LuaEvalResult alias2Eval =
+            evaluateSync(session, QStringLiteral("smax.set(\"alias2\", smax.get(\"fn\"))"), snapshot);
+        QVERIFY2(alias2Eval.success, qPrintable(alias2Eval.errorMessage));
+        const SymbolStagedWrite *alias2Write = findStaged(alias2Eval.stagedSymbols, QStringLiteral("alias2"));
+        QVERIFY(alias2Write);
+        QCOMPARE(alias2Write->value, QStringLiteral("function(x) return x * 2 end"));
+        QVERIFY(alias2Write->isFunction);
 
         LuaEvalResult result = evaluateSync(
             session, QStringLiteral("smax.set(\"bad name\", 1)"), snapshot);
@@ -313,7 +343,60 @@ private Q_SLOTS:
 
         result = evaluateSync(session, QStringLiteral("function f(x) return x + 1 end"));
         QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("f"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+        QVERIFY(!staged->isString);
+
+        // Both function definition forms produce the same canonical function expression.
+        result = evaluateSync(session, QStringLiteral("f2 = function(x) return x + 1 end"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("f2"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(session, QStringLiteral("g = f"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("g"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(
+            session,
+            QStringLiteral("function classify(x)\n"
+                           "  if x > 0 then return 1 end\n"
+                           "  if x < 0 then return -1 end\n"
+                           "  return 0\n"
+                           "end"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("classify"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value,
+                 QStringLiteral("function(x)\n"
+                                "  if x > 0 then return 1 end\n"
+                                "  if x < 0 then return -1 end\n"
+                                "  return 0\n"
+                                "end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(session, QStringLiteral("local function hidden(x) return x end"));
+        QVERIFY(result.success);
         QVERIFY(result.stagedSymbols.isEmpty());
+
+        result = evaluateSync(session, QStringLiteral("t = {1, 2}"));
+        QVERIFY(result.success);
+        QVERIFY(result.stagedSymbols.isEmpty());
+
+        result = evaluateSync(
+            session, QStringLiteral("smax.set(\"h\", function(x) return x * 3 end)"));
+        QVERIFY(result.success);
+        staged = findStaged(result.stagedSymbols, QStringLiteral("h"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x * 3 end"));
+        QVERIFY(staged->isFunction);
 
         result = evaluateSync(session, QStringLiteral("s = \"hi\""));
         QVERIFY(result.success);
@@ -332,6 +415,150 @@ private Q_SLOTS:
         result = evaluateSync(session, QStringLiteral("c = 1; error(\"nope\")"));
         QVERIFY(!result.success);
         QVERIFY(result.stagedSymbols.isEmpty());
+    }
+
+    void testFunctionCaptureGuards()
+    {
+        LuaSession session;
+
+        // Multiple functions sharing a line cannot be disambiguated by line
+        // bounds, so neither is published with a wrong body.
+        LuaEvalResult result = evaluateSync(
+            session,
+            QStringLiteral("f = function(x) return x + 1 end; g = function(x) return x * 2 end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY(result.stagedSymbols.isEmpty());
+
+        result = evaluateSync(
+            session,
+            QStringLiteral("function make() return function(x) return x * 2 end end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY(result.stagedSymbols.isEmpty());
+        result = evaluateSync(session, QStringLiteral("made = make()"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY(result.stagedSymbols.isEmpty());
+
+        // Closures capturing locals cannot be reconstructed standalone.
+        result = evaluateSync(
+            session,
+            QStringLiteral("local k = 10; function addK(x) return x + k end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY(result.stagedSymbols.isEmpty());
+
+        // Reconstructed functions use the cell environment proxy so global
+        // writes inside them are staged.
+        result = evaluateSync(session, QStringLiteral("function setX(v) x = v end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        const SymbolStagedWrite *staged = findStaged(result.stagedSymbols, QStringLiteral("setX"));
+        QVERIFY(staged);
+        QVERIFY(staged->isFunction);
+        SymbolEntry setXEntry;
+        setXEntry.name = QStringLiteral("setX");
+        setXEntry.value = staged->value;
+        setXEntry.origin = SymbolOrigin::Lua;
+        setXEntry.ownerCellId = QStringLiteral("cell");
+        setXEntry.isFunction = true;
+        QHash<QString, SymbolEntry> snapshot;
+        snapshot.insert(setXEntry.name, setXEntry);
+        result = evaluateSync(session, QStringLiteral("smax.get(\"setX\")(42)"), snapshot);
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        staged = findStaged(result.stagedSymbols, QStringLiteral("x"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("42"));
+
+        // Dotted/method declarations and comments before the parameter list normalize.
+        result = evaluateSync(
+            session, QStringLiteral("M = {}\nfunction M.f(x) return x + 1 end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY(result.stagedSymbols.isEmpty());
+        result = evaluateSync(session, QStringLiteral("exported = M.f"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        staged = findStaged(result.stagedSymbols, QStringLiteral("exported"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 1 end"));
+        QVERIFY(staged->isFunction);
+
+        result = evaluateSync(
+            session,
+            QStringLiteral("function commented -- comment before params\n"
+                           "(x) return x + 2 end"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        staged = findStaged(result.stagedSymbols, QStringLiteral("commented"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 2 end"));
+        QVERIFY(staged->isFunction);
+    }
+
+    void testChunkSourceCacheEvictsOldestOnly()
+    {
+        LuaSession session;
+        QVERIFY(evaluateSync(session, QStringLiteral("dummy = 1")).success);
+        QVERIFY(evaluateSync(
+            session, QStringLiteral("t = { f = function(x) return x + 7 end }")).success);
+        for (int i = 0; i < 126; ++i) {
+            const LuaEvalResult filler = evaluateSync(session, QStringLiteral("local n = 1"));
+            QVERIFY2(filler.success, qPrintable(filler.errorMessage));
+        }
+        const LuaEvalResult exported = evaluateSync(session, QStringLiteral("exported = t.f"));
+        QVERIFY2(exported.success, qPrintable(exported.errorMessage));
+        const SymbolStagedWrite *staged = findStaged(exported.stagedSymbols, QStringLiteral("exported"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("function(x) return x + 7 end"));
+        QVERIFY(staged->isFunction);
+    }
+
+    void testReturnValueMetadata()
+    {
+        LuaSession session;
+
+        LuaEvalResult result = evaluateSync(session, QStringLiteral("2 + 3"));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("5"));
+        QVERIFY(!result.returnIsString);
+
+        result = evaluateSync(session, QStringLiteral("\"hi\""));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("hi"));
+        QVERIFY(result.returnIsString);
+
+        result = evaluateSync(session, QStringLiteral("true"));
+        QVERIFY(result.success);
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("true"));
+
+        result = evaluateSync(session, QStringLiteral("print(\"x\"); return 4"));
+        QVERIFY(result.success);
+        QCOMPARE(result.output, QStringLiteral("x\n4"));
+        QVERIFY(result.hasReturnValue);
+        QCOMPARE(result.returnValue, QStringLiteral("4"));
+
+        result = evaluateSync(session, QStringLiteral("return nil"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
+        result = evaluateSync(session, QStringLiteral("return {1, 2}"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
+        result = evaluateSync(session, QStringLiteral("return 0/0"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+        result = evaluateSync(session, QStringLiteral("return -1/0"));
+        QVERIFY(result.success);
+        QVERIFY(!result.hasReturnValue);
+
+        // Placeholder calls do not increment the Lua cell execution counter.
+        LuaSession callSession;
+        QSignalSpy callSpy(&callSession, &LuaSession::evaluationFinished);
+        callSession.evaluate(QStringLiteral("luaph:test"), QStringLiteral("2 + 2"),
+                             {}, QStringLiteral("luaph"), false);
+        QTRY_COMPARE_WITH_TIMEOUT(callSpy.count(), 1, 5000);
+        const LuaEvalResult callResult = callSpy.first().at(0).value<LuaEvalResult>();
+        QVERIFY(callResult.success);
+        QCOMPARE(callResult.returnValue, QStringLiteral("4"));
+        QCOMPARE(callResult.executionCount, 0);
     }
 
     void testFormatLuaErrorAndNumberExport()

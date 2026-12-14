@@ -459,10 +459,11 @@ Controls.ScrollView {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: "= " + ownedSymbolItem.modelData.value
+                            text: "= " + String(ownedSymbolItem.modelData.value).replace(/\s*\n\s*/g, " ")
                             font.family: Kirigami.Theme.fixedWidthFont.family
                             font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)
                             elide: Text.ElideRight
+                            maximumLineCount: 1
                             color: Kirigami.Theme.textColor
                         }
                         Rectangle {

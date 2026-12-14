@@ -1513,6 +1513,7 @@ void NotebookDocument::cancelPendingJobsForCell(const QString &cellId)
     m_pendingCellEvaluations.remove(cellId);
     m_pendingPlotPlaceholders.remove(cellId);
     m_pendingLuaEvaluations.remove(cellId);
+    cancelLuaPlaceholderGroupsForCell(cellId);
     m_maxima.cancelQueuedCellEvaluations(cellId);
     m_maxima.cancelQueuedCellEvaluations(QStringLiteral("plotph:%1").arg(cellId));
     m_lua.cancelQueued(cellId);
@@ -1869,7 +1870,17 @@ QVariantList NotebookDocument::plotPlaceholderInfoForCell(const QString &cellId)
     result.reserve(placeholders.size());
     for (const QString &placeholder : placeholders) {
         const QString name = placeholder.trimmed();
-        const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(name);
+        std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(name);
+        if (!entry) {
+            QString callName;
+            QStringList callArguments;
+            if (SymbolRegistry::parseFunctionCall(name, &callName, &callArguments)) {
+                const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
+                if (functionEntry && functionEntry->isFunction) {
+                    entry = functionEntry;
+                }
+            }
+        }
 
         QVariantMap info;
         info.insert(QStringLiteral("placeholder"), QStringLiteral("${%1}").arg(name));
@@ -1884,7 +1895,10 @@ QVariantList NotebookDocument::plotPlaceholderInfoForCell(const QString &cellId)
 
         if (entry) {
             info.insert(QStringLiteral("origin"), SymbolRegistry::originToString(entry->origin));
-            info.insert(QStringLiteral("value"), entry->value);
+            const QString resolvedValue = cell->plotResolvedPlaceholders.contains(placeholder)
+                ? cell->plotResolvedPlaceholders.value(placeholder)
+                : cell->plotResolvedPlaceholders.value(name, entry->value);
+            info.insert(QStringLiteral("value"), resolvedValue);
             info.insert(QStringLiteral("ownerCellId"), entry->ownerCellId);
 
             const bool isLua = entry->origin == SymbolOrigin::Lua;
@@ -2209,6 +2223,7 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
 
     const QString cellId = cell->id;
     const QString input = cell->input;
+    cancelLuaPlaceholderGroupsForCell(cellId);
 
     // Intercept Maxima ? topic (exact) and ?? topic (search) queries into the Reference panel
     const MaximaHelpQuery helpQuery = MaximaReference::parseHelpQuery(input);
@@ -2233,7 +2248,38 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
         onQueuedCellFinished(cellId, requestId);
         return;
     }
+    if (!substitution.pendingLuaCalls.isEmpty()) {
+        cell->busy = true;
+        cell->errorMessage.clear();
+        model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+        PendingLuaPlaceholderGroup group;
+        group.target = PendingLuaPlaceholderGroup::Target::MathCell;
+        group.cellId = cellId;
+        group.requestId = requestId;
+        group.pageIndex = pageIndex;
+        group.row = row;
+        group.mathInput = input;
+        group.placeholderKeys = substitution.pendingLuaCalls;
+        group.remaining = group.placeholderKeys.size();
+        const QString groupId = QStringLiteral("luaphgrp%1").arg(++m_nextLuaPlaceholderToken);
+        m_pendingLuaPlaceholderGroups.insert(groupId, group);
+        startLuaPlaceholderCalls(groupId);
+        return;
+    }
+    startMathEvaluationInPage(pageIndex, row, requestId, input, substitution.output);
+}
 
+void NotebookDocument::startMathEvaluationInPage(int pageIndex, int row,
+                                                 const QString &requestId,
+                                                 const QString &input,
+                                                 const QString &expression)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
+    if (!cell || cell->type != CellType::Math) {
+        return;
+    }
+    const QString cellId = cell->id;
     syncToolPaths();
     clearLastError();
     m_evaluatedSources.insert(cellId, {input});
@@ -2247,8 +2293,172 @@ void NotebookDocument::evaluateCellInPageForRequest(int pageIndex, int row, cons
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     if (m_pendingCellEvaluations.value(cellId).contains(requestId)) {
-        m_maxima.evaluate(cellId, m_sliders.bind(substitution.output), preferFloat, precision, requestId);
+        m_maxima.evaluate(cellId, m_sliders.bind(expression), preferFloat, precision, requestId);
     }
+}
+
+QHash<QString, SymbolEntry> NotebookDocument::luaRegistrySnapshot() const
+{
+    QHash<QString, SymbolEntry> snapshot;
+    const QVector<SymbolEntry> active = m_symbolRegistry.entries();
+    snapshot.reserve(active.size());
+    for (const SymbolEntry &entry : active) {
+        snapshot.insert(entry.name, entry);
+    }
+    return snapshot;
+}
+
+void NotebookDocument::startLuaPlaceholderCalls(const QString &groupId)
+{
+    const auto it = m_pendingLuaPlaceholderGroups.constFind(groupId);
+    if (it == m_pendingLuaPlaceholderGroups.cend()) {
+        return;
+    }
+    const PendingLuaPlaceholderGroup group = it.value();
+    QVector<QPair<QString, QString>> calls;
+    calls.reserve(group.placeholderKeys.size());
+    for (const QString &key : group.placeholderKeys) {
+        QString callName;
+        QStringList callArguments;
+        if (!SymbolRegistry::parseFunctionCall(key, &callName, &callArguments)) {
+            auto groupIt = m_pendingLuaPlaceholderGroups.find(groupId);
+            if (groupIt != m_pendingLuaPlaceholderGroups.end()) {
+                PendingLuaPlaceholderGroup failed = groupIt.value();
+                failed.failed = true;
+                failed.error = i18n("Invalid Lua function call '${%1}'.", key);
+                m_pendingLuaPlaceholderGroups.erase(groupIt);
+                finishLuaPlaceholderGroup(failed);
+            }
+            return;
+        }
+        // Resolve the active registry entry rather than the Lua global so
+        // smax.set functions, undo/delete fallbacks, and shadowed globals all
+        // use the same last-writer-wins function.
+        const QString source = QStringLiteral("smax.get(\"%1\")(%2)")
+                                   .arg(callName, callArguments.join(QStringLiteral(", ")));
+        calls.append({key, source});
+    }
+    const QHash<QString, SymbolEntry> snapshot = luaRegistrySnapshot();
+    for (int i = 0; i < calls.size(); ++i) {
+        const QString syntheticCellId = QStringLiteral("luaph:%1:%2").arg(groupId).arg(i);
+        m_pendingLuaPlaceholderCalls.insert(syntheticCellId, {groupId, calls.at(i).first});
+        m_lua.evaluate(syntheticCellId, calls.at(i).second, snapshot, groupId, false);
+    }
+}
+
+void NotebookDocument::cancelLuaPlaceholderGroupsForCell(const QString &cellId)
+{
+    if (cellId.isEmpty()) {
+        return;
+    }
+    QStringList groupIds;
+    for (auto it = m_pendingLuaPlaceholderGroups.begin();
+         it != m_pendingLuaPlaceholderGroups.end();) {
+        if (it->cellId == cellId) {
+            groupIds.append(it.key());
+            it = m_pendingLuaPlaceholderGroups.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (groupIds.isEmpty()) {
+        return;
+    }
+    QSet<QString> groupSet(groupIds.cbegin(), groupIds.cend());
+    QStringList syntheticIds;
+    for (auto it = m_pendingLuaPlaceholderCalls.begin();
+         it != m_pendingLuaPlaceholderCalls.end();) {
+        if (groupSet.contains(it->groupId)) {
+            syntheticIds.append(it.key());
+            it = m_pendingLuaPlaceholderCalls.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const QString &syntheticId : syntheticIds) {
+        m_lua.cancelQueued(syntheticId);
+    }
+}
+
+void NotebookDocument::handleLuaPlaceholderCallFinished(const PendingLuaPlaceholderCall &call,
+                                                        const LuaEvalResult &result)
+{
+    auto groupIt = m_pendingLuaPlaceholderGroups.find(call.groupId);
+    if (groupIt == m_pendingLuaPlaceholderGroups.end()) {
+        return;
+    }
+    PendingLuaPlaceholderGroup &group = groupIt.value();
+    if (!group.failed) {
+        if (!result.success) {
+            group.failed = true;
+            group.error = i18n("Lua function call '${%1}' failed: %2",
+                               call.placeholderKey, result.errorMessage);
+        } else if (!result.hasReturnValue) {
+            group.failed = true;
+            group.error = i18n(
+                "Lua function call '${%1}' must return a finite number, boolean, or string.",
+                call.placeholderKey);
+        } else {
+            SymbolEntry entry;
+            entry.value = result.returnValue;
+            entry.origin = SymbolOrigin::Lua;
+            entry.isString = result.returnIsString;
+            const QString formatted = group.target == PendingLuaPlaceholderGroup::Target::MathCell
+                ? SymbolRegistry::formatForMaxima(entry)
+                : SymbolRegistry::formatForGnuplot(entry);
+            group.resolvedCalls.insert(call.placeholderKey, formatted);
+        }
+    }
+    --group.remaining;
+    if (group.remaining > 0) {
+        return;
+    }
+    const PendingLuaPlaceholderGroup finished = group;
+    m_pendingLuaPlaceholderGroups.erase(groupIt);
+    finishLuaPlaceholderGroup(finished);
+}
+
+void NotebookDocument::finishLuaPlaceholderGroup(const PendingLuaPlaceholderGroup &group)
+{
+    if (group.target == PendingLuaPlaceholderGroup::Target::MathCell) {
+        const CellLocation loc = findCellById(group.cellId);
+        if (!loc || loc.cell->type != CellType::Math) {
+            return;
+        }
+        if (group.failed) {
+            loc.cell->busy = false;
+            loc.cell->errorMessage = group.error;
+            loc.model->notifyCellChanged(loc.row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+            Q_EMIT cellEvaluationFinished(group.cellId, group.requestId, false);
+            onQueuedCellFinished(group.cellId, group.requestId);
+            return;
+        }
+        const SymbolRegistry::SubstitutionResult substitution =
+            m_symbolRegistry.substituteMathPlaceholders(group.mathInput, group.resolvedCalls);
+        if (!substitution.ok || !substitution.pendingLuaCalls.isEmpty()) {
+            loc.cell->busy = false;
+            loc.cell->errorMessage = substitution.ok
+                ? i18n("A Lua function call placeholder could not be resolved.")
+                : substitution.error;
+            loc.model->notifyCellChanged(loc.row, {CellModel::BusyRole, CellModel::ErrorMessageRole});
+            Q_EMIT cellEvaluationFinished(group.cellId, group.requestId, false);
+            onQueuedCellFinished(group.cellId, group.requestId);
+            return;
+        }
+        startMathEvaluationInPage(loc.pageIndex, loc.row, group.requestId,
+                                  group.mathInput, substitution.output);
+        return;
+    }
+
+    const CellLocation loc = findCellById(group.cellId);
+    if (!loc || loc.cell->type != CellType::Plot) {
+        return;
+    }
+    if (group.failed) {
+        handleGnuplotFinished(QStringLiteral("plot:%1").arg(group.cellId), {}, {}, group.error);
+        return;
+    }
+    resolvePlotPlaceholdersInPage(loc.pageIndex, loc.row, group.resolvedCalls);
 }
 
 void NotebookDocument::evaluateAll()
@@ -2564,6 +2774,7 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
         m_maxima.cancelQueuedCellEvaluations(plotPhCellId);
     }
     m_gnuplot.cancelRender(requestId);
+    cancelLuaPlaceholderGroupsForCell(cell->id);
 
     // If bound to a Maxima Math cell, pull the latest captured script on manual Plot/render
     if (!cell->boundMathCellId.isEmpty()) {
@@ -2610,54 +2821,138 @@ void NotebookDocument::renderPlotInPage(int pageIndex, int row, bool evaluatePla
     m_evaluatedSources.insert(cell->id, placeholders);
     m_pendingUpdates.remove(cell->id);
     if (!placeholders.isEmpty()) {
-        QHash<QString, QString> preResolved;
-        QStringList maximaMisses;
+        QStringList luaCalls;
         for (const QString &placeholder : placeholders) {
             const QString trimmed = placeholder.trimmed();
             const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(trimmed);
-            // Maxima-origin slider variables keep using the live Maxima batch
-            // path so dragging a slider still updates the plot.
-            if (entry && !(entry->origin == SymbolOrigin::Maxima
-                           && m_sliders.indexOf(trimmed) >= 0)) {
-                preResolved.insert(placeholder, SymbolRegistry::formatForGnuplot(*entry));
-            } else {
-                maximaMisses.append(placeholder);
+            if (entry && entry->isFunction) {
+                handleGnuplotFinished(
+                    requestId, {}, {},
+                    i18n("Lua function '%1' must be called as ${%1(...)}.", trimmed));
+                return;
+            }
+            QString callName;
+            QStringList callArguments;
+            QString callError;
+            if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments, &callError)) {
+                const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
+                if (functionEntry && functionEntry->isFunction && !luaCalls.contains(placeholder)) {
+                    luaCalls.append(placeholder);
+                }
+            } else if (!callError.isEmpty()) {
+                handleGnuplotFinished(
+                    requestId, {}, {},
+                    i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                         trimmed, callError));
+                return;
             }
         }
-
-        if (maximaMisses.isEmpty()) {
-            cell->plotResolvedPlaceholders = std::move(preResolved);
-            startGnuplotPlotRenderInPage(pageIndex, row);
+        if (!luaCalls.isEmpty()) {
+            cell->plotBusy = true;
+            cell->plotError.clear();
+            model->notifyCellChanged(row, {
+                CellModel::PlotBusyRole,
+                CellModel::PlotErrorRole,
+            });
+            PendingLuaPlaceholderGroup group;
+            group.target = PendingLuaPlaceholderGroup::Target::PlotCell;
+            group.cellId = cell->id;
+            group.pageIndex = pageIndex;
+            group.row = row;
+            group.placeholderKeys = luaCalls;
+            group.remaining = luaCalls.size();
+            const QString groupId = QStringLiteral("luaphgrp%1").arg(++m_nextLuaPlaceholderToken);
+            m_pendingLuaPlaceholderGroups.insert(groupId, group);
+            startLuaPlaceholderCalls(groupId);
             return;
         }
+    }
+    resolvePlotPlaceholdersInPage(pageIndex, row, {});
+}
 
-        const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
-        const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
-        const QString separator = QStringLiteral("@@SMAX_PH_%1@@").arg(MaximaSession::generateRequestToken());
+void NotebookDocument::resolvePlotPlaceholdersInPage(
+    int pageIndex, int row, const QHash<QString, QString> &resolvedLuaCalls)
+{
+    CellModel *model = cellModelForPage(pageIndex);
+    NotebookCell *cell = model ? model->mutableCellAt(row) : nullptr;
+    if (!cell || cell->type != CellType::Plot) {
+        return;
+    }
+    const QString plotPhCellId = QStringLiteral("plotph:%1").arg(cell->id);
+    const QString requestId = QStringLiteral("plot:%1").arg(cell->id);
+    const QStringList placeholders = GnuplotEngine::extractPlotSpecPlaceholders(cell->plot);
+    QHash<QString, QString> preResolved;
+    QStringList maximaMisses;
+    for (const QString &placeholder : placeholders) {
+        const QString trimmed = placeholder.trimmed();
+        const std::optional<SymbolEntry> entry = m_symbolRegistry.lookup(trimmed);
+        if (entry && entry->isFunction) {
+            handleGnuplotFinished(
+                requestId, {}, {},
+                i18n("Lua function '%1' must be called as ${%1(...)}.", trimmed));
+            return;
+        }
+        // Maxima-origin slider variables keep using the live Maxima batch
+        // path so dragging a slider still updates the plot.
+        if (entry && !(entry->origin == SymbolOrigin::Maxima
+                       && m_sliders.indexOf(trimmed) >= 0)) {
+            preResolved.insert(placeholder, SymbolRegistry::formatForGnuplot(*entry));
+            continue;
+        }
+        QString callName;
+        QStringList callArguments;
+        QString callError;
+        if (SymbolRegistry::parseFunctionCall(trimmed, &callName, &callArguments, &callError)) {
+            const std::optional<SymbolEntry> functionEntry = m_symbolRegistry.lookup(callName);
+            if (functionEntry && functionEntry->isFunction) {
+                if (!resolvedLuaCalls.contains(placeholder)) {
+                    handleGnuplotFinished(
+                        requestId, {}, {},
+                        i18n("No Lua result was found for '${%1}'.", placeholder));
+                    return;
+                }
+                preResolved.insert(placeholder, resolvedLuaCalls.value(placeholder));
+                continue;
+            }
+        } else if (!callError.isEmpty()) {
+            handleGnuplotFinished(
+                requestId, {}, {},
+                i18n("Invalid Lua function call in placeholder '${%1}': %2",
+                     trimmed, callError));
+            return;
+        }
+        maximaMisses.append(placeholder);
+    }
 
-        PendingPlotPlaceholderEval pending;
-        pending.requestId = reqId;
-        pending.placeholders = maximaMisses;
-        pending.separator = separator;
-        pending.preResolved = std::move(preResolved);
-        m_pendingPlotPlaceholders.insert(cell->id, pending);
-
-        cell->plotBusy = true;
-        cell->plotError.clear();
-        model->notifyCellChanged(row, {
-            CellModel::PlotBusyRole,
-            CellModel::PlotErrorRole,
-        });
-
-        const QString batchExpr = MaximaSession::buildBatchEvalExpression(maximaMisses, separator);
-        const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
-        const int precision = m_settings ? m_settings->numericPrecision() : 16;
-        m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
-        m_maxima.evaluate(plotPhCellId, m_sliders.bind(batchExpr), preferFloat, precision, reqId, true);
+    if (maximaMisses.isEmpty()) {
+        cell->plotResolvedPlaceholders = std::move(preResolved);
+        startGnuplotPlotRenderInPage(pageIndex, row);
         return;
     }
 
-    startGnuplotPlotRenderInPage(pageIndex, row);
+    const quint64 tokenNum = ++m_nextPlotPlaceholderToken;
+    const QString reqId = QStringLiteral("plotph-req-%1").arg(tokenNum);
+    const QString separator = QStringLiteral("@@SMAX_PH_%1@@").arg(MaximaSession::generateRequestToken());
+
+    PendingPlotPlaceholderEval pending;
+    pending.requestId = reqId;
+    pending.placeholders = maximaMisses;
+    pending.separator = separator;
+    pending.preResolved = std::move(preResolved);
+    m_pendingPlotPlaceholders.insert(cell->id, pending);
+
+    cell->plotBusy = true;
+    cell->plotError.clear();
+    model->notifyCellChanged(row, {
+        CellModel::PlotBusyRole,
+        CellModel::PlotErrorRole,
+    });
+
+    const QString batchExpr = MaximaSession::buildBatchEvalExpression(maximaMisses, separator);
+    const bool preferFloat = m_settings ? m_settings->preferFloatOutput() : false;
+    const int precision = m_settings ? m_settings->numericPrecision() : 16;
+    m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
+    m_maxima.evaluate(plotPhCellId, m_sliders.bind(batchExpr), preferFloat, precision, reqId, true);
 }
 
 void NotebookDocument::startGnuplotPlotRender(int row)
@@ -3085,6 +3380,14 @@ void NotebookDocument::restartLua()
             Q_EMIT cellEvaluationFinished(it.key(), requestId, false);
         }
     }
+    const auto groups = m_pendingLuaPlaceholderGroups;
+    m_pendingLuaPlaceholderGroups.clear();
+    m_pendingLuaPlaceholderCalls.clear();
+    for (PendingLuaPlaceholderGroup group : groups) {
+        group.failed = true;
+        group.error = i18n("Lua was restarted.");
+        finishLuaPlaceholderGroup(group);
+    }
     m_symbolRegistry.clearOrigin(SymbolOrigin::Lua);
     m_lua.restart();
     Q_EMIT symbolsChanged();
@@ -3164,6 +3467,8 @@ void NotebookDocument::abortPendingCells(const QString &reason)
     m_pendingPlotPlaceholders.clear();
     m_pendingLatexRenders.clear();
     m_pendingLuaEvaluations.clear();
+    m_pendingLuaPlaceholderCalls.clear();
+    m_pendingLuaPlaceholderGroups.clear();
     cancelEvalQueue();
     m_lua.interrupt();
 }
@@ -3328,6 +3633,14 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 
 void NotebookDocument::handleLuaFinished(const LuaEvalResult &result)
 {
+    const auto placeholderIt = m_pendingLuaPlaceholderCalls.find(result.cellId);
+    if (placeholderIt != m_pendingLuaPlaceholderCalls.cend()) {
+        const PendingLuaPlaceholderCall call = placeholderIt.value();
+        m_pendingLuaPlaceholderCalls.erase(placeholderIt);
+        handleLuaPlaceholderCallFinished(call, result);
+        return;
+    }
+
     auto pending = m_pendingLuaEvaluations.find(result.cellId);
     if (pending == m_pendingLuaEvaluations.end() || !pending->remove(result.requestId)) {
         return;

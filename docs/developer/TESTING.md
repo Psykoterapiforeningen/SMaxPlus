@@ -500,9 +500,12 @@ Covers the bundled Lua 5.4 runtime: lazy start, plain-text formatting (numbers, 
 booleans, nil, multiple returns, sequence/map/cyclic tables, functions), output capture
 (`print`, `io.write`, `io.stdout`, `io.stderr`), expression-first evaluation, exact `line N:`
 errors, withheld `debug`, non-blocking `io.read` / `io.stdin` / `io.lines`, `os.exit` rejection,
-`smax.get` / `smax.set` / `smax.origin`, bare-global staging, `local`/function exclusion, error
-discard, queued cancellation, restart, and interrupt-and-reuse. Lua is bundled, so this suite
-never skips.
+`smax.get` / `smax.set` / `smax.origin`, bare-global staging, global function source capture,
+callable retrieval and re-serialization, closure/multi-function guards, FIFO chunk source
+eviction, `local`/table exclusion, error discard, queued cancellation, restart, and
+interrupt-and-reuse. Lua is bundled, so this suite never skips. `tst_symbolregistry` and
+`tst_notebookdocument` also cover evaluating published Lua function calls in `${f(args)}`
+placeholders, rejecting `${f}`/`${f}(args)`, and propagating Lua call errors.
 
 #### 3.2.24 `tst_luasyntaxchecker` — `TestLuaSyntaxChecker`
 

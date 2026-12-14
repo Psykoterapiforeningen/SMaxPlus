@@ -630,13 +630,13 @@ Document-owned registry declared in
 
 | Concept | Meaning |
 | --- | --- |
-| `SymbolEntry` | `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString` |
+| `SymbolEntry` | `name`, canonical `value`, `origin`, `ownerCellId`, `revision`, `isString`, `isFunction` |
 | `SymbolOrigin` | `Maxima` or `Lua`; serialized as `"maxima"` / `"lua"` |
 | Staging | `replaceSymbolsForCell(cellId, origin, writes)` replaces that cell's owned writes; omitted names are dropped |
 | Last writer wins | Active value per name is the entry with the highest `revision`; removing a cell reveals the next writer |
 | Undo | `snapshotForCell()` / `restoreForCell()` preserve revisions for insert/delete/page commands |
 | Clearing | `clearOrigin(Maxima)` on Maxima restart keeps Lua symbols; `clear()` on notebook load removes all |
-| Placeholders | `substituteMathPlaceholders()` resolves `${name}`, honors `\${`, skips `/* ... */` comments, quotes Lua strings, and fails fast on unknown names |
+| Placeholders | `substituteMathPlaceholders()` resolves `${name}`, honors `\${`, skips `/* ... */` comments, quotes Lua strings, and collects `${f(args)}` calls for asynchronous Lua evaluation before substitution; `${f}` and `${f}(args)` fail fast |
 
 `NotebookDocument` exposes `sharedSymbols`, `symbolsForCell()`, `snapshotSymbolsForCell()`,
 `restoreSymbolsForCell()`, and `plotPlaceholderInfoForCell()` to QML and MCP.

@@ -225,6 +225,113 @@ private Q_SLOTS:
         QVERIFY(registry.contains(QStringLiteral("Alpha")));
     }
 
+    void testFunctionSymbols()
+    {
+        SymbolRegistry registry;
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("function(x) return x + 1 end"), false, true}}));
+
+        const std::optional<SymbolEntry> entry = registry.lookup(QStringLiteral("f"));
+        QVERIFY(entry);
+        QVERIFY(entry->isFunction);
+        QVERIFY(!entry->isString);
+        QCOMPARE(entry->value, QStringLiteral("function(x) return x + 1 end"));
+        QCOMPARE(entry->origin, SymbolOrigin::Lua);
+
+        const QVariantMap map = registry.toVariantList().first().toMap();
+        QVERIFY(map.value(QStringLiteral("isFunction")).toBool());
+        QCOMPARE(registry.toVariantListForCell(QStringLiteral("cell-fn")).size(), 1);
+        QCOMPARE(registry.describeForCell(QStringLiteral("cell-fn")),
+                 QStringLiteral("f = function(x) return x + 1 end [lua]"));
+
+        const QVector<SymbolEntry> snapshot = registry.snapshotForCell(QStringLiteral("cell-fn"));
+        QCOMPARE(snapshot.size(), 1);
+        QVERIFY(snapshot.first().isFunction);
+        QVERIFY(registry.removeSymbolsForCell(QStringLiteral("cell-fn")));
+        QVERIFY(registry.restoreForCell(QStringLiteral("cell-fn"), snapshot));
+        QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
+
+        QCOMPARE(SymbolRegistry::formatForMaxima(*entry), QString());
+        QCOMPARE(SymbolRegistry::formatForGnuplot(*entry), QString());
+
+        // Bare functions and ${f}(args) are not valid placeholders; calls use ${f(args)}.
+        SymbolRegistry::SubstitutionResult substitution =
+            registry.substituteMathPlaceholders(QStringLiteral("${f}"));
+        QVERIFY(!substitution.ok);
+        QVERIFY(substitution.output.isEmpty());
+        QVERIFY2(substitution.error.contains(QStringLiteral("must be called")),
+                 qPrintable(substitution.error));
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f}(4)"));
+        QVERIFY(!substitution.ok);
+        QVERIFY2(substitution.error.contains(QStringLiteral("must be called")),
+                 qPrintable(substitution.error));
+
+        // Function calls are collected for Lua evaluation, then substituted.
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${f(4)} + ${f(4)}"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.pendingLuaCalls, QStringList({QStringLiteral("f(4)")}));
+        substitution = registry.substituteMathPlaceholders(
+            QStringLiteral("${f(4)} + ${f(4)}"), {{QStringLiteral("f(4)"), QStringLiteral("5")}});
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("5 + 5"));
+        QVERIFY(substitution.pendingLuaCalls.isEmpty());
+
+        // Multiple arguments work for call collection as well.
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("area"),
+              QStringLiteral("function(a, b) return a * b end"), false, true}}));
+        substitution = registry.substituteMathPlaceholders(QStringLiteral("${area(2, 3)}"));
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.pendingLuaCalls, QStringList({QStringLiteral("area(2, 3)")}));
+        substitution = registry.substituteMathPlaceholders(
+            QStringLiteral("${area(2, 3)}"), {{QStringLiteral("area(2, 3)"), QStringLiteral("6")}});
+        QVERIFY2(substitution.ok, qPrintable(substitution.error));
+        QCOMPARE(substitution.output, QStringLiteral("6"));
+
+        // Switching the same name between a function and a value is a real change.
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("function(x) return x + 1 end"), false, true}}));
+        QVERIFY(registry.lookup(QStringLiteral("f"))->isFunction);
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("f"), QStringLiteral("42"), false, false}}));
+        QVERIFY(!registry.lookup(QStringLiteral("f"))->isFunction);
+        QCOMPARE(registry.lookup(QStringLiteral("f"))->value, QStringLiteral("42"));
+    }
+
+    void testFunctionCallPlaceholderParsing()
+    {
+        SymbolRegistry registry;
+        QVERIFY(registry.replaceSymbolsForCell(
+            QStringLiteral("cell-fn"), SymbolOrigin::Lua,
+            {{QStringLiteral("sum"), QStringLiteral("function(t) return t[1] end"), false, true},
+             {QStringLiteral("fmt"), QStringLiteral("function(s) return s end"), false, true},
+             {QStringLiteral("f"), QStringLiteral("function(x) return x end"), false, true}}));
+
+        SymbolRegistry::SubstitutionResult result = registry.substituteMathPlaceholders(
+            QStringLiteral("${sum({1, 2, 3})} + ${fmt(\"}\")}"));
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.pendingLuaCalls,
+                 QStringList({QStringLiteral("sum({1, 2, 3})"), QStringLiteral("fmt(\"}\")")}));
+
+        result = registry.substituteMathPlaceholders(
+            QStringLiteral("${sum({1, 2, 3})} + ${fmt(\"}\")}"),
+            {{QStringLiteral("sum({1, 2, 3})"), QStringLiteral("6")},
+             {QStringLiteral("fmt(\"}\")"), QStringLiteral("1")}});
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(result.output, QStringLiteral("6 + 1"));
+        QVERIFY(result.pendingLuaCalls.isEmpty());
+
+        result = registry.substituteMathPlaceholders(QStringLiteral("${f(1, )}"));
+        QVERIFY(!result.ok);
+        QVERIFY(result.output.isEmpty());
+        QVERIFY2(result.error.contains(QStringLiteral("Empty argument")),
+                 qPrintable(result.error));
+    }
+
     void testFormatForMaxima()
     {
         SymbolEntry maxima;

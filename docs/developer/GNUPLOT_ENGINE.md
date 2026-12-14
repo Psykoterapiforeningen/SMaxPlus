@@ -807,8 +807,10 @@ the disabled (`formatSymbols = false`) paths (`testMaximaSymbolFormattingInPlots
 
 1. **Shared registry first.** If `SymbolRegistry` has the key and it is not an active
    Maxima-origin slider variable, the value is formatted with
-   `SymbolRegistry::formatForGnuplot()` and inserted immediately. A plot whose placeholders
-   are all registry hits never starts Maxima, so Lua → Plot works without a Maxima install.
+   `SymbolRegistry::formatForGnuplot()` and inserted immediately. `${f(args)}` calls to
+   published Lua functions are evaluated asynchronously in the Lua worker and their scalar
+   results are inserted; only the call form is accepted. A plot whose placeholders are all
+   registry hits/Lua calls never starts Maxima, so Lua → Plot works without a Maxima install.
 2. **Maxima batch for misses.** Remaining keys (Maxima expressions such as `${f(x)}` or
    `${a + 1}`, and active slider variables) are sent in one `MaximaSession` batch request.
    The resolved map is merged with the pre-resolved registry values before
