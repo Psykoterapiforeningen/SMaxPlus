@@ -406,6 +406,16 @@ private:
         quint64 generation = 0;
         QVector<LuaDiagnostic> diagnostics;
     };
+    // The Lua tools to use for one check round, read on the GUI thread: the pool
+    // thread must never touch AppSettings.
+    struct LuaToolSettings {
+        bool lint = false;
+        QString luacheckPath;
+        bool languageServer = false;
+        QString languageServerPath;
+        QString languageServerDirectory;
+    };
+    LuaToolSettings luaToolSettings() const;
     QString luaCellFileDirectory() const;
     void updateLuaCellFileDirectory();
     QSet<QString> liveLuaCellIds() const;

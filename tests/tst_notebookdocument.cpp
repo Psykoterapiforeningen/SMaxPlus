@@ -129,6 +129,55 @@ private Q_SLOTS:
         QCOMPARE(doc.cellModel()->cellAt(row)->executionCount, 0);
     }
 
+    void testLuaLintFindingsReachTheModel()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The fake luacheck is a POSIX shell script.");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fake = dir.filePath(QStringLiteral("luacheck"));
+        QFile script(fake);
+        QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        script.write("#!/bin/sh\ncat > /dev/null\n"
+                     "echo \"stdin:1:4: (W211) unused variable 'x'\"\n"
+                     "exit 1\n");
+        script.close();
+        QVERIFY(QFile::setPermissions(fake, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                               | QFileDevice::ExeOwner));
+
+        AppSettings settings;
+        settings.setLuaLintEnabled(true);
+        settings.setLuacheckPath(fake);
+        QVERIFY(settings.luacheckAvailable());
+
+        NotebookDocument doc(&settings);
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        QVERIFY(row >= 0);
+
+        // A syntactically valid cell is handed to luacheck, and its finding lands in
+        // the same diagnostic list the card already renders.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local x = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W211")),
+            15000);
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaDiagnostics.first().column, 4);
+
+        // A cell the parser rejects never reaches the linter: one problem, one
+        // diagnostic, no second opinion about the same line.
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("local = 1"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !doc.cellModel()->cellAt(row)->luaDiagnostics.isEmpty()
+                && !doc.cellModel()->cellAt(row)->luaDiagnostics.first().message.contains(
+                    QStringLiteral("W211")),
+            15000);
+        QCOMPARE(doc.cellModel()->cellAt(row)->luaDiagnostics.size(), 1);
+#endif
+    }
+
     void testLuaCellFiles()
     {
         QTemporaryDir cellsRoot;

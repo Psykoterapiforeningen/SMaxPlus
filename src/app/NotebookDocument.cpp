@@ -1,5 +1,7 @@
 #include "NotebookDocument.h"
 #include "UndoCommands.h"
+#include "engine/LuaLanguageClient.h"
+#include "engine/LuaLinter.h"
 #include "engine/MaximaReference.h"
 
 #include <KLocalizedString>
@@ -16,7 +18,9 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QSvgRenderer>
+#include <QStandardPaths>
 #include <QUuid>
+#include <memory>
 #include <algorithm>
 #include <cmath>
 
@@ -85,6 +89,21 @@ NotebookDocument::NotebookDocument(AppSettings *settings, QObject *parent)
         connect(m_settings, &AppSettings::latexRendererChanged, this, [this]() {
             syncToolPaths();
             renderAllLatexCells();
+        });
+        // A new toggle or a newly resolved tool changes what the next check must
+        // ask for, so refresh every Lua cell instead of waiting for an edit.
+        connect(m_settings, &AppSettings::luaToolSettingsChanged, this, [this]() {
+            scheduleLuaSyntaxChecksForAllLuaCells();
+        });
+        // Only a change in what the Lua tools resolved to matters here; the same
+        // signal also fires for Maxima, Gnuplot and LaTeX.
+        connect(m_settings, &AppSettings::toolStatusChanged, this, [this, last = QString()]() mutable {
+            if (!m_settings) return;
+            const QString resolved = m_settings->resolvedLuacheckPath() + QLatin1Char('\n')
+                + m_settings->resolvedLuaLanguageServerPath();
+            if (resolved == last) return;
+            last = resolved;
+            scheduleLuaSyntaxChecksForAllLuaCells();
         });
         connect(m_settings, &AppSettings::cellFilesChanged, this, [this]() {
             // A different root only matters once this document has files in
@@ -527,14 +546,55 @@ void NotebookDocument::startLuaSyntaxChecks()
         return;
     }
 
-    m_luaCheckWatcher.setFuture(QtConcurrent::run([requests]() {
+    // Read on the GUI thread: the pool thread must never touch AppSettings.
+    const LuaToolSettings tools = luaToolSettings();
+
+    m_luaCheckWatcher.setFuture(QtConcurrent::run([requests, tools]() {
         QVector<LuaCheckRequest> results;
         results.reserve(requests.size());
+
+        // One language server for the whole round: a startup per cell would cost
+        // more than the check itself.
+        std::unique_ptr<LuaLanguageClient> client;
+        if (tools.languageServer) {
+            client = std::make_unique<LuaLanguageClient>();
+            if (!client->open(tools.languageServerPath)) {
+                // Degrade to the syntax check and luacheck; the user opted in, so
+                // nothing is reported about it.
+                client.reset();
+            }
+        }
+
         for (const LuaCheckRequest &request : requests) {
             LuaCheckRequest result = request;
             result.source.clear();
-            result.diagnostics = LuaSyntaxChecker::check(request.source);
+            const LuaSyntaxChecker::Result syntax = LuaSyntaxChecker::analyze(request.source);
+            result.diagnostics = syntax.diagnostics;
+
+            // Linters only run on a cell the parser accepted: their syntax opinions
+            // would duplicate the diagnostic above with different wording.
+            if (result.diagnostics.isEmpty() && !request.source.trimmed().isEmpty()) {
+                if (tools.lint) {
+                    const LuaLinter::Result lint =
+                        LuaLinter::run(tools.luacheckPath, request.source, syntax.expression);
+                    if (lint.ran) {
+                        result.diagnostics += lint.diagnostics;
+                    }
+                }
+                if (client) {
+                    const LuaLanguageClient::Result published = client->diagnose(
+                        LuaLanguageClient::documentUri(tools.languageServerDirectory, request.cellId),
+                        request.source);
+                    if (published.ran) {
+                        result.diagnostics += published.diagnostics;
+                    }
+                }
+            }
             results.append(result);
+        }
+
+        if (client) {
+            client->close();
         }
         return results;
     }));
@@ -558,6 +618,30 @@ void NotebookDocument::applyLuaSyntaxChecks(const QVector<LuaCheckRequest> &resu
         // the undo stack.
         location.model->notifyCellChanged(location.row, {CellModel::LuaDiagnosticsRole});
     }
+}
+
+NotebookDocument::LuaToolSettings NotebookDocument::luaToolSettings() const
+{
+    LuaToolSettings tools;
+    if (!m_settings) {
+        return tools;
+    }
+    // A toggle on its own is not enough: the tool also has to be installed, which
+    // refreshToolStatus() resolves.
+    tools.lint = m_settings->luaLintEnabled() && !m_settings->resolvedLuacheckPath().isEmpty();
+    if (tools.lint) {
+        tools.luacheckPath = m_settings->resolvedLuacheckPath();
+    }
+    tools.languageServer =
+        m_settings->luaLanguageServerEnabled() && !m_settings->resolvedLuaLanguageServerPath().isEmpty();
+    if (tools.languageServer) {
+        tools.languageServerPath = m_settings->resolvedLuaLanguageServerPath();
+        // Synthetic documents for the language server; no cell file is written for
+        // this, the text only travels in didOpen.
+        tools.languageServerDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/lua-cells");
+    }
+    return tools;
 }
 
 namespace {
