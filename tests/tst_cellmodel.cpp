@@ -119,6 +119,34 @@ private Q_SLOTS:
         QVERIFY(!model.setData(model.index(mathRow), QStringLiteral("x"), CellModel::PlotTitleRole));
     }
 
+    void testLuaDiagnosticsRole()
+    {
+        CellModel model;
+        QCOMPARE(model.roleNames().value(CellModel::LuaDiagnosticsRole),
+                 QByteArrayLiteral("luaDiagnostics"));
+
+        const int luaRow = model.indexOfId(model.addCell(CellType::Lua));
+        QVERIFY(model.data(model.index(luaRow), CellModel::LuaDiagnosticsRole).toList().isEmpty());
+
+        model.mutableCellAt(luaRow)->luaDiagnostics = {
+            LuaDiagnostic{3, QStringLiteral("unexpected symbol near '='")},
+        };
+        model.notifyCellChanged(luaRow, {CellModel::LuaDiagnosticsRole});
+
+        const QVariantList diagnostics =
+            model.data(model.index(luaRow), CellModel::LuaDiagnosticsRole).toList();
+        QCOMPARE(diagnostics.size(), 1);
+        const QVariantMap diagnostic = diagnostics.first().toMap();
+        QCOMPARE(diagnostic.value(QStringLiteral("line")).toInt(), 3);
+        QCOMPARE(diagnostic.value(QStringLiteral("message")).toString(),
+                 QStringLiteral("unexpected symbol near '='"));
+
+        // Diagnostics are derived state: editing the input invalidates them
+        // rather than leaving a stale error under the new text.
+        model.applyInputDirect(luaRow, QStringLiteral("local = 1"));
+        QVERIFY(model.data(model.index(luaRow), CellModel::LuaDiagnosticsRole).toList().isEmpty());
+    }
+
     void testLuaCellTypeRolesAndSummary()
     {
         QCOMPARE(static_cast<int>(CellType::Math), 0);
