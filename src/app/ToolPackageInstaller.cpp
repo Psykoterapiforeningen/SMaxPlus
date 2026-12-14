@@ -223,6 +223,28 @@ bool ToolPackageInstaller::digestMatches(const QByteArray &data, const QByteArra
     return sha256Hex(data) == expected;
 }
 
+bool ToolPackageInstaller::entriesStayInside(const QStringList &entries)
+{
+    for (const QString &raw : entries) {
+        QString name = raw.trimmed();
+        if (name.isEmpty()) {
+            continue;
+        }
+        name.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        if (name.startsWith(QLatin1Char('/'))) {
+            return false;
+        }
+        // "C:/..." is absolute too.
+        if (name.size() > 1 && name.at(1) == QLatin1Char(':')) {
+            return false;
+        }
+        if (name.split(QLatin1Char('/')).contains(QStringLiteral(".."))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ToolPackageInstaller::extractArchive(const QString &archive, const QString &destination, QString *error)
 {
     const QString tar = tarProgram();
@@ -238,6 +260,27 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
         }
         return false;
     }
+    // List first: an archive that names a parent hop or an absolute path is refused
+    // before anything is written.
+    QProcess listing;
+    listing.setStandardInputFile(QProcess::nullDevice());
+    listing.start(tar, {QStringLiteral("-tf"), archive});
+    if (!listing.waitForStarted() || !listing.waitForFinished(120000) || listing.exitStatus() != QProcess::NormalExit
+        || listing.exitCode() != 0) {
+        if (error) {
+            *error = i18n("The download could not be read as an archive.");
+        }
+        return false;
+    }
+    const QStringList entries =
+        QString::fromLocal8Bit(listing.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    if (!entriesStayInside(entries)) {
+        if (error) {
+            *error = i18n("The download contains paths outside its own folder and was not unpacked.");
+        }
+        return false;
+    }
+
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
     process.start(tar, {QStringLiteral("-xf"), archive, QStringLiteral("-C"), destination});

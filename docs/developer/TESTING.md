@@ -217,7 +217,7 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 26 | `tst_luacellfiles` | [`tests/tst_luacellfiles.cpp`](../../tests/tst_luacellfiles.cpp) | `TestLuaCellFiles` | 13 | Unix-only permission assertions (`QSKIP` on Windows) | `app/LuaCellFileStore.h` path builders, atomic writes, prune, lock-aware sweep |
 | 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 17 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation, command line, plain-formatter parsing, stdin/exit-code contract |
 | 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 18 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` framing, initialize/didOpen payloads, workspace `.luarc.json`, diagnostics mapping, handshake and timeout degradation |
-| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 12 | Needs `tar` for the archive slots (`QSKIP` otherwise); no network | `app/ToolPackageInstaller.h` pinned table, digest check, unpacking, placement, progress |
+| 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 13 | Needs `tar` for the archive slots (`QSKIP` otherwise); no network | `app/ToolPackageInstaller.h` pinned table, digest check, unpacking, placement, progress |
 
 ### 3.2 Slot-level inventory
 
@@ -485,7 +485,7 @@ Tests Linux and WinGet commands, Windows installation locations, partial install
 
 #### 3.2.21 `tst_toolpackageinstaller` — `TestToolPackageInstaller`
 
-Covers the pinned asset table per platform (including the combinations that have no asset), SHA-256 matching, single-file placement with its execute bits, the digest-mismatch warning that still installs, empty and failed downloads, the size cap, progress reporting, archive unpacking and a missing expected executable. Every slot injects the fetch, so nothing here depends on network access; the archive slots build their fixture with the platform `tar` and skip when it is absent.
+Covers the pinned asset table per platform (including the combinations that have no asset), SHA-256 matching, single-file placement with its execute bits, the digest-mismatch warning that still installs, empty and failed downloads, the size cap, progress reporting, archive unpacking, the guard against archive members that would escape the install folder, and a missing expected executable. Every slot injects the fetch, so nothing here depends on network access; the archive slots build their fixture with the platform `tar` and skip when it is absent.
 
 #### 3.2.22 `tst_symbolregistry` — `TestSymbolRegistry`
 

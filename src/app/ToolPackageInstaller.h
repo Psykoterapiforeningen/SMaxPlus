@@ -67,6 +67,11 @@ public:
     static QByteArray sha256Hex(const QByteArray &data);
     static bool digestMatches(const QByteArray &data, const QByteArray &expectedSha256);
 
+    // False when a member name is absolute or climbs out of the destination. The
+    // digest is advisory by request, so this is the check that keeps an unpack
+    // inside the folder the user allowed.
+    static bool entriesStayInside(const QStringList &entries);
+
     // Unpacks a .tar.gz or a .zip through the platform tar. Empty on success.
     static bool extractArchive(const QString &archive, const QString &destination, QString *error);
 

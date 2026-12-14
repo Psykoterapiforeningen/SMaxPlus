@@ -325,6 +325,21 @@ private Q_SLOTS:
         QVERIFY2(result.message.contains(QStringLiteral("bin/lua-language-server")), qPrintable(result.message));
     }
 
+    void archiveMembersThatEscapeAreRefused()
+    {
+        // GNU tar strips a leading "../" while writing, so a hostile archive cannot
+        // be produced with the tool under test; the guard is checked directly.
+        QVERIFY(ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/lua-language-server"),
+                                                         QStringLiteral("main.lua"),
+                                                         QStringLiteral("./bin/x")}));
+        QVERIFY(ToolPackageInstaller::entriesStayInside({}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("../escape.txt")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin/../../escape.txt")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("/etc/passwd")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("C:/Windows/system32/x.dll")}));
+        QVERIFY(!ToolPackageInstaller::entriesStayInside({QStringLiteral("bin\\..\\..\\x")}));
+    }
+
     void reinstallingReplacesStaleFiles()
     {
         const auto package = filePackage(payload("first"));
