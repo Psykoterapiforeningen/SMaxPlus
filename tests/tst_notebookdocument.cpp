@@ -226,6 +226,40 @@ private Q_SLOTS:
         QCOMPARE(doc.pageIdOfCell(luaId), pageId);
     }
 
+    void testLuaCellFilesFollowTheNotebookPath()
+    {
+        QTemporaryDir cellsRoot;
+        QVERIFY(cellsRoot.isValid());
+        QTemporaryDir notebooks;
+        QVERIFY(notebooks.isValid());
+        AppSettings settings;
+        settings.setLuaCellFilesDirectory(cellsRoot.path() + QStringLiteral("/cells"));
+
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        doc.setFilePath(notebooks.filePath(QStringLiteral("first.smax")));
+        const QString luaId = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(luaId);
+        doc.cellModel()->applyInputDirect(row, QStringLiteral("a = 1"));
+        QVERIFY(doc.openLuaCellExternally(luaId));
+
+        const QString firstDirectory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+        QVERIFY(firstDirectory.contains(QStringLiteral("first-")));
+
+        // Saving under a new name gives the notebook a new identity, so it must
+        // not keep writing into the directory named after the old file.
+        doc.setFilePath(notebooks.filePath(QStringLiteral("second.smax")));
+        const QString secondDirectory = QFileInfo(doc.luaCellFilePath(luaId)).absolutePath();
+        QVERIFY(secondDirectory != firstDirectory);
+        QVERIFY(secondDirectory.contains(QStringLiteral("second-")));
+
+        // The previous directory is unlocked, so the startup sweep can reclaim
+        // it even while this document is open.
+        QVERIFY(doc.openLuaCellExternally(luaId));
+        QVERIFY(QFile::exists(doc.luaCellFilePath(luaId)));
+        QVERIFY(doc.clearLuaCellFiles() >= 0);
+    }
+
     void testLuaCellFilesAreRemovedWithTheDocument()
     {
         QTemporaryDir cellsRoot;

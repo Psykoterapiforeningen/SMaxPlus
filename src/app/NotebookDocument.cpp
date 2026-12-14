@@ -338,6 +338,20 @@ void NotebookDocument::setFilePath(const QString &path)
     if (m_filePath == path) return;
     const QString oldPath = m_filePath;
     m_filePath = path;
+    if (!m_luaFileDir.isEmpty()) {
+        // The cell file directory is keyed by the notebook path, so a Save As
+        // starts a new one; the old directory is unlocked here and swept at
+        // the next start.
+        m_luaFileWriteTimer.stop();
+        m_luaFileWritePending.clear();
+        m_luaFiles.releaseNotebookDirectory(m_luaFileDir);
+        m_luaFileDir.clear();
+        m_luaFileTracked.clear();
+        m_luaFileWrittenText.clear();
+        m_luaFileFingerprints.clear();
+        ++m_luaFilesRevision;
+        Q_EMIT cellFilesChanged();
+    }
     if (!path.isEmpty() && isPlaceholderTitle(m_title)) {
         loadTitle(QFileInfo(path).completeBaseName());
     }
