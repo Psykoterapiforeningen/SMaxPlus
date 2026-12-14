@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -8,6 +9,9 @@ Kirigami.Dialog {
 
     title: i18n("SMaxPlus Settings")
     standardButtons: Kirigami.Dialog.Close
+
+    // Feedback for the "Clear now" action, which has no dialog of its own.
+    property string luaCellFilesStatus: ""
     preferredWidth: Kirigami.Units.gridUnit * 38
     padding: Kirigami.Units.largeSpacing
 
@@ -118,6 +122,60 @@ Kirigami.Dialog {
                 implicitWidth: Kirigami.Units.iconSizes.smallMedium
                 implicitHeight: Kirigami.Units.iconSizes.smallMedium
             }
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Lua cell files:")
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: AppSettings.resolvedLuaCellFilesDirectory
+                elide: Text.ElideMiddle
+                font: Kirigami.Theme.smallFont
+                color: Kirigami.Theme.disabledTextColor
+            }
+            Controls.Button {
+                text: i18n("Change…")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Choose where Lua cells are written when you open them in an editor")
+                onClicked: luaCellFilesFolderDialog.open()
+            }
+            Controls.Button {
+                text: i18n("Clear now")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Delete leftover cell files; open notebooks keep theirs")
+                onClicked: dialog.luaCellFilesStatus =
+                           i18n("Leftover Lua cell directories removed: %1",
+                                Workspace.clearLuaCellFiles())
+            }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.luaCellFilesStatus.length > 0
+            text: dialog.luaCellFilesStatus
+            wrapMode: Text.WordWrap
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Open Lua files with:")
+            Layout.fillWidth: true
+            Controls.TextField {
+                Layout.fillWidth: true
+                text: AppSettings.luaCellExternalEditorCommand
+                placeholderText: i18n("System default, e.g. code %f")
+                onEditingFinished: AppSettings.luaCellExternalEditorCommand = text
+            }
+        }
+
+        FolderDialog {
+            id: luaCellFilesFolderDialog
+            title: i18n("Choose the Lua cell file directory")
+            selectedFolder: "file://" + AppSettings.resolvedLuaCellFilesDirectory
+            onAccepted: AppSettings.luaCellFilesDirectory =
+                        selectedFolder.toString().replace(/^file:\/\//, "")
         }
 
         Controls.SpinBox {

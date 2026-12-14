@@ -21,6 +21,14 @@
 #include <QUuid>
 #include <QtConcurrentRun>
 
+int WorkspaceManager::clearLuaCellFiles()
+{
+    LuaCellFileStore store;
+    const QString root = m_settings ? m_settings->resolvedLuaCellFilesDirectory()
+                                    : LuaCellFileStore::defaultRootDirectory();
+    return store.sweepStale(root);
+}
+
 WorkspaceManager::WorkspaceManager(AppSettings *settings, QObject *parent)
     : QObject(parent)
     , m_settings(settings)

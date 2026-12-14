@@ -36,6 +36,14 @@ Kirigami.AbstractCard {
         luaEditor.forceActiveFocus()
     }
 
+    // Reads the notifying revision first: a plain invokable call inside a
+    // binding would never re-evaluate, so file writes and deletes would not
+    // update this button's visibility.
+    function luaFileExists() {
+        const _revision = card.document.luaCellFilesRevision
+        return card.document.luaCellFileExists(card.cellId)
+    }
+
     showClickFeedback: false
 
     Connections {
@@ -64,6 +72,16 @@ Kirigami.AbstractCard {
         }
         opacity: card.hasProblem || card.cellBusy
                  || card.isActive || luaEditor.activeFocus ? 1.0 : 0.25
+    }
+
+    Kirigami.PromptDialog {
+        id: reloadConflictDialog
+        title: i18n("Reload from file?")
+        subtitle: i18n("This cell changed after its file was written. Reloading replaces the cell text; Undo can restore it.")
+        dialogType: Kirigami.PromptDialog.Warning
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        modal: true
+        onAccepted: card.document.reloadLuaCellFromFile(card.cellId, true)
     }
 
     contentItem: ColumnLayout {
@@ -128,6 +146,33 @@ Kirigami.AbstractCard {
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: i18n("Evaluate cell (Shift+Enter)")
                 onClicked: card.document.evaluateCell(card.cellRow)
+            }
+
+            Controls.ToolButton {
+                icon.name: "document-open"
+                display: Controls.AbstractButton.IconOnly
+                // toString().trim() rather than trimmed(): an input injected as a
+                // variant (tests, restored documents) is not a JS string, and a
+                // throwing binding leaves "enabled" stuck at its old value.
+                enabled: card.cellInput ? card.cellInput.toString().trim().length > 0 : false
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Open in external editor")
+                onClicked: card.document.openLuaCellExternally(card.cellId)
+            }
+
+            Controls.ToolButton {
+                icon.name: "view-refresh"
+                display: Controls.AbstractButton.IconOnly
+                visible: card.luaFileExists()
+                Accessible.name: Controls.ToolTip.text
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: i18n("Reload from file")
+                onClicked: {
+                    if (!card.document.reloadLuaCellFromFile(card.cellId)) {
+                        reloadConflictDialog.open()
+                    }
+                }
             }
 
             Controls.ToolButton {

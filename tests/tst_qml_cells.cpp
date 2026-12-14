@@ -283,10 +283,68 @@ private Q_SLOTS:
         card->setProperty("cellTitle", QStringLiteral("Script setup"));
         QVERIFY(QmlTestHelper::findItemByText(card.get(), QStringLiteral("Script setup"), true));
 
+        // File actions: "Open in external editor" needs cell text, and
+        // "Reload from file" only appears once a file exists.
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        QQuickItem *openButton = QmlTestHelper::findItemByAccessibleName(
+            card.get(), QStringLiteral("Open in external editor"));
+        QQuickItem *reloadButton = QmlTestHelper::findItemByAccessibleName(
+            card.get(), QStringLiteral("Reload from file"));
+        QVERIFY(openButton);
+        QVERIFY(reloadButton);
+        QVERIFY(!reloadButton->isVisible());
+
+        card->setProperty("cellInput", QStringLiteral("print(1)"));
+        QTRY_VERIFY(openButton->isEnabled());
+
+        QVERIFY(QMetaObject::invokeMethod(openButton, "click"));
+        QTRY_VERIFY(reloadButton->isVisible());
+
         QQuickItem *collapse = QmlTestHelper::findItemByAccessibleName(card.get(), QStringLiteral("Collapse cell"));
         QVERIFY(collapse);
         QVERIFY(QMetaObject::invokeMethod(collapse, "click"));
         QCOMPARE(doc.cellModel()->cellAt(row)->collapsed, true);
+    }
+
+    void testLuaCellFileButtonsOnAnEmptyCell()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.setLuaCellFileUrlOpener([](const QUrl &) { return true; });
+        const QString id = doc.addLuaCell();
+        const int row = doc.cellModel()->indexOfId(id);
+
+        QQmlEngine engine;
+        WorkspaceManager workspace(&settings);
+        QmlTestHelper::setupContext(engine, &settings, &workspace);
+        auto props = baseProps(doc, row);
+        props.insert(QStringLiteral("cellInput"), QStringLiteral(""));
+        props.insert(QStringLiteral("executionCount"), 0);
+        props.insert(QStringLiteral("cellBusy"), false);
+        props.insert(QStringLiteral("luaOutput"), QString());
+        props.insert(QStringLiteral("luaHasValue"), false);
+        props.insert(QStringLiteral("luaDiagnostics"), QVariantList());
+        props.insert(QStringLiteral("errorMessage"), QString());
+        props.insert(QStringLiteral("cellCollapsed"), false);
+        props.insert(QStringLiteral("cellSummary"), QStringLiteral(""));
+        props.insert(QStringLiteral("cellTitle"), QString());
+        auto cardObject = QmlTestHelper::createFromFile(engine, QStringLiteral("LuaCellCard.qml"), props);
+        QVERIFY(cardObject);
+        auto host = QmlTestHelper::hostInWindow(std::move(cardObject), 700, 500);
+        QVERIFY(host);
+        auto &card = host.root;
+
+        // There is nothing to hand to an editor yet, so the action is disabled.
+        QQuickItem *openButton = QmlTestHelper::findItemByAccessibleName(
+            card.get(), QStringLiteral("Open in external editor"));
+        QVERIFY(openButton);
+        QTRY_VERIFY(!openButton->isEnabled());
+
+        // No file exists yet, so no reload action is offered.
+        QQuickItem *reloadButton = QmlTestHelper::findItemByAccessibleName(
+            card.get(), QStringLiteral("Reload from file"));
+        QVERIFY(reloadButton);
+        QVERIFY(!reloadButton->isVisible());
     }
 
     void testPlotPlaceholderChips()
