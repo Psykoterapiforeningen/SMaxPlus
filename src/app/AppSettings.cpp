@@ -1,4 +1,5 @@
 #include "AppSettings.h"
+#include "ToolPackageInstaller.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -36,6 +37,24 @@ QStringList AppSettings::allKnownViews()
     };
 }
 
+QString AppSettings::managedToolExecutable(const QString &name)
+{
+    if (name.isEmpty()) {
+        return {};
+    }
+    const QString root = ToolPackageInstaller::managedRoot();
+    if (root.isEmpty()) {
+        return {};
+    }
+    QString executableName = name;
+#ifdef Q_OS_WIN
+    executableName += QStringLiteral(".exe");
+#endif
+    const QFileInfo info(QDir(ToolPackageInstaller::installDirectory(name, root))
+                             .filePath(QStringLiteral("bin/") + executableName));
+    return info.isFile() && info.isExecutable() ? info.absoluteFilePath() : QString();
+}
+
 QString AppSettings::resolveExecutable(const QString &configuredPath, const QString &defaultName)
 {
     const QString trimmed = configuredPath.trimmed();
@@ -45,6 +64,12 @@ QString AppSettings::resolveExecutable(const QString &configuredPath, const QStr
             return fi.absoluteFilePath();
         }
         return QStandardPaths::findExecutable(trimmed);
+    }
+    // A tool downloaded into the share directory is an explicit choice, so it is
+    // preferred over whatever PATH happens to carry.
+    const QString managed = managedToolExecutable(defaultName);
+    if (!managed.isEmpty()) {
+        return managed;
     }
     const QString path = QStandardPaths::findExecutable(defaultName);
 #ifdef Q_OS_WIN

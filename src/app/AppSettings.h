@@ -285,6 +285,10 @@ private:
     void save();
     void ensureValidLayout();
     static QStringList allKnownViews();
+    // Tools that were downloaded into the SMaxPlus data directory. An explicit
+    // install beats whatever a stale PATH finds, and loses to a path the user
+    // typed into Settings.
+    static QString managedToolExecutable(const QString &name);
     static QString resolveExecutable(const QString &configuredPath, const QString &defaultName);
 
     QString m_maximaPath;

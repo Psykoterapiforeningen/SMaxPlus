@@ -1,4 +1,5 @@
 #include "app/AppSettings.h"
+#include "app/ToolPackageInstaller.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -14,6 +15,8 @@
 class TestAppSettings : public QObject
 {
     Q_OBJECT
+
+    QTemporaryDir m_tools;
 
 private Q_SLOTS:
     void initTestCase()
@@ -216,6 +219,54 @@ private Q_SLOTS:
         QCOMPARE(settings.luacheckPath(), QString());
         QVERIFY(settings.luaLintEnabled());
         QVERIFY(!settings.luaLanguageServerEnabled());
+    }
+
+    void testManagedToolResolution()
+    {
+        AppSettings settings;
+        settings.resetToDefaults();
+        // The managed folder lives in the test-mode data directory, so a real
+        // install on this machine can never satisfy these assertions.
+        const QString root = ToolPackageInstaller::managedRoot();
+        QVERIFY(!root.isEmpty());
+        const QString managed = QDir(QDir(root).filePath(QStringLiteral("luacheck")))
+                                    .filePath(QStringLiteral("bin/luacheck"));
+        QDir(QDir(root).filePath(QStringLiteral("luacheck"))).removeRecursively();
+        QVERIFY(!settings.luacheckAvailable() || settings.resolvedLuacheckPath() != managed);
+
+        // Nothing configured: a tool downloaded into the share directory is
+        // found without touching PATH.
+        QFile file(managed);
+        QVERIFY(QDir().mkpath(QFileInfo(managed).absolutePath()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QVERIFY(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        QSignalSpy spy(&settings, &AppSettings::toolStatusChanged);
+        settings.refreshToolStatus();
+        QVERIFY(settings.luacheckAvailable());
+        QCOMPARE(settings.resolvedLuacheckPath(), managed);
+        QVERIFY(spy.count() >= 1);
+
+        // A path typed into Settings still wins over the managed copy.
+        const QString typed = QDir(m_tools.filePath(QStringLiteral("typed"))).filePath(QStringLiteral("luacheck"));
+        QVERIFY(QDir().mkpath(QFileInfo(typed).absolutePath()));
+        QFile other(typed);
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.close();
+        QVERIFY(other.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        settings.setLuacheckPath(typed);
+        QCOMPARE(settings.resolvedLuacheckPath(), typed);
+
+        // A configured path that no longer resolves is not a reason to fall back.
+        settings.setLuacheckPath(QStringLiteral("/nonexistent/luacheck"));
+        QVERIFY(!settings.luacheckAvailable());
+
+        // Without the managed copy and without a configured path only PATH is left.
+        settings.setLuacheckPath(QString());
+        QVERIFY(QFile::remove(managed));
+        settings.refreshToolStatus();
+        QVERIFY(settings.resolvedLuacheckPath() != managed);
+        QDir(QDir(root).filePath(QStringLiteral("luacheck"))).removeRecursively();
     }
 
     void testPagesViewDefaultsAndMigration()
