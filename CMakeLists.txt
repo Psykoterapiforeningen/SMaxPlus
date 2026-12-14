@@ -64,6 +64,8 @@ add_library(smaxplus_core STATIC
     src/app/AppSettings.cpp
     src/app/ToolInstaller.h
     src/app/ToolInstaller.cpp
+    src/app/ToolPackageInstaller.h
+    src/app/ToolPackageInstaller.cpp
     src/app/CellModel.h
     src/app/CellModel.cpp
     src/app/SymbolRegistry.h
