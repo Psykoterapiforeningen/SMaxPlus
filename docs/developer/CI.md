@@ -82,15 +82,15 @@ Only `release.yml` declares an input:
 
 | Input | Type | Required | Default | Used for |
 | --- | --- | --- | --- | --- |
-| `version` | string | no | `dev` | Archive/artifact version label when the workflow is dispatched manually. Ignored on a real `release` event (the tag is used) and when `publish-release` is skipped. |
+| `version` | string | no | `dev` | Application and archive version for manual runs. Published releases use the tag. |
 
 Resolution logic (both platform jobs):
 
 - `github.event_name == 'release'` → `github.event.release.tag_name`.
 - otherwise → `inputs.version || 'dev'`.
 
-Linux uses a `bash` step and writes `version=…` to `$GITHUB_OUTPUT`; Windows
-overrides the MSYS2 default with `shell: pwsh` and appends to `$env:GITHUB_OUTPUT`.
+Both jobs use the same `VERSION` environment variable for CMake and packaging.
+Labels must start with an ASCII letter or digit and may also contain `.`, `_`, `+` and `-`.
 
 ### 2.3 Composite action inputs
 
@@ -129,8 +129,7 @@ literal `'true'`:
 | `release.yml` `publish-release` | `ubuntu-latest` | none | default (`bash`) |
 
 The MSYS2 environment is `UCRT64`; `msys2/setup-msys2@v2` is configured with
-`msystem: UCRT64`, `update: true`, and `cache: true`. The Windows `release.yml`
-version-resolution step is the one step that sets `shell: pwsh`.
+`msystem: UCRT64`, `update: true`, and `cache: true`.
 
 ### 2.6 Environment variables
 
@@ -139,6 +138,10 @@ Workflow-level:
 | Variable | Value | Workflows |
 | --- | --- | --- |
 | `GIT_DEFAULT_HASH` | `sha256` | All three |
+| `VERSION` | Release tag or manual label (§2.2) | `release.yml` |
+
+Both `main-build.yml` jobs set `VERSION` to `main-<first seven characters of GITHUB_SHA>`
+in `$GITHUB_ENV` before configuring CMake.
 
 Linux job-level (all Linux build jobs):
 
@@ -281,7 +284,9 @@ runner only logs a skip message.
 
 ### 2.9 Configure, build, and test commands
 
-All three workflows use the same Release configuration:
+All three workflows use the same base Release configuration. Packaging jobs also pass
+`-DSMAXPLUS_BUILD_VERSION="$VERSION"` on both platforms. On Linux they check that
+`./build/smaxplus --version` prints `smaxplus $VERSION` before staging the archive.
 
 ```bash
 ccache -z
@@ -368,11 +373,9 @@ form of the same check. The Windows jobs build and test but never run it.
 
 ### 2.12 Packaging: Linux
 
-Both Linux packaging jobs run the same shape; only the version string differs.
-`main-build.yml`:
+Both Linux packaging jobs use the version from the build step.
 
 ```bash
-VERSION="main-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
 STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
 mkdir -p "$STAGE_DIR"
 DESTDIR="$STAGE_DIR" cmake --install build
@@ -383,10 +386,6 @@ ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
 tar -C dist -czf "artifacts/${ARCHIVE}" "smaxplus-${VERSION}-linux-x86_64"
 (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
 ```
-
-`release.yml` replaces the `VERSION=` line with
-`VERSION="${{ steps.meta.outputs.version }}"` (the release tag, or the manual
-input) and otherwise runs the identical commands.
 
 Resulting archive layout (top-level directory inside the tarball):
 
@@ -408,7 +407,6 @@ Windows packaging does not use CMake install. It copies the executable, then
 deploys the runtime:
 
 ```bash
-VERSION="main-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"   # release: steps.meta.outputs.version
 STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
 mkdir -p "$STAGE_DIR"
 cp build/smaxplus.exe "$STAGE_DIR/"
@@ -472,8 +470,8 @@ POSIX emulation DLLs from `/usr/bin` are not bundled.
 | --- | --- | --- | --- | --- |
 | `main-build.yml` | `Upload Linux build artifact` | `smaxplus-linux-x86_64` | `artifacts/*` | `retention-days: 90` |
 | `main-build.yml` | `Upload Windows build artifact` | `smaxplus-windows-x86_64` | `artifacts/*` | `retention-days: 90` |
-| `release.yml` | `Upload Linux release artifact` | `smaxplus-${{ steps.meta.outputs.version }}-linux-x86_64` | `artifacts/*` | not set — GitHub's repository default (normally 90 days) |
-| `release.yml` | `Upload Windows release artifact` | `smaxplus-${{ steps.meta.outputs.version }}-windows-x86_64` | `artifacts/*` | not set — repository default |
+| `release.yml` | `Upload Linux release artifact` | `smaxplus-${{ env.VERSION }}-linux-x86_64` | `artifacts/*` | not set — GitHub's repository default (normally 90 days) |
+| `release.yml` | `Upload Windows release artifact` | `smaxplus-${{ env.VERSION }}-windows-x86_64` | `artifacts/*` | not set — repository default |
 
 Each upload contains exactly two files for the platform: the archive
 (`…-linux-x86_64.tar.gz` / `…-windows-x86_64.zip`) and its `.sha256` sibling.
@@ -624,8 +622,8 @@ flowchart LR
 4. **Version resolution → archive names.** Release events use
    `github.event.release.tag_name`; manual runs use the `version` input
    (default `dev`). `main` pushes use `main-<first 7 chars of GITHUB_SHA>`.
-   That string appears in the staged directory, the archive filename, the
-   artifact name (release only), and the checksum file.
+   That string appears in **Help → About SMaxPlus**, the staged directory, the
+   archive filename, the artifact name (release only), and the checksum file.
 5. **Staging → input for installers.** Linux uses
    `DESTDIR=<stage> cmake --install build` with
    `CMAKE_INSTALL_PREFIX=/usr`, producing the FHS tree the installer copies from.
@@ -688,8 +686,10 @@ export XDG_RUNTIME_DIR=/tmp/xdg-runtime
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
+VERSION="main-$(printf '%.7s' "${GITHUB_SHA:-$(git rev-parse HEAD)}")"
 ccache -z
 cmake -B build -G Ninja \
+  -DSMAXPLUS_BUILD_VERSION="$VERSION" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=/usr \
   -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -698,6 +698,8 @@ cmake --build build -j"$(nproc)"
 ccache -s
 
 ctest --test-dir build --output-on-failure
+
+./build/smaxplus --version | grep -Fx "smaxplus $VERSION"
 
 # main-build.yml: ELF COPY relocation gate
 if readelf -r ./build/smaxplus | grep -q 'R_.*_COPY'; then
@@ -718,7 +720,6 @@ if [ "$status" -ne 124 ]; then
 fi
 
 # main-build.yml: stage and package (optional, requires a clean build tree)
-VERSION="main-$(printf '%s' "${GITHUB_SHA:-$(git rev-parse HEAD)}" | cut -c1-7)"
 STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
 mkdir -p "$STAGE_DIR"
 DESTDIR="$STAGE_DIR" cmake --install build
@@ -749,8 +750,10 @@ The Windows jobs run inside an MSYS2 UCRT64 shell. Adapted from
 # Requires an MSYS2 UCRT64 shell with the setup-windows package set.
 export QT_QPA_PLATFORM=offscreen
 
+VERSION="main-$(printf '%.7s' "${GITHUB_SHA:-$(git rev-parse HEAD)}")"
 ccache -z
 cmake -B build -G Ninja \
+  -DSMAXPLUS_BUILD_VERSION="$VERSION" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
   -DBUILD_TESTING=ON

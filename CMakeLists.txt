@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(SMaxPlus
-    VERSION 0.2.1
+    VERSION 1.0.0
     DESCRIPTION "Mathematical notebook powered by Maxima and Gnuplot"
     LANGUAGES C CXX
 )
@@ -118,8 +118,17 @@ add_library(smaxplus_core STATIC
     src/mcp/McpBridge.cpp
 )
 
+set(SMAXPLUS_BUILD_VERSION "" CACHE STRING "Version label for packaged builds")
+if(SMAXPLUS_BUILD_VERSION STREQUAL "")
+    set(SMAXPLUS_BUILD_VERSION "${PROJECT_VERSION}")
+elseif(NOT SMAXPLUS_BUILD_VERSION MATCHES "^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+    message(FATAL_ERROR
+        "SMAXPLUS_BUILD_VERSION must start with a letter or digit and contain only "
+        "letters, digits, dots, underscores, plus signs or hyphens.")
+endif()
+
 target_compile_definitions(smaxplus_core PUBLIC
-    SMAXPLUS_VERSION="${PROJECT_VERSION}"
+    SMAXPLUS_VERSION="${SMAXPLUS_BUILD_VERSION}"
 )
 
 target_include_directories(smaxplus_core PUBLIC

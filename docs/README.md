@@ -3,8 +3,8 @@
 **Scope:** every file under `docs/`, the contract that binds those files together, and the
 maintenance steps that keep them consistent with the source tree.
 
-**Project:** SMaxPlus 0.2.1, application ID `dk.insanitysmp.smaxplus`
-([`CMakeLists.txt`](../CMakeLists.txt) for the version,
+**Project:** SMaxPlus, application ID `dk.insanitysmp.smaxplus`
+([`CMakeLists.txt`](../CMakeLists.txt) for the default version,
 [`developer/ARCHITECTURE.md`](developer/ARCHITECTURE.md) for the ID).
 
 **Authority:** [`developer/ARCHITECTURE.md`](developer/ARCHITECTURE.md) and

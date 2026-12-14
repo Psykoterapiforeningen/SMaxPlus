@@ -43,11 +43,15 @@ jobs:
       - name: Setup Linux build environment
         uses: ./.github/actions/setup-linux
 
+      - name: Set build version
+        run: echo "VERSION=main-$(printf '%.7s' "$GITHUB_SHA")" >> "$GITHUB_ENV"
+
       - name: Configure & Build Release binary with tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DSMAXPLUS_BUILD_VERSION="$VERSION" \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
@@ -59,6 +63,9 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           ctest --test-dir build --output-on-failure
+
+      - name: Verify application version matches the archive
+        run: ./build/smaxplus --version | grep -Fx "smaxplus $VERSION"
 
       - name: Verify no ELF COPY relocations
         run: |
@@ -84,7 +91,6 @@ jobs:
 
       - name: Stage installation & create tarball
         run: |
-          VERSION="main-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
           DESTDIR="$STAGE_DIR" cmake --install build
@@ -123,11 +129,15 @@ jobs:
       - name: Setup Windows UCRT64 build environment
         uses: ./.github/actions/setup-windows
 
+      - name: Set build version
+        run: echo "VERSION=main-$(printf '%.7s' "$GITHUB_SHA")" >> "$GITHUB_ENV"
+
       - name: Configure & Build Release binary with tests
         run: |
           ccache -z
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DSMAXPLUS_BUILD_VERSION="$VERSION" \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DBUILD_TESTING=ON
           cmake --build build -j"$(nproc)"
@@ -138,7 +148,6 @@ jobs:
 
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
-          VERSION="main-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
           mkdir -p "$STAGE_DIR"
           cp build/smaxplus.exe "$STAGE_DIR/"
