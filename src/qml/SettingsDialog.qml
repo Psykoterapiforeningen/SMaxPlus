@@ -241,25 +241,6 @@ Kirigami.Dialog {
         }
 
         RowLayout {
-            Kirigami.FormData.label: i18n("selene executable (not used yet):")
-            Layout.fillWidth: true
-            enabled: !ToolInstaller.busy
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.selenePath
-                placeholderText: AppSettings.resolvedSelenePath.length > 0
-                                 ? AppSettings.resolvedSelenePath
-                                 : i18n("Auto-detect (selene)")
-                onEditingFinished: AppSettings.selenePath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.seleneAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
-        }
-
-        RowLayout {
             Kirigami.FormData.label: i18n("Lua tools:")
             Layout.fillWidth: true
             // Installs whatever the enabled features need; the notebook banner

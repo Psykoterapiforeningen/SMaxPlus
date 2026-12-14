@@ -430,6 +430,7 @@ private Q_SLOTS:
 
 
 
+
     void testGuidePage()
     {
         AppSettings settings;

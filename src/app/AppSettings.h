@@ -28,9 +28,6 @@ class AppSettings : public QObject
     Q_PROPERTY(QString luacheckPath READ luacheckPath WRITE setLuacheckPath NOTIFY luaToolPathsChanged)
     Q_PROPERTY(QString resolvedLuacheckPath READ resolvedLuacheckPath NOTIFY toolStatusChanged)
     Q_PROPERTY(bool luacheckAvailable READ luacheckAvailable NOTIFY toolStatusChanged)
-    Q_PROPERTY(QString selenePath READ selenePath WRITE setSelenePath NOTIFY luaToolPathsChanged)
-    Q_PROPERTY(QString resolvedSelenePath READ resolvedSelenePath NOTIFY toolStatusChanged)
-    Q_PROPERTY(bool seleneAvailable READ seleneAvailable NOTIFY toolStatusChanged)
     Q_PROPERTY(QString luaLanguageServerPath READ luaLanguageServerPath WRITE setLuaLanguageServerPath NOTIFY luaToolPathsChanged)
     Q_PROPERTY(QString resolvedLuaLanguageServerPath READ resolvedLuaLanguageServerPath NOTIFY toolStatusChanged)
     Q_PROPERTY(bool luaLanguageServerAvailable READ luaLanguageServerAvailable NOTIFY toolStatusChanged)
@@ -94,15 +91,11 @@ public:
     // the resolved executables, and the two feature toggles.
     QString luacheckPath() const;
     void setLuacheckPath(const QString &path);
-    QString selenePath() const;
-    void setSelenePath(const QString &path);
     QString luaLanguageServerPath() const;
     void setLuaLanguageServerPath(const QString &path);
     QString resolvedLuacheckPath() const;
-    QString resolvedSelenePath() const;
     QString resolvedLuaLanguageServerPath() const;
     bool luacheckAvailable() const;
-    bool seleneAvailable() const;
     bool luaLanguageServerAvailable() const;
     bool luaLintEnabled() const;
     void setLuaLintEnabled(bool enabled);
@@ -294,10 +287,8 @@ private:
     QString m_maximaPath;
     QString m_gnuplotPath;
     QString m_luacheckPath;
-    QString m_selenePath;
     QString m_luaLanguageServerPath;
     QString m_resolvedLuacheckPath;
-    QString m_resolvedSelenePath;
     QString m_resolvedLuaLanguageServerPath;
     bool m_luaLintEnabled = true;
     bool m_luaLanguageServerEnabled = false;

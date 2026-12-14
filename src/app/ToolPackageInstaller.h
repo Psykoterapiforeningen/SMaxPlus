@@ -12,8 +12,8 @@
 //
 // Only two of them have a portable download: luacheck ships a single
 // executable, and lua-language-server ships an archive with its runtime next to
-// the executable. Maxima, Gnuplot and selene stay manual, because they are
-// installers rather than portable files.
+// the executable. Maxima and Gnuplot stay manual, because they are installers
+// rather than portable files.
 //
 // Every asset is pinned by version, byte count and SHA-256, so a different build
 // of the same version is still recognizable. A digest that does not match is

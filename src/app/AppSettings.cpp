@@ -267,7 +267,6 @@ void AppSettings::load()
     }
 
     m_luacheckPath = engine.readEntry(QStringLiteral("LuacheckPath"), QString());
-    m_selenePath = engine.readEntry(QStringLiteral("SelenePath"), QString());
     m_luaLanguageServerPath = engine.readEntry(QStringLiteral("LuaLanguageServerPath"), QString());
     m_luaLintEnabled = engine.readEntry(QStringLiteral("LuaLintEnabled"), true);
     m_luaLanguageServerEnabled = engine.readEntry(QStringLiteral("LuaLanguageServerEnabled"), false);
@@ -344,10 +343,11 @@ void AppSettings::save()
 
     KConfigGroup engines = cfg->group(QStringLiteral("Engines"));
     engines.writeEntry(QStringLiteral("LuacheckPath"), m_luacheckPath);
-    engines.writeEntry(QStringLiteral("SelenePath"), m_selenePath);
     engines.writeEntry(QStringLiteral("LuaLanguageServerPath"), m_luaLanguageServerPath);
     engines.writeEntry(QStringLiteral("LuaLintEnabled"), m_luaLintEnabled);
     engines.writeEntry(QStringLiteral("LuaLanguageServerEnabled"), m_luaLanguageServerEnabled);
+    // Written by an earlier version for a path nothing reads any more.
+    engines.deleteEntry(QStringLiteral("SelenePath"));
 
     KConfigGroup cellFiles = cfg->group(QStringLiteral("CellFiles"));
     cellFiles.writeEntry(QStringLiteral("LuaCellFilesDirectory"), m_luaCellFilesDirectory);
@@ -378,12 +378,11 @@ void AppSettings::refreshToolStatus()
     const QString newPdflatex = resolveExecutable(m_pdflatexPath, QStringLiteral("pdflatex"));
     const QString newDvisvgm = resolveExecutable(m_dvisvgmPath, QStringLiteral("dvisvgm"));
     const QString newLuacheck = resolveExecutable(m_luacheckPath, QStringLiteral("luacheck"));
-    const QString newSelene = resolveExecutable(m_selenePath, QStringLiteral("selene"));
     const QString newLuaLanguageServer =
         resolveExecutable(m_luaLanguageServerPath, QStringLiteral("lua-language-server"));
     const bool latexChanged = (newPdflatex != m_resolvedPdflatexPath || newDvisvgm != m_resolvedDvisvgmPath);
-    const bool luaToolsChanged = (newLuacheck != m_resolvedLuacheckPath || newSelene != m_resolvedSelenePath
-                                  || newLuaLanguageServer != m_resolvedLuaLanguageServerPath);
+    const bool luaToolsChanged =
+        (newLuacheck != m_resolvedLuacheckPath || newLuaLanguageServer != m_resolvedLuaLanguageServerPath);
     if (newMaxima != m_resolvedMaximaPath || newGnuplot != m_resolvedGnuplotPath || latexChanged
         || luaToolsChanged) {
         m_resolvedMaximaPath = newMaxima;
@@ -391,7 +390,6 @@ void AppSettings::refreshToolStatus()
         m_resolvedPdflatexPath = newPdflatex;
         m_resolvedDvisvgmPath = newDvisvgm;
         m_resolvedLuacheckPath = newLuacheck;
-        m_resolvedSelenePath = newSelene;
         m_resolvedLuaLanguageServerPath = newLuaLanguageServer;
         Q_EMIT toolStatusChanged();
         if (latexChanged) {
@@ -425,8 +423,7 @@ void AppSettings::resetToDefaults()
                                  || !m_parameterHintsEnabled
                                  || m_completionMinPrefixLength != 2
                                  || m_completionInsertMode != QStringLiteral("parens"));
-    const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_selenePath.isEmpty()
-                                   || !m_luaLanguageServerPath.isEmpty());
+    const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_luaLanguageServerPath.isEmpty());
     const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled);
     const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
                                 || !m_luaCellExternalEditorCommand.isEmpty());
@@ -458,7 +455,6 @@ void AppSettings::resetToDefaults()
     m_luaCellFilesDirectory.clear();
     m_luaCellExternalEditorCommand.clear();
     m_luacheckPath.clear();
-    m_selenePath.clear();
     m_luaLanguageServerPath.clear();
     m_luaLintEnabled = true;
     m_luaLanguageServerEnabled = false;
@@ -585,17 +581,6 @@ void AppSettings::setLuacheckPath(const QString &path)
     refreshToolStatus();
 }
 
-void AppSettings::setSelenePath(const QString &path)
-{
-    if (m_selenePath == path) {
-        return;
-    }
-    m_selenePath = path;
-    save();
-    Q_EMIT luaToolPathsChanged();
-    refreshToolStatus();
-}
-
 void AppSettings::setLuaLanguageServerPath(const QString &path)
 {
     if (m_luaLanguageServerPath == path) {
@@ -633,13 +618,10 @@ QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPat
 QString AppSettings::resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
 bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
 QString AppSettings::luacheckPath() const { return m_luacheckPath; }
-QString AppSettings::selenePath() const { return m_selenePath; }
 QString AppSettings::luaLanguageServerPath() const { return m_luaLanguageServerPath; }
 QString AppSettings::resolvedLuacheckPath() const { return m_resolvedLuacheckPath; }
-QString AppSettings::resolvedSelenePath() const { return m_resolvedSelenePath; }
 QString AppSettings::resolvedLuaLanguageServerPath() const { return m_resolvedLuaLanguageServerPath; }
 bool AppSettings::luacheckAvailable() const { return !m_resolvedLuacheckPath.isEmpty(); }
-bool AppSettings::seleneAvailable() const { return !m_resolvedSelenePath.isEmpty(); }
 bool AppSettings::luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
 bool AppSettings::luaLintEnabled() const { return m_luaLintEnabled; }
 bool AppSettings::luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }

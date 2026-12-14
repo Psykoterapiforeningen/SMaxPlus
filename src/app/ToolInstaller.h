@@ -14,8 +14,8 @@ class AppSettings;
 // SMaxPlus data directory.
 //
 // Every tool is a separate entry because package names differ per distribution:
-// Debian and Ubuntu call luacheck "lua-check", and neither selene nor
-// lua-language-server is packaged there at all.
+// Debian and Ubuntu call luacheck "lua-check", and lua-language-server is not
+// packaged there at all.
 //
 // The caller gets one row per missing tool ("progress"), a one-line "activity"
 // text for the current step, and the final message in "error". A download never
@@ -42,7 +42,6 @@ public:
         Maxima,
         Gnuplot,
         Luacheck,
-        Selene,
         LuaLanguageServer,
     };
     Q_ENUM(Tool)
@@ -112,9 +111,7 @@ private:
         ToolPackageInstaller::Package package;
     };
 
-    // Tools an enabled feature needs and that are not installed. Selene is never
-    // part of this list: nothing consumes it at run time, so it stays a manual
-    // install.
+    // Tools an enabled feature needs and that are not installed.
     QList<Tool> missingTools() const;
     bool toolAvailable(Tool tool) const;
     QString resolvedPath(Tool tool) const;

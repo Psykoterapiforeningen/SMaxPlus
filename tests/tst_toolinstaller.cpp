@@ -44,9 +44,6 @@ static int simulateInstall(const QStringList &args)
         || args.contains(QStringLiteral("LuaLS.lua-language-server"))) {
         if (!makeExecutable(dir.filePath(QStringLiteral("lua-language-server.exe")))) return 6;
     }
-    if (args.contains(QStringLiteral("selene"))) {
-        if (!makeExecutable(dir.filePath(QStringLiteral("selene.exe")))) return 7;
-    }
     if (mode == QStringLiteral("partial")) return 1;
     if (mode == QStringLiteral("bundle") || args.contains(QStringLiteral("gnuplot"))
         || args.contains(QStringLiteral("gnuplot.gnuplot"))) {
@@ -141,7 +138,6 @@ private Q_SLOTS:
             {QStringLiteral("zypper"), QStringLiteral("--non-interactive"), QStringLiteral("install")},
         };
         const QList<ToolInstaller::Tool> luaTools = {ToolInstaller::Tool::Luacheck,
-                                                    ToolInstaller::Tool::Selene,
                                                     ToolInstaller::Tool::LuaLanguageServer};
         for (auto manager : managers) {
             const QString path = bin.filePath(manager.takeFirst());
@@ -158,14 +154,13 @@ private Q_SLOTS:
             QVERIFY(backend.arguments(backend.packagesFor({})).isEmpty());
 
             // Lua tools are packaged differently per distribution: apt calls
-            // luacheck lua-check and carries neither selene nor the language server,
-            // while pacman has all three and the Red Hat family has none.
+            // luacheck lua-check and carries no language server, while pacman has
+            // both and the Red Hat family has neither.
             if (managerName == QStringLiteral("apt-get")) {
                 QCOMPARE(backend.packagesFor(luaTools), QStringList{QStringLiteral("lua-check")});
             } else if (managerName == QStringLiteral("pacman")) {
                 QCOMPARE(backend.packagesFor(luaTools),
-                         QStringList({QStringLiteral("luacheck"), QStringLiteral("selene"),
-                                      QStringLiteral("lua-language-server")}));
+                         QStringList({QStringLiteral("luacheck"), QStringLiteral("lua-language-server")}));
             } else {
                 QVERIFY(backend.packagesFor(luaTools).isEmpty());
             }
@@ -188,10 +183,10 @@ private Q_SLOTS:
                  prefix + QStringList{QStringLiteral("MaximaTeam.Maxima")});
         QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::Gnuplot})),
                  prefix + QStringList{QStringLiteral("gnuplot.gnuplot")});
-        // The language server has a verified identifier; luacheck and selene do not.
+        // The language server has a verified identifier; luacheck does not.
         QCOMPARE(backend.arguments(backend.packagesFor({ToolInstaller::Tool::LuaLanguageServer})),
                  prefix + QStringList{QStringLiteral("LuaLS.lua-language-server")});
-        QVERIFY(backend.packagesFor({ToolInstaller::Tool::Luacheck, ToolInstaller::Tool::Selene}).isEmpty());
+        QVERIFY(backend.packagesFor({ToolInstaller::Tool::Luacheck}).isEmpty());
         QVERIFY(backend.arguments(backend.packagesFor({})).isEmpty());
     }
 
@@ -478,7 +473,7 @@ private Q_SLOTS:
         settings.refreshToolStatus();
     }
 
-    void seleneIsNeverInstalledAutomatically()
+    void nothingIsInstalledWhenEveryToolIsPresent()
     {
         AppSettings settings;
         QVERIFY(makeExecutable(settings.maximaPath()));
@@ -492,8 +487,7 @@ private Q_SLOTS:
         backend.manager = QStringLiteral("pacman");
         ToolInstaller installer(settings, backend);
         installer.installMissing();
-        // Nothing consumes selene at run time, so it is never pulled in behind the
-        // user's back.
+        // Everything the enabled feature needs is there, so nothing is started.
         QVERIFY(!installer.busy());
         QVERIFY(calls().isEmpty());
         QVERIFY2(installer.error().isEmpty(), qPrintable(installer.error()));

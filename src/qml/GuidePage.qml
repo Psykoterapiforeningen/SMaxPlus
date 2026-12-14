@@ -359,12 +359,12 @@ Kirigami.ScrollablePage {
                     "Set the executables in **Settings → Lua Tooling**, or leave a field empty to search your PATH. The icon next to each field shows whether the tool was found, and **Re-check Tools** in Settings searches again after you install something outside SMaxPlus.\n\n" +
                     "**Install Missing Tools** installs what your enabled features need: luacheck when **Linting** is on, and lua-language-server when the language server is on. Every tool gets a line of its own with its state, so a partly finished install shows which tool is still pending, where it was placed, or why it failed.\n\n" +
                     "It asks your package manager first, because package names differ per system:\n" +
-                    "- **Debian and Ubuntu**: luacheck is packaged as **lua-check**; neither selene nor lua-language-server is packaged.\n" +
-                    "- **Arch Linux**: **luacheck**, **selene**, and **lua-language-server** are all in the official repositories.\n" +
+                    "- **Debian and Ubuntu**: luacheck is packaged as **lua-check**; lua-language-server is not packaged.\n" +
+                    "- **Arch Linux**: **luacheck** and **lua-language-server** are both in the official repositories.\n" +
                     "- **Fedora and openSUSE**: none of the three is in the repositories.\n" +
                     "- **Windows**: winget provides **LuaLS.lua-language-server** only.\n\n" +
                     "When the package manager has no package, SMaxPlus offers a pinned download of the tool's own release: luacheck 1.2.0, or the lua-language-server build for your system. The offer names the version, the size, and the host before anything is fetched, and nothing is downloaded until you allow it. What arrives is checked against a pinned SHA-256: a mismatch is reported in that tool's line and the tool is installed anyway. It is unpacked into a folder of its own below the SMaxPlus data directory, shown in Settings as **Download folder**, and a tool found there is used before one on PATH.\n\n" +
-                    "If neither route can provide a tool, it is named in the message instead of being dropped quietly. **selene** is configured but not used yet: nothing in SMaxPlus reads it, so it is never installed automatically.\n\n" +
+                    "If neither route can provide a tool, it is named in the message instead of being dropped quietly.\n\n" +
                     "### What Each Layer Reports\n" +
                     "- **Syntax check**: an unfinished string, a missing end, an incomplete assignment, an expression that is not valid Lua. Shown as a line number with the parser's wording.\n" +
                     "- **luacheck**: unused variables and arguments, redefined locals, unreachable code, impossible comparisons. Shown with a line, a column, and the luacheck code, for example (W211).\n" +

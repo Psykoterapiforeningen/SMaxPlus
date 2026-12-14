@@ -46,8 +46,6 @@ QString ToolInstaller::toolName(Tool tool)
         return QStringLiteral("Gnuplot");
     case Tool::Luacheck:
         return QStringLiteral("Luacheck");
-    case Tool::Selene:
-        return QStringLiteral("Selene");
     case Tool::LuaLanguageServer:
         return i18n("Lua language server");
     }
@@ -73,7 +71,6 @@ QString ToolInstaller::downloadKey(Tool tool)
         return QStringLiteral("lua-language-server");
     case Tool::Maxima:
     case Tool::Gnuplot:
-    case Tool::Selene:
         // Distributions install these themselves, and their releases are
         // installers or archives this app will not place for the user.
         return {};
@@ -97,8 +94,7 @@ QString ToolInstaller::Backend::packageFor(Tool tool) const
         case Tool::LuaLanguageServer:
             return QStringLiteral("LuaLS.lua-language-server");
         case Tool::Luacheck:
-        case Tool::Selene:
-            // No verified winget identifier for these two.
+            // No verified winget identifier for luacheck.
             return {};
         }
         return {};
@@ -112,8 +108,6 @@ QString ToolInstaller::Backend::packageFor(Tool tool) const
             return QStringLiteral("gnuplot");
         case Tool::Luacheck:
             return QStringLiteral("luacheck");
-        case Tool::Selene:
-            return QStringLiteral("selene");
         case Tool::LuaLanguageServer:
             return QStringLiteral("lua-language-server");
         }
@@ -129,7 +123,6 @@ QString ToolInstaller::Backend::packageFor(Tool tool) const
         case Tool::Luacheck:
             // Debian and Ubuntu ship luacheck under this name.
             return QStringLiteral("lua-check");
-        case Tool::Selene:
         case Tool::LuaLanguageServer:
             return {};
         }
@@ -235,8 +228,6 @@ bool ToolInstaller::toolAvailable(Tool tool) const
         return m_settings.gnuplotAvailable();
     case Tool::Luacheck:
         return m_settings.luacheckAvailable();
-    case Tool::Selene:
-        return m_settings.seleneAvailable();
     case Tool::LuaLanguageServer:
         return m_settings.luaLanguageServerAvailable();
     }
@@ -252,8 +243,6 @@ QString ToolInstaller::resolvedPath(Tool tool) const
         return m_settings.resolvedGnuplotPath();
     case Tool::Luacheck:
         return m_settings.resolvedLuacheckPath();
-    case Tool::Selene:
-        return m_settings.resolvedSelenePath();
     case Tool::LuaLanguageServer:
         return m_settings.resolvedLuaLanguageServerPath();
     }
@@ -269,8 +258,7 @@ QList<ToolInstaller::Tool> ToolInstaller::missingTools() const
     if (!m_settings.gnuplotAvailable()) {
         missing << Tool::Gnuplot;
     }
-    // Lua tooling is installed only for a feature the user enabled, and selene is
-    // never installed for them: nothing consumes it at run time.
+    // Lua tooling is installed only for a feature the user enabled.
     if (m_settings.luaLintEnabled() && !m_settings.luacheckAvailable()) {
         missing << Tool::Luacheck;
     }

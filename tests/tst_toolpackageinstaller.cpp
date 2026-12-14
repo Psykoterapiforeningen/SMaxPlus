@@ -177,8 +177,7 @@ private Q_SLOTS:
         QVERIFY(ToolPackageInstaller::packageFor(QStringLiteral("lua-language-server"), win32).url.endsWith(
             QStringLiteral("win32-ia32.zip")));
         // Nothing is invented for tools that have no portable download.
-        for (const QString &key : {QStringLiteral("maxima"), QStringLiteral("gnuplot"), QStringLiteral("selene"),
-                                   QString()}) {
+        for (const QString &key : {QStringLiteral("maxima"), QStringLiteral("gnuplot"), QString()}) {
             QVERIFY(ToolPackageInstaller::packageFor(key, x64.first()).url.isEmpty());
         }
     }

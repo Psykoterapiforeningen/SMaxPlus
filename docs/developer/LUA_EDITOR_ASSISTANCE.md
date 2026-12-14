@@ -138,13 +138,10 @@ Every linting option has to answer the same three questions.
 | --- | --- | --- | --- | --- | --- |
 | **A — in-process syntax check** *(implemented as P3)* | A throwaway `lua_State`, `luaL_loadbufferx` tried twice, `chunk:line: msg` mapped to `{line, message}`; nothing is executed | None. Vendored Lua 5.4.9 is already linked (`cmake/BundleLua.cmake`) | No dependency, offline, the same parser evaluation uses, microseconds, pure-function testing | Syntax only, no columns, no undefined-global or unused-variable warnings | **S** (~1–2 dev-days) |
 | **B — luacheck** *(implemented as P4; §6.3 records the deviation)* | `luacheck --no-color --formatter plain --codes --config <generated> -`, parsing `file:line:col: (CODE) message` | 0.78–0.84 MB standalone binary per OS, or LuaRocks (MIT) | Mature, reports columns, configurable globals | Extra install, a process per run, globals boilerplate | **S/M** (~2–3 dev-days) |
-| **C — selene** | JSON diagnostics from a `selene.toml` with `std = "lua54"` and `smax` declared as a global | 1.79–3.46 MB per OS (MPL-2.0) | Fast, structured, no Lua runtime needed | A new config vocabulary, exact CLI flags unverified | **M** (~2–3 dev-days) |
 | **D — LuaLS `--check`** | Write cells into a workspace, run `--check <dir> --checklevel=Warning --logpath <tmp>`, read `check.json` | LuaLS install (MIT) | Same engine as the LSP, semantic and type checks without writing a client | Startup cost, semi-stable report format, duplicates most of option E's setup | **M** (~3–4 dev-days) |
 
 `[RESOLVED for the language server: diagnostics.globals is correct in a workspace .luarc.json and was
 verified against 3.19.2 (§6.4); the same key is ineffective in initializationOptions.]`
-
-`[NEEDS REVIEW: Selene's CLI flags were not verified — the documentation URL returned 404.]`
 
 ### 4.1 Verified tool footprint
 
@@ -154,16 +151,15 @@ Release metadata read from the GitHub release API and Arch Linux package metadat
 | --- | --- | --- | --- | --- | --- |
 | lua-language-server | 3.19.4 | **MIT** | linux-x64 3.55 MB, linux-arm64 2.51 MB, darwin-arm64 3.16 MB, darwin-x64 2.23 MB, win32-x64 4.30 MB, win32-ia32 4.07 MB | **19.5 MB** (Arch `extra/x86_64`) | Ships a `bin/` + `meta/` tree, not a bare binary |
 | luacheck | v1.2.0 | **MIT** | standalone `luacheck` 0.80 MB, `luacheck.exe` 0.78 MB, `luacheck32.exe` 0.84 MB, `src.rock` 0.26 MB | **404.8 KB** (Arch `extra/any`) | The LuaRocks route needs a system Lua and a rocks tree; the standalone builds bundle Lua |
-| selene | 0.33.0 (2026-11-30) | **MPL-2.0** | linux 3.46 MB, macos 3.13 MB, windows 2.92 MB; "light" builds 2.21 / 1.98 / 1.79 MB | **6.6 MB** (Arch `extra/x86_64`) | A single static Rust binary; needs `selene.toml` plus a standard-library definition |
 
 **Distribution packaging** (checked 2026-12-14, and what `ToolInstaller` maps to):
 
-| System | luacheck | selene | lua-language-server |
-| --- | --- | --- | --- |
-| Arch Linux | `extra/luacheck` | `extra/selene` | `extra/lua-language-server` |
-| Debian / Ubuntu | `lua-check` (1.2.0-1) | not packaged | not packaged in trixie (a package search returns no results) |
-| Fedora / openSUSE | not in the official repositories (LuaRocks only) | not official | COPR only, which is unofficial |
-| Windows | no verified winget identifier | no verified winget identifier | `LuaLS.lua-language-server` |
+| System | luacheck | lua-language-server |
+| --- | --- | --- |
+| Arch Linux | `extra/luacheck` | `extra/lua-language-server` |
+| Debian / Ubuntu | `lua-check` (1.2.0-1) | not packaged in trixie (a package search returns no results) |
+| Fedora / openSUSE | not in the official repositories (LuaRocks only) | COPR only, which is unofficial |
+| Windows | no verified winget identifier | `LuaLS.lua-language-server` |
 
 `ToolInstaller` therefore asks pacman for all three, apt for `lua-check` only, winget for the language
 server only, and dnf/zypper for neither; a tool the active manager has no package for is named in the
@@ -434,8 +430,7 @@ the live slot runs the installed server, checks that an unknown function is repo
 not, and skips when no binary is installed.
 
 **Rejected for now.** Option F (completion, hover, formatting) stays out of scope: it needs popup UI,
-ranking, and snippet insertion, and Math completion already has its own design. **selene** keeps a
-settings field but no consumer; it is never installed automatically.
+ranking, and snippet insertion, and Math completion already has its own design.
 
 ### 6.5 P6 — installing the tools
 
@@ -455,7 +450,7 @@ Two routes, tried in that order for each missing tool:
 | --- | --- | --- | --- |
 | luacheck | 1.2.0 | `luacheck` (Linux x86-64), `luacheck.exe` (Windows x86-64) | One static executable per platform; no macOS asset and no published digest, so both hashes were computed here |
 | lua-language-server | 3.19.4 | Linux x64/arm64, macOS x64/arm64, Windows x64/ia32 | `.tar.gz` / `.zip` with the runtime next to the executable; every digest comes from the release API |
-| Maxima, Gnuplot, selene | — | — | Installers or no portable asset: manual install only |
+| Maxima, Gnuplot | — | — | Installers rather than portable files: manual install only |
 
 Rules the implementation keeps:
 
@@ -483,7 +478,6 @@ fixtures with the platform tar, and the `tst_toolinstaller` download slots injec
 | Theme-correct highlighting | none | colours that fit Breeze Light and Dark | **XS** (~0.5 day) | low, needs a visual check | affects all four cards |
 | **A** (implemented as P3) | none | instant syntax errors | **S** | low | best value with no dependency |
 | A + **B** (luacheck) — implemented, P4 | 0.8 MB MIT binary | unused variables, undefined globals, columns | **S/M** | extra install | standalone Windows executable exists |
-| A + **C** (selene) | 1.8–3.5 MB MPL-2.0 binary | the same class as B, as JSON | **M** | new configuration vocabulary | flags unverified |
 | **D** (LuaLS batch) | 3.5–4.3 MB MIT install | semantic and type diagnostics | **M** | report-format drift | discards most of the client work |
 | **E** (LSP diagnostics) — implemented, P5 | LuaLS | the richest diagnostics | **L** | new subsystem | complements B rather than replacing it: both feed one list |
 | **F** (full LSP) | LuaLS | completion, hover, formatting | **XL** | high | follows E |
@@ -526,8 +520,6 @@ Use this when deciding whether to go beyond what exists now.
   a deliberate choice rather than an oversight (§6.5).
 - **P3 reports lines, not columns.** Only a real analyzer supplies a column, so the card prints
   `Line N, column M` for luacheck and language-server findings and `Line N` for parser findings.
-- **selene has no consumer.** Its path is stored and shown in Settings, and it is never installed
-  automatically; wiring it would repeat P4's work for a third opinion nobody asked for.
 - **One language-server process per check round.** Startup costs roughly a second, so a round opens one
   server, diagnoses every pending cell, and shuts it down; a revision that arrives mid-round waits for
   the next round instead of queueing behind a long-lived server.
@@ -565,13 +557,12 @@ Repository sources are cited inline by `file:line` and are authoritative. Extern
 
 - LuaLS release metadata and `LICENSE`: the GitHub release API for `lua-language-server` 3.19.4.
 - luacheck release metadata and `LICENSE`: the GitHub release API for `luacheck` v1.2.0.
-- selene release metadata and `LICENSE.md`: the GitHub release API for `selene` 0.33.0.
 - luacheck command line and configuration options: luacheck.readthedocs.io (CLI reference, exit codes,
   the `globals`/`std` config keys).
 - Debian package names and availability: packages.debian.org package pages and search results for
-  `lua-check`, `selene`, and `lua-language-server`.
+  `lua-check` and `lua-language-server`.
 - winget identifier for LuaLS: `LuaLS.lua-language-server`, verified against the winget manifest.
-- Installed sizes: Arch Linux package metadata for `extra/x86_64` (lua-language-server, selene) and
+- Installed sizes: Arch Linux package metadata for `extra/x86_64` (lua-language-server) and
   `extra/any` (luacheck).
 - LuaLS CLI and batch diagnosis: luals.github.io/wiki/usage and /wiki/diagnosis-report.
 - `QLockFile`, `QProcess`, `QtQuick.Dialogs`, and `TextEdit.positionToRectangle()`: Qt 6.6
@@ -579,6 +570,5 @@ Repository sources are cited inline by `file:line` and are authoritative. Extern
 - Highlighter API and formats: the installed `kquicksyntaxhighlightingplugin.qmltypes` and KF6
   `src/lib/syntaxhighlighter.cpp`.
 
-`[NEEDS REVIEW: selene's CLI documentation URL returned 404, so its flags and configuration keys are
-unverified; the two KDE mirror fetches of kquicksyntaxhighlighter.cpp also returned 404, leaving
-underline painting unverified.]`
+`[NEEDS REVIEW: two KDE mirror fetches of kquicksyntaxhighlighter.cpp returned 404, leaving underline
+painting unverified.]`

@@ -178,7 +178,6 @@ private Q_SLOTS:
         AppSettings settings;
         settings.resetToDefaults();
         QCOMPARE(settings.luacheckPath(), QString());
-        QCOMPARE(settings.selenePath(), QString());
         QCOMPARE(settings.luaLanguageServerPath(), QString());
         QVERIFY(settings.luaLintEnabled());
         QVERIFY(!settings.luaLanguageServerEnabled());
@@ -191,9 +190,8 @@ private Q_SLOTS:
         QSignalSpy pathSpy(&settings, &AppSettings::luaToolPathsChanged);
         QSignalSpy toggleSpy(&settings, &AppSettings::luaToolSettingsChanged);
         settings.setLuacheckPath(QStringLiteral("/opt/bin/luacheck"));
-        settings.setSelenePath(QStringLiteral("/opt/bin/selene"));
         settings.setLuaLanguageServerPath(QStringLiteral("/opt/bin/lua-language-server"));
-        QCOMPARE(pathSpy.count(), 3);
+        QCOMPARE(pathSpy.count(), 2);
         QCOMPARE(settings.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
 
         settings.setLuaLintEnabled(false);
@@ -209,11 +207,22 @@ private Q_SLOTS:
         {
             AppSettings reloaded;
             QCOMPARE(reloaded.luacheckPath(), QStringLiteral("/opt/bin/luacheck"));
-            QCOMPARE(reloaded.selenePath(), QStringLiteral("/opt/bin/selene"));
             QCOMPARE(reloaded.luaLanguageServerPath(), QStringLiteral("/opt/bin/lua-language-server"));
             QVERIFY(!reloaded.luaLintEnabled());
             QVERIFY(reloaded.luaLanguageServerEnabled());
         }
+
+        // A key an earlier version wrote for a tool nothing reads any more is
+        // dropped on the next save instead of lingering in the user's file.
+        {
+            KConfigGroup engines = KSharedConfig::openConfig()->group(QStringLiteral("Engines"));
+            engines.writeEntry(QStringLiteral("SelenePath"), QStringLiteral("/opt/bin/selene"));
+            engines.sync();
+            QVERIFY(engines.hasKey(QStringLiteral("SelenePath")));
+        }
+        settings.setLuaLintEnabled(true);
+        QVERIFY(!KSharedConfig::openConfig()->group(QStringLiteral("Engines"))
+                     .hasKey(QStringLiteral("SelenePath")));
 
         settings.resetToDefaults();
         QCOMPARE(settings.luacheckPath(), QString());
