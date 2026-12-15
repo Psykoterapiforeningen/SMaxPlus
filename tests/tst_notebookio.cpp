@@ -698,6 +698,7 @@ private Q_SLOTS:
 
         const QString tex = NotebookExporter::toLatex(QStringLiteral("Export Test"), cells);
         QVERIFY(tex.contains(QStringLiteral("\\documentclass")));
+        QVERIFY(!tex.contains(QStringLiteral("\\usepackage{minted}")));
         QVERIFY(tex.contains(QStringLiteral("\\[\n\\cos x\n\\]")));
         QVERIFY(!tex.contains(QStringLiteral("diff(sin(x), x)")));
 
@@ -1531,15 +1532,82 @@ private Q_SLOTS:
         QVERIFY(markdown.contains(QStringLiteral("> **Error:** `line 1: boom`")));
 
         const QString latex = NotebookExporter::toLatex(QStringLiteral("Lua"), cells);
-        QVERIFY(latex.contains(QStringLiteral("\\begin{verbatim}\na = 1\nprint(a)\n\\end{verbatim}")));
+        QVERIFY(latex.contains(QStringLiteral("\\usepackage{minted}")));
+        QVERIFY(latex.contains(QStringLiteral("\\begin{minted}{lua}\na = 1\nprint(a)\n\\end{minted}")));
+        QVERIFY(!latex.contains(QStringLiteral("\\begin{verbatim}\na = 1\nprint(a)\n\\end{verbatim}")));
         QVERIFY(latex.contains(QStringLiteral("\\begin{verbatim}\n1\n\\end{verbatim}")));
         QVERIFY(latex.contains(QStringLiteral("\\textcolor{red}{\\texttt{line 1: boom}}")));
 
+        // A user preamble that already loads minted with options is not duplicated.
+        const QString configuredLatex = NotebookExporter::toLatex(
+            QStringLiteral("Lua"), cells, QStringLiteral("\\usepackage[breaklines]{minted}"));
+        QCOMPARE(configuredLatex.count(QStringLiteral("\\usepackage[breaklines]{minted}")), 1);
+        QVERIFY(!configuredLatex.contains(QStringLiteral("\\usepackage{minted}")));
+
+        // Minted code containing an end marker stays inside the highlighted block.
+        NotebookCell endMarker;
+        endMarker.id = QStringLiteral("lua-end-marker");
+        endMarker.type = CellType::Lua;
+        endMarker.input = QStringLiteral("-- \\end{minted}\nreturn 1");
+        const QString escapedLatex = NotebookExporter::toLatex(
+            QStringLiteral("Lua"), {endMarker});
+        QCOMPARE(escapedLatex.count(QStringLiteral("\\end{minted}")), 1);
+        QVERIFY(escapedLatex.contains(QStringLiteral("-- \\end {minted}")));
+
+        // Markdown fenced Lua blocks also use minted.
+        NotebookCell luaNote;
+        luaNote.id = QStringLiteral("md-lua");
+        luaNote.type = CellType::Markdown;
+        luaNote.input = QStringLiteral("```lua\nlocal x = 1\nprint(x)\n```");
+        const QString markdownLuaLatex = NotebookExporter::toLatex(
+            QStringLiteral("Notes"), {luaNote});
+        QVERIFY(markdownLuaLatex.contains(QStringLiteral("\\usepackage{minted}")));
+        QVERIFY(markdownLuaLatex.contains(QStringLiteral("\\begin{minted}{lua}\nlocal x = 1\nprint(x)\n\\end{minted}")));
+
+        // Fenced Lua blocks inside Markdown blockquotes also request minted.
+        NotebookCell quotedLuaNote;
+        quotedLuaNote.id = QStringLiteral("md-lua-quote");
+        quotedLuaNote.type = CellType::Markdown;
+        quotedLuaNote.input = QStringLiteral("> ```lua\n> local y = 2\n> print(y)\n> ```");
+        const QString quotedLuaLatex = NotebookExporter::toLatex(
+            QStringLiteral("Quoted Notes"), {quotedLuaNote});
+        QVERIFY(quotedLuaLatex.contains(QStringLiteral("\\usepackage{minted}")));
+        QVERIFY(quotedLuaLatex.contains(QStringLiteral("\\begin{minted}{lua}\nlocal y = 2\nprint(y)\n\\end{minted}")));
+
+        // A commented-out package line in the preamble does not suppress minted.
+        const QString commentedPreambleLatex = NotebookExporter::toLatex(
+            QStringLiteral("Lua"), {lua}, QStringLiteral("% \\usepackage{minted}"));
+        QVERIFY(commentedPreambleLatex.contains(QStringLiteral("\n\\usepackage{minted}\n")));
+
         const QString html = NotebookExporter::buildPdfHtml(
             QStringLiteral("Lua"), cells, NotebookExportOptions{});
-        QVERIFY(html.contains(QStringLiteral("<pre class='code-out lua-out'>a = 1\nprint(a)</pre>")));
+        const int luaPreStart = html.indexOf(QStringLiteral("<pre class='code-out lua-out'>"));
+        QVERIFY(luaPreStart >= 0);
+        const int luaPreEnd = html.indexOf(QStringLiteral("</pre>"), luaPreStart);
+        QVERIFY(luaPreEnd > luaPreStart);
+        const QString luaPreHtml = html.mid(luaPreStart, luaPreEnd - luaPreStart);
+        QVERIFY(luaPreHtml.contains(QStringLiteral("style=\"color:")));
+        QString luaPlain = luaPreHtml;
+        int tagStart = -1;
+        while ((tagStart = luaPlain.indexOf(QLatin1Char('<'))) >= 0) {
+            const int tagEnd = luaPlain.indexOf(QLatin1Char('>'), tagStart);
+            QVERIFY(tagEnd > tagStart);
+            luaPlain.remove(tagStart, tagEnd - tagStart + 1);
+        }
+        QCOMPARE(luaPlain, QStringLiteral("a = 1\nprint(a)"));
         QVERIFY(html.contains(QStringLiteral("<pre class='code-out lua-out'>1</pre>")));
         QVERIFY(html.contains(QStringLiteral("<div class='err'>line 1: boom</div>")));
+
+        NotebookCell markupLua;
+        markupLua.id = QStringLiteral("lua-markup");
+        markupLua.type = CellType::Lua;
+        markupLua.input = QStringLiteral("local s = \"<tag>&\"\nreturn s");
+        const QString markupHtml = NotebookExporter::buildPdfHtml(
+            QStringLiteral("Lua Markup"), {markupLua}, NotebookExportOptions{});
+        QVERIFY(!markupHtml.contains(QStringLiteral("<tag>")));
+        QVERIFY(markupHtml.contains(QStringLiteral("&lt;")));
+        QVERIFY(markupHtml.contains(QStringLiteral("&gt;")));
+        QVERIFY(markupHtml.contains(QStringLiteral("&amp;")));
 
         const QString maxima = NotebookExporter::toMaximaScript(QStringLiteral("Lua"), cells);
         QVERIFY(maxima.contains(QStringLiteral("3 Lua cells omitted")));

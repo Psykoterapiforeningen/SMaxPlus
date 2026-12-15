@@ -38,6 +38,7 @@ SMaxPlus needs **Maxima** and **Gnuplot** installed on your system. **LaTeX** (`
 | `maxima` | Yes | All symbolic and numerical calculation |
 | `gnuplot` | Yes | Plot cells and inline Maxima plots |
 | `pdflatex` + `dvisvgm` | Optional | Full LaTeX cell rendering; without them the built-in math renderer is used |
+| `minted` + Pygments (`pygmentize`) | Optional | Compiling exported `.tex` files that contain syntax-highlighted Lua code (`minted` requires `-shell-escape`) |
 
 For installation commands, platform notes, and installer options, see [Install in the README](../../README.md#install) and [Building & Testing](../developer/BUILDING.md). This guide does not duplicate them.
 
@@ -415,7 +416,7 @@ Use **File → Export** (or the notebook page's **Export** menu) to produce a fi
 Export notes:
 
 - Each Math cell is exported in *its currently selected output view*. Choose **Maxima** on a cell when you want its plain Maxima code included instead of only the result.
-- Lua cells export their code as a `lua` code block in Markdown, as a verbatim block in LaTeX and PDF, and their plain-text output when present. Maxima script (`.mac`) exports cannot run Lua, so Lua cells are omitted with a comment explaining why.
+- Lua cells export their code as a `lua` code block in Markdown, as a `minted` `lua` block in LaTeX, and as syntax-highlighted code in PDF, together with their plain-text output when present. Compiling an exported `.tex` file with Lua cells requires the LaTeX `minted` package, Pygments (`pygmentize`), and `-shell-escape`. Maxima script (`.mac`) exports cannot run Lua, so Lua cells are omitted with a comment explaining why.
 - With **2D Math** and **Export 2D Math results as LaTeX** enabled, results are emitted as proper LaTeX; otherwise they are rendered as high-DPI PNGs in the asset folder.
 - Plot **export style** is used for exports, which is why a Breeze-themed preview can still produce a **Classic Gnuplot** figure in the report.
 - PDF embeds graphics directly instead of creating an asset folder.

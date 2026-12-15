@@ -375,7 +375,7 @@ flowchart TD
 
 | Component | Depends on | Notes |
 | --- | --- | --- |
-| `NotebookExporter` | `CellModel` types/options; `NotebookDocument` static MIME/extension helpers; `LatexParser::preprocessMaximaLatex`; `LatexEngine::isLikelyBareMath` / `stripMathDelimitersForFallback`; `MathFormulaRenderer::renderToPngFile`; Qt Gui (`QTextDocument`, `QPdfWriter`, `QSvgRenderer`, `QImage`) | No QML, no settings object, no engine processes. |
+| `NotebookExporter` | `CellModel` types/options; `NotebookDocument` static MIME/extension helpers; `LatexParser::preprocessMaximaLatex`; `LatexEngine::isLikelyBareMath` / `stripMathDelimitersForFallback`; `MathFormulaRenderer::renderToPngFile`; Qt Gui (`QTextDocument`, `QPdfWriter`, `QSvgRenderer`, `QImage`); KSyntaxHighlighting (`Repository`, `AbstractHighlighter`) for PDF Lua code highlighting | No QML, no settings object, no engine processes. |
 | `WorkspaceManager` | `NotebookExporter`; `NotebookDocument::plotExport`; `GnuplotEngine`; `LatexEngine`; `AppSettings`; `QtConcurrent` | Runs report generation off the GUI thread; clipboard/notifications on the GUI thread. |
 | `NotebookDocument` | `AppSettings` for export style/size and tool paths; `GnuplotTheme` for export colors; its shared `QTemporaryDir` | Owns the model and produces `PlotExport` snapshots. |
 | `McpTools` | `WorkspaceManager::exportNotebookAsync` / `exportPlotAsync` | Adds absolute-path and overwrite validation. |
@@ -469,15 +469,17 @@ Markdown destinations containing spaces, parentheses, `<`, `>`, or `\` are wrapp
 ```
 
 If `latexPreamble` is non-empty, it is inserted after the package block with a
-`% Notebook LaTeX preamble` comment. The title is escaped prose in `\title{…}`, followed by
-`\date{\today}`, `\begin{document}`, and `\maketitle`.
+`% Notebook LaTeX preamble` comment. When the report contains a Lua cell or a Markdown
+fenced `lua` block, `\usepackage{minted}` is added after the preamble unless the preamble
+already loads `minted` (with or without options). The title is escaped prose in `\title{…}`,
+followed by `\date{\today}`, `\begin{document}`, and `\maketitle`.
 
 | Cell type | LaTeX output |
 | --- | --- |
-| Markdown | `markdownToLatex(input, options.texNumberedHeadings)` (§6). |
+| Markdown | `markdownToLatex(input, options.texNumberedHeadings)` (§6). Fenced `lua` blocks use `minted`; other fenced blocks stay `verbatim`. |
 | LaTeX | Bare math (`isLikelyBareMath`) becomes `\[\n…\n\]`; a full fragment/environment is emitted as raw LaTeX. |
 | Math | Per output view mode; see §5. Input is hidden unless the mode is `maxima`. |
-| Lua | Trimmed input in a `verbatim` block; trimmed `luaOutput` in a second `verbatim` block when present; a non-empty error as `\noindent\textcolor{red}{\texttt{…}}`. |
+| Lua | Trimmed input in a `minted` `lua` block (`\\begin{minted}{lua}`); trimmed `luaOutput` in a `verbatim` block when present; a non-empty error as `\noindent\textcolor{red}{\texttt{…}}`. |
 | Plot | With `assets.plotGraphics`: a `figure` with `\caption{title}` when a title exists, otherwise a centered `\includegraphics[width=0.85\linewidth]{…}`. Without an asset: `\paragraph*{title-or-Plot}` followed by a `verbatim` block containing `plotGeneratedScript`, or the raw script/expressions. |
 | Image | With `assets.imageGraphics`: `\includegraphics` with width `widthPercent` of `\linewidth` (10–100), otherwise `0.85\linewidth`. Captions use `figure` plus `\raggedright` / `\centering` / `\raggedleft`; without captions the exporter uses `flushleft` / `center` / `flushright`. |
 
@@ -544,7 +546,7 @@ PDF export is a two-stage process:
 | --- | --- |
 | Markdown | `QTextDocument::setMarkdown(input)` → `toHtml()` → body extracted with a `<body>…</body>` regex, then wrapped in the cell/block container. This is Qt's Markdown-to-HTML path, not `markdownToLatex`. |
 | LaTeX | `assets.latexGraphics` if the file exists, else the runtime `latexSvgPath` if it exists, else the input in `<pre class='code-out'>`. |
-| Lua | Trimmed input and, when present, trimmed output in `<pre class='code-out lua-out'>`; a non-empty error in `<div class='err'>`. Wrapped in the cell/block container and an `[N] Lua` badge when framed. |
+| Lua | Trimmed input in `<pre class='code-out lua-out'>` with KSyntaxHighlighting-colored `<span>` runs for Lua code; trimmed output in plain `<pre class='code-out lua-out'>`; a non-empty error in `<div class='err'>`. Wrapped in the cell/block container and an `[N] Lua` badge when framed. |
 | Math | Per output view mode; see §5. Errors become `<div class='err'>`; captured plots use `capturedPlotGraphics` or `capturedPlotSvgPath`. |
 | Plot | `assets.plotGraphics` or the runtime `plotSvgPath` in a centered `plot-block`; otherwise a `<pre>` with the raw script/expressions. |
 | Image | `assets.imageGraphics` or the runtime `imagePreviewPath`. Width follows `widthPercent` (10–100) and is capped at 560 px; captions use the cell's alignment. |
@@ -645,7 +647,7 @@ converter with inline formatting, not a full CommonMark implementation.
 | --- | --- |
 | ATX headings `#`…`######` | `\section`, `\subsection`, `\subsubsection`, then `\paragraph` for levels 4–6. A `*` is appended when `numberedHeadings == false`. |
 | Blank line | Flushes the current paragraph. Paragraph lines are joined with single spaces. |
-| Fenced code opened by three backticks or three tildes | `verbatim` environment; the info string/language is ignored. `\end{verbatim}` in the body is rewritten as `\end {verbatim}`. |
+| Fenced code opened by three backticks or three tildes | `verbatim` environment; a `lua` info string instead emits a `minted` `lua` block. `\end{verbatim}` / `\end{minted}` in the body are rewritten with a space before the closing brace. |
 | Display math `$$…$$` (single- or multi-line) | `\[…\]`. A single-line `$$…$$` followed by text is kept as paragraph content and converted inline, so following lines are not swallowed. |
 | Inline math `$…$` | Preserved unchanged. |
 | Inline code spans with one or more backticks | `\texttt{…}` with prose escaping. |

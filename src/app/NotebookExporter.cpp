@@ -26,6 +26,16 @@
 #include <QUrl>
 #include <QtMath>
 
+#include <KSyntaxHighlighting/AbstractHighlighter>
+#include <KSyntaxHighlighting/Definition>
+#include <KSyntaxHighlighting/Format>
+#include <KSyntaxHighlighting/Repository>
+#include <KSyntaxHighlighting/State>
+#include <KSyntaxHighlighting/Theme>
+
+#include <algorithm>
+#include <memory>
+
 namespace {
 
 constexpr qreal kMathExportFontSize = 18.0;
@@ -466,6 +476,225 @@ QString texSafeVerbatimBody(const QString &text)
     return s;
 }
 
+QString texSafeMintedBody(const QString &text)
+{
+    QString s = text;
+    s.replace(QStringLiteral("\\end{minted}"), QStringLiteral("\\end {minted}"));
+    return s;
+}
+
+QString stripLatexComments(const QString &text)
+{
+    QStringList lines = text.split(QLatin1Char('\n'));
+    for (QString &line : lines) {
+        for (qsizetype i = 0; i < line.size(); ++i) {
+            if (line.at(i) != QLatin1Char('%')) {
+                continue;
+            }
+            qsizetype backslashes = 0;
+            for (qsizetype j = i - 1; j >= 0 && line.at(j) == QLatin1Char('\\'); --j) {
+                ++backslashes;
+            }
+            if (backslashes % 2 == 0) {
+                line.truncate(i);
+                break;
+            }
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+bool latexPreambleLoadsPackage(const QString &preamble, const QString &package)
+{
+    static const QRegularExpression kUsePackageRe(
+        QStringLiteral(R"(\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{([^}]*)\})"));
+    const QString code = stripLatexComments(preamble);
+    auto it = kUsePackageRe.globalMatch(code);
+    while (it.hasNext()) {
+        const QStringList packages = it.next().captured(1).split(QLatin1Char(','));
+        for (const QString &name : packages) {
+            if (name.trimmed() == package) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+QString markdownFenceLanguage(const QString &trimmedLine)
+{
+    QString info;
+    if (trimmedLine.startsWith(QStringLiteral("```"))) {
+        info = trimmedLine.mid(3).trimmed();
+    } else if (trimmedLine.startsWith(QStringLiteral("~~~"))) {
+        info = trimmedLine.mid(3).trimmed();
+    } else {
+        return {};
+    }
+    if (info.startsWith(QLatin1Char('{')) && info.endsWith(QLatin1Char('}')) && info.size() >= 2) {
+        info = info.mid(1, info.size() - 2).trimmed();
+        if (info.startsWith(QLatin1Char('.'))) {
+            info.remove(0, 1);
+        }
+    }
+    qsizetype end = 0;
+    while (end < info.size() && !info.at(end).isSpace()) {
+        ++end;
+    }
+    return info.left(end).toLower();
+}
+
+QString stripMarkdownBlockquotePrefix(QString line)
+{
+    line = line.trimmed();
+    while (line.startsWith(QLatin1Char('>'))) {
+        line.remove(0, 1);
+        if (line.startsWith(QLatin1Char(' '))) {
+            line.remove(0, 1);
+        }
+        line = line.trimmed();
+    }
+    return line;
+}
+
+bool markdownUsesLuaMintedBlock(const QString &markdown)
+{
+    const QStringList lines = markdown.split(QLatin1Char('\n'));
+    QString fence;
+    for (const QString &rawLine : lines) {
+        // Markdown blockquotes recurse through markdownToLatex(), so detect
+        // fenced Lua blocks inside them as well.
+        const QString trimmed = stripMarkdownBlockquotePrefix(rawLine);
+        if (fence.isEmpty()) {
+            if (trimmed.startsWith(QStringLiteral("```")) || trimmed.startsWith(QStringLiteral("~~~"))) {
+                fence = trimmed.startsWith(QStringLiteral("```"))
+                            ? QStringLiteral("```")
+                            : QStringLiteral("~~~");
+                if (markdownFenceLanguage(trimmed) == QStringLiteral("lua")) {
+                    return true;
+                }
+            }
+        } else if (trimmed.startsWith(fence)) {
+            fence.clear();
+        }
+    }
+    return false;
+}
+
+class LuaCodeHtmlHighlighter : public KSyntaxHighlighting::AbstractHighlighter
+{
+public:
+    LuaCodeHtmlHighlighter()
+    {
+        m_definition = m_repository.definitionForName(QStringLiteral("Lua"));
+        m_theme = m_repository.defaultTheme(KSyntaxHighlighting::Repository::LightTheme);
+        if (m_definition.isValid()) {
+            setDefinition(m_definition);
+        }
+        setTheme(m_theme);
+    }
+
+    QString highlight(const QString &code)
+    {
+        if (!m_definition.isValid()) {
+            return escapeHtml(code);
+        }
+        const QStringList lines = code.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
+        QStringList highlightedLines;
+        highlightedLines.reserve(lines.size());
+        KSyntaxHighlighting::State state;
+        for (const QString &line : lines) {
+            m_spans.clear();
+            state = highlightLine(QStringView(line), state);
+            highlightedLines.append(renderLine(line));
+        }
+        return highlightedLines.join(QLatin1Char('\n'));
+    }
+
+protected:
+    void applyFormat(int offset, int length, const KSyntaxHighlighting::Format &format) override
+    {
+        if (length <= 0) {
+            return;
+        }
+        QString style;
+        if (format.hasTextColor(m_theme)) {
+            const QColor color = format.textColor(m_theme);
+            if (color.isValid()) {
+                style += QStringLiteral("color:") + color.name() + QLatin1Char(';');
+            }
+        }
+        if (format.hasBackgroundColor(m_theme)) {
+            const QColor background = format.backgroundColor(m_theme);
+            if (background.isValid() && background.alpha() > 0) {
+                style += QStringLiteral("background-color:") + background.name() + QLatin1Char(';');
+            }
+        }
+        if (format.isBold(m_theme)) {
+            style += QStringLiteral("font-weight:bold;");
+        }
+        if (format.isItalic(m_theme)) {
+            style += QStringLiteral("font-style:italic;");
+        }
+        if (format.isUnderline(m_theme)) {
+            style += QStringLiteral("text-decoration:underline;");
+        }
+        if (format.isStrikeThrough(m_theme)) {
+            style += QStringLiteral("text-decoration:line-through;");
+        }
+        if (!style.isEmpty()) {
+            m_spans.append({offset, offset + length, style});
+        }
+    }
+
+private:
+    struct Span {
+        int start = 0;
+        int end = 0;
+        QString style;
+    };
+
+    QString renderLine(const QString &line) const
+    {
+        if (line.isEmpty() || m_spans.isEmpty()) {
+            return escapeHtml(line);
+        }
+        const int lineLength = static_cast<int>(line.size());
+        QVector<int> styleAt(lineLength, -1);
+        for (int spanIndex = 0; spanIndex < m_spans.size(); ++spanIndex) {
+            const Span &span = m_spans.at(spanIndex);
+            const int start = std::clamp(span.start, 0, lineLength);
+            const int end = std::clamp(span.end, 0, lineLength);
+            for (int pos = start; pos < end; ++pos) {
+                styleAt[pos] = spanIndex;
+            }
+        }
+        QString out;
+        int pos = 0;
+        while (pos < line.size()) {
+            const int spanIndex = styleAt.at(pos);
+            int next = pos + 1;
+            while (next < line.size() && styleAt.at(next) == spanIndex) {
+                ++next;
+            }
+            const QString chunk = escapeHtml(line.mid(pos, next - pos));
+            if (spanIndex < 0) {
+                out += chunk;
+            } else {
+                out += QStringLiteral("<span style=\"%1\">%2</span>")
+                           .arg(m_spans.at(spanIndex).style, chunk);
+            }
+            pos = next;
+        }
+        return out;
+    }
+
+    KSyntaxHighlighting::Repository m_repository;
+    KSyntaxHighlighting::Definition m_definition;
+    KSyntaxHighlighting::Theme m_theme;
+    QVector<Span> m_spans;
+};
+
 // Preserves leading horizontal spaces on the first line (critical for 2D ASCII/Unicode math alignment)
 // while trimming leading/trailing empty lines.
 QString trimBlankLinesPreserveIndent(const QString &text)
@@ -831,8 +1060,14 @@ QString NotebookExporter::markdownToLatex(const QString &markdown, bool numbered
             if (i < total) {
                 ++i; // skip closing fence
             }
-            out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
-                       .arg(texSafeVerbatimBody(codeLines.join(QLatin1Char('\n'))));
+            const QString body = codeLines.join(QLatin1Char('\n'));
+            if (markdownFenceLanguage(trimmed) == QStringLiteral("lua")) {
+                out += QStringLiteral("\\begin{minted}{lua}\n%1\n\\end{minted}\n\n")
+                           .arg(texSafeMintedBody(body));
+            } else {
+                out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
+                           .arg(texSafeVerbatimBody(body));
+            }
             continue;
         }
 
@@ -1147,6 +1382,19 @@ QString NotebookExporter::toLatex(const QString &title,
     const bool multiPage = pages.size() > 1;
     const QString star = options.texNumberedHeadings ? QString() : QStringLiteral("*");
     const QSet<QString> extractedMathIds = collectExtractedMathCellIds(pages);
+    bool usesMinted = false;
+    for (const ExportPage &page : pages) {
+        for (const NotebookCell &c : page.cells) {
+            if ((c.type == CellType::Lua && !c.input.trimmed().isEmpty())
+                || (c.type == CellType::Markdown && markdownUsesLuaMintedBlock(c.input))) {
+                usesMinted = true;
+                break;
+            }
+        }
+        if (usesMinted) {
+            break;
+        }
+    }
 
     QString out;
     out += QStringLiteral(
@@ -1159,6 +1407,9 @@ QString NotebookExporter::toLatex(const QString &title,
         "\\geometry{margin=2.2cm}\n");
     if (!latexPreamble.trimmed().isEmpty()) {
         out += QStringLiteral("% Notebook LaTeX preamble\n") + latexPreamble.trimmed() + QLatin1Char('\n');
+    }
+    if (usesMinted && !latexPreambleLoadsPackage(latexPreamble, QStringLiteral("minted"))) {
+        out += QStringLiteral("\\usepackage{minted}\n");
     }
     out += QStringLiteral(
         "\\title{%1}\n"
@@ -1262,8 +1513,8 @@ QString NotebookExporter::toLatex(const QString &title,
                 }
             } else if (c.type == CellType::Lua) {
                 if (!c.input.trimmed().isEmpty()) {
-                    out += QStringLiteral("\\begin{verbatim}\n%1\n\\end{verbatim}\n\n")
-                               .arg(texSafeVerbatimBody(c.input.trimmed()));
+                    out += QStringLiteral("\\begin{minted}{lua}\n%1\n\\end{minted}\n\n")
+                               .arg(texSafeMintedBody(c.input.trimmed()));
                 }
                 const QString luaOutputText = trimBlankLinesPreserveIndent(c.luaOutput);
                 if (c.luaHasValue && !luaOutputText.isEmpty()) {
@@ -1462,6 +1713,7 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
     html += QStringLiteral("<h1 class='doc-title'>%1</h1>").arg(escapeHtml(title));
 
     const QString containerClass = framed ? QStringLiteral("cell") : QStringLiteral("block");
+    std::unique_ptr<LuaCodeHtmlHighlighter> luaHighlighter;
 
     int globalIndex = 0;
     for (int pageIndex = 0; pageIndex < pages.size(); ++pageIndex) {
@@ -1576,8 +1828,11 @@ QString NotebookExporter::buildPdfHtml(const QString &title,
             } else if (c.type == CellType::Lua) {
                 QString inner;
                 if (!c.input.trimmed().isEmpty()) {
+                    if (!luaHighlighter) {
+                        luaHighlighter = std::make_unique<LuaCodeHtmlHighlighter>();
+                    }
                     inner += QStringLiteral("<pre class='code-out lua-out'>%1</pre>")
-                                 .arg(escapeHtml(c.input.trimmed()));
+                                 .arg(luaHighlighter->highlight(c.input.trimmed()));
                 }
                 const QString luaOutputText = trimBlankLinesPreserveIndent(c.luaOutput);
                 if (c.luaHasValue && !luaOutputText.isEmpty()) {
