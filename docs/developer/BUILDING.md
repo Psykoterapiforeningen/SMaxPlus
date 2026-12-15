@@ -34,6 +34,7 @@ The directory must contain `lua.h` (root) or `src/lua.h`. `LUA_USE_POSIX` is ena
 - `maxima` — symbolic computer algebra engine
 - `gnuplot` — 2D/3D plotting engine
 - `pdflatex` + `dvisvgm` *(optional)* — full LaTeX cell compilation (falls back to the built-in 2D math renderer when absent or disabled in Settings). For LaTeX regression tests, install both tools. Opened notebooks use the built-in renderer until the user chooses **Notebook → Trust Notebook LaTeX…**
+- `minted` + Pygments (`pygmentize`) *(optional)* — required only to compile exported `.tex` reports containing syntax-highlighted Lua code (`pdflatex -shell-escape`). PDF reports highlight Lua code internally without these tools.
 
 SMaxPlus can install missing Maxima and Gnuplot packages on request via WinGet or via `pkexec` with APT, DNF, Pacman or Zypper. These are optional runtime tools. The `tst_toolinstaller` suite uses a stand-in process and temporary files, so it requires no package manager, network or administrator access.
 
