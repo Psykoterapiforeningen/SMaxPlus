@@ -33,6 +33,7 @@
 #include <KSyntaxHighlighting/State>
 #include <KSyntaxHighlighting/Theme>
 
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -543,12 +544,27 @@ QString markdownFenceLanguage(const QString &trimmedLine)
     return info.left(end).toLower();
 }
 
+QString stripMarkdownBlockquotePrefix(QString line)
+{
+    line = line.trimmed();
+    while (line.startsWith(QLatin1Char('>'))) {
+        line.remove(0, 1);
+        if (line.startsWith(QLatin1Char(' '))) {
+            line.remove(0, 1);
+        }
+        line = line.trimmed();
+    }
+    return line;
+}
+
 bool markdownUsesLuaMintedBlock(const QString &markdown)
 {
     const QStringList lines = markdown.split(QLatin1Char('\n'));
     QString fence;
     for (const QString &rawLine : lines) {
-        const QString trimmed = rawLine.trimmed();
+        // Markdown blockquotes recurse through markdownToLatex(), so detect
+        // fenced Lua blocks inside them as well.
+        const QString trimmed = stripMarkdownBlockquotePrefix(rawLine);
         if (fence.isEmpty()) {
             if (trimmed.startsWith(QStringLiteral("```")) || trimmed.startsWith(QStringLiteral("~~~"))) {
                 fence = trimmed.startsWith(QStringLiteral("```"))
@@ -643,11 +659,12 @@ private:
         if (line.isEmpty() || m_spans.isEmpty()) {
             return escapeHtml(line);
         }
-        QVector<int> styleAt(line.size(), -1);
+        const int lineLength = static_cast<int>(line.size());
+        QVector<int> styleAt(lineLength, -1);
         for (int spanIndex = 0; spanIndex < m_spans.size(); ++spanIndex) {
             const Span &span = m_spans.at(spanIndex);
-            const int start = qBound(0, span.start, line.size());
-            const int end = qBound(0, span.end, line.size());
+            const int start = std::clamp(span.start, 0, lineLength);
+            const int end = std::clamp(span.end, 0, lineLength);
             for (int pos = start; pos < end; ++pos) {
                 styleAt[pos] = spanIndex;
             }

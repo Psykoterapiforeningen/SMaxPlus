@@ -1564,6 +1564,21 @@ private Q_SLOTS:
         QVERIFY(markdownLuaLatex.contains(QStringLiteral("\\usepackage{minted}")));
         QVERIFY(markdownLuaLatex.contains(QStringLiteral("\\begin{minted}{lua}\nlocal x = 1\nprint(x)\n\\end{minted}")));
 
+        // Fenced Lua blocks inside Markdown blockquotes also request minted.
+        NotebookCell quotedLuaNote;
+        quotedLuaNote.id = QStringLiteral("md-lua-quote");
+        quotedLuaNote.type = CellType::Markdown;
+        quotedLuaNote.input = QStringLiteral("> ```lua\n> local y = 2\n> print(y)\n> ```");
+        const QString quotedLuaLatex = NotebookExporter::toLatex(
+            QStringLiteral("Quoted Notes"), {quotedLuaNote});
+        QVERIFY(quotedLuaLatex.contains(QStringLiteral("\\usepackage{minted}")));
+        QVERIFY(quotedLuaLatex.contains(QStringLiteral("\\begin{minted}{lua}\nlocal y = 2\nprint(y)\n\\end{minted}")));
+
+        // A commented-out package line in the preamble does not suppress minted.
+        const QString commentedPreambleLatex = NotebookExporter::toLatex(
+            QStringLiteral("Lua"), {lua}, QStringLiteral("% \\usepackage{minted}"));
+        QVERIFY(commentedPreambleLatex.contains(QStringLiteral("\n\\usepackage{minted}\n")));
+
         const QString html = NotebookExporter::buildPdfHtml(
             QStringLiteral("Lua"), cells, NotebookExportOptions{});
         const int luaPreStart = html.indexOf(QStringLiteral("<pre class='code-out lua-out'>"));
