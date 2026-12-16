@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:fdd5e85065ef710319997e506aff9e7ce3d21e83b6469d40aad57dd9f50abead",
+  "claims": [
+    {
+      "id": "claim_6a805c8ba1434c2aad775ea12cbdc5b2",
+      "statement": "The native pipeline preprocesses LaTeX, parses it into a MathAst tree with a 128-level nesting cap and unknown/malformed tracking, lays it out, and paints it with QPainter.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/LatexParser.cpp#L629-L978",
+          "version": "repo-lines-v1:sha256:2420a3b9c281fc1f93fb8f5383f53591c42884ceea09ab7886590b07557f241e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjNGYzOWM5ZTk5YTg2OThhMDA1NGNjNGNhMTljOWY3YzUzNDQyZWVmNDhmNGMyYTRhY2EyMGIxN2IwZGViOWJhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlNjQyZTUwNzg4M2M5YjQ4NDY5OTI5Yjc0YTRhMWZlMjhiZWM0YmIxNTc3M2E1OTdmNTI0MjhmYmUxYTYyMmQyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://src/math/MathAst.h#L8-L89",
+          "version": "repo-lines-v1:sha256:1ead018ed9fdd0e8f364f2be108e0d93214a0821951e1453537888b448ff1793:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkMjI0ZWQ5NzdmOGIxZGE2ZTExNDRjNTEwNWZmZmZiNDk4MzdkODA4NDU0YTI5NDZmNDFhMzk5NjBiZTFkYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlNjUyYmU1Y2QxOWZkYjdmNzk5MzQxNDEzYjgxNDgxNTczZDVjNGNjZDk1N2JlNWU0ZGQ4ZmUwMmY1NmU1MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjZTQ1MDk0ODFiZTUzYWQ4NDQyNTliZjVlYzQ3MzZlMWM5NGE2NjNlZjk1Mzg2NDJmMDIwMjZiODljMDY2ZDAifQ"
+        },
+        {
+          "resource": "repo://src/math/MathFormulaRenderer.cpp#L288-L330",
+          "version": "repo-lines-v1:sha256:ee260d76e14926d18429432c337f1af4dc9bbcc7838ba48568febfa2efdccccd:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlZWY5NWU5OTUwOWNiYzU5M2M3ZjFiZjVjNGE4OTU3NGFjY2QyZGE5MjI5YTY5OWRhNmMxMGZkZjUyYmE4OTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNDZkNGQ4NjdmYTg5ZTgyN2Y4OGM5ZGEzNWFiMjAwMTllMDhiMmM0OTE1ODhkYWY3MWNkYjIwNTcxZWJkYWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZjYjZhOGIwZjJiODc0ZTczZDY4MGY2MTBiNzUzNDQwMjljN2UxOTIwNzA1YTI1MDA4ZDQ5MzllZWM0OGY1YjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlN2E5MmJhMmU5MzVhOGZlMmM0ZjdhOGY0NWUzMmUyMDQ3ZDU0NzczNmViZjFiZGRlZDk5Mjc4MTA5ZjY4MzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c4d2f6dceb544365872e8a45ae43cee1",
+      "statement": "The parser supports rows, styled text, operators, fractions, binomials, roots, scripts, accents, delimiters, matrices/alignments, and big operators; unknown commands become text and increment unknownCommandCount, while malformed groups make parsing fail.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/LatexParser.cpp#L552-L930",
+          "version": "repo-lines-v1:sha256:9abfa654306541b430f1ab45cb054f88052f46992a29ffcbba8b93ae4dd666f6:eyJzZWxlY3RlZExpbmVDb3VudCI6Mzc5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3MDJhZmZmMzU2ODQ3MjJiMjk5ZWIwYWI1NDQwMDc0NzQxZmZjZmM3YTdhYzFmODBkM2FiOTQ5NDFhYTVmYzU0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MzNmMTZiY2E3ZDU4ZjQ0YjMxMDNiOTJlMzQ4NWQyMmNmYmIzNGJiYWQ1ZWEzZjNmYTNiNWE5ZGNiMjRlYzg5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4NGVjYmZjOGM0YWRhN2ZmNTg5YzQxNTU4MDA0MGE2MjE3M2E2NzU3M2M5OTVlMTdhNDFkYjA5YTNhZWYwN2JmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0NDNkMGE3YTVmNjMwOTFmZDEzMjlkZDlkYjkzOTczNDk1MjkzY2E0NzE0NzJhOGQ2NWUxMzdiMDgwZTZiYmM3In0"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L140-L215",
+          "version": "repo-lines-v1:sha256:ee656c188728b59f466ec4ffb2a734239d72346631aadc3de62d23b07312abb1:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzYmUwZTI0MjJkYjk0NzU0YTE1MmZhMmNhNDAyNDFlNmYxZWFiNjFhZjA4NTdkMjY2NWJhNmIzMGQ1OTI4YmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkZWQ1N2NkZjYyOGU3YmNmYjdkNzY2MzJhOGQ3MTQ4NzM0YzA0MWJjNjUwMjBkZDg5NmJlZjE4OGE3YTIyMTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwNWIwMmFjMGI5YjJjNmQyMTA5NzQzZGM0ZGQyY2U2NTI1YjVmNzkxNWExNDI3Y2ZlN2UwODRkMTJhZTRiMGIifQ"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L19-L75",
+          "version": "repo-lines-v1:sha256:62feae4f2c12fb8064360044dfb48feffb103e15ebf4b36f9922d9333944b40b:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2YTljNGY2NGZkM2NlOTU4OTA5ZjExNTVmZjEwZDg3ZGU5OWMzMDVmMGFiNGRiODM2M2NjZDA4MDdiMjc5NzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjZDU5ZTUzZjZjNjY0OTQ1OGZjNzhjOTRjMTUzYzBmZDA2ZjMyYjMwMWM2YWFjYjc4YWRiNmRjNmEzNjk3NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNDk1NTViOTgzNGFkNzRlMDZjNDVlMjQ2ZTMyYzQ3NDBiOGI1ZGE0MGRiZjAzODRkMWIwNjMwMjA5ZTRmZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhNmE2YjlhZDU1NTU2NGQ5MmNlYjhlOWQzMmZlYjRlNzE2OWZmZjQyZGRlMDAxOWEzMTgwZDM3Mjc5YWY4ZmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_716d93de58384719b426ab0555340bbd",
+      "statement": "preprocessMaximaLatex strips comments, unwraps display/inline delimiters, joins multiple display blocks, and normalizes Maxima's conditional pmatrix wrapper.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/LatexParser.cpp#L932-L978",
+          "version": "repo-lines-v1:sha256:c1ce4983f2878e82650e84f5889ec631f366d76a38d145893a3534b0ee221014:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwMTBmMGE5NDU3MTAxZjc4NjI5YjBjMDEwOTJkYzI1NmRhNjNiYmI2MWY2NmE3NjRlYzc5M2ZiZDlkMzRiMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNTc3Y2JjNmE4ZDY3MzE2ZmVmOWEwZDdmNTVkMzMxNzliOGY2ODg5ZDQxYWRlNzk5YmFjOGFjNzg0NjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L35-L62",
+          "version": "repo-lines-v1:sha256:a70886c90a11b4cb67f3c9d7f95ecf8e8bc2cb37a7fb5e8e124263e8ed537b9e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4ZDMzZGUzZjVmOTMyYjg0ZGMxZTMzMmQ1OWY0ODA3OTk0Y2U4MmYxZGQ4MGI5ZWEwM2MzNzZkNDUzMWM3N2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlNjQwZDI0NzJkNDM5Mzg0NmI1OGVlNDU0NGYyNmJmNzYxNzE2N2JjNDk0NDU1MmEwYzgxM2MyMjNiZTc2OTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMxNGNiMWQzNThiZjVjMDM4ZmRiYmQyNThhYjg0N2ZlYjIxOWY3ZGVlYWRjZDFkMzg4MzZlMTg5MjY0Y2JmY2MifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0886fb368fb34c219e07977c0139aaa8",
+      "statement": "MathFormulaRenderer measures and paints fraction bars, radical paths, scripts, big-operator limits, delimiters, and matrices with typed alignment and scaled child fonts; renderToImage crops to ink and supports PNG export.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/MathFormulaRenderer.cpp#L570-L867",
+          "version": "repo-lines-v1:sha256:dafb6e6814f88fbba9aaf3a297d87bdfbd4bf887bcf0738e9de20dc87ca2fbfd:eyJzZWxlY3RlZExpbmVDb3VudCI6Mjk4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjMGI4YmIyOGM1MTlhOGFlNjc3YjY4NDJiNjE3MTJkMWNlOTJjNmU0NmI2NTUzMjUzZDQ4YzE4YTU5YTE2ZTZlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwMmExZTk0OTg4Yzk2Y2FkZWJjOTcyMzdiODg3ZjI3M2IzOTQ5YWIzN2EyODhmODY5ZTBkOTNjMzg1YzBmNjk3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L76-L155",
+          "version": "repo-lines-v1:sha256:f7963cd8907bee64df52e30ad74bd0122741a6b8212f73bb166592d39ae16baa:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ODg1ZTI2Mjg2ODExOWJhZTA0ODJkZGQxY2RkNWVhZDA5ZDRlY2MxZDY5NjE0ZDYwMTRlZWM4YmZkZmJkN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3ZTNkYWRjZThjOGExYmFhZmYxODNmNDkyMzBiOTNjMTZhNTlhMWY0NWUyMTUzNmY4ODRlYjg1MWQ3ZjFhMjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY1MDZiNTZlNGMzNmJkYjIzZWM3NmJiODE0ZTJhMjYxZTRmN2RhZjU3MzMyYjc2ZWRiZWRkYWI1MGVhNWVkNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyMjRlNjc0YmYyYjJhZGIwNDQ3OGFkMTVmN2E5OTk5YzQyMTVjZTcyZGY5MzRhY2QwMjNhNTg3MmZiOTMzMDIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d861aa076a744abfbb4b78e827a2d745",
+      "statement": "MathFormulaItem exposes latex, colors, and clamped font size, re-parses and re-layouts on change, and reports fallbackRecommended when parsing fails or unknown commands are present.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/MathFormulaItem.cpp#L1-L65",
+          "version": "repo-lines-v1:sha256:c9033be559717ea215ed7de0d0b096d822c70c5661b5362a2c4ec238626d1c06:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiMzFlNmRjZjY1OGZjZDBmM2YyM2MzYzZmNGM5MWU3Njk3NWE3NWJhZmNlMjcxZTBlNjAxYjg5YmJkMzhiNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlMWQ0Njg4YjkxMzU2YjBlOGYzNGNjYmY2MjQyNWU4NGIyZGNmZDI0YmQ5ZDljMTgzMjJmZTQxMjA1MmU2MjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0NDhkM2IxZjc1M2UyOGQwNGEzMmNiNzg5OTllMTUxMzQ0OTQyYWJkN2M1ZmUxOTUyOGY3NzVkNDlmMzZlZTAifQ"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L331-L365",
+          "version": "repo-lines-v1:sha256:b9ff4d91cf4285826622141cbd57107af8da697de316d0485e38d3092b249117:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4N2EyMTgxMzA0NjY2NjYwMGIzZTdhNzdmMjRkYTg5MWI5ZjE1YmI5YzVjNmU5YTY0MzVjOWExODliMWVjOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzNWJlM2IzOWU1YjM2NjA4OGJjZGMzMzVmYjA0NTQyMTgzYmVmYWQ3YjM1NGQ1Y2U3OTBhMzkyMmEzZjBkNjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1Zjk4NzU4ZGU2Yzc5NjY2NTQxNDJiNDE4OWJhOTA3MjM2ZWQxOTAyNmM1YTVlZDk2NDU5NjliOTA5YTNmZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIyODUwMWJlNTEwOTg2NjgzN2YyZDg4YmQ1NGEyZTc1NWMzZDY2MmNjZDc5ZmVlZjFkZmFmZjYwMjE0NzFmYjEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_latexparser.cpp#L480-L520",
+          "version": "repo-lines-v1:sha256:709b08900123165cf67a5855fa9523ab0b4808dd5b38339c712f76ab763f16bd:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4N2YwOTFjNjEyNWUxYjEwZDE2Zjg0M2Q0ZjAyMjNmOWNmMzdjOWYwODc4YzU5MThiOGUzNWQ3NmNiZTJmNWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2Yjk0N2M3ZjE0M2ZmZWEwMmRkZjhiOWMzYmEyNTdjOGZmOTI2YzA1NTZmZmM2MTExZjE4NmM0OWExNjZjMTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxMmUwYzYxZjlmNDE1NTAyOWUwYmZjMWU2YWQzZjA1NzE5MGFlNzQxNWY1ZDg0MzMxNzA4NDQ3OTRmZGEyZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhOGZiZjA1ZDIxYTRmYTVmNjhlMzA5ODFkY2JkNDkxZTA4OThiODkwYWRmNDY1MjU4MDdhYjc1OTlhMTVlMTAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8abcf524cde140fcbc9667ae62ae0f59",
+      "statement": "MaximaSymbolFormatter replaces constants/Greek names with Unicode respecting identifier boundaries and function calls, preserves alignment in multi-line 2D output, and rewrites only quoted strings in Gnuplot scripts.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/MaximaSymbolFormatter.cpp#L60-L310",
+          "version": "repo-lines-v1:sha256:d35c92ce225bd0632c0d7e5bf82e12b49e9fd6771287e9641640c85166951394:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1NDgxNTE1M2UwMjZhYzIzODRhNjg2MTM2YWM2Mjc5NGE5NzRjNGE2N2E1YmVjOWIyMmE1ZTdjNWZlOTBkMjRiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjYjE3ZGNkYWE2NGI3OWJhOWQ0YWFhZWM0ZGU1YjI0YzRkZmE4M2Y1ZGE3ZmU3MmZmN2UxN2ZkZjg5OGVjZjA4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://tests/tst_maximasymbolformatter.cpp#L1-L155",
+          "version": "repo-lines-v1:sha256:dbc4986e9e3547c2e2639d1a7d4151bbdcad8444ca30a013b518c9477fd7ce72:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5NDQ1MThjMmU5NGYxYjFlOTAyZDIxNDYxZjg2Mzk0ZTJjMDJhZTQwZDk5ZWRmNmM4OGZhODg0YmUzN2JlNGYyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIyYjM0ZTM4NzVlM2VlNzkxNjA4ZDFjOGFmMTkzMjcxNzY0MmM4OWYwZTUzMzZlNTNmMjU3MTE0OWQ1NmM2ZDRlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MSwiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4OWRmM2U4Zjc3MDE3N2E0ZTQ5MmVkZmIwNWQ4MWFlNjA4MDQ4MmFiZjViYjI4MDlmYmNhMmYzNjQwYjVmYTM3In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_8d34b6f533654a778e67ec2c29756a50",
+      "statement": "LatexEngine builds standalone documents, detects bare math, sanitizes job names, uses secure pdflatex/dvisvgm arguments and environment restrictions, extracts errors, and cleans intermediates on success, cancel, or timeout.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LatexEngine.cpp#L242-L445",
+          "version": "repo-lines-v1:sha256:f3f3772172bd351aad830c70cf68ba0ad83c27c9deec4c78a346bbd5811b525f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MzRiOTI4ODJlZDM1ZjEzMTM5MjA0MGZkN2UxNTdhY2IwZGI2NzI5ZGU1MWRiYmQzN2ZlMTg0NzkzYzc2YTFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmYjU4YmUzNTU2NWI3YzYyYmIyNWJhZDhmZWU0YTVmOGEyYjRlMWM2MThkNWRiZjlkNTA3MjZkY2YyMjc5ZGJjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3OGI5YjJmNDk1ZjY2NDgyMmE5YTVjODg3YjZkNmQwNDMyNmQzNGFkMWY3ZmY2ZThhMTE0Zjg0MzUzMzk0ZTZlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzYTg4NzRlZTRjMzg1ZmVjMDc4YTVhYTVkMzRhNDRkZjA4M2U3NjcwZjc2MGEyMWVjM2EyMDlkMTQwZDM5MDEyIn0"
+        },
+        {
+          "resource": "repo://src/engine/LatexEngine.cpp#L469-L843",
+          "version": "repo-lines-v1:sha256:74f0108fc55ced1fdb66f7416b0df6f2a8f7fc3bedf8664537098d06969ba134:eyJzZWxlY3RlZExpbmVDb3VudCI6Mzc1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyOWFjNjcxODRhMTZlMWM0OWM0NGU0MzFhMThkYzJhOWNkMDIzNTE1YWY0M2Q5MGY1NmE0NGFiZjIwNDkxZjUxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlNGNmODkyZmE4NGQyNWMzOGMzYWRjYWJhZGJjMDA2Njc1OWZjMDMxYmFmYzY3ZGFjZDQ0ZWI4OWE1ODE0Y2U1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://tests/tst_latexengine.cpp#L23-L149",
+          "version": "repo-lines-v1:sha256:34f00cccab943764f96de09d33b82f4681e42058051532d7289deed64e6f7ba9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1ZjcyYmM2ZjliNjk0MzRlMGFkYzMyMjUyYjhiZDFlMjIyNDE1NDFmNGZmN2Q4MTFhNDFmMjE0YWMwMTA4ODc1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIxZmMwYTdmZmE0MWJmNGVlY2U5ZmNiZmEyMjgxY2M2YzkxMjBhMGVhZTI1YTFmNTk2OGYwMzZkYTk1YjVlNDk5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0MDQ5NTU1Yjk4MzRhZDc0ZTA2YzQ1ZTI0NmUzMmM0NzQwYjhiNWRhNDBkYmYwMzg0ZDFiMDYzMDIwOWU0ZmQ2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiMGEzNDdlYTRiMDcwMWViMGJmZTQ1ODQ2MThjNzdjYzk5M2U2OTk0OTYwZWM5ZTcxMjUzZmIyMjFiMmMwNzVmIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_1db98a0ea9c14180acc04298c68afcba",
+      "statement": "External LaTeX is disabled per notebook until the user confirms the trust dialog, lasts until notebook close, is revoked by requireLatexTrust with active renders cancelled, and recovered notebooks require trust again.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L299-L320",
+          "version": "repo-lines-v1:sha256:0176ef50071fd470531b69c004f1cb45698ca36989260df49dbbeda5fb727a49:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyOTVhNDI5NThlZmQwYzY4ZjE1ZmEyYmEzMGY4MTBiMjc4ZjNjMTg3YzRhNzBiOTZhYWZhOGFhZjE5MDMyODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YjQ2NDM1MTczOTUwZDdiNmViNTVmN2NlZGU1M2I2MmRhYTk1ZDU0YWNmYjU5ZjViMTI2YmJlMzMxMWEwZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1OTk5NjFjY2ExZWQ0ZTZiZmUyZjliOGY4OGZhMjFmNjBlZTRkZjg3ZjU3NWE4NGY2MWNiYjc1MjE4ZDZlMDQifQ"
+        },
+        {
+          "resource": "repo://src/qml/Main.qml#L1243-L1262",
+          "version": "repo-lines-v1:sha256:8504aa95e03acccd8518879c532ce41b9fd322043c84b80517de3e4a7f8b5159:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NzZmYTg5YTUwOWE0NWI2ZWJhMGI5ZmM4OTkwYmJhOGE1N2RlZWYyOGFlMTRmNDhkNjQ1YTkxM2FiMDVjMjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzNWY4MWE1M2M0MjMzM2ZhYjU3MTlhNTg2MzYzZTFlMDZjNzcwODA3YTU3YzkxZTIwYTRiZTIxZGM4MjhkMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0YmQwMTM2NzQ1YzRlYjMwZDdiZDg0MmY0Y2YwNWVlM2YyMmUwNWYxZjg0NGE1MzVmZDdjNGRkOTU3YzJkYzYifQ"
+        },
+        {
+          "resource": "repo://src/qml/Main.qml#L464-L474",
+          "version": "repo-lines-v1:sha256:d52de395915a68df9d7a10d29bc7fbc3860929b4ace5ab2ec0e8293662bbbae0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4NDVjZGI2NjkwOTU5Njk1N2Q3NjE5MjAxMDMzNmEwZjNiODg0OWFjNjQxYzI0NWU3YjZhODQ0YjU5ZWE3MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5ZmZiZTJhMWJmZjk3ODY1MDE3NzNiNzU2ZmZmODUyNGZjMDhlNDBlMjU0ZTlhZDZlZGUwMzNkNzdjNTE2OTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlZmM1MmU3NzAzYjU2MWE5NDNiYzU3MzM4ZDY2MmJjODE3OTI1NzFlM2Y0OWU5OTRhNDhkNDUxMGNkZjRiNjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc1OGIzMTQ2OTNkOThkZWExMjM3Yzg2ZGEyOTJkNGUyNDJiYzMyNzlhNDU0NzNiYzM1NDFkMjZmNDk3YTNlNmYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3ef785a11495413497e8f215ab54ca1d",
+      "statement": "LaTeX cells use the native MathFormulaItem fallback when external rendering is untrusted, disabled, unavailable, or still empty, with a status message explaining why; otherwise async rendering is token-guarded and stale callbacks are cancelled.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3747-L3860",
+          "version": "repo-lines-v1:sha256:dab22d7ea71c2ce6da9bcfcf700ba9589ab15ca7485284d0420b0abc105eb6dd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmNGVlZDBkMWViMTA5MjQ3YTBmYWZlMGI5OWE0NTQ3MzBlOWMwNmIxMTZhOGJhMmUzODRlNjhlODRmMTZhOTljIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0ODkzZjQwZTM3ODFlYjg5NmM4MmQwNDZhMDgwNjdhMTFlMzVjZGYyZjFkZmFmMjZmZWE5MGI4ZGI2Njc2NDEzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1NmFjMjE3Yjg1MGY3MDllNjRjZmRkYzUxNTgyYTYyM2NjMjczYmVjMzA0NzZlOGFmYzkwM2YzMWNiNWUwN2Q2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiNzVmMDg0YjJkOWY1NmMzOTdiOTdiZjgxZDU4NGE4Y2YxYmE3NTBmMGMxZDIxOTJhNmVmYjUwNWE4MjI3NjhkIn0"
+        },
+        {
+          "resource": "repo://src/qml/LatexCellCard.qml#L285-L330",
+          "version": "repo-lines-v1:sha256:b3058f029f93a078bce1911fc0de03130ae0e4688bfc4da8a081165413b87369:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkZDk4YzEzMWJjOGY0NThhOWVlOWE5Njc5NjkyNjhjMjNlOTcyYWM2M2RhNmYzZjM0M2YyOGQxZWI3MmQyNTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5Mjk1NjBhODM1MWY5NjdlNzNlODBjZDY5NmY3YTQ2ODM3YTI0NjU5NDYxM2Y5MzI5YzQ5Mjc0NDNlY2UxZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTRkMDJhODEyMTk0NGQxNzZkMjY1ZTliYjljYzU5ZjZhYjg5MGJjYWRmOGFlZmRlYmRiYmI0ZjJlYTg0NDQifQ"
+        },
+        {
+          "resource": "repo://tests/tst_latexengine.cpp#L297-L359",
+          "version": "repo-lines-v1:sha256:304d9169bf74ecdd78436d3f1244f762bd873a63ead19299a2a11bb24d623bc1:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjMzFiNDdlM2E3YjkxMDA0ZDQwMDE2MDQ3MjFjOGRkMDA4YjRhYzA1N2EzZDViNjFjYzQ2ZDRmNDY3MjY5OGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlNDdkNTQ0MTJmNmQ5Nzk5NTE2OWVjZTIxY2Q5MDkxYzUwMTZkYTRmMmI1NjRjMWJlMDkxMDI5YjZmNzExM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE4YzJlNWI1MDUxZjdlZDA1NjcyODQ5ZWZhMThkYWYzMzljZmExZDY5ZjgzYTYwNmE3NWU2YzU3MGQ0NDVkNWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2642040395e542e49f0d6dd53c73708f",
+      "statement": "MathCellCard uses the native MathFormulaItem for math2d output and shows the 2D Unicode/fallback view when parsing is malformed, unknown commands are present, or outputLatex is empty.",
+      "evidence": [
+        {
+          "resource": "repo://src/math/MathFormulaItem.cpp#L50-L57",
+          "version": "repo-lines-v1:sha256:2ce6803aa730b0e06dcc9090253b23785cf7be86e129cb22f146c7d1bc59ffec:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYxYmViZWMyOGZjMGVkN2NlMDQxNmNjYjkwMDAzNzA1NDA1Yjc4YzBkYjg2OGQ5MjA5ZjAyMDY4ZTBlM2QzYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzQ3MjY0MmZhNzE0MGFiMjdiZTBkN2MxZTM3MjFmNjY1NGUyOGEzYzcwNjBiNGNjNWY2Y2VjOWZjYWQxZjYzOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTgwYTU3ZWEzMjlkM2MyMTc3NjU1YmYzZmY0NDNlNzc1NWY1NzgzMDBkMjRhNThlMmEwMzUwOWZiMTgyMzg0MSJ9"
+        },
+        {
+          "resource": "repo://src/qml/MathCellCard.qml#L934-L966",
+          "version": "repo-lines-v1:sha256:8e5c3f35e4783fc89e682908beb27eff442fb7aba1a32bf72d5b310f11a270f6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4N2RkYWViYmYxZjk0ZGI3YmZmYzMxNGYyMmQyZTVjZDhiMmJmMDEyNGU5ZDYyZTM4OGYwNGZmMGI0YjdmNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzMjhiZTFjNWRmYTc4OWJkZGJlMDFhNWJiMGNlZTRmYWFmN2Y5MzY2ZTVhM2MzNjQ3ZTFkNjU3ZDEzZTFkOGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxZWM3ZDMxNWYxODllMzY2N2ZkZTgxMGNiYjk5YWIwZGQ2ZDFjZTFmNTVmMDhmNzQyZjkxMjFkNDQ2MjViODcifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

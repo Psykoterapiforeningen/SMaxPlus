@@ -1,0 +1,188 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:294a52bfcec319544634df737c968936d6f0e722bee8cbeebdae4fbabbe84fa2",
+  "claims": [
+    {
+      "id": "claim_4c698e925c9b4172bcbece65276a0b56",
+      "statement": "A NotebookDocument owns a vector of NotebookPage objects, each containing a unique_ptr<CellModel>, along with page/outline models, symbol registry, sliders, undo stack, and engine sessions.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.h#L145-L170",
+          "version": "repo-lines-v1:sha256:6a73d7327ea236b546012b3cdda678c725ce987ea6bbe486ca53bffb654e60ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0ZWEzZmM2ZTU3MWQ3ODFiYmRiNjQ1ZjVhNTYzMjYwODZlYTYyNWI0MDExODY4ZDQyMDgzNzlkYjllMTNhNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmNDQ3OGExYmJjMDU4ZjlkMzkzZDJhNGUxMTFlNjMyYmFiY2RkMTY5YmFjZjg3MzZiOGZmMjkwYjgxZmFiZTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhNGIwNTcyYWQ5NWRlZjdlZDM3MGY3YWU3Y2Q5YmYwNjhiNGZiMjE2YWQ0NjgyZjNmMDUxOWUzYWY3YWExY2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2N2ZkMjc1NjNjZTQ0MzViODRmNWQ0NWRkNTA3NzI1ZTQxNGRmOWI1MDhkN2ZmMWVmNzIzNTg4ZGUyMzg4M2MifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.h#L45-L75",
+          "version": "repo-lines-v1:sha256:48f06f17bb6d2ee09f7508a57158162b846e66ae811c763562b16fde3281682f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmZWRhOGRiMjgxYzZhZDBjZmYyYWQ5ZGE3ZmIzYzYwZjk5MjI4ZjRjZWNkNjk4ZTM2MTJjMGEwMGM4YzM0YWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2NGNjM2YzOWJlZjdhNzg4NDcyNjQzZjE3MGY5MmQ4MDVjZDZiYmIwZmI2ZGRlYzI0NDBlZmFkODlhODdhODkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0ODg3NzBkNDcxNDBhZDYwMDQyZWU2MmFjMTMyMmFjZTExZGFmNjI0M2ExNDM5NmY0MjQ4ZjZjMTJmYzQ0N2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxZDc3YjJkMzI5YzAwMTA3Y2E1MTRiZDYwY2IyMmFmYjQ0YmU0OGQ5ODQ2ZWJmNDIxMTA5YzQ3ODhlZTQxYzUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9126932b26eb4411af56beb431a0adb5",
+      "statement": "CellModel models six cell types (Math, Plot, Markdown, Latex, Image, Lua), each cell carrying a stable id and type-specific state; runtime-only fields exclude persisted schema state.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/CellModel.h#L14-L19",
+          "version": "repo-lines-v1:sha256:0161fe5d21cf1f4d30a15aa3b4d5da0d554bb85300b419208a3bd34d0fcf5df9:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTZiZjY2YzJjZmRhOTc0ZTQ5ZjllYzY5NDNiOTVlNDViN2JiZWE1OGE0NjMwOWMzOWQzMDYxY2M5NGU1NzI3NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFkODE3NGEwYjE4MDM4YjgyOTE2MTc1MDBjNzU4ODI3MDE2NTZiM2NjZDNhNTNlYWM0NmYyODdjNzcyM2M5NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWU0MTZiNmE0M2M3MWViYWU1YjMzMjhhOTc2MGRiN2FmMmFiYjcyNGM2Nzc1ZDVjZDdmOTNlNzRlNDE1ZTQ1MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjEyMmMyYmNmNzIxZTMzNjJjMzFjNjE4YTczNDhkYTQ0ZmUzYmM1MDdhMzUzY2RjOTZmODViMTRiZmUxMzA4YSJ9"
+        },
+        {
+          "resource": "repo://src/app/CellModel.h#L78-L146",
+          "version": "repo-lines-v1:sha256:05396eac0c1f85194b11ebe5c358252da42757cd983131be9aaf2cd5c35236aa:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmNGM4NjI0OWExNzUxMmJhODQ5ZDhkYWYzZTIxZWJkYjdjYWNiMWEwMGU5OWNkMTI2Zjk2YWU4YTlmY2Q3YTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA1YTFhNDdhNDZmOTYwZjA5NDRkNGQ4NjBjMjBkOTQ4NDE1Y2NlNzFmYjY3MmQzODhkYWFlMTVjM2JjOWNmZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmYWZiYjQwZmIxYTZlOGYxZTNkNzFjNmIzNzQ4ZWM5ZTVlZDY1MzMxYmU5MjA1Y2I2MWViNmQ3NzQ4Mzc4YjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_984b6fc93fb0459f9cecce0cdfef8c0e",
+      "statement": "PageModel projects NotebookDocument pages for the Pages dock, while OutlineModel flattens page headers and expanded page cells for the Outline dock.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/OutlineModel.h#L9-L29",
+          "version": "repo-lines-v1:sha256:8926eacbe5e998b5ff607858fb2c2a6bf3c239fe46a4c457e50d51a4dd875fe6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0NDUyNTg1MDYxNzk5ZmU4M2M5NjJkYWMzMjVhM2YwNDlmZjAwNjA5MmIyN2VkMDA1YzE5OTIyYzM4ODY0NzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhM2MxNThjZTBhYWE2YjQxOGIxZWRhYTdhNzNkMjQzYzgwNzMzZTc5MmRiZDI2ZTNhNmNmYjRlNjRmZDliODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4YjMyZDdlNjY2MGRmYjg3MWRmM2M5ZDFmMzZiYzcwYWZkNTNhNGVhNDMwNDNmYWU0ODgyZDk4NDRkOGNlODUifQ"
+        },
+        {
+          "resource": "repo://src/app/PageModel.h#L11-L26",
+          "version": "repo-lines-v1:sha256:38f754c2917bb8622bd1dfebb361a86bef06c067d641c4cc827b590af48d18a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5YzljMzU4NTdhOWM4MzYwOTRiMWVjMzI5YjNkOTU2OWZkZWUwNzM2ZmMwYTNlZGNjMzk2NmYzYzg5ZGNmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwMzlkOTA2MDUyZGQzNjQxMTBmNzhjZWUzZDU2NTMyYmRhMjFkM2Y5ODY1ZGVlZjQ1MWE2NWE5MmMwOWRmNDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhM2MxNThjZTBhYWE2YjQxOGIxZWRhYTdhNzNkMjQzYzgwNzMzZTc5MmRiZDI2ZTNhNmNmYjRlNjRmZDliODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkZTRkOTFkNjUxMTRiNzkzOWYxZDkzZmRlYjY1ODZiZDI5NDYzMmY5YjNjZmZiNjYxYTE4ZmVlNGJkNzEyYmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dd84202f41234a8eade6fd2594b736ea",
+      "statement": "CellModel receives document-level undo handlers and a cross-page linked-plot resolver instead of owning an undo stack; direct apply/restore methods serve undo/redo command execution.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/CellModel.h#L268-L284",
+          "version": "repo-lines-v1:sha256:e9e7326b8f15432950bb4d9d42497fd2fbb067fe80598ee1f02e87516bd42b6f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwNTc5NDU1ZGIxYzhmY2Y3ZmUxOWJjMjE2YjU5NmEwMjI3YTNkZWQyZTJhN2FiNzY0MjE1NjU5OWY1NjMzNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjYmU2MDgzZDBlMDI2MGZhMTk0NWQyZWE3MzZiYWZmNjkyY2E3ZWY5ZGJlMTYwOWVkM2NlMmYyMWUxNTcyYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5OGFiYzFiNjQyZjAyMzk3OTU0MDVhMzc4YzU5ZDE5NDc1NjlkYTFjYmI4ZWNmZTZjYTVhZjRhZGJhYzE0ZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyYTdmMjc5N2E5MTZjZTMyYmQ1MjQ0NjJjMDFlZjAxYTU0YjgzNzNkZDdkNzVjMWZlOTE0OWUwMDE0NzVlYzAifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L171-L185",
+          "version": "repo-lines-v1:sha256:5e28876059e9baed6e1eafb8eb4e4d71ae9f6e92198824b14ba7b7e705cf7f7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0YzBhNzJjNDdlNDA0NDk5YzA0MzAzZjU0ZmM3MjVhM2FkZGQ4MTA0MTAyMGJiOTM1ODYwMzZmYzc2NjMwMjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwNzQ3NDQ1NTA4YzQzMGUyZTU1YTFkNTEyMTI5MzNhODRlMjM1MTBmMWIwNDUxZjFhZTU5MWQ3MjhjOGZjYzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1M2Y3NDcwN2JiMjE0NWQzYTZiYTVkYzA0ZDMyZTg1YWEyZDc4YTcxNDgzMTk4ODRiNGMyZGQzYTcwMmE0YmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1ZmQyNWQzMjA1NDkwNmU2ZmQzM2EzYTJlYjJhYjRiMzViOWM1ZmNmNjUzMWJmN2JlNjRkNTQwNjZkNjQwZGYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_706562e518224f308ed3c2941732bef8",
+      "statement": "NotebookDocument uses a QUndoStack with a 200-command limit and expresses cell, page, plot, image, and metadata mutations as QUndoCommand subclasses in UndoCommands.h.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L66-L72",
+          "version": "repo-lines-v1:sha256:9e0298b6f5ca926d2d333abf5a5d7d5e3314cfe1f91fc09e029dff22adb1d93d:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTZiZjliYTA4MDE4NDU5MTIyYTI4YmRiNTVhZGU5ZmI3MDgxMTE4MWNmMWRlZjQ0ZTYyMTdkY2I0MjAxMmUyMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzc3NmI2NzllMjEzMDFlMDRjMDIwOTRlYjUyZjRiZTk3NmZiNjE3NzU0MGJkNmVjODY3ZDZjZWM3OTdmYTkxYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWU1ODQwMWM5NzVjMjk0ZTI0MjMxYWFlMzM5YTk0YmUxYmUzYzFkMjhiYzFhYzdkYzUzN2I1YjYzMWRmNTNiOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzMxYWYxNGFmODEyYWJiY2M1MTAwYWZmMTRhMGMzN2I0Yzg4MGQyZmY5ZDY5ZDMzYWY2ZjM2YmUyNDNjOWM3OCJ9"
+        },
+        {
+          "resource": "repo://src/app/UndoCommands.h#L21-L106",
+          "version": "repo-lines-v1:sha256:cefb12fe073fd3448c3c17a70ce6317c9792e1560e8821e4af4d4af659ddc5c8:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0M2IyNGFiMjZlNDdmODZjYzk0MDRiZTI3YzdjMDNkYjU2N2ZhYmRmOTJhYTc3MTdhZmFiNTQ0Y2FjNmRlZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1OGQ4ODMyNjc0OGRjNjhkNmYzNTVlZGM4MzA2NjVjNGFlMGViZDU2N2I4N2U2MTUyYTg5ZDllY2Y4YzNhNzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ3YWQzYjI2NTY3ZjM4MzYwYWNjNmRmN2JmYzViZDQ1YTM3YTczZGEyNzI2MWQxZGRiNTVmYmNlODI5YmJjMGYifQ"
+        },
+        {
+          "resource": "repo://src/app/UndoCommands.h#L309-L412",
+          "version": "repo-lines-v1:sha256:0d8ae56c4f843049349ac010879585bbb5d5f758b06fd6e7d9a4f321fd38edfb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZTcwYmNjNzI3YWVmMmU1MTYyMmNhYzAwMjQwODViMmUyYTQ5MjAwNGYxYjY5NTFmMjYzMzEzOTI2YjdlNDM2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlMjhhZmJjMjM5MDA3MzQ1NmJhYjU3MWI2YzU1NTg4ZWU5OWJhYmE3Y2U4MzRhOWNkODIxNDI1ZmNlM2RhZTFiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMzA2YjQ0ODUwYjE5MWMyMmY4NGUwNmFmNzE1ZGVkNzBlYWJhNzUyNGVlYjNhMzBkMGJkMjQ3ODNjYmVlNzZiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3OTg3ZjBlNjExYmU3MWE1N2JiMTMyMjY4MDdhMjA2ZDRlMjQ4MzNkN2NhNzk2N2FkMTQ5ODFjZGYwOGI1Njg2In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_6892d4b193e043f0a0d147c9a6472f36",
+      "statement": "Dirty state follows undo clean state, while non-undoable metadata changes call resetClean() and mark the document dirty so undo cannot falsely restore a clean state.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L216-L222",
+          "version": "repo-lines-v1:sha256:600b994175b0e117e22068c053655d353f09bb3dec3b804c56e1151b759849b7:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGFkMjg4YWM3OWNjNDE1ZTNkZTM2Y2YwNGU5ZGVjYjdhMDA3ZTk2MDMyMmMyZDA2ZWY5ZTNmNmZmYzkzMWQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjZmOWY1Yzg0NWMwNzViM2M1OGU1NThiMWM1YmM4ODNlZWE2ZjVlYmFjYzk5NDZlYzBiMDNmZGIzMzY4MTEzOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGI4NjA4YzZmMDIzNDgzMjg2MDNjYTY5Mjc4NGZjZmVhNmU5OGZlMTcyY2NmNGU3ZWYxMWI3NzgxMDI0NTc5MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjExZDNjNzNjNjRkYmE5NjhlODU5YjQ3Yjg5MGZhOWE0OTk3NGI5ZWFjYTM0YTc1ZjdhZTM4ZmJjZTljMmY1ZCJ9"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L441-L455",
+          "version": "repo-lines-v1:sha256:299a4830696a6401765de7823801885b9764036c693de32c6020aa2336b35aa3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYWVhMDkxNmIzMzk4NjM5NzAwYmI2ODA5NjUyNWNiMDIxMjk3ZTVhMjllN2FmMWM0NGJlMjRiOGMwN2M1OWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiOTU5MDU2ZWI1NTYwZTBjYWM0YjkxNDBjMDA1ZDJjNTZlYmM3NTc0NGEyZmVhN2ZhMDk2M2JiYzQxM2JjM2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhODRlZWIzZGVkYzQ2YmJmNDQxYzBlYjNmM2Q3OTA1ODE4ZmRmYjQzZmY1ODE3MmY3N2NiODAwZTAzNWQxMjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzM2UwODQ1OTQ0MTQwMmE1YTAxNWQ5NjQ0M2NhMjUzMTM2OWE5MDM0OTA1ZWY3YTVlNjU2ODNlODQwODUyNjMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_undo.cpp#L624-L673",
+          "version": "repo-lines-v1:sha256:3686f78d4e103f6ee327303cf21e64cec9381ad23ebb3b6feb501869aa5f2cb8:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNDRlZTFmNGZjYWFiMmZkODg3YjAzZjhhODkwMTdlOTgwNDQ3ZjQ0MDM2OTAyMWY1NGYzNWE0ODNkMTU1MWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNjY2QxZmQ1Y2ZmNzBmNWQ5OTg3MjBkOWUxNTBkMTg3MDczMDc4NWY1MWQ0NTZjMDE1N2IzZTQ5MTVjZjljNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiM2ZhOGIwNmNiNjVjZTljN2YzNTVkYmE1NDliMWI2NDY3MTk4ZjgwOWVhYjIxNDMzNDk2YjZmZDZjODA2MDUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_37447082b0b04f129b619e2a9b666229",
+      "statement": "The notebook always retains at least one page: removePage rejects removal when pageCount() <= 1, and duplicating a page remaps plot bindings to cloned cells.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L1296-L1306",
+          "version": "repo-lines-v1:sha256:441cd920213620aa0f65bb412e21a042ca69d2b5c321e0a46fec3d80361b50a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMmZlOGYwM2FmYTE4OTY0NWY2NzY3OTFiNDVlMTk1YjM1MTc2NDE3OWNmN2EzOWMyNTNiZjlmNGEwNGM1MjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExYmQwODA0NDhlMzU4NGE5ODM2OWQ2YzE5M2JlYjUxM2VkNThkMWM4MTZkYmE4OWNkZmViMmQ5NmFjYmRmYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1MTc5ZDQzMjEyZDljYjRhYWYyNDE4YzU3ZmYxMmU3NmFjMmE4ZGE3NzQ2NzQyYzY0OTdjNzU0NGQ2YWEwYjAifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L1333-L1375",
+          "version": "repo-lines-v1:sha256:abdb4bc4d64b79d1802680958ca36f83d3ae9382969e272d29c2598ea4667dc1:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlZTVmZDgyZGIwNmU4ZTM3OWUzMjYyMzExMzZjNmViZGUwZmVlODc4YTRlMzE0YmRkMzkyYmIwODkxMjg4NTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmYTVkMWZkZTQ2MzdlZGY4ZjQ0Mzc4YTVjZjE0YzU0Mzg0Y2QzYjY4NzI4MDE1N2JlZjJkM2I4NmYyNGQyNjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2YzdhZWVjYjE2ZTU0NDg4MDA5OTA4MjViOWUxZjIyZjliYmJkMTY3MDc4MzQ2ODU0Yjc0ZjY2ZTU2NDI4NjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIzYjQ4ZWM5YTg3MmUzOWM1NTdjODk0MWU0ZWRmZjBiMTBlM2VhZjRiYjE0NDJjZGJiNTAxNzBlNjRiYzc1ZmYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_pages.cpp#L66-L89",
+          "version": "repo-lines-v1:sha256:4a66c92457ac7654f075a71da536d31904d508e7e0fc965ccf47532bdfaadf15:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhMTU2Zjk1NmY4YmU5ZWE2NjNkM2YzMTE0NzUzOTc5MTdiMTk4YTg4ZGQzMTkwZDY5MTMwMWU2MjIyMTBmMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3ZmFmMzYxYjA5MjAzYjAzNWMwYjMwOWM2ZDQyYTJiNDZjYzY5NmRkODBhODI1OGY0YzM4YzMxNjY3OGYzZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiMmQ4NzMxZmY3N2YxY2JhNDE4YmU1ZmU3YTIxZGI5YTlkMmFmNzY3ZTYyMWVjMGFhNTMwNWQ1NTk1MDVkNjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_baaf804b2423420cb63807e2aa1217c3",
+      "statement": "Switching the active page changes presentation state without marking the document dirty or pushing an undo entry.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L1204-L1215",
+          "version": "repo-lines-v1:sha256:c3a5916a8b165c8160dc7da41d891accfc1b375ee88945576a4e418fba6891cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiYWQ0NWFhODJjZDliY2FiOTcyZDNhMGFjODljOWM2YTAxMGFlZTBkM2Y2MDE5MGJlOGRjYjNjZTE1YTM4YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NTIxYmMzNjAyY2M3NmE3YjFmODEzZWRhZjBkOGRjNzQwYjhiZTI4NjllZDMxNmE2Y2U3NDMyYjNlNTBkNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNjU0MmE5OTQ3OWUxZDc5MDc2M2I1YmJmY2UxODVmZTY2MTljNTQxZTBhNmZiNTQ2ZjZjNjgzNTRhYTIxOWMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_pages.cpp#L536-L556",
+          "version": "repo-lines-v1:sha256:7a03050392d656a71261b7805f61e9f0f228f9b2fdf2fb3aa1f0c1d63c12e5bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3ZTExODBlYjgzM2YwYWNhMmUzMGM0YjQzNGViNGJmMjk1MjgzNGFkZmJkNzA4OGUwNWVkOWQxZDE0ZmY2Y2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlNGRjNjVjNDA4MWNkODIzYzU5YTU3ZWIxN2E0NzkxMDMwODIyYzIxNmQ5MDY0ZWQ0ZGM1OTU1YjllNThlNmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5ZjYwMjcxZjFkZDNlOGQwNDAzYWE5MGRhNDcwOTZkNTQ5ZjQ5YjJhMDU3NzM4YTU2MTI4ZWU5YWQ4N2Y4YTgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a994b97e2d5947e8a8e2696c65a684d8",
+      "statement": "SymbolRegistry stores writes per owning cell with monotonically increasing revisions; the active value is the highest revision, so removing or re-evaluating a cell reveals the most recent remaining writer.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/SymbolRegistry.cpp#L254-L365",
+          "version": "repo-lines-v1:sha256:af3334c72168a85467ba2ad2de340d5c2854bfadd75ad924dec8fa11c8998690:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiMWNlYjU1NzMwZTBjOWVkOGU0MmRkZTI0NGVkZGY1ODQ1MDRhMjFiNDEwNTFjY2JjYzE3MmJmOWIyYTZkZmU3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxNzQyMWE2ODAyZjI4YTY4ZmI3NTUwYTg5MWM4OTczYWMzNTIxYjA2ZmFkMTFmZjcyYjczM2Q4Nzc3MDdjMGU2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhZmJhYzM2ZmU1NGM1ZDgzZTNiZTg5ZTczMzg1ZGQ1NDc4MmI4ZThlM2JjM2UzMmNiZDg2OWY1NDA0MGI0NWJiIn0"
+        },
+        {
+          "resource": "repo://src/app/SymbolRegistry.h#L15-L40",
+          "version": "repo-lines-v1:sha256:35c77a6dc153e6d1fce34f34173d8fd1571440468062c33d34f798348cce24d3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMzE3ZmUxMjA4MzM1NWU4OGE1MmMzNzFmYTQyNDQ0ZmI1ZWUxMzYyZjcxODA1MjNiMTk0NDMwYzBiNDEyYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBkOTk0MGZiMjI1ZjI2YTVkM2E2ZDhmNjMyYTM0ZDU2NDFkYWZhZWMxYjMwNmI0ZjAyNmRlMjk4ZTY3MjU1ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI1ZGM2NWNlZDc1ZGYyNGM4NDAzZmQ4MDkzZWI4ZjY3ZDk5NWRhNDY0Y2U3NmI3MzBhZGNkNTU0ZjNiOTAyMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmZTAxM2IxNTZmYzdjYmZkN2ZkMGQ3ZWVlYzA1YWFjNDJkNmY0NTgwMDQwYTA0NGJiZDY2OGFiMTA2YTJjYTgifQ"
+        },
+        {
+          "resource": "repo://src/app/SymbolRegistry.h#L55-L66",
+          "version": "repo-lines-v1:sha256:c498110850f615dc1000eebe496cf07970741557389b385a91eb4ba149fabb17:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjYTU4NDRhZTI2ZGZlMWU3YjM2NGYwN2Y2ZDRmMDQ1ODdmM2ExMDljZjk1ZTVjMzBkZTE1NzRlMWUyOGY3NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NGYyZTQ2OGRmZjM0YjkyNTQxM2YwYTIzMDk5ODAxNDc4ZDgwNDE4MWMyM2M0OTQ1ZTBjZWU2OGRiZTU5N2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3NGZkNjcyYTQ1NzVlNmM3Nzk1YTc5NWQ0YWE0MTFiZTE4MTZmZmExNjZiOGI5ZjY4YTkwMWUxZGYyZTI4MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5NzJmNzg1MTg3ZTVlOGM5MTZhYzdiMjlmNDc4ZjVkZjg3ZmM1YzgwOWQ3ZDJhMmQ1MDc5ZjA3MzkxNDY4ZGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7776c5a6a6cc4610a885d2e1b04646e2",
+      "statement": "SliderSettings validates identifiers/ranges/steps/speeds, wraps Maxima evaluation in a dynamically scoped block for slider values, and computes dependent cells conservatively across Math and Plot inputs including bound plots.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/SliderSettings.cpp#L112-L151",
+          "version": "repo-lines-v1:sha256:3a18f5476ed97ddd7414a5f94b13968aa0491e4f4642c179ba665885d3249b96:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1MjU3YzUzYmY4MzhjODFjYTNlNDAwMjc2NTNlNDkxMjhkZTEwOGQzNjNjYzlhNWNmZWJhZTQzYmU3NTQ2ZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlYTEzM2IwY2NjNWJiMGMzZTBmMGJiZWRkNTg3MThlMzU2Yjk1ZTJjZjM0MGViMDgxZWJlNWYwMzQ0ZjBmYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://src/app/SliderSettings.cpp#L8-L75",
+          "version": "repo-lines-v1:sha256:fc877d636ac38b6094cf7969ee9cb6d3b652c0f0207fefc7f69c047392d2f84c:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3OTlkM2QwZmNiNjgxNGQxZTg3NzJkMGZhYjFkMDNkNTUyNjQ1MWJhYWM2MDY2MWIwNzM0MWRmNzVjZGM4NDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5MDlkOWY2NzNkMDgxNjBmYTRhMGQ5YWI3ZjcyM2NmYjExODU2ZDYwZWVmMTA3NjQxMzNhNWI1MjA1YjlmNmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2MDBkZmQ2Y2NjYzY1MzAwNmE5ZTQzOTdlNjljMTFjZTdmY2YwMWE3NTIyM2MyODc3OWJiODA1YzMyMDZjZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE4YzRiNjY5ZGRiNjA3MzdjZGFkNGVjM2ZhMGQ2YTQxYmVjYzBjYmQ0OTUxZjgzNGU5MDM1MDA4NDYxNzVkMjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f0875b119c484851a219ebb7744163f0",
+      "statement": "Focused model tests cover cell roles/index integrity, page invariants/undo, symbol fallback and restoration, and clean/dirty synchronization.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_cellmodel.cpp#L17-L34",
+          "version": "repo-lines-v1:sha256:004b6407e475bf0f0e55440ee2672c86444fbdf891d912373bcab74ae6adcd0c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzMWMyYmNhM2Q4YTUyOWQ2NDkxY2JjNDdhZDRmNWE5YWEwYzE0NTE2MzZmZDI2NGI1MGY1MDA4ZTNmYjU2OGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBkZDgwMDJlMTc0NzYxYzBhNDJlNzM2YTYzZGE1ZTViOWRhNzU5ZjljZDhjZWUyNmViNmRhNzkzMGVhNTFhYmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkYTA5MjI2NDgzNjBmMTcyMDllNjhmNmVjOTk0YzQ1YmNiNmQ2MjcxOTExY2M0NTZiMGQ1Zjk0N2MxMTAwZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBiMTU2ZjIzMTEwZDVmNDU5YzYyN2NjNmJhNDgzMzIwMjhlZjQyOWM3MjNlZDg3ZDg0MTgxZTJlMTAwNzc1NDAifQ"
+        },
+        {
+          "resource": "repo://tests/tst_pages.cpp#L334-L369",
+          "version": "repo-lines-v1:sha256:a1f4e7db3d5efd4672e89c22f289bf8aa2999a055b299cc2f4fc76fcacfae851:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiMjNiZTdhZjk5MWI5NWUzMGNmNjUwYjU1MmVkMDc5NDMyM2M1MWMzZGU2YTUyYTRiNTEwODVjZmQ3ZjEwZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhMWZlOTc0NzZhZDM0ODRlZWQ4YTVmY2Y0ODllY2QzOTRhMGYwY2MwMTJiNWI1NmVkOWQ0NDg3M2I4MTExZGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2Y2Q1MDk3M2E0YTcxNDRiYzI1N2EyZWRjOGM3MGMzNjgyOTJkYTNmYWY5MmFhNWU5ZmFhZjhkZGQxYTI2ZGEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_symbolregistry.cpp#L45-L65",
+          "version": "repo-lines-v1:sha256:094e1f4b1893bf8e2199763ed66c82f76ecf18bb432472600d3a863ee45aee48:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhNTY0ZGUyODQ5MWE0YjFlYjc2YmQ5YmNiN2JmMGU0MGI4YzMxZGI4MDIwNjBkMGE1N2UxNjY3Y2JiNDEwZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4MjlmZjk4MTA4NmExNzcxNGJhNTJhYTYwMTFmNjUyOWI4YzQ5MmNlZTNlM2JkY2M4MjE3ZTYzMGE2Y2JlNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhNGNhYjllZjQ3YWU3MTFmZmMyZTU4YzFkMGRlZGMxNzI5ZmEwNGNjYjQzNzI5M2E5NGI2NjhmMDNhZTFhNTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFhN2NhZjRiZmY3MTg5NWJkZTIzMTNkMWUxNTI2Njc4NWE3N2ExNjI5YWI2ZGJkZWM1MjY0YmVkYjFmNGZiMzEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_undo.cpp#L465-L506",
+          "version": "repo-lines-v1:sha256:3080cd5f0c54e80700276c836288fa1959b61bb54193cd25c5bc0459e5ff51a3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwMjE4NWUyODU2MWFmZmJjYTI0MjViNjg2MDcyZTVlYzMwNGY2NmY3NDZmZGQyZjUwYzQ5YTAxMTc0NGVhOWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3YWIxN2U4NTBmNmMzMWQ5OWRhYzVlOGQ4NGNhZjc0MGMzZGYyOTA1YmIwYjYzYTAwZGZlZGU2ZTM5YzlkOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1ZWUyYjVhZWI5M2NmMzNlNjEzNzM1MDNmNjk0MzMyYmY1ZWJjNDUwY2U4NmUzYTBkZWM5NTlhZGZhODc1NDkifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

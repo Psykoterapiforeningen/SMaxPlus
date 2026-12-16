@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:ffc2ce24315a375a6e2be209535cc6edfb2fbdd510b475093c998bf55a7807a9",
+  "claims": [
+    {
+      "id": "claim_99c964bcf3f24b6fbb59a14c3c03bec2",
+      "statement": "The .smax format is version 2 JSON with format dk.insanitysmp.smaxplus.notebook, optional title/preamble/exportOptions/activePageId/sliders, and pages containing cells whose fields depend on cell type.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L124-L172",
+          "version": "repo-lines-v1:sha256:c3cd946e0c253e6c732ddcd7fd214a67d93e122b8070518917bf5da4fa4be67f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkZTIwNDZhYjRkNTYwMjMxNTZjNGNjZTBkNzBmMGNjNDE2YWIxYjFkZmFjMzAxYWExYTJiYTQ0ZGVjZTllZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5OGVhNzhkM2E1YzIxMDMyZTk4YTAyOWNhOTlkMjA3OWUwNzkwODIwODVjZDY0YTZlZDczZjEyYWRjNmZjNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3YWYxYzNiZDg2ODJlYmQ2ZWFjNjUxZjBhYWExMTViNWVjODEzMjcxYjIwYTU1YWM2MzYwZmYwZmFkYjM1MjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJmMDQ3YTkxMTY5NGM4ZmJkNGJlZjY4MmY2Y2RlODc1Mzc2ZWNjYzYyYjc2Y2I5MWQzNWM1Yjk5YmVlMTM0MWUifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L213-L265",
+          "version": "repo-lines-v1:sha256:19844c160ded5cce7bcb9e135712c1f9a339cbde049228f6d475eaad18d036fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNWY0ZmM3MGI5ZWEwOTM1YzY5YTg1ZTNhYWE5OWQzNTE5OTZkMjBhODAwNzAxYWY0MTIxZjFiYjhhZTU1MTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MGZjN2YyMDFjMzJhMWJjMGNjNDAxZWVhZjNjOTUzN2JiNzE3MzhkYjkzMjBkMGY0ZTkwNTlkMGE3MWNkNmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3YTIwNzg4YTgyZTNhN2MzNDczOTM4NjM5NjRjNDU3NGIyMGE5N2EyOGVkYTgxNjQyM2ExYmI1M2IwNDhiNzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk2Nzk4YmRiYTY2ZWE5YWJhZDg5MzcxMzliZDYwZDBkN2NiYjQwMWExZGFhNjRiNTMzYWRjN2UzMGZjOTM1YTMifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L360-L405",
+          "version": "repo-lines-v1:sha256:fab2fb6448299ac21396e4ef2dbc3009adb3a8f6cfc310f28604da71c6ba84be:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiYmVlOWMzNzMxMmRiZDY5N2E0YTkxZGY1OTQ3NmRmZDA5YTZiNDNiMzg3YTc3OWNhZGQxMmJiZDIyOTdkMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1YmE1Y2JhMzgzMGY1ZDA5YWRkYzgwNjIyMDY1YTEzYjI4ODkxODA4YjkxMDY0NzQxZmM3YzBjNjlkMDk5YmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjYWUxMjE4NzUxNGI4MmE1NTA5MjQzMWMyMDZiN2FkNTdhYjRmYTgzNTMxMTRlZDA5ODNmZmI0NTI0YjA1YmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhYjlhZTEyYmFjYzE2MjljYjczOTcxMjgzNDlhNTVhODUyZmE5NTUyNjNmODlhY2U4ZjdmNjEyMmEyNzg3ZDMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ffcbbaa34d60420ab2b7c1ab4c2b5b26",
+      "statement": "NotebookSerializer streams indented JSON with image base64 encoded in 48 KiB blocks, preserving empty arrays and supporting deterministic byte-identical output.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L333-L405",
+          "version": "repo-lines-v1:sha256:f4836cc91bed27a0c7ce40553b5a152d12e616aa44e290067ae2ce36e1b55e34:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkZTVmMjU2Zjk0NTY0OTAzZmEyMTNmYjRkNmM5YTFiYTc3ZmExNDA3MDJjNjIxNWUxZDgxMTBmMTdjMDBkZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1YmE1Y2JhMzgzMGY1ZDA5YWRkYzgwNjIyMDY1YTEzYjI4ODkxODA4YjkxMDY0NzQxZmM3YzBjNjlkMDk5YmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlZmQ4MGFhZTQ4NDBjOTAwYmI0MjgyN2JhYzA2OTc5MjUwMDkyMTQ0NzMyNzc1OWVlYzUyZmQyMjE4MzVlY2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhYjlhZTEyYmFjYzE2MjljYjczOTcxMjgzNDlhNTVhODUyZmE5NTUyNjNmODlhY2U4ZjdmNjEyMmEyNzg3ZDMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L129-L250",
+          "version": "repo-lines-v1:sha256:fd8921c1a5bdbd390339ae851ea651239c118192c487878c1ed9c3157627085c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlOWZmNGNhOTU1ZDM5MTE4ZTkxZDg0NDc4MWVlM2MyYTVjMzIwMTQ4NmFiZWQzNzgwNmQ2NjVmNDk5MDRjMmFhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhODZmYTNiMjE3MDdiNDVkYTM2ZTE0MTc2YWUwYzBiNDVlOGRlZmI4ZjE5NWUyNTc2ZTFkODZlZWU0ODdkNjk1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiZmUxY2Y4OTc2OGVlYTY3NzRkNTljYWYxOTE2YzgxM2IwMGQwNTIzZDI2MWI1YTQxYTI0YzA5ZDdlZmIwNDVkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiN2JjZDM3Zjc4YTc4NDNlMWRlNzIxNGNkNWYzOTY4MWU5MWVlZjk1M2MxOWE1ZmM5NGE5MzJmMzUzZjFjZTBkIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_cf0cbf7b48374e8081989fd54f22cc12",
+      "statement": "fromJson rejects malformed JSON, non-object roots, missing/non-array pages or cells, and missing page cell arrays, while accepting legacy top-level cells as one page and normalizing page/cell IDs and titles.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L540-L648",
+          "version": "repo-lines-v1:sha256:59691ba8883dbaf021d15b39d687b5d94e64ccf63599abb7b7d54d8ed55dffc4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhNmZiMDhmZGExYWNiOTU3YjYxMTZiZDM3ODExYTFmZTQxYTAxNjExYzA2MzFlZGJmNzg2ZDY4ODlhMjdhNTVjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyMzM4ZThmODczZDAwZjNjYjE0NGZlNmYwZTUyNzk0NzQzMWQ5NTE3M2I1MzEzM2JlMmRhYTNlM2YwYTMzNTJkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3MzJiYmQwNzViMDBjNTFlZjdiNDM0MzZhZTIxOGExNzI0OWE3Y2VjZmM2N2E5ZTVjODkyMGZjMjZkMDEwNDg4In0"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L2114-L2157",
+          "version": "repo-lines-v1:sha256:bd63213d0a4c372a348d168abda3800648581967491b85c52d6e7f5a9f81416b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxNjM5YzQ2YmMyMDNmZmU2MWFjMTg2MzM1NzkzY2M3ODNjMjNkMzJmMDBlMmFiOTA0Y2UzZWQzMWVlZmQzNDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzY2VhMmU0ZDY5YWZjYjdjMjNkYzJhODU4NTI0NjE4MWQ3NmU5ZDYzYmFiMDNmNjE4OTNjNGJjZmRhZWExNGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2MzRiMjQ1YzBjYzY1MmUzMjg0NDhmMjFjNmYyYmQzYzMyY2UyMGFkOWU0NmM2YzA3M2E2OGZkM2JkNTViZWMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L250-L290",
+          "version": "repo-lines-v1:sha256:785821c1935bf16212dcd2a568c94116bfa374ab1b75beae17fa8aa1ed42f367:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NmZhM2IyMTcwN2I0NWRhMzZlMTQxNzZhZTBjMGI0NWU4ZGVmYjhmMTk1ZTI1NzZlMWQ4NmVlZTQ4N2Q2OTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2Zjk3YzU2YTVjZjA3MDkxMDQ0YWM2ZGFjMWVlYzM3NmU3Y2FlZmJiZTRkNTA1Y2ZkYjdlYjVkZDU5YTY5ZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4YTg3NGNjNTg4ZDRjNWMyMDMzNDkwMzA5ZDA5NzRkNTYyY2VjNDA3ZjBmMTJlMTJhZmRiNThmMGMwZjljYzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e2059e7deadc4be1afa98642beba1074",
+      "statement": "Images support PNG/JPEG/SVG/WebP/GIF/BMP, embed full bytes or validate linked files, store linked paths relative to the notebook where possible, and report missing linked files as image errors.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3977-L4090",
+          "version": "repo-lines-v1:sha256:3d36ec9b3b93efcd6f1162bf8d0802375ea25a20c52c4d1bc59f4ae84639e861:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxNGNhYzIxODM5NzNkOTUzOGNhYjllYjY4ODNiODk0MjkwZDc4Y2IwMTI4YTU1NGJiZTBmN2E1MmM3ODAyYzlmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjYjYzM2M4YWE5Yzg1NTkzMWM5M2NlYjBhY2Q0YjMzZWNmMjc2MTI3OTYzMTI5Nzk5YzhhYzdkODNmODMzOTc2IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiOGU4ODdjNzk3MTA4NmYwYzViYmE2M2Y3NzgyNmM0N2ViZjkwOTkwOGI2MjczODJmNTA4YzZlNjk4OGNiYjc2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmMWUyMDUxMjJmZDkzY2YxYjhjZDg1MGZhMjBlMmZhMDE3YWUxNDI4YTFkZDMwMjljZjgzNDYxN2ZhZjAwY2ExIn0"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L1735-L1790",
+          "version": "repo-lines-v1:sha256:264bd88a355de6a31d39cda9af4908cbb02563f11dcdc6cf016c1c1d1fdc7064:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MWM0OTBmZTJiMWExZjE3ODhjNTRjNGI1ZTFmYmVhZTIyOGM2ZDY4MTYyNTVlMDlhOTg3OWZmYzlmMmUwYTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiYTExZmRiZTlhYWQ3ODdmMGI0OTI3MjczZjVkM2UzMjBhYWFhMGY3ZjFhYjM1MjllODI1MzUwYTNiYjVkZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2YzMxZWNiOGI5M2M4ZTAzZTdhNDE4OTc1MWUyMWQ2YWYzNTE3ZWY4OTczNDcwZDkwMmMxNWExNWI5NDMyZmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7041bd56260f4748b1920d6a354352bb",
+      "statement": "setFilePath and Save As rebase linked image paths relative to the new notebook directory; failed Save As leaves the prior in-memory path, title, image paths, dirty state, and original file unchanged.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L369-L407",
+          "version": "repo-lines-v1:sha256:83300f111a21e66f5e666ad8b38985efa6e5a461903d234ad4e940e03b11b1ae:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5OTQ4Yzk3ZTFkZTllOTZjNGQxYmYwZDg4ZWJhMjIxYzI0YmZlOGEyMDI2MjFlMmI0ZDBiOTA1ZDFjOGUzZjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE1ZGJiYzg5OGU2YTEzNWU2ZDg3ZTAwMjAxZjFjNmUzODc1MGVmNDY5OGVkNzE5YjUwNTQzYmZkMjRhNjk2MDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4ZGZiZDNiMzQxNWQwZmY5ZjNiOWQ1ZTY0NzdlZDAzYTZjMjQ5YWYzMTc1MWQ5ZmUwNTYyNjM5NjFiMjU4NzIifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L518-L580",
+          "version": "repo-lines-v1:sha256:36331b5703f2e3566b853b06fd8609f5537c811104d31e712fb2cc08679c37dc:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkNDg5ZjY3NDY2MDExYTQ0MGI1YTJkNTAyMTM0YWJlNmJmZWNmMDhjYzJjMTVjNjFiNmJiYTkyODkzN2VhYTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4OWE2NjlkNDdjNWQ2MGI4MzRlNWQ5NmQ3NGVlMGFiZmUyZDM2OTFmZmQxMDMxZmEzMmExNjlhNjc2NTFiZWIifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L2050-L2113",
+          "version": "repo-lines-v1:sha256:5310b366bb9d409bab91c428bb876d7dd0ba513520260635912d4facb49960f3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiYTRmYmVlODFlMjljN2VhYmFkZDMzNTY0NDg3ZTgxYTNiYTZhYTgyNmZlMDU0YWY3ZjhiNDRlNDVmMDJjNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4MzdiYTVjNTEwMzNmN2YwNTM3MTBmNzk2YWZjMDMwZDg2MTU2NGM2N2MzODVkNGZlMWM3OTNiMjc2ZjFmZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2NjUyOTk0Y2QwZDkwMWM3NjEwMmQ3MWQ0Y2Y3OGQ1ZWIxMWUwNjIzMzdhZWEwZjkxYWNjMWYzNzdjZGMzYmQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_993caad8385441cd987365e3a3db9e69",
+      "statement": "Workspace saves use QSaveFile atomic commits and re-hash the original file before commit when a prior hash exists, refusing to overwrite externally changed or deleted files.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L650-L690",
+          "version": "repo-lines-v1:sha256:f1d81586c7cc536b1e7a81988830656d1b8e237f62243d9293e57d47ccf283b2:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0YjRmOTJjZTU4NWU0N2M5ODU4MDBiOTMzZjRkY2VlMDZiYWUyZGE5NWEzYWQ0NDQzZjMxNTUyNTFlNjk4NDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNmI4YWE2NDRhMzQwNDJmMzJlMjNmODFiNmVhNWUzMjljZGU5OWUyMDRjOGMxYTUzOGQxYzRjOWNiMTYyZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlOGEzYjJkOTgxZWE2OWY3ODBkZmEzNDQ0ZjdlZjU3OWQyMjdhYTJmOTAxMWU3NDkwYzkwZTI0NTE4N2ZlZDYifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L518-L580",
+          "version": "repo-lines-v1:sha256:36331b5703f2e3566b853b06fd8609f5537c811104d31e712fb2cc08679c37dc:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkNDg5ZjY3NDY2MDExYTQ0MGI1YTJkNTAyMTM0YWJlNmJmZWNmMDhjYzJjMTVjNjFiNmJiYTkyODkzN2VhYTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4OWE2NjlkNDdjNWQ2MGI4MzRlNWQ5NmQ3NGVlMGFiZmUyZDM2OTFmZmQxMDMxZmEzMmExNjlhNjc2NTFiZWIifQ"
+        },
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L249-L276",
+          "version": "repo-lines-v1:sha256:e819ef109b4aba2152ee05f7bf068e7f22d5c7f4d7926b099bb32df0a901638b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0YTYxYjIxZmFjOGQxOTlkMTVjMWMzZDZiNmFmNmFmYzEwMmVlYWJhZmEyYTVjMDgyZWVlYTY5Y2E4MDU1NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwNzY1MDI3YmQ5ODIzNjBiMWVhMTM2N2ExOWNlYzkxOTYzYzhiZjJmY2EyZTU1ZjJmZDMwOTQ4YzY2YzlmOWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyNDEzMWMyNzZhOWY2N2E5N2EzZTdmY2JhZjEwOTBiNThiYjUxMjE2YjgzNDcxYWJjNWViMjUxZmM5MjM3ZTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7455c37712854ce7a376480baf366e4f",
+      "statement": "NotebookRecovery scans draft-*.smax with per-file locks, hides drafts owned by another live instance, and uses preview metadata without decoding images.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookRecovery.cpp#L10-L70",
+          "version": "repo-lines-v1:sha256:7c9dc2eed7c1098315716f6cad0c38185acb3cb8e52718a6daa2dbab69534089:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhNTNiOGY2NWMxYjNlNjgxMWFmOWE1YzVkNTI5ZTg4ZTRmYjJkYmZiNGVhZmZhOGRmNjEwOGViYzIwNzdkNjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2YTRkNjM2NThiM2JkZDA0YWU4ODJiOTdkMWY4MWEwZmVhMGFmYTI5OWM1YTNmYTRjN2ZjMjkzZjc5NGQxOGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzNDczZTAyNjUwZjEzMWM5NmNlZTViNGY3OTEyNjZiNmU2NzJjNmM0MzhlYTBlYTA1N2ZhYTYzNTQxM2JjYzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0ODhkMGFiMWM0MzYzMTZjN2QwMmE4ZjAyMTlmM2RhZjAzZTFjNGRiZDYwNWVmNDJkNjI2ODVlMTNkZDc5N2MifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookSerializer.cpp#L710-L766",
+          "version": "repo-lines-v1:sha256:49ebd6c348369707da6f5296ae6aeccbb18d3211789f1307742265467f63aa37:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZjMGIzZWFlMGUyNDM4Yjc4MDNkNjM5ODQ3ZWI5ZTkwM2M4ZDg2OTJmNDY5ZWIyODhiNTMyOGE5MDczYmY0MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L61-L122",
+          "version": "repo-lines-v1:sha256:01f2a74f66b4e512836607d34e729970c11e9bfd6d2f4a624bbbfd645a8cdc9c:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4OTJkYTAyM2FkZTZlOGY1YjViMjRlZDEwZDE5ZWVhODJmNWEyYzUzZmZhM2NiMTU1MzAxMzIxNTI2MGY5ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI5NzY0YWQ2YjQ0NjY0Yjg1YThkMGI2MThhYmYwMzk0YjlkMTdjN2Y0Nzg5M2M0Nzk1ZTZiZjNmMjVjNDU4NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2ZmJiZTkyNDc2N2IwN2ZlNzBmZTI0YzdjNDk5MjU4OWNlYWVjM2VhZTI4ZTQ4YmUwMTY3ZDMxM2E5YTdjZGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5156b8266f3f4210869eea8cfac1361c",
+      "statement": "Autosave tracks dirty notebook changes, writes one snapshot at a time to a draft file with an atomic QSaveFile, resolves linked image paths to absolute paths using source context, and removes drafts when documents become clean, close, or finish.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookRecovery.cpp#L72-L221",
+          "version": "repo-lines-v1:sha256:d90f28b2bf9ad819d14e164d1464283fbf31faeaad0a509b51357b5b120fbcfb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4N2Y2YzhjMmMyNzQyYzQ4NTk2NGEwYTQwOTVhYWVlMGIxMzc5MTdkOWQyNWQ3NWNlODhlYmI1NmFjNDI3NGJjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L56-L83",
+          "version": "repo-lines-v1:sha256:d13d6c351f6b8783a97e827b9edc934ae9b1b92762abf0bb062187414c34f8cc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxMTI3OTVkNGE5ZWJiNjA2NjEyMjA5YTc0MGNhMGI2NTAxZmQxMGNkMmUzYjQ4YjA3OWExZGM3MTAyZWE0ZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIyN2IxNDk5MmRiYzIyMjJjODA3ZmU1ZTQ0MzI3MWI5NDhhNjZhODU2OTA2NWNjOTBmZjNkMjAxMDY1N2Y0Y2EifQ"
+        },
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L123-L220",
+          "version": "repo-lines-v1:sha256:095d59006455ed7ff319324cbb2e6212cef2ef931701935250d47b9219288e9a:eyJzZWxlY3RlZExpbmVDb3VudCI6OTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjNmYyODI1YzRiNzM1ZGM1ZTg5NWJhYmJmODVmOGM1MDZkMWRkNDNhYzUxYzAzODRkMGQ3OTE4OGUzMTU2ZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY0NDliYTg4MmVjOGM2NTg3ZTNhYzM0NjVmNTU1ZTI3OThjYTEzMTQ0M2M4NmVmMWQ1MzUxOTViYzNjODMyY2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0YWViYzhmMjIwNDgyNTI1MjA1ZDYzZWQzOGI1Y2Q3MTM1OGU3MDM3NGI1MzdmNWJmODQ4MjQ5ZmZmNGEwYTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_fa095107c7db48098edb7fb9c7f52ee0",
+      "statement": "Recovering a draft marks the document recovered without a save path, requires LaTeX trust, keeps it dirty with a preserved source, and corrupt recovery files remain until explicitly discarded.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L470-L515",
+          "version": "repo-lines-v1:sha256:6398be150f4c3c1bca9c23ec5acffce4f90e90e0f09b6362a148761b452fe869:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyZWU2MmI0ZWQ5YzJlNGEyNzIwMjVlZWE3ZWZmYjg4NTNhOThhODY3ZWJiMzA2MmI3NTY1YjMzMDhmMWE4YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzMmZiZjA2NWIwYTU1OWY0YzdkYTIzODk1OWIwY2JmZjBlMWEwNjYwM2U1ZDQ4YjhmMWY3YWE1NzFhZmQ2MGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlMDQyN2JhZTkxMmVkN2QxYzRhOTFiM2RmNGEyZTMwYWI1MGQ4NzcxN2VjYjY5MmRkZDE2MjY2NTVmMzM0YWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkMDU4MWQ3MDU1MjZmYzEzOTFiNjRmMGI2ZmVmYjJhZmQwZWExMDY5OTJmNzUxZDg2MzA1NDA0MDg1MTY2NjEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L195-L248",
+          "version": "repo-lines-v1:sha256:580c51e24310ff73d10f78fdcb55b1fa1e4e6c227f0ebd64ed72f86345e6c6a6:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkMWYzZDA2YzU0MTU4Yzc5Mjc5MjljMDFhMTZjNDZkYzAxODUyMjE5MWI3YmI5ZDdjZmEwZGEzYmE4NTRlMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNkNTZiNzA2MDk5ZjkzN2M1YWNlOTQ0N2FmNWE2OWFlYmY5ZGMwZTliMjY0ZWM1ODBmYzFiOTQ0MGM3ZTlmNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyMDE3NWMwM2QyODBkMzA1ZDhlMjZkODQ0YzZiNjQyMWU5ZDA1NTA5YjRhZDViNzJkYzVkMTlmNjU5MDQwNTYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L27-L60",
+          "version": "repo-lines-v1:sha256:83522d035eb54e748c4d81df25c86ecb5ac4192218596fbaf33603f69bdd0dda:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYTdjMTI3YmI1MTYzNjMzNzJkYmMwMzkxMzE3YjE4NWNhYmUzN2M0YWNhZTA4ZmZhY2VkMDRiMWU4ZWJjYTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1Yzk3YmZjNWNlMGJlOTIxMjc2ZTVkMDI0YWI4MmU2N2QyZmE1MGYyZjZmMjk3ZWVhMmM0ODkxNDhkMTFkZGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwNTY0ZjE2ODZlOGFkMzRiY2IzOWE4NzkxNzM1ZTk5MmUzMzM5ZGFhYjUyM2M1YjNkMzk0NDlmYmNiNmJhY2UifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_de80b77f80d847b8a7f9e9334d0b81ef",
+      "statement": "Recovery tests cover crashed processes, repeated crashes, linked-image preservation, multi-page round trips, clean/closed tab cleanup, corruption, external changes, failed calculations, and autosave retry behavior.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_recovery.cpp#L27-L332",
+          "version": "repo-lines-v1:sha256:824791a74d17e6ebd12cc8cc0bb714e51fb5b842016c49c6406acbd75161eede:eyJzZWxlY3RlZExpbmVDb3VudCI6MzA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlYWE3YzEyN2JiNTE2MzYzMzcyZGJjMDM5MTMxN2IxODVjYWJlMzdjNGFjYWUwOGZmYWNlZDA0YjFlOGViY2E2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJjN2E4Njg1YTIyMzc2ZWViNTU4MWM2NDRkN2VmNjNmOThiOGJjMGYzYzRiZDIwM2ExM2M5YmM2ZmMzZWIxMjZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3NWM5N2JmYzVjZTBiZTkyMTI3NmU1ZDAyNGFiODJlNjdkMmZhNTBmMmY2ZjI5N2VlYTJjNDg5MTQ4ZDExZGRkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

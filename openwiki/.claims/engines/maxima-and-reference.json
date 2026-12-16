@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0552fb2775894e74286a7097a85c24b3c2e1ce6381adb8777149768f8921fc4c",
+  "claims": [
+    {
+      "id": "claim_eb92807b7c9b4b6b853c211b019f061b",
+      "statement": "MaximaSession runs one persistent maxima --very-quiet QProcess per notebook, starts lazily with a 4s start timer, queues requests one at a time, and caps stdout/stderr at 16 MiB/1 MiB.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L105-L247",
+          "version": "repo-lines-v1:sha256:eb8d74588485877c216587abe3ce80092ee2707644a17d2f57359b38d85e94bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI2ODAwYzZjNDY2MWZiYmZlMWIzMjZiMTIyNzU1ZjJmN2YzZDIyMjM5NzY5YWU5ZDU1MzE2YjE2ZWJjZDRiYWIxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4NGE1ZTFkYTg1NDM0OWNhYjhiYTU1YmM3NjhlYWRiNTQ1NjRiZWU2MjEyNTRkODA1MmYwMTA1YmMzZTE0ZGFkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjYTU3N2NiYzZhOGQ2NzMxNmZlZjlhMGQ3ZjU1ZDMzMTc5YjhmNjg4OWQ0MWFkZTc5OWJhYzhhYzc4NDY5ZWQ1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjZDg4YTAwZmQ3MGNiYWI5YTkzYjM2Yzk2OGViNzQ4ZWU1NmZiYTllM2QyYWZmZmI4YWM3ZjcwOGI4NjhlNDEwIn0"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L1141-L1238",
+          "version": "repo-lines-v1:sha256:5c730b153d544d27ef22b1931602db046fb222b5d65b085c171fcfa73f746ae2:eyJzZWxlY3RlZExpbmVDb3VudCI6OTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NTU2NzYyMzE5NzVkZDBmNTU2NzE1ZjhlY2ZhMWJjM2E3NTFhMGI5MDUzYTA4MzI2YmE5N2NjYzRlZDc2MmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwN2QzZTQ1YzYwYWRhOGViN2ZmNTMxYjM5ZGRiNDQ3ZDVhY2FlODI4YTU4ZjE0YzcyNThjYWRiNjZlNGQ4NzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1MjVkOWYwNzBhYWI1YTJiZjMzNDcwZjc0ZDU1NTliMzU1ZjM5M2M1MzI2MzEyNDM0NGU4NDVjOGQ1MjdlNWMifQ"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.h#L18-L106",
+          "version": "repo-lines-v1:sha256:06437502dec7e5b22c9667d8065f473302ccc06dc92723952023efc76e270b23:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwZTYyNzEyNjFjOWFlN2JkNDViOGJmODMzM2Y3ZWNiOTIwMTFmZTkxZTVlZmJjMmZhNjJmMjU1M2QzMGRmMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmN2VkYmEyOGUzYzZmOTZiZTU2NzI2Zjk1NzdlNzljNjIyYjBjMDE1ZDgwMWQ4Njg1ODM1YzU1MDgwYjMzYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkNDI1YzQwMDFlZDYxZmFlODlmODU3ODVlYzcwYjRhMDU4MzEwMjQ5ZWYzYWQ3MzBhYjY5MWRmOTg5NTY1YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZiOWEzOGViMjZjNjdmMWRhODk0OTdkMjE1NDNlNTM0MzhmZDc2OTM2ZTBhNTYyOTI1Y2MxZjA1ODJkYTY2ZDkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f106ca44f6b540de8a599f05144b50e4",
+      "statement": "On process start it writes display/plot initialization and overrides Lisp retrieve to turn asksign/askinteger/askequal prompts into errors tagged @@SMAX_PROMPT@@, avoiding 30s hangs while preserving user state.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L215-L245",
+          "version": "repo-lines-v1:sha256:dbe87944597fdcb322182606dc6e00f912b0ac16820a8a8c1863c27b3aa3aa8b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1Zjg3Y2UzYWVjODBlMTI2ZjE3NDZiODVhNGQ5ZGUxOTFhNDNkMmYyZmFmZDM2NzAwOTA2NjhjZDk3MTY0MWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1YzA3YTUyODY4N2MxOWFhN2JhMzkyMzNiYzY1M2IyMjFkMmI4MmFlMzYxMjMzNmQ3ZWIxMjZiMjFlZWRlM2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAxYWUzNzVlNmQ4MzVkY2Y2MTViNDVmZmYxYzgxMTVkOWM3MDBlYzRlNWM0NTIxMzA2ZDFkMTJmZTI3ZTgyZTQifQ"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L613-L626",
+          "version": "repo-lines-v1:sha256:e73fbcf9df55397a12930135f69e9017ff5451e2ad75de69c4065b365b286812:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4NzVhN2M1NDEyYTBiZWM5ODgwMTE1ODc1YTEyNzU4NTAxMDZkNmExMzBmMTNkNTVmNjEyZmMzMzFmNzQ5Y2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyNjk3NzM5MTdiOWRkYzFiOGJmZGJhNWIzOTJlMjE2YTdiNzI0M2Y5ZjRjOWE5ODViNDJjYWY5ZjQyOWQyMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI0NDk1YWQwZTcyOTkwMmEzYTVmNGUzMzhmZDAwNGVmNzZhYTYzN2Q0MTdmYjQ0ODU2NmUwNTU2MGM5NWQ3MzEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3b15b0cb33f34a48b215e2f7e3415d4a",
+      "statement": "Each evaluation is embedded in a self-contained Maxima block with a random request token and line-anchored BEGIN/ERR/TEX/LIN/2D/VARS/FUNCS/SYMS/END markers; single-pass arg formatting prevents rescanning user placeholders.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L674-L777",
+          "version": "repo-lines-v1:sha256:f191da17eb877864262d324f41eec1a3942785a06a2aeaaf57fd025498c53c8a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmYmMwYzhlMTIxZjYxMDg2OTZiNWUwYjk1MDM5YjE0MzhiY2ZmODE3YWM4NGZhY2YyMmMxYzI5ZDU5MGIyNmE1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiNGZmNGI1OWE4YzhhN2I1OWNkNWQ4YTI5YTNlNmQyOGNmNzExNzlkZWU4Njg3ZGRjZTQxN2Y1MDMwM2Q1MWEwIn0"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L779-L832",
+          "version": "repo-lines-v1:sha256:43c3cd04d1ad853991dba3379b5d841311628710e262005485ba30eed414198b:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmNTg1NDczMTY4MGQ2OTkzMDlmYjBmNzBhZDA1MzgwN2MzOTU1MDNlNTc3NjgyNjI1ODg1YmYzNDk4MzczY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzY2IyNDRkOWYxNTllMWY3NzI0OTAxOWE1ZjQ4YTZkMjRkY2E0NTdjZDY0MTIzZTJmMDNjNTVlMzE3YTdlODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwMjYzMGM1OTUzZmE4ODg0YmE4ZWRjNTA0NzQxMDMxYmUwYzZmYTNkZTc4MWYxZGJlM2Q1ZDY0MTczNTQ0OGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4OTczZTYyMTRlYjg2NjBiNDAzYWU1ODUyMmUzZmJhMzBjM2UxMTdiMjNmZmQyNjg2ZTUzMmMwYWU3NmRlNzUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e65b3052c19946e2a92b45f3246e0c4d",
+      "statement": "Incremental stdout scanning uses line-anchored markers across UTF-8 chunks, parseEvalBlock extracts TeX/linear/2D text, multiline variable/function records, discovered symbols and errors, and selectErrorMessage chooses useful error text.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L1186-L1288",
+          "version": "repo-lines-v1:sha256:8300783faa13aee821dbc59b69d3c4d5eba470f1ea66dc366e9534fdf55f91cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmOWZkYjhhMzZmNzNhMTQyZDYyMWYzZDNlMTY4ZTY5YmRkMzc1ODJhN2I0NjQxNTgwMDA5ODdkYTFmZjk0NmY2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5YTdlOGNhYmQ2YzI2YTMxZmUzYTA2MTk4NDM1ZDc0YjFhZDM1ZWFhYjE3OTUzOGE5YjBjNDM0MzIwMjEyNGEwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzZjYyY2I2NGVhODQ1ODA4OWQ2YTY3ZWMwZTgyMGQ0YTA4MWFjOThjZWNkMmZlZWJhZDc1MjRhNmIzYWFmNjQ3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIn0"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L935-L1140",
+          "version": "repo-lines-v1:sha256:99893e6d4098e12803542d7a6a280eb15d467756df91803bfbf8217fb6e10e04:eyJzZWxlY3RlZExpbmVDb3VudCI6MjA2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlM2RiZTM4MTgyNGQ2Njc2YjNlZDk1YzlkNWQzNDgyZGY0Nzg2NzkyYTE4NWIwM2JiNDliYjczMGI1NWYzZmM1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwYmYzMzE3NmI4MTg4MDM1MmFmMGExMDcyODBiNjUwZmVjMGIzY2FlMGExNGZhODA2MDQ1N2E2N2I2NWI4NzRhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5YzJjNmZiYTg0OWYyZmM4MGNhMmNhNjA4YmNiMGEyN2UwOWYwY2I4NGY1OWE0ZGFiZjQ5ZGU3NjgyM2FjNzQyIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_4e65d4df22a84daca282201ee65e045f",
+      "statement": "Successful evaluation reads the temporary Gnuplot script into capturedPlotScript and removes it; MaximaEvalResult returns cell/request IDs, execution count, outputs, symbols and refreshed metadata.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L1254-L1290",
+          "version": "repo-lines-v1:sha256:186bb2d87ba1a1984e71c587b479e21165ea3ddf5279969de706282cd9361820:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhNThlOTgzZWFmMGJiZWY0NWRhOGQ5YjQyNWFkYzI1NDY4NzQyOTZhM2U2M2U3MTkyMDRjNDVkMGU5NjkwZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0ZjgyZjE4OTlmMGJlNjc1ODk0ZjY5OWQ0NDRkNDk3YWJiMDEwMDFhMDJmNDEyMmJkNTVhYzU2YjdjMmRlNTQifQ"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.h#L12-L32",
+          "version": "repo-lines-v1:sha256:5885949ff2f99bc56a12ecfb188bacf57fec4555f0640910382c4ffcd2caaa9c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4OGE4NDVhMmRjMmFhOWQyZWZjNjEwYWZjZjIwNzMxNmI2ZWY0ZjNkNDViN2RmNWUwNWQ3ZGIxMmYxYzM3YTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2MDMyZjE4MzEzOWNkMzA3YmJkYzBiNWQzNWYwOWM0NzFhZGZiZTExNTExODViMDJjYTZiYWI4NGE3NGM0YjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViYzE1ZmE3YmNjODkzNjQ0ZWE5NzZkMjQ5YjlmMmIxMzJmMDMzYjdkYTUzYjgxNzE2NDM3Yzk3YzVkZTgyNWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_788a61f3566b4d6fbbc3409690788d33",
+      "statement": "Timeout and interrupt send SIGINT on Unix, fail current and queued cells with distinguishable messages, and restart Maxima; unexpected exits and start failures also release all pending evaluations.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L1292-L1325",
+          "version": "repo-lines-v1:sha256:96c2180d82bf1859ec8106e1372c2806e96b2b91a1e7172c4374e154bc5364b6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhNjlmZjlkNjQwOGJhYWUyMzAwOTdlOTEwNTBmYjVhNjdkYWJiMWE1MTY0ZjMyN2MxZjgwMjM3YjFkYzg3NzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMzMjFiZDY1MTRlNDlmMGIyNzcyYmNhMGY3NGYwYmE3NTllOTE0MTVmMjJlOWI3NWI2OTFiNDkwN2VmY2UwYzIifQ"
+        },
+        {
+          "resource": "repo://src/engine/MaximaSession.cpp#L356-L420",
+          "version": "repo-lines-v1:sha256:a74776e25f9f824583001667d76131f4c7afcd3b5d8d22e6d0f63d172d6fc4f3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjN2JmYTI1MDE1YWUxMDQwZWQ2Y2M5ZDUyZDY5YmY3Mzk4MDE0MGY0MDE0NjczOWFhYTI1NjYyMmU2M2MxODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViN2I3OWUyNDE0ODBhM2ExMjZiOTcyNjg4MjU2MGE4MjBmMzlmYWEwNTJmNmNmNTEwMjE3OTFlYzBiYjNiZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1MzdkMTdiMTczNmZmZTkxMzliYjY3ZTk1ODczOTAzZjM2ZGExMTU1MTE4NzIyN2M1YmFlODNkMzY1YjQwYzAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_87f75523c6464d2fa04e0b39c7a862da",
+      "statement": "MaximaReference combines a curated offline catalog, user session symbols, and indexed live symbols in completions, ghost text, calltips, search, and lookup; without Maxima the catalog still serves reference completion.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaReference.cpp#L1059-L1311",
+          "version": "repo-lines-v1:sha256:cda0613482ff4c93b1be94388d2b65ce7e7a7809abfa85ab11205c0ef346b2bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5ZmZmOGExNzZiNGE2NDMwOGI2ODM2MmE4OWVhN2VjOWM4Yjk0Nzk1OGFmMDMzMzE3NWU0MzgwYTRlZTk3N2VmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3OTZiMjNkMjQ5ZDc4YWMzNTgyOGJjYjg2YTE5NTBlODQ5MzM3OWJlYmYzYTdiYTUyYmJhYmNlY2M2MjdlYmNlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4NmE1ZmU5NGFiMjA3YjFjMDljOGNiM2U0YTYyODM1ZDQ2MjhmOTIwNTQ5MzEwMDY1NjhmZWIwOTdkODQ0OGYzIn0"
+        },
+        {
+          "resource": "repo://src/engine/MaximaReference.cpp#L1507-L1525",
+          "version": "repo-lines-v1:sha256:0d7289f2d0e5137ac32351e08b7916214b805e7041da0f2007909a678ff03532:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmYTYwNTQ1ZDg2MDUwOTJhZGIyY2IwN2RmMWQxYTE2ZGE0MmU5MTcyNWJjMDQxOTc0YTBhMzNlZThkNzAwODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyYWIyZTlkMzA1Yjk3ZjE2YzM5NzczZGE1MDliNWRiMjI1MGUwYzkxNGRhNjg1MWUxNTg1MWE4NDQ5MDVmOTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2M2FjMTNlZTc2OWNhNWYzNTliMzBlMzhlMzQzYmJiYjZhNzQ0MjlhNGQyNzk2ZmMyOTMwMmFmY2Q0MjY3MzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwZTAzZjJkMWIzZTUwZmFkNDZjOTc2ZWIwNzM2MGI5YzVlMzhiMDBkZWE3ZGNkNzVlYjg4MTQ2Yjc2ODZkNjQifQ"
+        },
+        {
+          "resource": "repo://src/engine/MaximaReference.h#L18-L145",
+          "version": "repo-lines-v1:sha256:0622c1cffe7c6960475f1f6a4675e634fbda806d682a395bcd6dcd6488a07071:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkYjcwNGU3YmZlY2M1MDgzNzc1MWI2MDBmMzAxOGY5YzYyMzNiYjhiMTMyMGNjMmZiMzU5MTkzYTg2NzVkODc2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIzZmFjZDNiYjUyNjc3NTg3NjQ0NjViYzAxZWJiZWY2OTcwMDk2ZTU2NDI1MDg3Yzk0ZTQ2MjQ1MDIxYjRhN2ViIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMjcxOTgyNzE4N2YxNDI5ODE5NTlkODgyYzk5YzRmZTZjYTE3ZDZhNWJiMzBkOWNhZjM3OGNiNDM2NGQzMmQ0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlYjc3MWZhYWY2OTIyYzUwMjY0NWFhNTM1ZGNhZGM4ZDBhYjc2MWY1M2JhMzRkOWMyOGMxZGE5Y2JiZGVhZGY1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_1c957b500eba41d2893f0287835bf0ca",
+      "statement": "fetchManualEntry launches an independent cancelable timed maxima --very-quiet --batch-string process with a 4MiB QCache; the Lisp describe call binds *standard-input* and *query-io* to in-memory all/newline streams to avoid ECL pipe/clear-input EOF, per the batch-string constraint.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaReference.cpp#L1312-L1443",
+          "version": "repo-lines-v1:sha256:e1c2fce0a7bc12218c99edd657debd458b2dd9c1d883d88afaa21c8980269133:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkZDJjOGM5NjliNjE3NjliODcxZTIyYTI3MTI1OThkZDg2MzlhOTM2ZmZjYmI5NmFiMzMzYTFlMTZmOGEyN2RlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjY5NzczOTE3YjlkZGMxYjhiZmRiYTViMzkyZTIxNmE3YjcyNDNmOWY0YzlhOTg1YjQyY2FmOWY0MjlkMjFiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2MzMyMDhmNTU4M2I2NjFjNzUwYjU3YTRlOTllYzg5Mzg0ZGRhZmM2MzBiMmEzYzM3MWE1NTcwNzc1NmFiNmIxIn0"
+        },
+        {
+          "resource": "repo://src/engine/MaximaReference.h#L107-L122",
+          "version": "repo-lines-v1:sha256:2710f8ed2bdf7350225594e9674994b8601464e63b5a163ce65a2882044569e7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwNGQ4MmZmNzZmZWExNzQyNzEyZWY5MzU3MmMyNGExMDA3MDhiMWRjZGY5MzZkYTY2MDEzNjMxMzNiYWUwMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiMGRjZjYzMTcxOTlmNTM4OTRkMWQ2MjEzZDJmYzcyMWI3OTI3YzM5YzlhMDg0YzRmNDVmOTdjMWI1YTdmOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhMWEwZGMyNzlmZWI0OWEzZTcxZjBhOTliYzM5ZWIwMGZkMzQwM2YzNTQ0MWE3ODQ4ZjczMDQ5Njg3NWI5N2EifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e9c6e36a75dc48a29c297e3b94e2363c",
+      "statement": "refreshSymbolIndex launches a separate timed --batch-string apropos(\"\") process with display2d:false and updates indexedSymbols on nonempty parsed output.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/MaximaReference.cpp#L1445-L1505",
+          "version": "repo-lines-v1:sha256:716ec8972b2e3cf690b482de027c2ee6ec0e7f14c1dabd3f9798b784c30e45f6:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjOTlhOWVhODA4MWQxMTU4MTYzMjg4NmVmNzRmNTE5Mjg4Zjk2N2Q5YWIwZDZhMDg0OTg4YjE0YzAyMTk0NWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3YTE3NWI4OGNhMzQxODUxYmRkODgxZmFiMzhlMWM1NmNiYTQ2MzlkNGRmMzQ0MzhlYmZlMTUyYzA0ZjQ2YjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkMDE4ZGRkMmU5OWVhYmVhZmU3YzI0ZDk0ZDBmZDA3YzRjYjI4ODhiY2M4YzkzOWY0MmMwNmJjZTYzM2NkZGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_aac47bda6fe6439b9b1c7db52ad19ef3",
+      "statement": "Live tests skip via QStandardPaths::findExecutable(maxima) when Maxima is absent, skip describe assertions without maxima-doc, and Unix-only mock tests skip on non-Unix.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L347-L355",
+          "version": "repo-lines-v1:sha256:50b6981f25e1796feac5b19ddea22e08837436a0d8ba70be19f69b2c38985401:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDUxY2FlMmI4OWVlODU3ZGFkY2MwNDNlMWUyMDczZDJhZjNhM2EwMmU1NGYzN2VlNTcxMDg2YjQ4OGQ2NGQ1ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTg3N2I5MDhlNWQyNzZhOWU1NGNhZTVhYmM5YWYwOGUxMTY0YWZlOTVjYTljNGI2OGQ4NmU4NGZlYzg5NWQxMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNmE3MTljYWNhNTc1NzBjZjNiMGQ4Yzg5MjAxZTFmNzkwNjk2MDc0MDI1OTEyMGYxYTk2ZWRkZjY5MzhhNTQ3ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmUwYjk1MTU1ODIxZjQ3NjJkZTFiOWJhYzIyMTlhODhiNTFiODI5Zjk4NTZjMzAxMWU4ZGQ1ZWEwNjc5NTM3ZSJ9"
+        },
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L413-L434",
+          "version": "repo-lines-v1:sha256:455eaca9f00bab16eb4c71f46702593551f61fb1d247a4e9c0c746dd5f738750:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4NGFkZjc3YzcwOTBjOThkZmRlNjJlZmNkZWNmNmMwZDZiYjYxMGQ1NGQ0M2IwMTY2YzUxODliOTQzYjhlY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhMzU3MjNmNDhlOGEyZGE4NzM1NWJjZDA1YjkzNDE2M2ExMmE2MGU4ZDc4ZThhYzA0YzkxZDVhMzZjNWUzMGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhZWM5ZjY1OWMyZTBkY2Q3OGZlMTExZWY4YmM4ZTViNTZjMDU3MzIwMTU5Mjk4ZGJhMDcxNDE5NTcxYTkzNzEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L481-L486",
+          "version": "repo-lines-v1:sha256:8658ef5096a72a8a3a0b687eb3e807fecf9afe1ce7c21da49a58ea3893bfb3c1:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDBhZDRjZWYxOGQ0NGFiYzgzZDMyNDQ2MGQ5NDA1NTcxNDZjOWUzNDlkMTNmODE5ZTNiYzc5Y2E1MTYwYmYwOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2Y4YjBiZjY3OWQ3MmIwZDI5MjIyZmU3MTNiNzgyNjAzMWQ5OTMwMjMwNjFmMzk3NTRkMjA2ZDQzY2QwNDBlZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTRhNGQ0NWRkN2MxODVlODIzNDRkODVkN2U5ZTM1MDgzZWUxNTQ1OWE2YTdlYTIyMzk0YmNmMjgxZjQ2MGZjNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTFhMmE3OTUyNmI1NWQ5NjdhZmZiYjdjY2VmNDg5YWI5YmY3NDFkMjJiY2ZhZTUzMTMxMWNkN2I5MGMyNjBlZiJ9"
+        },
+        {
+          "resource": "repo://tests/tst_maximasession.cpp#L282-L299",
+          "version": "repo-lines-v1:sha256:f986af3b8fecfa6d646681dd77d9da4e02acce1c696858ab62b2e7184c316fb2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1ODFmMmZhZmQwNGVjNmEyNTIzM2E4NTg4MTRkNDg4MTEwZDFiOTA4YWFkOGUzODk1YjRlYTdkMWQ5YzIwMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjYmU1M2RlYWNiNGIxMzk5NGM1ZDhlNWI0YmQ3Y2ExM2I1YTJhMzllYjMyZTU4YTkzMzlmOTljNTI4NTRjZTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmOWU5YWEyZWJiZTA0N2ZmMDM3YjNhNmIyZWU4MDIyNmUyYThjZWEwMzJlMjc5MTcxMzMxYzMwNzEzNDM4OTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmMmE4YzhjMjAyY2U2Nzk0NWZiMmJiZWUzMTY4NjMxYjJjMDE0MzViMTNlMTIwYTc2ZTU0MTBhYzU0Yzk0NTYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_maximasession.cpp#L417-L445",
+          "version": "repo-lines-v1:sha256:47eda6386e5242e29166ec548be0b5bd07eb9617456aefbb3dcecc6d20abdecc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiYWI4YmY2NTIxYTExM2UwOWMxZGZiNGU5ZmY1YjNmN2JiNzkxY2YxZjczMDdmZmJjNDllNjM2MTE3OWEwN2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiMTJjZDdhNGQ0Y2VmMjJlZTJjMDVlYWY3Nzg0ZDA1ODMwNzRmZTQyZmE0YzVkN2MyODY1YjE0MjBjZThjYmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0YjA0ZGRiNDRiNDU3ZTFiNjBlNTZhZDM3Njc2ZDBiZjkwYjhlOGUwMGU0NmRkN2FjYzM1ZjUxYjIwYjJkMTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAxNWE5MGM1Y2MxZTg0MjlhNzkzNmVmMDkzZWNkZDY3OTA4MDFkNWIyNGE3YWI1YTYyMGE5YjdmYTc2MjYwMTkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_09a87699b3034d40866789bcb47c4ce7",
+      "statement": "MaximaSession tests cover normalization/escaping, marker parsing across UTF-8 chunks, live evaluation, failures/timeouts/interrupt, plot sampling, batch placeholders and cancellation; MaximaReference tests cover rankings, completion modes, help queries, manual parsing/cache, nested comments and search.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L15-L143",
+          "version": "repo-lines-v1:sha256:8b826c3309aaedad4605af8d1e00be2de71d590a4d5563a51aed0b2e51e656e0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyYmRjODMyZjg1MGRhZDdjYzFjZjE2YmMxOTU3ZWRiNGZjMTFkNjZhNThhNTQ3NWMyNTNlNTc2YmE4OTA5MjFmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4Yjk1YjQxYTgxOGM1ZTc1ZjczZWMwODU5NjgzM2RlNzBmNzM0MzgxMjgxNGExNmJhZTlmZTViZTU4MDQ5ZmQwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0MDQ5NTU1Yjk4MzRhZDc0ZTA2YzQ1ZTI0NmUzMmM0NzQwYjhiNWRhNDBkYmYwMzg0ZDFiMDYzMDIwOWU0ZmQ2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiM2M4MTNjMWFlNjk1Y2Q1NmJiMDcwNjVmNjM2NTRjMmEyY2I0YmJmZjMzNDA2OGZjNGZlZDk2YzE3YjBhNWExIn0"
+        },
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L170-L347",
+          "version": "repo-lines-v1:sha256:e182913983e3afbb7ec4fcef5324d803509f084a95bca75915d5b3d331e53d78:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwY2FkZGU5YWE4YzA2ODM1ZDVlMDQ0YWZmZWZhNzZlMjI2OGVlZTRjZjdlNjEzOWRiNzI3YWQyOGNkZDM4ZTAyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0NTFjYWUyYjg5ZWU4NTdkYWRjYzA0M2UxZTIwNzNkMmFmM2EzYTAyZTU0ZjM3ZWU1NzEwODZiNDg4ZDY0ZDVmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiYzhiNzdlZTkyNjAxY2Y4YWQ5NDc0ZWJkMjI4N2U0YTVjZWFhMDkzMjIyMzdjYzU3NWUyOTUwMGZlOGY2YjE0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2YThiMGNlNjdhZDVlMDAwMzM3ODYxZTI5MjQ4MzhmZmEzNDkyZmI2MTI5MzkwZTVhNTljNTE2NDRlZGE2YTI5In0"
+        },
+        {
+          "resource": "repo://tests/tst_maximareference.cpp#L463-L537",
+          "version": "repo-lines-v1:sha256:cf93412c9c21fa311767b0c69cdb3f0be867667cec5b24f6a3841bb8e1a998d3:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjMzU0ZmQ2MDBiM2UyZTgxM2M2NTE2ZjAxMzRmMTcyZjMyOTNhMWRjMGI5NjY4YjNkZjhiYTY3YjIyNjg0YjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmZDM3YjBhNGQyNDc3YzIyMzEwNzViNWVmYjk1YzdiOTY3ZWMyMmUzZTZmODc3MTgyNWZmNDM1NjVhMDBjZmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxZjVhYzdhOWI1OTY4YjU2ZjFlOGU2ZGFiMjEyMzg5ZTA1YzZkYzYyYzljMGZkMzA1MWE4NTZlODRkZTAwMzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhZjg2Y2JmNDdkOTMyOTJhNzZmMzY4NWNhNGU5YTZhOGRmNGYxZmMwZjNiNjlhMDkwYTI1MWYzMGE2YWFkYmQifQ"
+        },
+        {
+          "resource": "repo://tests/tst_maximasession.cpp#L138-L320",
+          "version": "repo-lines-v1:sha256:ad271ae7ba17f904c1773e0a51877e8bd6dfc689b318969013ce193c1f128b3d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5YTk4YjRjNjEwZDkyOWFhMDQ0NDFiYjNjYzcyMjk2YzBjYmQxMzdlYjIzOWNmYmZlZDYxNDE0ZWZhMDY0MzI0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmNzdmY2UzZWYzZmQ0NGY4ZTFmYWY4MDAwMTIxM2IyNTAxZGNlZjk4MzlmNzZiNzgzYjRjOGZmMmVkNzVlYTdjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2ZTQwMWNiNjQ1YzEzMjk5NjIyYTMzYmM3MGY0OWMzYjlhZmRjYzhlZDdiZTE2ZWJiN2M0OTQyYzNmZjNmZjZmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzNGM0OWJjMmVhOTNjNjEzZjI0Y2EzYjZkMjEzYTcwOGRjZWU2ODZmNjNkOWU2YzBkMmRlNmY5YmIzMWJkYWE2In0"
+        },
+        {
+          "resource": "repo://tests/tst_maximasession.cpp#L597-L752",
+          "version": "repo-lines-v1:sha256:4a98c156c09784e9c50b0064e83d14fe2387227e97abf9598a13bf3502ba9cbd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyZDY0ZjI3NGEyNTYzODM3MTQ3ZDEzZGVhN2U2Njc2M2Y5YTI2Mzk2YzkxMzA4NjM2NDg2ODUxM2UzYzk5ZTViIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhYjdhYjI0YTg5Y2RiZmZlNzAyOGVjZjNkZmZhMTc1MmIwZmU1ZTBkOGQzN2QzYWYwZWQwYTAxMjI0Y2ZjZThkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0NGIwNGRkYjQ0YjQ1N2UxYjYwZTU2YWQzNzY3NmQwYmY5MGI4ZThlMDBlNDZkZDdhY2MzNWY1MWIyMGIyZDE1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTkwYzQ3Y2E0YTEwMDM1ODY0YzZjZWIyMjYxMDJhMWY2YzQ0MTg1ZDY3NjU3ZWU4OTAwNzMzOWYzODc5NGYwIn0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

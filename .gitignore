@@ -13,3 +13,4 @@ CMakeUserPresets.json
 .idea/
 .cache/
 .ai/
+__pycache__/
