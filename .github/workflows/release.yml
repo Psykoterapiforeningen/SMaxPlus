@@ -139,6 +139,18 @@ jobs:
       - name: Run CTest suite
         run: ctest --test-dir build --output-on-failure
 
+      - name: Offscreen QML startup smoke test
+        run: |
+          set +e
+          timeout 3 ./build/smaxplus.exe > /tmp/smax_smoke.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi
+
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
@@ -150,10 +162,12 @@ jobs:
 
           # Bundle KDE QML modules and Breeze icons
           mkdir -p "$STAGE_DIR/qml/org/kde"
-          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config; do
-            if [ -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
-              cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
+          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config sonnet kitemmodels; do
+            if [ ! -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
+              echo "Missing KDE QML module in MSYS2: org.kde.${mod}" >&2
+              exit 1
             fi
+            cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
           done
           if [ -f "/ucrt64/share/icons/breeze/breeze-icons.rcc" ]; then
             mkdir -p "$STAGE_DIR/data"

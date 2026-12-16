@@ -77,5 +77,7 @@ runs:
           mingw-w64-ucrt-x86_64-kirigami
           mingw-w64-ucrt-x86_64-syntax-highlighting
           mingw-w64-ucrt-x86_64-qqc2-desktop-style
+          mingw-w64-ucrt-x86_64-sonnet
+          mingw-w64-ucrt-x86_64-kitemmodels
           mingw-w64-ucrt-x86_64-breeze-icons
           mingw-w64-ucrt-x86_64-gnuplot

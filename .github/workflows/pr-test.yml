@@ -99,3 +99,15 @@ jobs:
 
       - name: Run CTest unit suites
         run: ctest --test-dir build --output-on-failure
+
+      - name: Offscreen QML startup smoke test
+        run: |
+          set +e
+          timeout 3 ./build/smaxplus.exe > /tmp/smax_smoke.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi

@@ -824,9 +824,10 @@ The workflows under [`.github/workflows/`](../../.github/workflows) set
 ctest --test-dir build --output-on-failure
 ```
 
-Linux jobs also set `XDG_RUNTIME_DIR=/tmp/xdg-runtime`; Linux jobs run the
-offscreen QML startup smoke test after CTest. Windows jobs run CTest with
-`QT_QPA_PLATFORM=offscreen` and do not have `maxima` installed.
+Linux jobs also set `XDG_RUNTIME_DIR=/tmp/xdg-runtime`; both Linux and Windows
+jobs run the offscreen QML startup smoke test after CTest (Windows launches
+`./build/smaxplus.exe`). Windows jobs run CTest with `QT_QPA_PLATFORM=offscreen`
+and do not have `maxima` installed.
 
 ---
 

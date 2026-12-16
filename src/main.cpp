@@ -20,7 +20,10 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QIcon>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPalette>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -29,6 +32,88 @@
 #include <QStyleFactory>
 #include <QTimer>
 #include <QUrl>
+
+#include <cstdio>
+#include <cstdlib>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
+namespace {
+
+QString s_logFilePath;
+QMutex s_logMutex;
+
+QString startupLogFilePath()
+{
+    QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (base.isEmpty()) {
+        base = QDir::tempPath();
+    }
+    const QString logDir = QDir(base).filePath(QStringLiteral("logs"));
+    if (!QDir().mkpath(logDir)) {
+        return QDir(QDir::tempPath()).filePath(QStringLiteral("smaxplus.log"));
+    }
+    return QDir(logDir).filePath(QStringLiteral("smaxplus.log"));
+}
+
+const char *messageLevel(QtMsgType type)
+{
+    switch (type) {
+    case QtDebugMsg:
+        return "DEBUG";
+    case QtInfoMsg:
+        return "INFO";
+    case QtWarningMsg:
+        return "WARNING";
+    case QtCriticalMsg:
+        return "CRITICAL";
+    case QtFatalMsg:
+        return "FATAL";
+    }
+    return "INFO";
+}
+
+void smaxplusMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    Q_UNUSED(context);
+    const char *level = messageLevel(type);
+    QByteArray line(level);
+    line.append(": ");
+    line.append(message.toUtf8());
+    line.append('\n');
+
+    {
+        QMutexLocker locker(&s_logMutex);
+        if (!s_logFilePath.isEmpty()) {
+            QFile file(s_logFilePath);
+            if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
+                file.write(line);
+            }
+        }
+#ifdef Q_OS_WIN
+        // A GUI-subsystem process may have no console and no valid stderr
+        // handle when launched by double-click; avoid writing to an invalid
+        // CRT stream in that case.
+        const HANDLE stderrHandle = GetStdHandle(STD_ERROR_HANDLE);
+        if (stderrHandle != nullptr && stderrHandle != INVALID_HANDLE_VALUE
+            && GetFileType(stderrHandle) != FILE_TYPE_UNKNOWN) {
+            DWORD written = 0;
+            WriteFile(stderrHandle, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
+        }
+#else
+        std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stderr);
+        std::fflush(stderr);
+#endif
+    }
+
+    if (type == QtFatalMsg) {
+        std::abort();
+    }
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -78,6 +163,14 @@ int main(int argc, char *argv[])
         QStringLiteral("https://www.lua.org/"),
         KAboutLicense::MIT);
     KAboutData::setApplicationData(aboutData);
+
+    // Always keep startup diagnostics in a log file as well as on stderr:
+    // Windows GUI builds do not attach to a terminal, so QML/plugin errors
+    // would otherwise be invisible and the window would simply never appear.
+    s_logFilePath = startupLogFilePath();
+    qInstallMessageHandler(smaxplusMessageHandler);
+    qInfo().noquote() << QStringLiteral("SMaxPlus %1 starting; log file: %2")
+                             .arg(QStringLiteral(SMAXPLUS_VERSION), s_logFilePath);
 
     QGuiApplication::setWindowIcon(QIcon::fromTheme(
         QStringLiteral("dk.insanitysmp.smaxplus"),
@@ -183,10 +276,20 @@ int main(int argc, char *argv[])
         &engine,
         &QQmlApplicationEngine::objectCreationFailed,
         &app,
-        []() { QCoreApplication::exit(-1); },
+        []() {
+            qCritical().noquote()
+                << QStringLiteral("Failed to create the main window. See the log for details: %1").arg(s_logFilePath);
+            QCoreApplication::exit(-1);
+        },
         Qt::QueuedConnection);
 
     engine.loadFromModule(QStringLiteral("dk.insanitysmp.smaxplus"), QStringLiteral("Main"));
+    if (engine.rootObjects().isEmpty()) {
+        qCritical().noquote()
+            << QStringLiteral("SMaxPlus could not start: the main window failed to load. See the log for details: %1")
+                   .arg(s_logFilePath);
+        return EXIT_FAILURE;
+    }
 
     return app.exec();
 }
