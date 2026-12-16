@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:efbdf0b07c98068d84aa5f415c2e894cf8ab058e9a47f48a8a427b6771bb6dcb",
+  "claims": [
+    {
+      "id": "claim_6db9b18d495448e38eca4dbe77988230",
+      "statement": "NotebookExporter exposes cell-vector and ExportPage overloads for Markdown, LaTeX, Maxima script, PDF and PDF HTML; single-page overloads match flat output, and ExportPage/NotebookExportAssets map global cell indices to typed asset refs.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1210-L1232",
+          "version": "repo-lines-v1:sha256:71b61abff37f23d0e4de53114eefde1b165ace8c18c9c8bd929bc3eeaf2eb20f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjODE0YTgwZWVlZjM4M2QyNjI0ZGQzNmNkZGY1NzY4M2ViNTQ2OTAwMzMwMjMxYmQzZGNmYzJhZTVkNTM5M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExMDc4MDZlZWY0NTYxZWE0ZjNjZjRlM2MwMjkyZGJlZjEwYmRmYjc4ZmZmMjExZGE4ZjBmNDVhZWM1Zjc2YTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJmODU0Mzg0NThjMGEyZmZjM2M5YzQzODM0ZmIxMTBhZjNmOWZhZjY2ZDg3MWM2OTc5MDIxYjNhMTRkZTIxMTgifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.h#L9-L119",
+          "version": "repo-lines-v1:sha256:7ff71480fc12060928738456a6e8a6dc944acdafde4c39f281e082482cf41f09:eyJzZWxlY3RlZExpbmVDb3VudCI6MTExLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4OGVlZDAzNTMwNTAyMGIyNDMxYmQwOWE5YTM3YmY0YzMyNDlkNTA3MDY3Y2M3ZGJhMjJjMDFlYmYyZDQyNTY4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhYTFkMWE2MzM5MDIyOWM3OTgzNDdlODNhMDQwNTQ0MWM5NDAwMDM1Mjg0YWQxNjhjMWJmNmNkZjFkNzBhMzcwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiZmFmZjQ3MmJmOTEzYTMyYjZkMGE3Nzg4N2U3NmUxMGNlNTRhODFkY2U4YzUxMTYzN2NkNWEzMDc3MDljYTVmIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_0c65e6e4a732498882674e80b71b0037",
+      "statement": "NotebookExportOptions controls math2dAsLatex (default true), pdfCellFrames (default false), and texNumberedHeadings (default true); notebook title, preamble and options are configured in NotebookConfigDialog.qml.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/CellModel.h#L70-L75",
+          "version": "repo-lines-v1:sha256:5ae754c42c8ba90f1e2c5466064d317886e79b7dbec163e3883886ee07eb95aa:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGIzZDQxMzY4MTM1ZTIyMzc5MDc2MWM4YTJjMzQ4YjVhZjI3ODUzMzBhYmQwNzVjZTU0NDQyZWNlNTU3OTA0NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTAyMjE2ZjZjNDhhYzlkYTQ1MzY2ZGNiMTc0NDAxNWQ1NTBkZjI1ZjRmODA5OWIxYTNjNDkyMDc0NTczODYwZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDZjYzIzYzI4ODBhNzg5NzYyZTU5MDA0ZGJmZDk4MzNjZTFlYjE0ZDVmYjYwY2YzOGU0MDY5Nzg3YWEyMTRkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzIwNDkyMTM4NjlmNjA0YTQwODliYmFmZDE0OTQ2NjMzNGY4MjU3Y2RhMWQ5YzQ2NGEwNTM4ZTEwZmM4YTY2ZSJ9"
+        },
+        {
+          "resource": "repo://src/qml/NotebookConfigDialog.qml#L1-L120",
+          "version": "repo-lines-v1:sha256:17bcce6151cbea130ebec691980c3bf15785719eaafd805194c9145d6de2f698:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwN2RmOWU2MzhjMDYzYTVhNDdlZmRmNTYyMTkxNGQyMjI4NDliYmZhNGY3Y2U5ZjA3YzhhZGQwYzhmYjY3OWI1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1NTIyYzQyY2QxOWM2ZDAzZDgwOGM0NTI3MjA1NTI4MjViN2VhMWM1YjQ5MWIyMTg1MTFjYWM3NDE1Y2Y5ZDliIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzNzBmNTE1NzhjZjYxNDYwNzY0Njc0ZjExNGVmMTlhZGVmZTI4NTNiN2IyMTVlYjAzYzdjZjczYjRhOTI1ZTFkIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_1aa6a06091e24a84b91a0a5052a2baee",
+      "statement": "WorkspaceManager snapshots active-page-only or all pages plus options, preamble, temporary assets, resolved gnuplot/pdflatex/dvisvgm paths and PlotExport data, dispatches format writers, and reserves target path plus companion asset directory to reject concurrent exports.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L334-L350",
+          "version": "repo-lines-v1:sha256:51dbb3a45e21b741f14ed43b58f246253772cba985e5075ceaec119d4feff318:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjOWMxMjQ4NDM3MjBlZTRjYmJmNTYwNjk2MzRkY2YyMDhhYzAyYjQ5YjRiM2ExZmFlMTYwODhhZTIxNzk3MWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiZjMzMTc2YjgxODgwMzUyYWYwYTEwNzI4MGI2NTBmZWMwYjNjYWUwYTE0ZmE4MDYwNDU3YTY3YjY1Yjg3NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmZjM2ZDVhMGYxNGRkY2JhMmVkNTI2YzEwOTNjYmQ0ZDRjY2JiM2VkNDZjYjg5ZmEyZDk0ZTY0NTQwMzQ3OGUifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L612-L679",
+          "version": "repo-lines-v1:sha256:3bcb0265e67363fa73b8aa103d7c289cf11d0ac354bbfd333792621c397d045c:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNmMyZmU5MzU5NjE1MmE2YWI3MGRkOTI2OTYyMDM5MGZhZWRmODA0NzZhOGE0NzUyOGI2NDlmZWY5ZGY4NWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwMWJkOWQwYmNkMzFjY2U4NGI0MWYzMTk0NmNlZmU5ZTk3YmM1NGVlMmQ2NTdhZTI5MjIyMDcxODM5Njc1YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwMDI2ZGI5YzY0NGIzMWJjZWNhYTY1ZTVmZWY4NzAyYTE5MDAxMDcyMDVkZDIwNjk4YWQ4ODIyOGE5MWQ5NzAifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L874-L984",
+          "version": "repo-lines-v1:sha256:d602ed7c169390c8d3df3c46c68f658505ac3a5f2c2c0b929f8810fd42560631:eyJzZWxlY3RlZExpbmVDb3VudCI6MTExLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1MzYxZWQ4OWY5Y2Q4ZmNiYTU5YTFlMTBkMTAyOTY4MGViYWUzMGMzM2QxNWJhYWI1YjVkYTQwMTc1OTAzY2MzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhNmZiMDhmZGExYWNiOTU3YjYxMTZiZDM3ODExYTFmZTQxYTAxNjExYzA2MzFlZGJmNzg2ZDY4ODlhMjdhNTVjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjM2RmZDNhY2QzYTc5N2Y3MzNmZDYzMDlhOTg2ODhhMmM2MTVkYzc1MWZjOTQzNzNhNmQwNDhhMzk3NjRmMjFmIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_b1a822e2f346467ebc97c033bfaa3cf1",
+      "statement": "Async notebook exports run writeNotebookExport on QtConcurrent with a QFutureWatcher, show progress and result notifications, and optional done callbacks; plot and image exports have their own async/sync paths.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L1234-L1263",
+          "version": "repo-lines-v1:sha256:3d9245ae1442254c55a41a50aae2af97b57e04d57e511498b5c12b820eee4f4a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MWQ3MGM0NjljMWRmNzgyYTlhZGY2MTk2ZWI4MzRiZDEwOWI2MmUxOWZiM2U3OWE1Y2Q3ZDZkOTg4MDNkMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjExYmQwODA0NDhlMzU4NGE5ODM2OWQ2YzE5M2JlYjUxM2VkNThkMWM4MTZkYmE4OWNkZmViMmQ5NmFjYmRmYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L941-L1042",
+          "version": "repo-lines-v1:sha256:b80c5fa194f58e2dd0f0cc9dd24bef7cd0fc6ba1f531895de64d57a8259230af:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlNDlhYTI2MjcxMWY5ODdiOGE2NTVmYWUxYTM2NDY1MGYxYzZlZWY2Yjk5YjE5ODYxMzA2ZjYwNzNmMjY0YTlmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhOTk2Mzc5Y2I5M2EzYzk3MGUyMzlhYWVlMzJiMDI2OTQ5ODMzMzgyOWVmOTQ5Nzk3YzQ3YTBmYmE5MTJmMzk3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkN2M5NWE2MzcyMDNjZDY3NjkwYjczMTFkNjE3YTg4ZTM1MDkzMmZmNWJjNTE0NDZlYzRiZDRmZmI4NzM1Y2Y3In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_efacd5c04f36401293fa1b08fc828cda",
+      "statement": "Markdown on-demand companion plot rendering writes PNGs into <base>_assets, skips captured Math plots represented by linked Plot cells, removes an asset directory created with no exported plots, and uses sanitized latexAssetDirName for TeX.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L983-L1013",
+          "version": "repo-lines-v1:sha256:bd3bf11af980bc5c5a1e9d1928d39a902ab433acfcba7544303bcf23d9718e83:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4NGNmZTQ3N2U2YjdjM2I4N2VkMzU0MmI0MTdkODVhN2ZkYTE3NGZkYzY0ZDRkMDYyNzRmNWZkNjM0YWM4ZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5NzdmM2NkZDlhMDJiYTA2MmZiNWFmNDNmZTI4ODk1ZjZkNTJlNjA3NjFlNTA4NDVhNmQxYmExYzAyMjJiODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkYjAxNTg3Mzg0NzYyMjcyNmYxNjE0YTFiYmZlNzE4ZWMwZjlhZTEwOGU4NDc4ODRhNzg1YzU5YjM5OGU2ZTEifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L681-L770",
+          "version": "repo-lines-v1:sha256:9daac1295c73798d8fc3cc855acb53c77cb42d39ee82538bd15f8875f1f886a0:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzOTg1NmM5MzVkYjY5YTY5MzFmNzc5MTc4YWYyYWE2Y2VhNDIyYWQ3NWE3YWQ3NGQyZTRmNzkyNGUxMjk1YTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhZmU2ZmNmZWVkNTYyNTgzN2FiYjAyZjk1ZjRlZDEwOTBlMjc2NTIzZWIyMzRiNzg5NGU5OWIzOTYyMTRmYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNGE4MzBkY2Q1MTQ5YjFhYWJkMjBmYzIzMGY5Mzg0YTEwZjlmODQ5ZjljMTFiYWIwNTM0ZjY0MDY5OWI3YWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlYTM2NTg0YTM0NTFiMzVhYTY2MmIwMjZkMjAyYTc3NjAyZTZkMjBjYjg3OWI2NmMyZDA5N2JlNjM0MTkxNjgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_51d38442fe5e495d828ddced7c030929",
+      "statement": "PDF asset preparation renders plots, captured Math plots, math2d results and LaTeX cells to SVG via pdflatex/dvisvgm only when external LaTeX is allowed and active; otherwise exportPdf falls back to MathFormulaRenderer PNGs and previews.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L2099-L2190",
+          "version": "repo-lines-v1:sha256:21ea22c419b73faef545b92ae6469b5f4ec5c259de3f9c4b427520a71e0e7bf0:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmNjhjNWYyM2Q3MjljN2U5NGI3MGYxNzViY2JmNWZlNDNhYmNhOGE1ODE4ZmJhOGViZjJkNTc0YzNhZDhjODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhYjkzYmE0ODNhMjI1OTA3ODM5NDNkZjNkYmEwYzk1MzdhYmU1N2NhMDZlZDk4MjA2YzkyZTA4NmFlZmQ3ZTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjNGRmNTUwYzUyYWVjNGJhY2NiZjViNWY5YmYzZGM1OTQ3M2FjMTgyZTI2ODAxNmZjODc2MWIyY2M1YjE5NWYifQ"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L772-L825",
+          "version": "repo-lines-v1:sha256:799c2bd002dba81add3e679766d3731a93a2ccccd15cf5a0fe42264cd524101e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZGVlN2IwOTc3ZGZjMzA5YTA0MmQ2YjEyNjUwZDNlZGVhZDEzZDBlMGFlNGU2MDBmMDE3NTU0MzAwMzZhNGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4OGQ5ZTE0MDEyMTFiYjgzNDg3OTc3NGUwZjJiNTRkMTc2YWY3NmU3NjYzYzUxZTZkZTI3NjQwZWZiNTNjMjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3ZmE4OTE5ZGNiZGQwNzBhMThmYzgzM2U3NzFmM2I1ZGJhY2RmMTA3MTQzMWNjYTQxNWU0NTQzOGEzNTg5NDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI2MzhmZWExZmExZDk2NzlmMzY2Mzc1MjFkOGIwZmQ5ZTM0YjY3N2ZlOGY4NjQ4NTIxYjkxNzhlMzNiNzhjZDQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ca4a16ca82574fc582aee62bf3e1c81b",
+      "statement": "Markdown export emits title and multi-page separators, passes through Markdown cells, converts LaTeX/Math outputs by view mode, optionally rasterizes math2d to PNG, references plot/captured-plot/image assets, and falls back to metadata or gnuplot code for absent plots.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1207-L1365",
+          "version": "repo-lines-v1:sha256:d7a93348b371d723d19cf674ff4ad5f994fc39665d29219fb03e6e0d71799877:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3Yzg4YzIzZmE1ZjFiNjE2MWEyZGY4ZThlZDk1Mjk0MGRmODI3NTZkYWIwMDM3NDNmNTI4YmRmZjVlZDlhZjNlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjY5NzczOTE3YjlkZGMxYjhiZmRiYTViMzkyZTIxNmE3YjcyNDNmOWY0YzlhOTg1YjQyY2FmOWY0MjlkMjFiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyYTZkY2IyZTU1MjExMzZiMmI3NTc4ZGNlYWYzOWMwNGUyMjUxZGFmZmQ1MTBjODFmMWFjZjNiNjk0NGM5OTQxIn0"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1917-L1999",
+          "version": "repo-lines-v1:sha256:ed2b4e2784c488a2f620f8b8b2176a125589def80003b0071ddf96bf3ac8c98c:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1NTc0YTIxNzBiNzZlODgwMTg1YTU1YTgzYjllZTcwYjgzMWUwZWU2NWY4ZjgzNDY0MGYxNzI1MDU3YWVkMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhZTE0YTYzYWVlY2JhZjZmYTlmM2VjODdhN2Q4MGZiNTBmNmJjYWU2ZDBkNDZiZDQ4NWM5NWQxOGQ1NjY2NWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzMjEyNjdiMDZmNDZhYzg1MDZmYjdkZDNhN2U2MWJjNmNiYzI0MjZjOGVkMmIzNDI5M2ZmYTk4ZmNjNjM0ZDYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5e463fcba2804cb5a77904468df3f770",
+      "statement": "markdownToLatex converts fenced code (Lua to minted, others verbatim), display math, ATX headings with numbered/starred sections, rules, blockquotes, ordered/unordered lists and inline Markdown into LaTeX.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1015-L1206",
+          "version": "repo-lines-v1:sha256:0806d6f28423782a1756e642428c4753a0ee465af8a30c1218b57380b7c009ad:eyJzZWxlY3RlZExpbmVDb3VudCI6MTkyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1YThiZWFkMzU1NTA3NzUxM2JkMzg2ZTNlN2VhNWMzYjM1ZDg1NDMzOGQ5NjUyYjI1ZGFjZjQ4NjI3ODUxODc5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyNWI0YjJhOTdlODRjNjdhZGQ0YmQzNmRkOTg3NjU2NWI5OGFmMmFiNTI0YWEzOWVlZGZmY2Y5YTkyNGEwZTg0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMTA3ODA2ZWVmNDU2MWVhNGYzY2Y0ZTNjMDI5MmRiZWYxMGJkZmI3OGZmZjIxMWRhOGYwZjQ1YWVjNWY3NmEwIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_c34511cd617c4877b930ff46c6ad1213",
+      "statement": "LaTeX export builds an article document with required packages, geometry, custom preamble, conditional minted loading, title/page headings, Math/LaTeX/Lua/Plot/Image cell rendering, graphic width limits, and error formatting.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1367-L1595",
+          "version": "repo-lines-v1:sha256:040f773fd3e61114d29c6802ab513aadeeea801a1e3285e6606d28f0cba2c5e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjI5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiMDE2NWY2MmQ0ODBhZmNmYzkyYTlkYzVkNjIwNGFkYjY2ZWY5YzNkMDM1ZTgyMGIwNjRmODg3YTAwODEyODI3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjY5NzczOTE3YjlkZGMxYjhiZmRiYTViMzkyZTIxNmE3YjcyNDNmOWY0YzlhOTg1YjQyY2FmOWY0MjlkMjFiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjYWMzZGM0ZTljMjY1NGI5YjgzY2M0NDhmNjQ0NDk2YjA4NTRiNDA3OGYzOTA3ZGQ4NWFhMDkyNGEwZmViZjEyIn0"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L2000-L2082",
+          "version": "repo-lines-v1:sha256:554039ed4dcb1b84a689622bc5dd52e6cea4d0fa97a730595c130c4c56851bec:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzYjczYTIzYzc2ZjU5OTMyZTc4OTg0N2M0MDZkNDJiZTEyZDMxMmFkMzI2MDUyMGZkMzc3NDQyMmMzYTE3ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3NjkwZDg1ZmU5OTI5NzdkNWExYjY4YTYyMjRmNmZiODk4ZmY5YTQxODhkYzI4MjBlMWFmNDlmYzMzNjAxYjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzN2ZiYWY1ZDcxYmY3MGRlYzc3YjM5ZGU3OWI5MWQ3Yjg2ZTFjYzkwMzE1MjhlY2U4MGI2MjMwNGMyMWYxMWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_869a6e04e9a94af2956f66667cb8e7b4",
+      "statement": "Maxima script export emits a comment header, Lua omission notes, Markdown/LaTeX block comments, Math inputs with terminators, plot2d/plot3d conversions with placeholder stripping, image caption comments, and page markers while omitting script-mode plots.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1597-L1674",
+          "version": "repo-lines-v1:sha256:9937a9bfed5c47e561c9a1f7eaf1cfcd3d44b307b8ea3463306f726183cc2cd8:eyJzZWxlY3RlZExpbmVDb3VudCI6NzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4MTkwM2FiMzJkZjNlNmY5NzRlNmRiOWNkZDNkN2Y1MWZjZTIzOGNjNzZhMTI2OWIzOTUwODdjNWY1NzllMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyNjk3NzM5MTdiOWRkYzFiOGJmZGJhNWIzOTJlMjE2YTdiNzI0M2Y5ZjRjOWE5ODViNDJjYWY5ZjQyOWQyMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0OTdlYzhhYmUyOTAwNDg5MjI5NDBiMTUxYjY5MGQ4ZWVjN2YyMWM3OTU2ZjZhZDY1ZjQzMTYyNjI1MmQ5NTgifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L2083-L2098",
+          "version": "repo-lines-v1:sha256:f535be3ace7a2ada56632adfa0b20ee28912e0b2e20bfd66f17d07288bbf5f74:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5ZDNjODFiNWYyYmE2MjJhYTZkYTczYzQwMDlmZDI4OGY5ZjBjNzA2YjE5YjM1NTc5ZjgzY2Y5ZTNhNTViZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczNmQ2YzIzMmVjMDZkYzYwZDk5NjZkZWJhMjczYjdlOGIxYTRjZmMwNzI1ZTFmMzQ0OGY5NzRmYzJlODQwMTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhZjM0NWQ2NzFkNzIwMWZiNTc2ZWFkODBjZTcwMzVhYzQxMWY3MmJjNjMwYmQzYTI0NTI4NDIxOWQwMWIzYTAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_71a12f63b2514e22bb949b4fe357fe1b",
+      "statement": "buildPdfHtml renders Markdown through QTextDocument, maps local assets to file URLs with size constraints, honors image width/alignment/captions, adds optional cell frames/badges and multi-page breaks, and falls back to code/preview content when assets are absent.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1676-L1916",
+          "version": "repo-lines-v1:sha256:190bcd9ae5a5a6a05ab48fe6eb96801e875f8835ad4405e581a8f120bc1dd4e1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwZjA1YzcyODM1OTI4ZTU2MDhmNmM4NTAwNTAxNmQ5YWZjN2YxMDdlNjRiYWIxODVkYmU4MWU0YzBjZWZlOTcwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMjY5NzczOTE3YjlkZGMxYjhiZmRiYTViMzkyZTIxNmE3YjcyNDNmOWY0YzlhOTg1YjQyY2FmOWY0MjlkMjFiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzY2YyMzQ4OGI0ZjhiM2Q2Y2E5NTBkNDk2MjUwNzQ3NGVjMjIwZGY1YWVkZWJhMGY3MjIwMzQ3ZTYwODcyNWIwIn0"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L398-L464",
+          "version": "repo-lines-v1:sha256:2c90825a0b9c29882843fdb17a7be0f761403998a2a93f81cfb255d33ea6fac9:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5ZDNlOTMxZDkyYjkzNTZkMWY1ZGI0OTc2YWIyNzIwMTM0NGM4M2FiOThjZDA3OTg4M2UzMzZmOGY4MWM1NGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4ZWUwN2MwNWM2N2FlNTE5OGNiMGVkYzg5MTM5Y2QyMmU2ODI2OGU4NmYzMzM5ODhmNzhiODMyNDNmMTE1OTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkMWUwMzU2NWNkYzc0MWM1NjlhNzY3NWExYzk0YmRlMmYxMjAwMGYzMzZmMjY3ODNkOGZiY2ZkZTRjMGY0ZWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_328ff2a261044a7891ae1efbe583794d",
+      "statement": "exportPdf paints HTML into a 600-dpi A4 QPdfWriter with 14 mm margins; PdfVectorImageHandler draws SVGs as vectors except dvisvgm SVGs rasterized at 6x, and draws raster images directly.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L2158-L2225",
+          "version": "repo-lines-v1:sha256:8bfea87f57f025d80493f63a89aa7872786c37d26d265b81c1c972ff99c7b554:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYjMzOWMxN2Q0Y2M1NGU3MGM0ZmNmZWNiNjExYmI5ZTdkMzYzZjI1YjE4ZTA5MjNhMWQzMDZjYzk1OTI0ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0MTgyMmQ2NjQzZDM0ZDhkOWZiZTY5ZGZiZDA2Y2M3NmU1OTA3ZThhZTg4OThhZWI1YzdiMTM2NDNjZDM2MjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmODUyYzA5MGViOGJiOWRlNzE4N2UxNTM4YzNjMDRkOWQzZWE0NzRmZWExNWExYzkxNGQ3MmU4MjgzZDk3MWYifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L719-L813",
+          "version": "repo-lines-v1:sha256:ecb2a27bb4044257549d903b960b4cbdf80edf287bc4f655e7e6727c6e9d8c40:eyJzZWxlY3RlZExpbmVDb3VudCI6OTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhZGVhN2UyZDRjZDJiMTdlOTMyNmUxYzJjYWVhMTE1YmYxYzhjYzljNjIwNTlkZDJlZGQ5NzA5M2ExZmYxMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxYjM4YWY1MjYwZmNjYjVlYjYzOWRiZjIwZjQ3MzQ0NDdiY2Q3ZDMzZWE4NzcxYTQxMmFiZTQ5OTkzYjhhYzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVjMTNiMTJmNzQ1MWU5MmQ0NzQ1MjgzYjIzYjBhNTEzZDU3NDkyYTIwOTI3ZDlmYzc1NTQ2M2VhM2M0ZWU3MzAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3820eee069c444c68c2a3db44a6aaf13",
+      "statement": "Image exports read embedded or linked bytes; Markdown preserves original image formats while TeX writes PNG/JPEG unchanged, rasterizes SVG at 3x, and converts other formats to PNG.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L1940-L1985",
+          "version": "repo-lines-v1:sha256:4901b330a24e06f82be6c1b639aac6dc3c7e81c90152ae81930cbb32df72472f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2ZDJiZjkwNzFlZTljY2RiMGRkZmFkMDgwN2U2NDZmNDAwMDQ1NTJhYzliMzhiZDkyMmJmZDU3YzQyNWJiOTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxN2I3NzQ5Yzc3NTE0YjRhOTY2MGU5ODNkYTY4ZWYzODQ2Y2ZmMWUzNDVkY2QzZjcwMzcyNzNiMjU1MmNkZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0NjE4Zjc2MmM0NjNkODBjNjFmZWRhZWNkNGEyYmYwOGUzYjhjYWVjMDU1ZGEwZWNmODg4ZWE5ODZjNmIwYWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjYTE2Y2I5ZjY2MTY1Mzk2YWJlNmIyZmE4ZDliNWM2ZTkzM2M1MTI1MTBkMTBlY2YwN2E4MGZhNDQwZjE0MDIifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L2040-L2080",
+          "version": "repo-lines-v1:sha256:1f4a5b1a2b420e0fe6abc4fb398ea83e8d1927b1db53a7952b1aacee2072a08c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2MTgyNzI2M2EzMWMzNjdmOTNiZGQ4ZWMzNjYwZjA5NTFhNmI0NzdkYWY3YjRjMWUyM2ZkMDA2YmQ0ZTlmOTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiNDVjMjVjYWFlN2ZmNThhYTk5MWZiOGI2YWRmNDA3NTA4NmNiODZmZGUzZWVhZjY4YTdmZjMxMzQyMzMxNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3OTQ0OWYzN2Q1ZTUzNmVjMTVlNjAwMWQzNzc2YzcyYTllOGVmMmUyZWM4MWNhMmE0OWNmZTU3YzM2ZWJhYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlZjkxYzg5OGIxYjlmOWE3ZmFiMTRiOWY5NGM2MmY0ZWVmNGVjOGQ1MGE3NzdkZjcyMDI2YjNlOGViNWIzZjIifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L815-L910",
+          "version": "repo-lines-v1:sha256:f0b19c47a15e71f8780db812e397c0282fdb86473c7258205ca706d5381a3452:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMDg4MDBjYzZmZTlkNjc3MTM4NWEzOGI1ZTk4MmY0NDkwMzdkNDA0YjJkYjAyODY2NGQ5NjhmOTY3OTYzY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQxZWEyMGJhYzc4M2Q2M2M5YjMzNDRhNGNkZDYxNTVjNDk4NTE5N2U4MDU0YTdmZWQ0OWI5OWFkMmY2NGM1Y2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5YTg3OTJhZTlkMjdhN2E0NzcyZTQ3NTI3Mjc4YWJjMmNmMjc5NWU1MjM1ZWRiZGM4ZjgyZmJmYTAwYWNjYzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b449f3e7f4bc40d58c6a611aec0a9911",
+      "statement": "Report exports count unevaluated Math/Lua cells and WorkspaceManager shows a skipped-cell warning; unsupported formats, missing paths/documents, and export failures surface notifications/errors.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookExporter.cpp#L911-L1013",
+          "version": "repo-lines-v1:sha256:fc45a527020bd3b91271e6d70829ec55acde05dd56ad2da659d359c78153b352:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MDY0N2YxZmRhY2JlOGM1NGM5Y2VkN2RmMDlmMzlkOTNkMmJjNTU0MWM5YzliNDgyNDk5YjAxNzdiNWIzOWU5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjYTU3N2NiYzZhOGQ2NzMxNmZlZjlhMGQ3ZjU1ZDMzMTc5YjhmNjg4OWQ0MWFkZTc5OWJhYzhhYzc4NDY5ZWQ1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxZGIwMTU4NzM4NDc2MjI3MjZmMTYxNGExYmJmZTcxOGVjMGY5YWUxMDhlODQ3ODg0YTc4NWM1OWIzOThlNmUxIn0"
+        },
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L826-L870",
+          "version": "repo-lines-v1:sha256:08de0fbd5574f1f75025b8e5c60da91477680079aea1edf911c84bfc27bb942c:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczODM0ZjhmNWM5ZjQ4ODkxYzg1Yzc5OWQ3ZGZjMDQ2NWY0ZTkzYWQ0N2NjZTYyY2QzYmQxMmRjOGJiZWU5ZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhYTQyZmI5NDEwNzhlYTIxYTAwM2NhMmIxOTA5ODY4YTA5ODQxN2UzYzQwYTg4YjU2N2M1YmJjYjEwODJkZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L1066-L1115",
+          "version": "repo-lines-v1:sha256:b6ed1199da5a12c49ded21367975459e6437cfe2c8e69f60206a464ccfae443c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwYWIwYWE4N2Y4OGQ0ZmNiMmIyZjQ4OGRiZWFkMTMxMWI5NzlkMmFmMzIxNTQ5YjljYzk2OGIzNTljODYxMGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2MDE3MzhlMTcyNDNlMDMwYjhiODUwZTVhNTRhMGY0MjI5OWMyNjBhYjQ2ZDE4NmE1NTc3MDRmNDE3NGRiMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyMjM3ZjhhYzA2MDM0ZGIyZmNkMGUyNTY3NTMyMGYxMDczZTI1YTNiMWM1MTEyNjA5ZmY3OWFhMTZmYjU1MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5NGU1Nzg2NzQwMDFlMTAzODA4YjE0N2UxYjQ3NWQ3OTc4NTI5NTgzOTRjNDJlYThkNTY4MzFhZjg0NDE4ZjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7828faa062c846b99385dc53a463d924",
+      "statement": "Export UI offers PDF, LaTeX, Markdown, Maxima Script and current-page variants, routes them through Main.qml file dialogs to Workspace.exportCurrentNotebook.",
+      "evidence": [
+        {
+          "resource": "repo://src/qml/Main.qml#L1350-L1368",
+          "version": "repo-lines-v1:sha256:401dcdbb7cae5e620101b27576b7c4a2142bc8acd9e0ae6a1b449e435479fdd3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc0ZTMwZWIyNDIzYjlhNGQyMmRiNWUyYzAwMzE1YzAwNTg1ZmJkMWExYjViMWUzNTAzM2JhMDFlODJjMmNhNTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://src/qml/Main.qml#L271-L305",
+          "version": "repo-lines-v1:sha256:2556b4255d2c1dc7a9e803482b0cdcc42c09a6486443ccb64257304ee83a6aa7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4MDFmZWJmOWE0NDE3NzA1ZTI5MTQxYzk0ZDYwYmI5ZGJiMTRlNzRlYzc3MmQxMmU1MzcxY2JjNzBiYmNmNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYTZhMmVlMjM5Yzg3Y2NmMzk3NzU2NzRkNjJkZjU4YmQ5MDI1ZGU1ZTc5Yzk0NWE0NzliZDM1YTUyNmJhODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTk0YTM1M2ZiMDcxMmE0ODIzOGU0ODQ5YjNjNjAwODdkODkzMDY0OTI3YjlhOTM4NGEyNmJlODE3NjVlYmEifQ"
+        },
+        {
+          "resource": "repo://src/qml/NotebookPage.qml#L335-L380",
+          "version": "repo-lines-v1:sha256:ca8f43e6aca7b10a968218c6d970a2c102f7291ec59b7411dc5a3c2f9e327140:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0NjU3MWM1MDExYzFjMDNhNTQ4ZmIxZjExMTI1YjZlNDQ4ZWU2YzhjNzYwMmEyNTRkMmMyYTA4OTg2YTIxYmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjNjQ3OWNjMjMwNDQwZmQ0MWU4MjI0MjE4Njc5Njk4NTU5ZDI4OTNiZDY3YjQzODBhZmFiODExYjM4YTU1YWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5YTA5OTQxODE0ZWI3M2I1MjMwYzcyM2JkZjUxOTEzMGY0OTEwYjE1MzE5YWQxYmVlY2IxMDAwM2NiMjY5MDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhZGFlNDgwNzVkYWQ1OGQ3YTY0NmY1YThkN2U0OGFjYjdlNjhkZDBlZWRkNzY1ZDFjYTcxZDU3ZGUzYzhmZGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8ef006ec8eec4670be6c7a6e0cad2fd1",
+      "statement": "Tests cover option/preamble serialization, export options affecting TeX/Markdown/PDF outputs, multi-page parity and file writes, captured plot artifact suppression, plot styles, and unevaluated-cell warnings.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L1066-L1115",
+          "version": "repo-lines-v1:sha256:b6ed1199da5a12c49ded21367975459e6437cfe2c8e69f60206a464ccfae443c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwYWIwYWE4N2Y4OGQ0ZmNiMmIyZjQ4OGRiZWFkMTMxMWI5NzlkMmFmMzIxNTQ5YjljYzk2OGIzNTljODYxMGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2MDE3MzhlMTcyNDNlMDMwYjhiODUwZTVhNTRhMGY0MjI5OWMyNjBhYjQ2ZDE4NmE1NTc3MDRmNDE3NGRiMDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyMjM3ZjhhYzA2MDM0ZGIyZmNkMGUyNTY3NTMyMGYxMDczZTI1YTNiMWM1MTEyNjA5ZmY3OWFhMTZmYjU1MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5NGU1Nzg2NzQwMDFlMTAzODA4YjE0N2UxYjQ3NWQ3OTc4NTI5NTgzOTRjNDJlYThkNTY4MzFhZjg0NDE4ZjEifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L329-L371",
+          "version": "repo-lines-v1:sha256:bea75f8042673a139dcb3da50191d8680c349da9f83159893de315752bb7215a:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5NTc1ZjAzOTBjODFlMTQ5ZDVkY2UxMjcwMzYxZTQ0ZTZiNzliZTFiODc2Njk2ZDk4NzBhNWU0NDMxMjllNmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1OGZkNDFhMzZiMTI2YTMzZDhjNzAyN2RjNWUyZDc0MGUwYzE1MjdkMjQ2MTY2YTI5NmE0OTVjN2RmYTkzODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmMDAyYjM4MzcwYjcxYjlmZjM5MGEyMzU4YWQwM2I4NzJkODNiM2M0NDEyZjgzOWM0ZGI4NTcyOTlmOGYzZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3NGJhMzU0MmE2M2NkZTE1YjhlMjM3MmQ2MmQ4NWRjMDBlNDFjZDgyYTEyNTE5MWQwY2IxMDEyNTZmMjZjMjUifQ"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L618-L790",
+          "version": "repo-lines-v1:sha256:6ce25a9b279a75667eba43e3c96ab928ddb1683c959322e8092a2d893859dc9c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTczLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MzNjOWJjNGQ2NWU5MTczNGViODc4ODUxNzgzZjM1Yjk2MjM4ZTNlOGEwNGQ4ZmU0ODExYzRmMTIwMzFkMzY3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiZTNhMjRjMzQ1NDZmNGU0ZDJiNjY5MzExZDQ1NDg2MmUzM2IzMThmYmQ5N2VkZTMxNTJkMDUxZjZkOGM4N2IxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNDBkMjQwNDE1N2M1OGViZGVhZWU0N2NhYjZhMjdjMDYwYTVhNTkyN2ZhN2FmZTY5M2U2YmI3ZTY0ZmExMWNiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4MDQzMDc1NjYwZDQyODk3OTU1NDdmMzE4NjExZmNlMTk0NDU4YjFmNmFjZGI2NWRlMmQxNjAxOTMyMmRlMWFiIn0"
+        },
+        {
+          "resource": "repo://tests/tst_notebookio.cpp#L839-L1014",
+          "version": "repo-lines-v1:sha256:86d7354696e40ed3279ebae7693b5f68c7d03df22c5adb5f681723fad2cb3c90:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiYjA3Y2ZiODA1MTk1YzgxMDJhMWMwODlhYTQ1OTFkMmUxMGVmMjI5ZGEyYjNjZDFhNjlhMmNiZjdlNGM3MzJhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MDQzYjQ4ZjdlODQ4MjgwMTI3YTA1NWQ5YjBiMzM5MDM3NDRmMzlkOGE1OGZiZGIzMDRiYTVhN2JkZGQ1MGE5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI4M2VkZmIxNTY0YzYyMDU1MDgzYTU3ZTdjNTUwMmVjZTAxNzhhYTMzNGRmMjNiZDM5OTJmMWY3ZTEwMzVhNmY1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3MDBkZGE3OWRiMWJlODFkNTM2YjFmZTAxNTQxOWM4MTIyZmFiYjlkMjhiMDlkNjkyNTg0NmQzNTAzNzAxNzU1In0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

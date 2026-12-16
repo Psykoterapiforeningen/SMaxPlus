@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:2fff87d3483107a92f0f499ecf4321b1483854b9ac023bb6f32b4ccb551a817b",
+  "claims": [
+    {
+      "id": "claim_428de7fc34de47afbef30381bba6c835",
+      "statement": "The project is a CMake >= 3.24 C++20 application linking Qt6 >= 6.6 and KDE Frameworks 6, with smaxplus_core as a static library containing non-main sources.",
+      "evidence": [
+        {
+          "resource": "repo://CMakeLists.txt#L1-L52",
+          "version": "repo-lines-v1:sha256:ffa8dab3aad770bec3154b6a25b469e881268c5f7588603c15e24a1b0028f651:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5YmVjMGM2YTQ0YTMzNzZhYWNmYjkxZjY4YzQwNDE5ZjBiM2Y5MjgwNjcyYzc3YTFiNGQ0M2Y3NGVjMWMwMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlMzdhOTM3YjBjZTJjNWRjMDlkNmI1ZWE5ZGRhODgyYzY2NjVlMDYzMzU3ZDVjMzkyYWFkNzFkYTY2ZDA2MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0OWJkYTQ0ZGI1OWQwOTNmOGUxYzQ0ZGRmOGJiNzIyMDU1ODE2YWVjZjU0MTRjNTQxOWFmMGUzMmU4YjIyODIifQ"
+        },
+        {
+          "resource": "repo://CMakeLists.txt#L125-L159",
+          "version": "repo-lines-v1:sha256:4b72ec9634fc8796346a7613be1a7a52df73f33505af4395b532df959ca5a127:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5NzNhY2QxN2QzNGVlMjI1MTNmM2VhOWY2MDI1MjJkMjgzOWI1NjFiZDlmMGFkN2VjZjM1MTZjMjg3YmE4ZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmMWJmMWJkYmQ2MmI0NGY2MDYwZjY2NzlhNTYxYmMzYTkxMzQ0MDNkMDg3MjhhOGQ3NGYyZGEyNWIzNDE1MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkYjhlZWNkMTQyYmE2NWY3OTUxODZkODk2NjRiMDNkNzZkMTk1ZTEyZDEzZjQyZmQ3MTk1MzIzNzUyNGMzNjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNGRhYzY3MGJmYWIyYmYzNGZhMTAyNDg4Y2FiNDk2ZjA5ODYxY2QzNGE2NjQxNzMwN2QwNjQ4YzIwYzljYjgifQ"
+        },
+        {
+          "resource": "repo://CMakeLists.txt#L56-L121",
+          "version": "repo-lines-v1:sha256:f80d881b975ab122f2a4e2b7c988d4bd7065af4fd4cdb13ff08625142523970b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjMzg1MTI3ZjIzOTY4NjFkYjU2ZTgxZjQwZDExM2M4MGNiY2M4NTliMzVlNTU0ZmYwYTc1OTI5MzQyNmNkYjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2MjUzOGVmYzQ0NTE1YTBkMDU5MzdlZjBjZDE3OTJmMDFkYzlmODdjYzkyOWM2MWIwMjNlYmY3ZmFhZmNjYzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk0OWJkYTQ0ZGI1OWQwOTNmOGUxYzQ0ZGRmOGJiNzIyMDU1ODE2YWVjZjU0MTRjNTQxOWFmMGUzMmU4YjIyODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkYjhlZWNkMTQyYmE2NWY3OTUxODZkODk2NjRiMDNkNzZkMTk1ZTEyZDEzZjQyZmQ3MTk1MzIzNzUyNGMzNjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9a4a7a056fa642a99e37f595f63edad9",
+      "statement": "SMAXPLUS_BUILD_VERSION overrides the application version label and must match a safe alphanumeric identifier pattern; Linux adds compiler flags to avoid ELF COPY relocations.",
+      "evidence": [
+        {
+          "resource": "repo://CMakeLists.txt#L123-L137",
+          "version": "repo-lines-v1:sha256:4387b698075d7beac368545409fb251b7a46b12aba0a30c99df4d66ccf97998a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzNjhhY2I2MjcyYTkyOGYyYWE5NjM3MTMxZGQ1MTY1MWIzOGQ3NDQwOTk1YzdjODI1YWViNGFiNDcyYzcwOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4OTEyNWM1NzVmYzEyZjcwNDc1MjMwNGYyMTA3M2Q1YmU5NTMxMTFkY2U5NTVjOWUxYmU5YmU1YjViNTIyNjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3MTg1NjY2MjU1YzA0ZmI5NmJiOWE5YmNiY2ZiNDA3MWJhNGU4OGVjZTFjMjFkNzdiNDk3NjZiYjBlNWMzZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyNmI3Nzk3ZTk0M2M5YWNlODA5MWEzNGM2NmIzN2I2MjdhMmI2M2E0NTY0YTZhNWYxY2I2MDY3NDg3ZTkwMmEifQ"
+        },
+        {
+          "resource": "repo://CMakeLists.txt#L14-L31",
+          "version": "repo-lines-v1:sha256:f0d84b441f0eeed4918976e3a2e8e9cbd5f9cbde12e178ded02f7c7996b58646:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMTU5YmY0YmQ4OWRlOGQ2ZTRkMDE2YTdhYjJiNzcwOTczYWU5MjIwNDc1MTMxNDIwNTViYmYwNjRjNjAwOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExOGViNGI1ZGVhZDYwMGUyZDkwMzU5NDAwMTYxMjY0YWUwOGZiMDcwNWNhZmE2YTc2YWYwNjUyZDdkOGFkMTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyMjE2NzBhMjgyM2EyZjNmZjExYmIxMTE1MmZhNzZjNzJkMzhkZWRkMjBiOWRkYzc3ZGFmOGEyOGZhN2UzMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyMWI0NzVjZjYwOTY4OTk0N2YzMDY5NTQ4YWI5MjhlZDZhN2NmNDMwYWE4ZDYxYWI3OGVmMTRhZGI5NDExYWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_426f947485e4447e8ce305936aaf1862",
+      "statement": "The QML module embeds SMAX_QML_FILES with per-file QT_RESOURCE_ALIAS names under URI dk.insanitysmp.smaxplus and prefix /qt/qml, and BUILD_TESTING enables the tests subdirectory.",
+      "evidence": [
+        {
+          "resource": "repo://CMakeLists.txt#L170-L218",
+          "version": "repo-lines-v1:sha256:5772295d1b0739ed6b95befe675ba036c6e55f77ef65b6a0add960869ee31d3d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhODRlOTY3M2E1Mzk4NzJkNGRlYjU0ODgyOGQ0MDQxYTIzYjhhZGE4MzlmMjk2M2UwN2JiN2IwNGU0MTUyZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcyYmIxYTAxMDlmMmQ5MWU5MzAyYzQ1M2E2ZGQyN2E0MDE0MjQzMjFmNjVhYjY5NDc3OWQ2YTAzMDUzMDNlZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YzYzNjMwM2YyMjQ3OGRhNmJlMGY5MzVhZjU2YzkzNzU3NGU4NjYyMDVmYTAwMDRjMjRhZGE2MDVhZGYzMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3ODZkNDkxNjRmNTEyMWU0ZGZlOGI3NjVhZGIzNGNhZTQwMDhlYzRjMTVhY2RlOTgxY2YxNmE0MTI1NmFlNmUifQ"
+        },
+        {
+          "resource": "repo://CMakeLists.txt#L244-L249",
+          "version": "repo-lines-v1:sha256:8c33cd7c68c927b57672dbd487f1c127c6a16e61a7b74b1e1743c1724c342ce0:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmFmYmEwNTI3YzM5NTNjNGI2ZTBlNWI1NzM5YmE4MzYxMmY4MDUzYmNkYzk0NjY3MzAxOTNjZDFkNTkwYjQwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTU4MGM2MjMxNjhlYTZjMGE3ODlkM2JlMDAwODUyYTU2OWRmNTE5OGVlYjM2NTBjZjViMmE3NWU4NjNmMjE3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDFiNTNmZWIzMzI4NGY3Yzc4YmEyMzk2ZjFkYWY1NTRlZGM0NWZjZTUzNDQ0ZjM1ZTRjMTA2ODBlZWFkOWRmNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_7303e8345e0a4366807b4865eedd4dab",
+      "statement": "Lua 5.4.9 is bundled as static target smaxplus_lua from vendored sources, with SMAX_LUA_SOURCE_DIR override and FetchContent fallback if vendored sources are absent.",
+      "evidence": [
+        {
+          "resource": "repo://cmake/BundleLua.cmake#L1-L34",
+          "version": "repo-lines-v1:sha256:44cf2d5492f2bc157bf149f22fd352b8f690a3dafb71a75a07e4c88bff0d012e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmY2Y5NTQ1ZGQ5NmI2NTJhYzhjYmJiMmZkMjkzNzczODAwNmIyNzg0OThjNTFkZmJmNTJhOWIzYmMwZmI4OWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ODBjNjIzMTY4ZWE2YzBhNzg5ZDNiZTAwMDg1MmE1NjlkZjUxOThlZWIzNjUwY2Y1YjJhNzVlODYzZjIxNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllYjRkZWM3M2U2YzZmNGY4MDEwM2M0ZmRlYTE2ZjQ3NmVlZTBlMTY5MmViMDNmZjg1MzA0NTkwNDQwMTQ2Y2UifQ"
+        },
+        {
+          "resource": "repo://cmake/BundleLua.cmake#L74-L96",
+          "version": "repo-lines-v1:sha256:5b574f902d9174c427716af3d37744353c092bb3371555193546dd2d60b5d25b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzMjc5NjI2MjJjMDVhNGYzZWMxY2RjMzkzMTlkYjJmZTAxMDRmNDE2YTViYzI4Y2VmNzZjYzJkNWVhMTI1YTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ODBjNjIzMTY4ZWE2YzBhNzg5ZDNiZTAwMDg1MmE1NjlkZjUxOThlZWIzNjUwY2Y1YjJhNzVlODYzZjIxNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhYTIyMDA0NDRhYzRmZjQwMTI4NjBlZTAxNDAyMDI0NjFjMDgyZTk0YmIyNDk3MjY1NTdjMzUzN2M3OTFiZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://docs/developer/BUILDING.md#L13-L31",
+          "version": "repo-lines-v1:sha256:386aec74cefc81bfc14765003dc66560143bf34e5c2928711deb8b63c4853a5f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0Y2EwZmExNDg0YzYyNzQ4ODRiMTRkM2ZkMTRhN2I1NjllMzJiYmJhOWQzZGJjODkzM2UxY2ViY2YzMWFjMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0NzI1NWEwOTY0YjZhMjI4YTRkOWE5MzllZDNjYzg5ZjdjZjY5MzAwMmQ3NmQ5ZGQ0ZTU2ZGE5YzRjY2RmYzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxN2QxMjhkM2YwMDYwYWUzNjg2ZDVlZTk0ZDFkNWQyZDA5MTIwMjI2MjY1ZTNhZWNhOTU1Njk5OGZmZDFhOGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ed04cf1a2d3b4d2fa5aec9f6ed11a062",
+      "statement": "Local build instructions use CMake with Ninja and BUILD_TESTING=ON, and runtime tools Maxima and Gnuplot are required while LaTeX tools are optional.",
+      "evidence": [
+        {
+          "resource": "repo://docs/developer/BUILDING.md#L42-L67",
+          "version": "repo-lines-v1:sha256:e1523c5acb7c12fe1fb262a36ce9112fd5453dc4ab0c5d9a408dca8f81005440:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUwMzgwMDM0YjgzNmNkMmUzMGNhMDZiZmE4NmU3MzM4NWY1MmVmMDRkY2M0OTEzN2QwYWY0Zjk2YmI1NWI5MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiMTg5MDA2M2IxZmU3NzhmMDc2NGQyYzc3YmY3M2JlZGRlM2NjOGU5MDk3YjhiY2FjYjlhYTIyYjk0MDIwNTEifQ"
+        },
+        {
+          "resource": "repo://docs/developer/BUILDING.md#L7-L40",
+          "version": "repo-lines-v1:sha256:8f6dfffa9d17274976da6575c09198d1c9e3cc38caf8d9e84a9f14b0367ef312:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxZDE5MzFhMzMyZDliN2Y1MDlkMDYzN2E0NTk5MjI0MjdhNjY2ZTQ0YjhhN2YxOWQxYTkxMjY2NGVkZjY2ZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyNTNiYTlhNjg4NDRhYWE0MTM0ZDQ5ZDYyYzFiYmY5MDg2NzkwYTE2NTliNTM4NDBjMTQzNDAyMWY2OTZiZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0ODliZTU5OTFjOTcxYTNhM2UzMTIzZGE5NDFjYjBjODc3MmIwNTVhMzkyZjBiMWM2ZmQ2N2UyNjBhMjBlYzYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_85deff6f335e4b6695910ce3ccbe3514",
+      "statement": "smax_add_test creates each QtTest executable linked against smaxplus_core and Qt6::Test and registers it with CTest; smax_attach_qml_resources compiles QML resources into QML test binaries and defines SMAXPLUS_QML_URL.",
+      "evidence": [
+        {
+          "resource": "repo://tests/CMakeLists.txt#L1-L24",
+          "version": "repo-lines-v1:sha256:18b822b4bad18add9199611e960ef133c5054832b162c37256e9d57ddd62cc3d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2YzUxMjg3ZTYyYTBjNGIwYmIxOTliNTM1ZThiZDAwYTFmZDJiOGNkM2MxZTJiNjhlMjI5ZWMwNTM2YjdlZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZDAxNzIwYjMxYjFkZTQ2MjA5MDBlNjZhOGY1NTY3MjM5NDBhYzE3MGM4MzFmMDQ0YmViZDBkOWEyZDg3MmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmYWEyMGIwMTRkNzcxMmQ2MWYxYWVmZTA0NWFjNWMyNmFmMGYyMTEwMzJmYmEzYmZiMDIzMDhiMWExODQ3ZmMifQ"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L53-L63",
+          "version": "repo-lines-v1:sha256:d1100dfee4ce63136826b5e8bac8db6d275b304aa04aaab8f8995e3f15768f9a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1YTVkOWVhYTdlNTZlOWM1ZDlkOWIyNmE3YmE5NWZhNjgyYjNiMmVmNjlkNjYxOTg4ZTQ3NzZlNzc5NjUyZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0ZWZhMTMyMmE1ZDUzMmU1MGZhYTVmMWNiYjNhZGI5NWQ2ZjRlYjQ0YWU0N2ZkNmZjOTY5ODgzZGUxYzRmMWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhNGYwZTExZGI3ZmUxYWY3MGIwMDE5OTFjMDYxZmMyNDk1OGM5NWU0Y2U1Y2I0NjdiMWYyMzA5M2VjYWFmNmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJlODZmN2EwYTQ4ZDhhZWZlY2Y3YjVhNWE0MDcyODY4M2I2OTE5YjJlYmE0YWM3MjliNTk4ODM1ZGUxZGNlNmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b3d1c26875f746ba9e231eb425f8fe88",
+      "statement": "There are 29 registered CTest suites spanning runtime, persistence, engines, MCP, Lua, settings, models, and QML, and Linux defines an excluded-from-all bench_performance target.",
+      "evidence": [
+        {
+          "resource": "repo://docs/developer/TESTING.md#L1-L16",
+          "version": "repo-lines-v1:sha256:9883c30c263fe0688dbdd5d4931bc154e812719cf8ce49e8b05a68cf57e57bc3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjMDFlYmU3Y2ExNzc3OTM1Y2M1ODAyMzhhN2M4NGQyMGE2YTUwOTIwZTdjYjIyZThmYjZlMjVjN2ZlZGJhODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxMmY3YTdiMGM2NjI2MGQ2MzE3MGMwNzVkMmJkYjc2ZmYxYjE0MWU5M2VlNGVmZWE4ZDk0OTEyODJmOGMyMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExMzEwYTMyOGZiODkzZTQ1ZmI3ZjFmOTYxYjdkZDAxNzU2MDllMTRkMzJjOTVmNTAxNzJiZDZkMGQ4ZDc4NjEifQ"
+        },
+        {
+          "resource": "repo://tests/CMakeLists.txt#L26-L69",
+          "version": "repo-lines-v1:sha256:21dc81a8580701fe15aaf062d6af21a9f8ddcfa310ed8f90d6cdb77831755386:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNjgwODNiODRiMmIzMjljNzgwNjBhMzIyNWEzMjM0OGI0OGM0NmFmNWU3MGU2MzBlMmJmZDFmNzJjOTE1NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ODBjNjIzMTY4ZWE2YzBhNzg5ZDNiZTAwMDg1MmE1NjlkZjUxOThlZWIzNjUwY2Y1YjJhNzVlODYzZjIxNzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4OTc2YTk2YTU3YTllOTEzOWY5YjIyZDAwNWY2MzIyMWJjZWNkMDRiNTdjMjkyMDE5ZDk5NDU0MmE2MTk1MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_80b980e27a3d4457956e363fcbd4c9d3",
+      "statement": "The shared QML test helper registers QML types, installs localized context, exposes test AppSettings/Workspace/MaximaReference/McpServer objects, and provides component loading and object creation helpers.",
+      "evidence": [
+        {
+          "resource": "repo://tests/QmlTestHelper.h#L31-L115",
+          "version": "repo-lines-v1:sha256:7e1864f9faa5e37fe902fe044dfbad7ce56fe6b465e82b8b922db541bc1342bb:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4MDIwMTIxNDE3N2Q3N2FmYTY3MTVjNWQzOWJmY2RkNGQ5M2NkNmFjYjVhMDFhMjhjYmMyYjU1ZDAwZTQ2NDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxNjEwNWM5ZTk3NzNlMjU2YmExZTYzNWQ3NzUyZTllZWE3MTRmMDhlMWIyYjk0MDczZjEzMmY4OTg2OWE0YTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhNGJkNzUyY2MyZjc2MGNhYjEwY2RhNTk2ODIyZjAzY2YyZGIyZGUzNjhmYjI5MGQ2ODU1MTY1ZTQzYTdkNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5YzRkMDcxMmVjMTY0NzVkMzQ1YmY3M2NjZjY5MDMwNzU1OTUyOTRiZGQ0MDE3MTM0ZTI0NDI4ZjczNThkZjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_21a8b0a49c1b479794bf3dc8e333a8cd",
+      "statement": "Tests isolate KConfig state with QStandardPaths::setTestModeEnabled(true) and skip optional-tool cases when Maxima, Gnuplot, or LaTeX executables are not found.",
+      "evidence": [
+        {
+          "resource": "repo://docs/developer/TESTING.md#L17-L44",
+          "version": "repo-lines-v1:sha256:f33de106c06c4ea2bc6639f771266f8bdb712356fe71733b33db3e9fe072914f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNjE5Y2Y4NzkxMmM1Mjc0M2RkNjRjYzMyMDYzNDMxODYyNDU0YzEzOWUwYmQ5ODVkZmU3NjhkYjM2NzUwNmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1MzkxNjQxNmUxZjZmYTI1YjU4NjY5ZDBiN2NlNTg0OGY5YjY1ODkyNGJmOGM2MzI5MzJjYzI4YTFhMDBjZDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxZDYzMzQ0ZmVjMDQ4Yzk4ZGZlOGVhYmY4OTk2MjE4NTk1ZTJhZWMwYWE2NDk1NGIwM2FmM2I2OTEzNmYxNGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkNmU2ZGQyYzEwMDdkOGIzMWUyZmM1NjNhY2MyNTA4ODRlNjM3Yjg0ZWI5Mzg4ODUwZjQ3MmQwYjgzYzU1NDMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_mcptools.cpp#L52-L62",
+          "version": "repo-lines-v1:sha256:277d5d5add2411eed197f61900b810fde698f51afffedce1ecd95623c44fea8e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4ZGY5Y2FmMTUyMWRkNmVlNzAwYmMxMDQ3NzQ4ZjE5N2MyMDI5MjVjYzhlNTU2NTEzODIyMDNjNjkzZTNmNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlYTMxNjEzMWU1Y2I5MDczYmRlYWYzNmE5Y2M1YjA0Y2Y3YTQ2MzQ2N2Y0N2I4YjNmYmQyZjQzODNmMDZhNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmZjc5MWJhYjE1ZWE2NTQyYzNkYjVkMDZhNjdhM2QzNWU4YTJmMGRlMGIxODkyYTc0ZDIyOThiZWNiMzkwNGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwZTg5ZDgxOTQ2YjEwYjc5ODIzNzlkN2UzODJhZGY1ODZkODcyNGIwOGEwMjM0NzJjNzRiYWM4NGE3ZmVjZDYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_mcptools.cpp#L615-L735",
+          "version": "repo-lines-v1:sha256:16b79195a377cca16cc2e61ee5ab1b52bf174f0cced61a9b50e1b7bd3be724a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjNjQ5MDVhY2NiMmM0YjMxZWIxYTRhOWFhMGNkMzgxZmY5MWJkZTNjZDcxNmJhMjc1Mzk1YTZlNmZkMWZjYzE4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4NDMxNzNhNDkzODFjYjkzNTIzMzMyZWQ0YzcyMThhMjE4MWVmMmExZjlhNzBhNjJiNWM0ZDRkZDhiMWVmNGVlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMWRhNjQ0YmVkODg4ZTI2ZDM1ZWZhNmNhODVjZTRjNGY4ZGZiYTgxOWVmMWY3OWQ0NjA3YzkzMGU3OTNjN2FiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5N2EyYjYxZTI0ZGVhYTcwMTYwOTFiNDFhZjM0NTMwNjQyNGM2NDkwY2E4YWI4ZTY2MWE5NzQ2MTI4NTI3ZTUzIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_a989c46ac60e458b8f80a3ac47614461",
+      "statement": "Tests run headless with QT_QPA_PLATFORM=offscreen ctest --output-on-failure, and the offscreen smoke test expects the application to stay alive until timeout exit code 124.",
+      "evidence": [
+        {
+          "resource": "repo://docs/developer/BUILDING.md#L47-L82",
+          "version": "repo-lines-v1:sha256:531de492206d06526e8c4cdbaa8faae3ea483d9fb9cc6a6aa1d92014417a751b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3YzA2YzU2MWQ1YzMyNzM0MzY4NTI2OGE0NmIzMzkxZjM5OThlZWU4OTBkMmJlNTFmMGQyMWNjNGE1M2FlNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0MWVmMThjYTAwOGU5MDhiNGFjZjVjM2NhNDdlODRjOTA0NzE5MDgxZDFkMWFkNWZkYjhhZGFhMGIzYTg3NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkxZmNjMTE3NTEzY2JkYzQ2YjFhMzViNDlmMjFiMzhlOTYxZTk4ZmFiMDJjMjExZTQ3YjY0YjEzNThkYTE0YmYifQ"
+        },
+        {
+          "resource": "repo://docs/developer/TESTING.md#L58-L80",
+          "version": "repo-lines-v1:sha256:3513afc3b76b84f95cdfa9c3fefecf8784424876822e7d5d9976c0454f1a75a0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2YzUxMjg3ZTYyYTBjNGIwYmIxOTliNTM1ZThiZDAwYTFmZDJiOGNkM2MxZTJiNjhlMjI5ZWMwNTM2YjdlZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViMzkyMGYxOGRjMDQ0ZjdiZGJhMWY5ZTQyYzA2NDc2YTA3YzQwNGIwMGIyMDkxMGM1NjY2NjY5MGFjMGQxNTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlYzg0M2UxMGVkNTVkMjZhMWQ0MGZmZGNiNmU5ZWFmYzI2OWY4ZmM2OGZkZjkxZWEwMzM5YzNhOWYzNGY1NjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkOGZkNWU2ZmRiNjAxZDA1ZDVjZDU2NmYwMzM0N2EwMjUyNjZhNDkxMTU4MjE5YmU2MzgxM2UzYmI2YmMyNzEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3626beb43dae4c07a468f9c61104c073",
+      "statement": "The pull-request workflow builds Release on Ubuntu 26.04 and Windows UCRT64, runs CTest on both, and runs the Linux offscreen startup smoke test.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/pr-test.yml#L1-L65",
+          "version": "repo-lines-v1:sha256:154b132304f051b0f76f0f840086e96cd539d0e18dbf5a60ba373399d2b8c576:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmMWU1NjA0ZjdlYzVhZDBlMDU2NzY3NmU4N2U2ZjVlYzYzZDUyZmE2N2I5YWE0N2FiODY1MjBjM2Q5NmZjY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYmMzYTBhYWIzZjAwODk4YWI3YmI4ZGNlYjkwZjcwOTMxMjc1ODRiN2VmMzc2MGE2Y2NhMDlmZTdkMWY2NjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlYTRlYzNjMmM2MjRmNDFiMDIwMjRhODc2NTlkN2Q2M2U2M2E5NGM4ZWRmOGQxYjQ1MjIxM2QzMzYxMDE4ZGQifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/pr-test.yml#L71-L101",
+          "version": "repo-lines-v1:sha256:ba29d99f2a38aa62fd499b4916a507904a5cdd75de469854521e2fc35fb21e38:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5NmRlYjZiZjRhNDUxYjkwZTgwM2E5Nzg4NWQ3NWZkNzJmNjFhYzVlOWVjNWJkMDgzNDQxZDc0NDBjMzI3NmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkOTlkOGEyNDIwMTQ5ZmMxN2Q3N2ZiOGYwYmZmMjBmZGNkMTMzNTgzZGFjYmZkYWY1YzYwM2U3N2ZhZGFlZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwNGZjNDEyYTk5OGY5ZDU1OTljNDA2YjFiNzExMDIyMTcxNDVkYzQzYWUzNjBhNTdkYjA5ZWEzMTZkNmUzN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_40a2ce631e514e488660c9fd4abf143d",
+      "statement": "The main-branch workflow builds, tests, verifies version and no ELF COPY relocations, runs the smoke test, packages Linux and Windows archives with SHA-256 files, and uploads artifacts.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/main-build.yml#L1-L30",
+          "version": "repo-lines-v1:sha256:5d697af5fbbdb56bb6e8ad832959ae12250af82b9e3848c69b484ec80bea2c1b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3MDRjMDNlZGJmNTEzNzEyMjcxOWNkZDM1NzZiMWEzMzgzZTFkZDlkODg0NTI1ZmExMDQzMGExYjMxZmQ5NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjZTI2ZTllMmE1ZmE2MGFmOWFiMjI3OTgxN2QwODI0ZjI5Y2RhMzRiYzZhZTRkNjkzZjdkMjA1ZmQzMjIwYWEifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/main-build.yml#L112-L193",
+          "version": "repo-lines-v1:sha256:29ccada6cabf25e22d1ffdbd6ed4e7f8a2f8e46a8b0222fd8634502c460dee7c:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkY2JhNzEwZWU0NjNjNmIyOGQ2NWM1MThhY2M1YmE5MDVhNDk1YzBiMjkzNDEyYjlhNTM3MTBjNmU0ODJkYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2MTFmMTlhYmJiZDUwNzgxYjBjNTUxMjQ4NzI4MmM5ZTRhNWQxZDQxZDZiMDI0NmIxMjNjN2U4ZTAxMDIzYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliOTI0ZDQ2MzZiZjAzMTlkZTJiODM2YzRjZmFlZDg3YmUyMDA5NWJjNzY0OGYwYWY4NjdmZDI5ZGYxOGNkZmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/main-build.yml#L45-L109",
+          "version": "repo-lines-v1:sha256:8291e9d066c4a23a7071c80a017468c89a5681bab8e5218eacc2df3e62131bae:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0YzRjNTMxOTAzYWNmMDMyY2UxNmM5YWEzYjAwZWU0NGM2OWIwZTA0YzE2ZDMxNDU0ZTNiYjBhMzhjMTgxNzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzZDAxZWViYjhhMzRiZDI5NzlmOWEwNTMyNzgxNzE2ZThjZjBlYTljYTBiNWIxZWU2Y2I0ODZlMGQ2MzQwMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVlNTM1Mjg0ZjcwM2RlNjIzNTFjMzU3MmU0MGFlNTNhMjc2MWM1OGRkNTFmNDk2OTQ5OWI5MmI3YWJiYWI1MWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4d7960f26e2643ed8b27e1c18aca7fab",
+      "statement": "The release workflow builds and tests versioned packages on releases or manual dispatch and a publish job downloads and attaches artifacts to the GitHub Release.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/release.yml#L1-L20",
+          "version": "repo-lines-v1:sha256:1bc7888d6b52afd9dfead40fb2870ace3bdc4b4c6ca75067240b91099b2c5fad:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3NmZhMzRlOWMyNTAyM2MwNGQ1NWU0NDNjYmI2YThjN2U1YzZlMDYzYjExNTg0MjE2NjM1MmU3Yjc0YjUyNjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5ZDgwMTU0ZWQ0MmZjNWM3NzliMTMzMTU3OGI1OGI4OWM4MDFlYWNlNzRmMjRjZDQ4ZWI0YTIzNTc5NDBhOTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhNjJhMDY0OTA2MmYwOTEwMDAwZTQzNTQyMDhkYWVjYWNkZjM3NWU1OWI2NjExY2NlMjgzZGQ3ZmM5MzZkZTEifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/release.yml#L187-L203",
+          "version": "repo-lines-v1:sha256:187288c41f5f68eda178c7ffc94db268eae644021ad5f5948f116b4f649a1b54:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExMTYzZmRhM2U1MWZkZTU1YTVmOTdlNDU0NzA2YmRkZjY4ZjJkNDExOGFiMDQyMWMwZWQzMDJlNTJhNmI2NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwM2JkNTJjNTZkZjExZGJjOWNhN2I1YmFiYmM3M2Y0OWYzNzY5ZjljODAzYzUyNWMzNGJlN2E2NjhmMWU5MjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkZjMxZmE2ODdiYmRiMWVjNmUxNmZiODNhZTBkOTcwMDRhOTI5MzE4NjQ3ZmNjMjg0NmNjNjQzYzVhYzc1N2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://.github/workflows/release.yml#L40-L60",
+          "version": "repo-lines-v1:sha256:7fc7cdc053a1076542d87f10adb98091bac1a9f2fb49cb5d3e3ea471d4f02dfb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiNDA3NjQxYjVmNTViN2M0NDgxYmUzYjRhNDFkOTliNWQ3NzI4NjM1YzkxMjIwOGQwYmEzZTQ3MDYwZDNkZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViOTEwNGQxYzY4MThmNTA2ZWU0YWIwYjlkNDE1MGEzZmE4MWJiZmE3NTkwMTU4OTEzYTIzNTY2MjEyMmU0OTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2MDM5ZjRiODg5OGI3NTBmYWJhZGEwZGU2OGQzOGY4MGYxZGI0MjMzZTgxNmM4ZjQ1N2RiZTI3ZTNiOTZmZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyZTczMDQxMzI4NDUwM2Y1NWZhZTNjNWQ0NzJhYjcxY2I0NDA3OWEzMDFhMzBhOTY2ZGI2ZDkyN2FlMTQxY2UifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8275ce3b126b48088f691ec1cebf8024",
+      "statement": "Composite setup actions install Linux Qt6/KF6, Maxima, Gnuplot, and build tools with APT and ccache, and configure Windows MSYS2 UCRT64 packages, Defender exclusions, and ccache.",
+      "evidence": [
+        {
+          "resource": "repo://.github/actions/setup-linux/action.yml#L1-L48",
+          "version": "repo-lines-v1:sha256:4b8dcea75acb765e6fb23040332dcffb695a9639ae72315000a604a9b5a0f553:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2OTA4NWNkMDU1ZWVkY2M3YzMzODdiODc0YTZjY2IzMjE1MDcxODJhNzNmZWFlNzkwMTU2YjFhYjEyMTIyYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjOTg0NTdlYjZmMzFlNWJiODU2M2M2MjMzZWJjMWMzYTg0NzQwZWQ1YTY4MzI2YzI5YzliYWU5MTBiYjcxYmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlZTViNmJkMjQ3NzVhMmEzZjBmMWM1NzdlMTQwYzYyODI0YWRmZmQ5M2I5YjM2YTA2N2RiNmUzY2MzYzA4NzMifQ"
+        },
+        {
+          "resource": "repo://.github/actions/setup-windows/action.yml#L1-L81",
+          "version": "repo-lines-v1:sha256:a4d6d7a07909debaa57c01f4bd2d9b78d37a3901f199ef3ba8fe1aeecc3637dc:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MDExNWNmZWYwNTg4YzZmMzMyMzBiM2MyMTMwY2E5MDE2ZjYzZmJhOWE0N2U4ZjgzNTRjMjhiMmEzN2FkNWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyNTY0ZTc5NTI4ZTMyMjM3YjllYjlkMGQ0MGY1ZjI5Njg3ZTJjMjBlYzc2ODBhNzM2MmZiYmY4ODBmNWJkZmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

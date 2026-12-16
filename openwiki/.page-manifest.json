@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "pages": {
+    "/openwiki/architecture/application-runtime.md": {
+      "pageVersion": "sha256:c2d58e0831266bef87705339a9b54070d0cee5064afd4e57b5a0cb481c97fe46",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/architecture/notebook-model.md": {
+      "pageVersion": "sha256:294a52bfcec319544634df737c968936d6f0e722bee8cbeebdae4fbabbe84fa2",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/architecture/qml-ui.md": {
+      "pageVersion": "sha256:69b0b4dea39ab12ae1e07c50c89b371b602fe1213822057149bb404a4a2ab732",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/engines/lua-runtime.md": {
+      "pageVersion": "sha256:b54ce7bad4c0bb5e5b4ec3c80ab0791ca2c93ffefdf5f29e736c5f76d492f5d5",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/engines/maxima-and-reference.md": {
+      "pageVersion": "sha256:0552fb2775894e74286a7097a85c24b3c2e1ce6381adb8777149768f8921fc4c",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/engines/plotting.md": {
+      "pageVersion": "sha256:3dc9f25ce24b26848c66febbcfad5f45fad10e20366dfde91f16a3249f93c95c",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/export/reports.md": {
+      "pageVersion": "sha256:efbdf0b07c98068d84aa5f415c2e894cf8ab058e9a47f48a8a427b6771bb6dcb",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/integration/mcp-server.md": {
+      "pageVersion": "sha256:2e3ee9377fbc584e54769974051ed1906a857828d3f2892613655cc01a83d673",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/operations/build-and-testing.md": {
+      "pageVersion": "sha256:2fff87d3483107a92f0f499ecf4321b1483854b9ac023bb6f32b4ccb551a817b",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/operations/settings-and-tooling.md": {
+      "pageVersion": "sha256:bf4cb0f36bfdbeda5336cfad253288256a5c39d95467136782d620de15cba16d",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/persistence/workspace-and-recovery.md": {
+      "pageVersion": "sha256:ffc2ce24315a375a6e2be209535cc6edfb2fbdd510b475093c998bf55a7807a9",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/quickstart.md": {
+      "pageVersion": "sha256:3cca2d53320f8d2487e985d08d71a67ca13503a94b19b0c4efd440603b8bd5f7",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    },
+    "/openwiki/rendering/latex-and-math.md": {
+      "pageVersion": "sha256:fdd5e85065ef710319997e506aff9e7ce3d21e83b6469d40aad57dd9f50abead",
+      "completedBy": "pi",
+      "completedRunId": "4139311c-cd1d-453b-b63c-7cacdc57f638",
+      "gitHead": "97a2cf96205c2f743fe2becca28f10be48f1361edfd2ef16614808dc997fa85e",
+      "sourceFingerprint": "sha256:cdff13a7bba48c8592731b801d5cd7d6e1ec5e864ff604b18289ec1b76b47c0d"
+    }
+  }
+}

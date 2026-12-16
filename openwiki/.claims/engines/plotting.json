@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:3dc9f25ce24b26848c66febbcfad5f45fad10e20366dfde91f16a3249f93c95c",
+  "claims": [
+    {
+      "id": "claim_31df519a94a948f992b3792ace4a239d",
+      "statement": "PlotSpec models mode, expressions, labels, numeric/expression ranges, autoX/autoY, grid/legend/samples, view angles, style/exportStyle and raw script; cells track SVG/generated/error/revision, runtime bounds, resolved placeholders and Maxima binding/custom fields.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/CellModel.h#L35-L110",
+          "version": "repo-lines-v1:sha256:ada8e28cb0d6e11b1d5092eec595acc32a6e41357b805b589d8a56da8a0da19a:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjMmU2MDQ5MzU2NWUxYTViZjE4MmFlNjQyZTY1OTJjZDRhNzJhMDE0Zjg3MTQxYTU5ZjQwMTZiNDhiZDQ1Y2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjYTNjYmUzYzc4YjFiMjhkNmNhYzY0MGFkYzU1NTg0MmFiMTAwNmZmOWFhMzQ3YmZmYTA4YjBlZDcyNzQwNjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgxYjRkZjJiYWQzMDljMzdjYThlN2M3NDYyYjliYzQ5YjdmNjY5NzYyZDVjMjg5MjRkNzliNTI5NGQ1NDU1YTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5MzkwNjhkMDBiZDkxYWFjZWU1M2IxNDYwMTY1YTkwZTI0ZTU2NWZiZThkNzE4OThmMThiMzhkNGVlYjY2NzcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d1dcc9a6d83a4493b38357f0b16f89ed",
+      "statement": "parseMaximaPlot extracts metadata from a Maxima-generated Gnuplot script and plot call; applyMaximaMetadataToCell merges it while preserving fields in plotCustomFields; cleanMaximaRawScript strips the Maxima header.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L2638-L2706",
+          "version": "repo-lines-v1:sha256:5d4764fd97a1967f4b220f4ce5b3c3890e7155e76fadad5ee5d102288826c34e:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3YmMwNjc5ODkxZTBjY2EwNjM3YzBiZWZjM2QzZDFkYWE2OTIwYjRiYTA2YWFhNDExZDBkOTRiMTI4YTEwZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlZWI4YjY1ZTZmZjk3MDEzZWYxOTY2ZDIyZGExN2Y5ZjAzNWU1MDFhYTU4ZWFjZjc5ZjI5MTE0ODY2MTBkNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5MGE2OWIzMDM3MmIwNDg1YTk3MGNjY2JmZWVmZTkxZjhhNDRmN2JlYzg0MmUzMGFmYzAyMmJhZjQ0NTJkN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxYzlkMmMzNDI2MGZhODhmMjMxMmRlODljNDY1NDhiODFiODkzZDVmNzNmYzZmYjdlNzBlNTk0OTExNDM3YjUifQ"
+        },
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L662-L954",
+          "version": "repo-lines-v1:sha256:53b10fb71c366eda748a0dd44b7c836930fc141b6fc0ceee50e42769c137ef0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjkzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4NmUyMWRjNThjYTdiZTcwM2U4ZWE0MTFiOTlhODg2NDNkOWRhY2I4MDMxNzg2OTEwZmNlYzhhMTk5Mjk3ZjNlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiMzM1YzhhNDVhNjRkYWQ3MmIwNzYyODBjMjdmN2FiMTc1OTFjMTI2ODFiMWYyMTQzZDNlZGNhNWFmOTQwYWJiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlZDYyMzgyMDI5NjNjYTg1OTFhY2EyYzFmYjFlZTkwZTIyNTlmMjU0YjhjYjg3YjkyNGNhY2IyZWQ1NmZiMDc5In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_851cee14a1c340b980db01f017375be7",
+      "statement": "buildScript generates reset/terminal/output headers, mode-specific plot2d/plot3d/parametric/polar/script commands, validates range bounds and expressions, converts Maxima syntax, and rejects unresolved placeholders or unsupported input.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L1277-L1567",
+          "version": "repo-lines-v1:sha256:ac54ec0d37a47ba6f6bc5ea79384dd1b5d616286ee7bc50ff2925f5e75296129:eyJzZWxlY3RlZExpbmVDb3VudCI6MjkxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI4MzIwYzMwZWQ3NDYzZTBkMGQyOGZmM2VkMzNlNDYwMTVlODY3NzE1ZjFlOTZmNDJlNWNhNDc2NTMxYWM2NjhkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1OGFhMDMxZGQzODlmMmE4YWVjZTNjMDdhOWJjODFhMzUwNmIzM2E2YWQ2NjM5MDYxODA2ODgzMjI3M2E2NTc1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmMjVlMTBjYzkzNTFlMzBjMDQyOTk3MDI2MGRkYWI0MzAwMmRmMzE5ODgxOWMxMGViZTBhZmEwZjQzYzBlMzI1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_d4c14d1d239f428a9ea3a8ceb33b1829",
+      "statement": "restyleMaximaPlotScript reuses captured Maxima Gnuplot output with a replaced terminal header, removes version/border/terminal commands, maps colors to theme accent/background, and rewrites title/labels/grid/legend/ranges/view from overrideSpec.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L1569-L1764",
+          "version": "repo-lines-v1:sha256:d4ed855ce3665a35d2549d9ade68695a8fa77707a8f0d7fa22ac0a3520ad0281:eyJzZWxlY3RlZExpbmVDb3VudCI6MTk2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmMDAyZjMyYzdhNDkyZDlhYjVmMzA0MDEzNTZjNmRlZjVkYmZmMmEzZThjN2FjNTM1OWU4YzEwY2Q1NDE4NWEzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1YzEzOTVlYzM0OWFkNzczZGZkZjQxMDY5YTI2MTE0NmM3ZTU2ZDYxMTdmZWMzYjM5MmU3MjMwZTJjMmI5MDNiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlOTk3NTFkNDUwMDk3OGI1ZjMyY2RhMzljMWExNTdmZjRiOWY1NzhlYTEwZDg3NDEyOTY2NTYyOWIyOWE1YzMxIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_536187d60d2b4f978b47aa869fb40458",
+      "statement": "Gnuplot rendering runs gnuplot -d via stdin, validates scripts before launch, enforces absolute output paths and timeouts, alternates preview files by revision, bounds concurrency to two active renders, and asynchronously parses SVG traces after capturing bounds.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L2711-L2730",
+          "version": "repo-lines-v1:sha256:5c0f1189391e907eaf6c7c6060105265ae878903262d447a3d4bdf011e737ee6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NDkxMDg0OGQyNDQwYTJhNTJmZGQ1MzJhYzZiZjIwMmU0MmU2MjViODE5NTBlOGM0ODM1MTY5NTM2NzcyMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiOGM1Y2M5ZWEzZDRjYjlmYTU3MjJlYWIzNWJkYjM1N2E3MWYxOWIyNGMxZDA3MjY3MjJlZmE3NDllNTI2MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiMzA3OGJmMTdhNGNkODY3ODBhZjI3YzIwNDk0ZWE4NzZhZDViODc3NTEzZTQwYTRiMmMyNjlhZjFkYjAyM2EifQ"
+        },
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L1766-L1928",
+          "version": "repo-lines-v1:sha256:52b61782dd8be681d0ac038bb0b8648f66fe5279249b138983ba97e59f740c81:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzMDkzMjY3MDFmODgxZjZjNzY3Zjc4MDM2YzFlZTYyMTJhOTQwZGJjOGJkMjZlMzUzNDY4MGI4ZDM3ODYwYjk2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjZWYwNjdmYjhkOGFjMWJjN2M5NzlhMjg5YzYwZTk3MWM3Nzc2M2RmNmVmOWZhYWY0ZjI5MzQwMmExNzQwODkwIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkNzZkYjA0NDE1ZjAzNzE0OGIyNjI5NTNkZjdkMWY0OTM4YzMyN2I0MzY5OGJkZDAyYTI5MGQxMzRjYmQ4YTk4In0"
+        },
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L1930-L1973",
+          "version": "repo-lines-v1:sha256:c1e0a10062631f9a42a0d7c854d464408750eea67cee76c7f8f7f1e5f539448d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1MTA1YjNiZjQzODE2MmIzZWY0NGI1MzZiOTY3MjZiZmIyZTVmY2E1MTkwZDNlMWI1Y2NiODc2M2Q1NDE4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_066f212a42464edb895861903e8e15ff",
+      "statement": "NotebookDocument captures Maxima plots onto Math cells, renders inline or syncs bound Plot cells when boundAutoUpdate is enabled, and extractMaximaPlotToCell creates/syncs a linked Plot cell with copied metadata and undo support.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3223-L3255",
+          "version": "repo-lines-v1:sha256:077b4476ed469a20fb28193bfcdf721a9104d5b784f6c0c0c95276dcb9cb59bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2NDA5OWJmNTY4YjhjZTA1ZTM0YTQwZTA1ZjczODFjMDdjODc1YzVlNjA0NTM4YjA2ODJlNTdlNzJmNjliNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4YzY3MGEzM2U3NDUzZDg3YmEyZmNiMTZhZmI4MjM4NzI0YTQ2ZTBlZjVlMWY4ODA2YzM5MGNlODNhNmNmN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZkYTc5MzBhZTJjZmI1YTc3NzhkNTY4ZGQ4MGVhZmYyZWMwZTViYzk2NjUzMGIzYzcyNWVmMTAxNjQxZWI3MzQifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3530-L3620",
+          "version": "repo-lines-v1:sha256:b6c3c67c28bb3da4e34440f1eb181193b5020d6f0d3cea9b55ce7069bd5961fd:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4YmY4NGYxNGJlNGQ1M2M3ZTc2NjA2MzBlMzM4NGI1Y2MxNmRkYTMyMDY3YzMzYjUxNDY1NzJiNmQwZjllYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5MjIxYzY1MWM3OWEwYjQ0ZGJkY2Y5ODUyNzc5MWU2NjhiZjkyMjhkOTU3ZjdkZDc2MGQ2ZmFjZTU1ODI4YzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMWIzOGFmZjQ3YTdkZDhiODdkMmRhNDNlZTE2YTg4ZTRmYmQzYTM1ODgyYzNkZDZmNGFmNmIxMTk3ZTRhZTgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_e3c550d8464841e090413772e24615f0",
+      "statement": "Standalone Plot cells resolve placeholders by pre-resolving registry symbols, running Lua function placeholders async, and batch-evaluating remaining Maxima placeholders; unresolved values produce plotError and pending groups are cancelled on rerender.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L2800-L2956",
+          "version": "repo-lines-v1:sha256:d55284d9fb809b61c7d831fbdc79986fe0758a4d8f07641a7a026e2b207761e0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxOTNjNmQzZjllMWI1Yjc3YWM5NmM2Yjg3MWM4M2JiOWNiNjkzY2MxN2VjYjU0MWU0NDg2MDI0MjFkNDZmZjhkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyYzIyY2M5ZDBiZWJmYTI3MWMzMDFiMTgxNjg0YjYwZGE0YmNhZTRhYWEyYWI3N2FjNTdlNmFlYmM1NzE3NjIxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhNjY0MDUwYjcxZDU3Y2I4M2Q0Y2YzNGRhYzE0N2NmZGJjNTg1ZmMwMWZhNGNkMDNkODMyMTBhZmI0Y2QyMTY1In0"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L2958-L2997",
+          "version": "repo-lines-v1:sha256:5f8ddabfa0e2a97551c56254c281051e8f36830e85dcc6c283e69ada5d3d0f9f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwYTViYTcwMzYwYjZlOGQ5NjczMWNjYTg1MmRjMjQ4NWE1NTVmMjEzMzk5ZDBiMGNiZDg4ZTFiYzg1MmFiNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlODIxM2I1NjBiOGY2NzcwYWFmNDM2NDU2MzUzNzM0ZGU0MTM5ZTFiMjZjMTZiODg0NjY5YTA0YzI2ZjBkNjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNDY5OGQ5ZWU4MGIxYmFiMTJhYjYwYzgxYzA1OWQ0MDM3ODIyOGU1YzFlZTcxYjRkOWY2YjQxNmYwOTI3ZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3ODg1OTY2YTQ5M2Y4NDc5YTQyMDY3NzI4M2M1MTcwNGIzM2FhZDM1MmQyZjVlZWI0NzBkNmQ1Mzg0YWE3NTAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_30b438e64b0c46e68f9e249ff6a2f851",
+      "statement": "Sync export renders PNG at 2x and SVG at 1x dimensions from PlotSpec or restyled Maxima/bound script, writes to the chosen path, and fails on validation/process/output errors.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3290-L3353",
+          "version": "repo-lines-v1:sha256:6723eef47e06eea068e6290b0b266352dcd6ff2be201ba06b155755aff0cb7df:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiNDZjNDZmMTEyOWRkOThhYzUzZDVkMTMxNmUyOWM0NmU1ZTlhYjE0MjhkZWQwYjU0MzIyNjMzNmY2ZTY1OTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyYmE4N2U0M2QwNmRjMDZhNDkzM2JkNmI1MjBlODBmMTM0NWUyYzc2NDdmZjkwN2U2MmFhYTA1N2U1YzczYTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFhYjFkYWE5ZmM3NzE1OTdiMzg5NjFkZDM1ODI1NmI1YmZlOWY5YjVhYTU3ZTQ5MjFkYjdiNjMzNjU4N2VlOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MWIyNTNlYmY5ZGRiN2FmNmFlMzUzMDUyZjNkZTIzODgyYzdiNGM1MjQ5NTI0MGIzZGU2M2UxMTI1YWMzYzMifQ"
+        },
+        {
+          "resource": "repo://src/engine/GnuplotEngine.cpp#L1930-L1973",
+          "version": "repo-lines-v1:sha256:c1e0a10062631f9a42a0d7c854d464408750eea67cee76c7f8f7f1e5f539448d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1MTA1YjNiZjQzODE2MmIzZWY0NGI1MzZiOTY3MjZiZmIyZTVmY2E1MTkwZDNlMWI1Y2NiODc2M2Q1NDE4YTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5a5c2440d7dd48e988e2d7490f694f84",
+      "statement": "PlotTrace parses gnuplot_plot SVG path groups into curves, maps them to data bounds via terminal rect, detects roots/maxima/minima/intersections up to 128 markers, and interpolates the nearest point at a cursor.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/PlotTrace.cpp#L18-L176",
+          "version": "repo-lines-v1:sha256:856725200cb3820ddf6a6f94e40e88190f5fbe96681e065d77047d335a8acda3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhNmZiMDhmZGExYWNiOTU3YjYxMTZiZDM3ODExYTFmZTQxYTAxNjExYzA2MzFlZGJmNzg2ZDY4ODlhMjdhNTVjIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJkMDczYjllNzI2YzBlZDg0ZWFlZTNiZDcyNmRmOWNjOGQ3OTRlZTI5YTFmZmE4YWUzNjBlMDY0MTlhMGVjMjJhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://src/engine/PlotTrace.h#L8-L25",
+          "version": "repo-lines-v1:sha256:789106958e23955daf0314ef1da5370619207a9542c7520f60eed6d39a144127:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzNmE1MDIxMzJjNTZmNGUyM2FkMjQ5NDdmYmM4YWIwYTZjODEyYjA5NjMwYWI0ZDQ3ODk2NGNiZWQzMmEwMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4MDhjYmE5YjA0MDJjMTcyMjczYjA2YzJmY2I5MmVkNDlkYjFkMWJkZjNjNWNhMTYyMzdlNWI2YjI3MmJkZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_72d377219d35456db4a2e142f1b11219",
+      "statement": "Zoom and pan require valid rendered bounds, modify ranges/autoY and custom fields, and push undoable EditPlotStateCommands; rotate clamps viewRotX to 5..175 and wraps Z; reset restores standalone defaults or removes custom fields and re-applies Maxima metadata.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L3045-L3220",
+          "version": "repo-lines-v1:sha256:e56f866f6986f8c1f6684f967f70d03d65e9e60ab5126b6500874ceed40ea842:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0OGU0YTI2NTZhZDQ4NzFiYTEzODEwZmMyZTFiODM1M2EwMGFmNTVmNWE1ODIyMGFjZjY4YTgxNTYxNzg5N2I1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI2MzRkZjg0MDFlMTZjZjRkYzVlODllODNhNTU1YzI2NDhhODlhOTY2NTQ0OGExNDMxYmQyOWJjMDc2NTY2Yzg1IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxMWJkMDgwNDQ4ZTM1ODRhOTgzNjlkNmMxOTNiZWI1MTNlZDU4ZDFjODE2ZGJhODljZGZlYjJkOTZhY2JkZmM3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzZDg5ZTQ0NjdiNGE2YmMyNDZhM2U5YjljNTI4YTk4MDk1YWU0MWMxZTBlMzIxOTIwYWMzNjEzN2NmZTM4MTI5In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_9ab5875aca4d4af69462ceeeb86c982b",
+      "statement": "PlotCellCard/PlotToolbar provide a responsive two-group toolbar with plot/script/export controls; PlotTraceOverlay shows hover markers and x/y readout in the painted image area.",
+      "evidence": [
+        {
+          "resource": "repo://src/qml/PlotCellCard.qml#L717-L959",
+          "version": "repo-lines-v1:sha256:25a70d950e7acc407c962f045138fba0abe74c28672a0ad088e828fb69d02e47:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmNmEyYTZiN2Y3OTlhMGFiNWY1MTA1ZTZjYjgzMTQ5MWE5ZjgwM2MyYTY5YWY2MGQ1OThlOGM1MGM1ZDA0ZWI0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJkYTlmODZkMjhlNzg0ZjlmZDMxZmI3MmQxNWY2MGNiY2VhYWZkZDY2OWNiZDViNmRhNzg4OGEwMjMzMjFlYmI5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://src/qml/PlotToolbar.qml#L1-L70",
+          "version": "repo-lines-v1:sha256:71871be102da66de060d9aad822627aa2cecdb1ee14310f80e1c8ac42922043b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ZGY5ZTYzOGMwNjNhNWE0N2VmZGY1NjIxOTE0ZDIyMjg0OWJiZmE0ZjdjZTlmMDdjOGFkZDBjOGZiNjc5YjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxMGIzNmFhNzRhNTliY2Y0YTg4MTg1ODM3ZjY1OGFmYWYzNjQ2ZWZmMmJiMTZjMzkyOGQwZTkzMzVlOTQ1ZDIifQ"
+        },
+        {
+          "resource": "repo://src/qml/PlotTraceOverlay.qml#L1-L108",
+          "version": "repo-lines-v1:sha256:9e2af21c07b3fcbe7be0b32f005779b5cd991fcad73ff7a846d62407ccb1ee17:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwN2RmOWU2MzhjMDYzYTVhNDdlZmRmNTYyMTkxNGQyMjI4NDliYmZhNGY3Y2U5ZjA3YzhhZGQwYzhmYjY3OWI1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_c105db4e2dfa4fa28521ead2f52acead",
+      "statement": "Focused tests cover script construction/restyling, metadata/placeholder handling, async queue/timeout/cancellation, live rendering skips, validation and responsive plot toolbar layout.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_gnuplotengine.cpp#L17-L250",
+          "version": "repo-lines-v1:sha256:dac12b86e75bf99771b3d813858bba82baf88bf014c3740b2505d822f07e6463:eyJzZWxlY3RlZExpbmVDb3VudCI6MjM0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIzMTM2YzlkNGFhYjkzMmVmOTdmYmIxYjYxNDZlOTI1OTc0NTc0YzA1NmJlYzc1MDdiN2QwMGM2ZWNlY2ZiZDdhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5ODQ1ODhmMTAwZTc5OTZiMzliZDY4NjU3NWY2MzYyZjRhYWMxNmUzZjQ5MTQyNjA2MGIyODRmY2EwNmU5ODRiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI0MDQ5NTU1Yjk4MzRhZDc0ZTA2YzQ1ZTI0NmUzMmM0NzQwYjhiNWRhNDBkYmYwMzg0ZDFiMDYzMDIwOWU0ZmQ2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5NmMyYjgxNGI4ZmU3MzM3MzA0OTNiYmJmMjViNDRlZTQ2YTNlNjdiMTA4NGFiYzY0NjYyNjllYTExZTE2M2NmIn0"
+        },
+        {
+          "resource": "repo://tests/tst_gnuplotengine.cpp#L300-L350",
+          "version": "repo-lines-v1:sha256:4d742a8812c8ce23ca908597bdf70b440b1768736123b73da426a970d09186f7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZjVmNWJiOTk0OGIwZDJkMzU3ZDFmMWNkNzVkYjZjZjcwZTdkMGY2Y2JhYWJmNjJlYzFmMGQ2MmJiZDA1NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhOTc1Mjc1ZjZhMTUwNWI1Nzg1NzI2ODVlY2JkZTliOGQ0MDdmNGNhOGMyMzQyYjQwN2Y0Y2Q1YjU2NjQwMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI2YmIwZmRjNDFkY2RjOGJlYzY1NTA2OWJmNDEyYzVjYzQ2ZDViMDkxYTNhYzgyZmZhMWJmZmJmNTYxZjIxYTMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_gnuplotengine.cpp#L547-L745",
+          "version": "repo-lines-v1:sha256:1e0697fb24cc37d65e79863e3c0fc099d2cc685de896a9007cf7ccacb55e023e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTk5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhZjdmMWJiODNlZmZhOWU4Yjk3YzhkZmEzM2JjMzUzYmM2OTA0ZGQyMzYxZWVjMGVhMTg4Y2VmNTMyODhkMzBlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkZDc2MDNlYWE4YTJiNjFjYTQ1YTcxMjI2MDAyY2FiNjEzYjZjNjJmNTAxYTUyMWI1ZjIyNzkwYjhkYjYzMDM0IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIwN2IxNDZkY2E5ZGVkNDJkYjY4MDgzNzI0ZGYxNTQwOTk1NjVmMTliZGExNzI5MzYyNDQyZjE4MTlhNDUxZTAwIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzMzM0ZGYxMGMzNWE3ZDVlYTZkMmNkNDM3Y2E1ZWNmZTk1OWE2YWM5OTEzNWU3NDU2NThhMGE0ZmJkYjBkNTEwIn0"
+        },
+        {
+          "resource": "repo://tests/tst_gnuplotengine.cpp#L763-L936",
+          "version": "repo-lines-v1:sha256:dc491debdd26f89d38c396b3b5b168ff60740af7433ebe4e2f256749d3ad6a8e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTc0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhOWMxNDBjODFiYWQwNTJlOGZjYjMxZTMwZDg4YTU2MDg4YWI4OTQ5M2IzOTUwODNiZmFmZWEzZTUwYzc1MWEyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIyZTFmZTlkMDI1MTNkMjE2ODE1ODNlNjI0MjE2NTZiODIzODMzMmExOWQ0NjVhNDVjOTllMzAyNDg0MzQ0YzhkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiYWM4OGE2NTkwODIxODQ4ZDZkZDUxMTFmMTZiMzE2YzE0MTc4NmQ0NzA4M2I0ZWQ3MWVmNTc4MTAzZjA0ZmQ0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlNjEzYjUxZmYwNzdmY2Q5ZWNkNzk0ZmI2NmQxNTlhY2FjYWU1YTJmZTg3NDliNDM1ZDkxYWExMzYwMWUzNGY0In0"
+        },
+        {
+          "resource": "repo://tests/tst_plottoolbar.cpp#L151-L181",
+          "version": "repo-lines-v1:sha256:1f8184188f9ca7bde32655cf2007108cec4233c08d7e6a3e41b35daf579606ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxNTg3NDM3OGYyMDNiNjI3MTVlZDMwMjQ5NTlhMDZmYTAwZDlkZThmNWY5ZTIwNGIyMzM4MTVjZWI3ZWM4MTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1NGZjYjkyYWEzZmFlZTc3Y2IxMTdiZmE4YzI4OTIxNzFkYjZlNGVjODU5MzgxMmMxNWIwOWU2Y2ZlZjJiYzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU3ZTZkYmE2MDg1ODFmZmI0ZjhhYWE5ZGY0MDQ1M2Y3MTIzNzYyNzdlYWIyMWRlM2RmN2NlMmQxMzhiOGMzMWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmYzdhMzk2MWUzZTcwYzNlYTk0ZTUyY2QxNWZkZjdjMjM0M2U1NDA0YzBmOGU3NzBjY2ViYTIzNDI2NTk2ODUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

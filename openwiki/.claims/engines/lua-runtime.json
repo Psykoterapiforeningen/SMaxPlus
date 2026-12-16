@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:b54ce7bad4c0bb5e5b4ec3c80ab0791ca2c93ffefdf5f29e736c5f76d492f5d5",
+  "claims": [
+    {
+      "id": "claim_f9372593fb6945dd8d437632a2ea24f2",
+      "statement": "Each notebook owns a LuaSession whose embedded Lua 5.4 worker thread and lua_State start lazily on the first non-empty evaluation; queued work runs one chunk at a time.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1345-L1427",
+          "version": "repo-lines-v1:sha256:5f6b45dccbea9baadd202379ed5e01b15a36fa64801e50b9e5814d7fd4e9f305:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZDkyYzU1ZjkyZWM5YzgyNmRhNTAxNzA4MTZkZWUxMTEwNGQwMTU4N2RhYTEzYzFjY2RmMWY3ZjM2NzBhNDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzMDc3MDMzNGQ0ZmM1YTNkNjM2NjRhNjY1YzY3ODFjMzhkM2UzZDBjZDUyOTNjNTBiMWYyMDdmYjk5NDM4ODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwZGM2ZTc3MTM3NWE0YTdhY2NiZjJmNGI0NTY4ZmExMmViN2MzYzc5ZjU4MGI0MzExZmUzZTBkOTE1NTY0NDQifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.h#L34-L63",
+          "version": "repo-lines-v1:sha256:98a22da567780762852ac0f07ce84abb7ce825728fa35d4dd0eadeb7891662ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2ZDllMGU1MTEyMzZiNDk5OTIzY2RiN2IxNzRmMGM4MDcxZTE3YWZiNzhkZDY4OTgyYWMzNzBjMmUyNTdjOTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyNmY4ZGRmYTIwMTAxZWNhOTk2ZWQ0ZGRlOGVhNDc2NjRmNGY1NDJmOGExNDUzNzU3ODExNWRkY2MyOTk3YTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjMzM2ZDQ3NjNiNTBiYjdkMmRkNTcwOWVlY2M0MmJhZGVhZGM1MmVkNGZiNWQ4ZTAwYmFiM2VmZTdjZmM1NjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_23bea4c5aa0d4f048661ed03fa2239cd",
+      "statement": "LuaWorker compiles a cell first as 'return <source>' then as a statement chunk, executes it in a proxied persistent environment with a per-4096-instruction hook, and enforces cooperative interrupt and a 30-second timeout.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1233-L1288",
+          "version": "repo-lines-v1:sha256:33d971bff4c0cef52a9fa3b20b7a872528ec66749de342ac16c901e6905ae7c0:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzM4ODk5NGEwMWQyYjBjMjAzMDY2NGI4ZTYxNTFhOTkxMzBiZTcxYTBmMjdhYzJkOWNkMjg2ZmIzODU2MjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjOGIyMjNmYjUzZWFlNzk5OWRhMDc3N2YyMWRlNTUyNjc4MTU0ZTg0ZTRiNWU2NDU1OGY0MTBiN2VkMTQ4NWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxYzBhZjI4ZTlmMjQyNmI4OGRkMDUzYjhhMTFjNzExYmQ5NzdmNzUwODE1YTg2NzdlYWMxYmQ3M2IxOTYzMTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0YWU0ZDVkYzQ0ZTU4MGI4OTc3OWM1NDdhYzRkYzJiZjI2YWEzMzE1MTNkMzg1MDQ4ZjQzNTBiNGMxMzMyMTcifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L18-L27",
+          "version": "repo-lines-v1:sha256:bdceafcfede5e53bc8b5db86a00155eb6be16100c5494261bb69cfde106d0edc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2YzdmYTU1ZWRhODJlYTE3YjJlYzMxMjc4OTM2Y2Y0NzI2MjViODRjZDdmZDY4OTEzNmY0NDc1OWRhZThhMjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlMzAxYjU5NzhjYzMxZDdiM2VkMDk0YjQ1MjIzYmJiNGE2NWJmYjJmMTk2M2JiYjI0YWQ5Mjg2NjY0Njk4ZjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiMmUzNGI0NDZmODQ5Y2UwMzY3NGFhYTE3YTMzNmEyNjY1ZjQyY2JiNGRhN2JkMDE1YjRhZjA5NzBjZmJhZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMzNmQ0ZTkxN2NjNjJmNzk1NDMxNjFlMmE0YjBkZjhmNWZiMDJmNDM4Y2VkOWE3ZTFiNTVlMTMyNDM4ZjMxYmEifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L653-L673",
+          "version": "repo-lines-v1:sha256:e52cb2fe654b2a324b258f436ef9995c48086759ccaac346ed5ce2bd16ef0c7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5MjFiNzhiZDk3MGI3OTcyYTEwYTM4MDdhY2ViYzk0MDQxOWNlN2Q3MWFiYTQ3MzhhNmI3Y2RhYWM2NzlkMzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiZTllZjk5NmExMDk4ODgwNDg4NWYyZGI4NTcwYTljNzBkMDg0NzFiZmU0MTIwZTY5NDI4YWRiOTFjODViZjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRkZjBmNTRjN2Y5N2IxMDZiN2QyNTZjNTNhM2M2MzkxOTk4MmFkY2ZjZTBiOTAyMjU1YjM4MGZjYjAxZTA0MDQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_fb5103b11a8f4b99a68a42140ac0195d",
+      "statement": "LuaEvalResult carries output, formatted return values, scalar return metadata, execution count, staged symbols, interrupted state, and request id; stdout/stderr are capped at 4 MiB and tables are formatted safely with cycle tracking.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1198-L1232",
+          "version": "repo-lines-v1:sha256:3ff15a4ba2595709cd6a670dbee3812c516c3423b798eae3a566445f26d9e032:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NTZlYjBhODVjOGNiZjg5ZGY2YmYwNTlmMzZiYjhlNzdlZjY4ZjMyNWVjOTI0YWZkMTZiNTUwNDUxYjJiYWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmOWY2NGRmZTUwYjg0ZWM2YjI0ZGYzNTFjOTk4NDFkNGQ3NTUyNjk0MjliODY4ZDliYjkxYTVjNzliNWMyNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzZWEzN2VmOTc2ZTZiOWJkYmIxNmMyNWI0NGNmNTQzYjI3OTBhOGMxNzVkMDAxYTQ0NjZjY2YxZTU1ZGVmOTUifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1288-L1320",
+          "version": "repo-lines-v1:sha256:945cc792e5146a53a0d7a48a955328cda215e50f091da3c304d0a8de734cd4c5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjOGIyMjNmYjUzZWFlNzk5OWRhMDc3N2YyMWRlNTUyNjc4MTU0ZTg0ZTRiNWU2NDU1OGY0MTBiN2VkMTQ4NWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmN2VjMWNmNTNiNzVhODIwOGIwMzU2NWQ3NmM0Zjc3NzgyNzVhYTBhMmE2MDllM2Y1YWVkYTg2ZTA4ZmI5NWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3ZDZjY2JhYzg1MGY2YWFmNzk2MmFlYjNiZDMxZDA2YjdlNWQ3NWU0YzcyM2Q2YTQwMDlkZGRiYzU0Yjk2M2QifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.h#L15-L32",
+          "version": "repo-lines-v1:sha256:c9dac49b454e0a850397093703d2547bf2899231b127dffa3a217ee2454b7a4d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZjNGY4ZDc5NmQyM2U5Y2NkOGUzNTlkOTUyOTY2ZjBlMTY2ODFmYzE2ZTk3YTdiYjE0MjJkYWE5YmM2YzJlZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUxNjE3MzI5NWI2YTYyMjA2MDVmMmIyYWE5MTljNTBjN2FhZWZiNDY3MGY0OGNjNmMyMDcwY2JmOGY1ZWUwNWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_749b8f72b0144f23b6a391390b5969c3",
+      "statement": "LuaSession queue/lifecycle APIs support cancelling queued cells, interrupting and reporting queued work, stopping/restarting the worker (5s wait before terminate), resetting execution counts, and discarding stale generations.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1361-L1391",
+          "version": "repo-lines-v1:sha256:382c06498ad65bba6bc33a7a5addccd76b89706c71872012a4dc063e8405d8c0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5NTM3ZTlmNDUxZDlkNDIwMTE4ZmExYWJlMGI0MWMzNzMxZDQ2MDkwNDc1ZjU5NWRjZGE4OTIyZDMyN2IwYWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhY2E4MDg0N2I1NDYyMTEzM2E4ZWQ1MDk4ZjE1OWYxMWIyMzM5NmYwYmVlYzlkN2ZkODdiOGY5YzRlNmU0ZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNkNDNlNDYzM2ViOGY3ZmFjMzM3ZWU0ZjYyZmQ0ZTQ0YzVlYmQ2NmM1MmJjNjhkOGQyODg4YzYwNmM1ZGQ0NzcifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1432-L1535",
+          "version": "repo-lines-v1:sha256:66fed048bc01bf1adbee1734bf0f5af7fc1d1f11d7addf73920e1d0383e18e49:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1ZjZlYjMwNGZiYWY0M2MxZjczYjViYzdmYzk3Yzc3NDVkODFlYmM2NzZkM2FmYmQxMDMwYjViMDJlNTEwY2I1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2YTg5NzVhZWJmYzMyMjcxNzgyYzIxMTcwMzJmYzZmMzBjOWY3NDAzMThhMmYxMzVhOTY1ODdkNTI0NjgwNjEwIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_b9691595e15f4b869c9502e68d1e0eb6",
+      "statement": "The Lua sandbox opens standard libraries but disables os.exit and interactive stdin/no-arg io.lines, captures print/io.write, and uses a persistent proxy environment whose __newindex stages bare global writes.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L550-L672",
+          "version": "repo-lines-v1:sha256:d0272f3c679fd4398d2a9de6e8592c5ecd29df015b8cc8ec2bc25ce268cf7299:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMTk1ODk2YjIyYzNlM2QxZDVmZmJlZDFmMWI3Y2VkOWQ0OTI0NGUzNzEyYzRhMjk2Y2VmMDc1MjhkOGU3N2EwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjM2MzMTM4MWJlZjMyMTE4YWFmZWQ4ZjRjMjRmZTI0Yjc5YjA2MTE5ZTk4Mjc5MGQ5NTA1NmFiZTllMWFjNmNkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIzNGQyYTBlNWMxZmMxZTI3MjFkYjBhYjYwY2RmYTNjMTQyOTljMTRkNjk4ZmM1NTc0MTJlYjllNjIyZmQ2OWNhIn0"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L730-L810",
+          "version": "repo-lines-v1:sha256:24b772944fc391486f39ec8ae5971026e1213fc9434e567cc1ac580a9393c009:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MDg2NDg1ZGNhNjYyYzQ2ZWE0OTJlMGZiNjQyYTYyOTZjMmVlZDIyOTRkZjM3ZTcwOTI0MGYyODg1NjNmYTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhODlkMjk2MzU1ZTBiYmU4MjU5MDRhNmRkMWJjNDc3NjI0N2Y3OTZmMGJjMzgzMTE1Y2MyM2ZhNDhiMDUyNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExNWQ4MDE0YmI3MjhkNTNlNzMyYjNiOWRlNTkyMDYyN2IzYmE1NGIwNDIzZmYzYzcyNzE2OTE0NWUzMGUzODgifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L900-L975",
+          "version": "repo-lines-v1:sha256:1a632bc6a6da4e05c8ca070854885962cb39ec0e5d96a15acc7f98394b629178:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3Njc4NjFjZjNiYzYzMDhkYTQ0ZGM3ODg1NzI0MjU4MzRiNTk2MjUxMjNhZjQxZjk2MTk4YjEwODJhYjE3NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBlMjA2Mjc1YWRkMDQ4M2I2YzA4MWFhMjcwMDMxZmVmOWRhNGNhMzU0MWQ4NTBlMTZkOWM1MTBmOWZmMDU1ZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1OWE5MzBiOTMwYjI0YzM0MjIwNTE2NDc4NTE2OWEwYTAzZmQzZmQ5YWE4NDU2MjdkZWU4NjVhMTU4NWE1MGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7beba8d3fc584be1b859b40fe32ee41a",
+      "statement": "smax.get/set/origin bridge registry snapshot entries: get resolves snapshot values/functions, set accepts finite numbers/booleans/strings/functions and validates identifiers, function capture rejects local-closure reconstruction, and successful evaluation stages sorted symbol writes.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L1118-L1210",
+          "version": "repo-lines-v1:sha256:e3eb7e06a58dc11e619836a9436cadb7a1776be703d62653e707b6bde6d7cc99:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzNTA0NzU0MjlmYmZiNzgwYWFhYTc2MmZlZjAxZWQ2ODRmZmFiYjZkZjA0NmRmZTYxMjVkMDNlZDk0MmQzY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwOTlkZmE3NzgwY2RiNWNmYzlmYmE1MGE2MWJmZWQ4NTNlMDg1Zjc3M2E1Mzk0ODNlYzg0NjkwMDU1ZDdlNmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhN2M5Mzk5NmU2MTUyYzE5MTNhMWEwNDU1NjNhNTU5ODJhZmIzYjEwODJhODc5NzM3OGFmMDlhZGM2YmFjM2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2NGYwODMwMDVkYWE4YTIxNDA1ZjFiMzE2MjliZDJhM2M2YjE2ZjljZDAyNzk4YjU1YmIxMTYzZDhlOTc1MDYifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L586-L668",
+          "version": "repo-lines-v1:sha256:8d659e0ee4668d130fb3910171549cedb0f3c22686fbf85db66a19a098ec152b:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MjI0MjNiNGE2NjlkZmE1ZmNmMjU2MGY5NTdhNGY2NTkzNDJmN2M2ZTUwMTY1MGQ2NzQyNzY3YjZiMTFlMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcyOTBjNmNiYTgwYzM3ZGIyNWE2MzA3ZjA0NjBmOTQ1MDc3ODc2MjhmN2YwNmRiOWVlNWNlYjNiNjExMWI0ZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA3YTNjMzhkYmVkODVkZGIxZGI2ZjVmMGVhNDdlNjM1YWU3ZGNjNDFhZjQ1YjlkZTdiZDBkNzFmZDgwMjMwZDIifQ"
+        },
+        {
+          "resource": "repo://src/engine/LuaSession.cpp#L810-L900",
+          "version": "repo-lines-v1:sha256:1e44adcc78f224a0e9bf95e6c227d47459f2e5990a3864ac5eda53ecd0e51aba:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MDg2NDg1ZGNhNjYyYzQ2ZWE0OTJlMGZiNjQyYTYyOTZjMmVlZDIyOTRkZjM3ZTcwOTI0MGYyODg1NjNmYTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3Njc4NjFjZjNiYzYzMDhkYTQ0ZGM3ODg1NzI0MjU4MzRiNTk2MjUxMjNhZjQxZjk2MTk4YjEwODJhYjE3NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjMDQxOGVlMjNlNGQxYjk5ODFiMGM4MWY0NmYxMGRjZmI4YzI3N2YxMjY1NWEwYzhjN2M0NTVmNTE1YWIxOWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1ZDQ2ZDcwZTMzMjYwZjU0OTkwZDQ0YWFhYzE1ZWVjOTdjODU4NzM5NzQ0OGYzMWZlNTJlYjdhMzZlNmY2MmYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_16a2acf4bfc448f38068e81fb2346aa3",
+      "statement": "LuaSyntaxChecker performs non-executing, thread-safe syntax checks with a private lua_State, reports expression vs statement shape, caps input at 512 KiB, and shares error-location parsing with runtime errors.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaSyntaxChecker.h#L10-L63",
+          "version": "repo-lines-v1:sha256:c7a732a33393ca8bed13d1807339553de3f845a85694d2fcf81837bf9e66279c:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyZjkwZTgwYzM4NjYxODQxNzBhY2U0ZTdmOGY0YjJjNmZhNDUwY2EwOTllYmNhNjJhOWRjY2JiNDcyZjFkMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwNWE3NTFkMTk4NWMzMDhhYTQzZGJjOTMzOGNmMWE2NTE4ZWY5YjQzZDk0MThiNzg0OTcxZjhjOTIxYjFkYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bf4794e2348348b48330af04389259a1",
+      "statement": "LuaLinter runs luacheck on stdin with a generated luacheckrc (lua54 plus injected sandbox globals, optional formatting-warning hiding), skips oversized cells, parses codes/locations, and treats any tool failure as no result.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaLinter.h#L11-L67",
+          "version": "repo-lines-v1:sha256:f691b40eb80b9fbdc16e6a6b765fcd67e75c2f492fc21f1f4f6c4132e90e63ee:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyMmU5NmI3YzMyZWIxMWNhNTI4MDM3N2M4ZmEyNjY3NjFmZTM3ODQ1MDg4ZDU3MTNmYWExMGQ1ZDk3NzVlM2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzODE2MWRhZWM5YWI4NTE0YjY5N2I0OThkZWQ4ZTQ3MzE5YjQwNTBmMDM3ZjZlOTMzYzlkMzQ1ZmMyYWRlZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_672102b613454349b169a66ed94bf5f6",
+      "statement": "LuaLanguageClient starts lua-language-server on demand in a dedicated synthetic workspace, opens cells via didOpen without writing files, wraps expression cells, converts LSP positions to 1-based editor diagnostics, and degrades on timeouts/failures.",
+      "evidence": [
+        {
+          "resource": "repo://src/engine/LuaLanguageClient.h#L12-L120",
+          "version": "repo-lines-v1:sha256:3993a79e60bca7c7d3cad490bf9a46dc501b6d75d1f2bae9b4d1a3cbb28b6231:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJiNmRlNjhlM2M2Yzk2YmJlNTY2YjE3MjNiNjY0YTM4ODZlMTI5MzYyODA2ODM1ODgwOWVhNGJjYjE1YmI3NjZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjZjQ0YTE0YTAyMjJjYjk1ZDdmZjE4NTQyOTkwOGY4NDlmNmE4MTM5ZGZlZDUxYjg0NjQ2YWQ3Y2YwYjEwNjUxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlNzYxNmM3NDdjYjY1YjQ5ZjcwZTZlYjY3NzU5M2I3YzcyNTE4MDBmMWU0NzVlMzlkMTk3ZDAzNWFhY2MxMmVmIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_7839eaaf3c4a48db8f0c0725a5092f15",
+      "statement": "NotebookDocument runs diagnostics asynchronously in one concurrent round: syntax check first, then enabled lint and one reused language server only when syntax succeeds; results apply only if generations match and do not dirty the document or undo stack.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L570-L656",
+          "version": "repo-lines-v1:sha256:958200631e8db625faad13f1cc0f13fd93ecaea64f22abfc61470d784b71e572:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2ZmIwOGZkYTFhY2I5NTdiNjExNmJkMzc4MTFhMWZlNDFhMDE2MTFjMDYzMWVkYmY3ODZkNjg4OWEyN2E1NWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3ZTNhZGRiYWY1NDI1YTc4ZTM1MWEzZGMyMTUxNGQ4ZjEwMjAxYzIxOWI1NjQ1MDRjOWUwNWY2MDcxY2MwYTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYmVlNGQ3M2E0Zjc2Njg1M2U1MDY0OGE2YzQ3NzNlNjg5ZWVhODg0YjZhZGY2NmM2M2ZmNGU5ZTcyYzY0YTgifQ"
+        },
+        {
+          "resource": "repo://src/app/NotebookDocument.cpp#L659-L681",
+          "version": "repo-lines-v1:sha256:1df9efd0493bebd17fc3ae4049ee7d4371550e6ae98b2f58421d68bcfac1fcd0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkNmFkOTM4Y2E4MjQxNDIwN2YzZDBmM2FkNGQ4NmVlMzQ1ODg1MmE2ZTY5Y2VlZDdiYjQ3ZTVjYjZlZmZlODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNjA3M2Q4YThmNzY0NzZmODAxYWFlMjY2ZmM1ZTRhMDQwMTk5ZWI3MzIwMGU0MDU1ODcwZDI0ZTNiOWQxMmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4ZTczZmFiYTlmZTQwZTViZjc2NWM0OTE0ZDRlM2JmNzljZjE4YzU4ZTEzOWNiNjIxZjNjNGI1Mjc0MTdhZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzNmJhZmI5ZGM0YWUzYmIxOGRmMmI0ODg0NDJiYTgwMDFhZTcxMTk1YjZlNTQ0ZGUzYTZkYWJmNmQ4M2Y0ZGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cbc5aa3140d04e35ae2ae90790727836",
+      "statement": "LuaCellFileStore materializes cells as lock/ownership-guarded .lua files under a persistent root, validates untrusted cell IDs to prevent traversal, prunes live cells, sweeps stale directories, supports editor command templates, and has pure path/argument builders.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/LuaCellFileStore.h#L12-L87",
+          "version": "repo-lines-v1:sha256:d52ff7b3ad6b49a124670180ed5d4724a424c0d776997d006fb118fc3e74cc0e:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyZDBjZDUwZTJkOGFlMzRmOWQ1MDY2YjJmMDAxNWIzODg3NWNkZDAyNjAyNDBiNDRiMTVmMjk0OGJlNzcwMGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhMWQxYTYzMzkwMjI5Yzc5ODM0N2U4M2EwNDA1NDQxYzk0MDAwMzUyODRhZDE2OGMxYmY2Y2RmMWQ3MGEzNzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU5YzFiMTQyZjMxOWU2NmM5ZTdhN2I5YTkyZGNiMTEwMDFkNzBiMzYwNmFkY2QzZmEzMjdmNjNlNjFjNjA1ZGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_56711646d51d4c26ba86a73ea98ac4e3",
+      "statement": "ToolPackageInstaller installs pinned portable luacheck and lua-language-server assets with SHA-256/byte verification, staging-directory replacement, archive traversal/type/size limits, and injected fetch/cancel/progress; ToolInstaller also uses package managers and requires user consent before downloads.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/ToolInstaller.h#L19-L100",
+          "version": "repo-lines-v1:sha256:9192172302878e6b91e0ad1d9ea0d44e792d0aaea220f06c8dd681e06eaebd70:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiMzAxOTNjMzk2NjViYjBjYTAzMmU4YjlhYzg5ZGYxMjI2NWQ2Y2M4M2NjZjY5MzI5MDQ2N2Y1MWFhNDQ5MjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4MTQ2Y2E1NDhkNDA4MmZmOWIzZDUwMmM0NGJkMGU2NDk4ZDlhNDY5ZjhjNzM5MTY2MWZkNjYzNGZhNDUyN2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmZjU0NmM2ZjJmYTlmODg3ZWI0Yzg3NTkzN2M2ODc2YTdkYTczZjU4ZWE1YjY3Y2MzYmZkMjEyYThjMDk1NjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiOWNiMGJkYWY4NDFmNWFlNjcxNmM2YTdkZWI4MzM4M2QyYzg1ZTliNGVmNjRmNTZlMGI0M2NiYmMyNmJkMDIifQ"
+        },
+        {
+          "resource": "repo://src/app/ToolPackageInstaller.h#L10-L100",
+          "version": "repo-lines-v1:sha256:52e468206ad733f627aa922d95de3bc7a486b27e5e7e0e0643d8b66332777679:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjMDljMmE3Y2IzOTc4OTg5MGZhY2E4OGQ5YzM3NThlMGE0MWYwODgwZWE0M2Y4MjdmNzU2NGYzNGIyZjJmNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkYjJjYjg4OGI2ZDVjYzM5M2U0ZDQ2YWEzZjY0ZTdmMDlmODMyYjIwNGUzMGFkMWY4ZjMyN2M4NGVjMTI2ZGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0MDFkODJmOTFkMDY0MDhiNTIwM2VkMTgxODFhMjVkMmM4NTA4NTM5ZDE1NjkzYWFlNTJkOWI5Yjc4OTA2ODEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1ZDNhZTZjNTA3NjcwY2Q4ODA1ODI1ZTA1ZWQ2ZWZmM2EwOGNlOWRhZmNhNTNmYzE1ZjZkZmRiMDhmNzc2YWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8dc56ac3577844be8726c982f5c8040d",
+      "statement": "Focused tests cover LuaSession execution/sandbox/symbol staging/lifecycle, syntax checker, luacheck, language client, cell files, and tool package installation.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_luacellfiles.cpp#L50-L115",
+          "version": "repo-lines-v1:sha256:8963add3baa0e225a34cfa144e21572e26fea19cf02f0386da82a88885adb773:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlMDg2MTZhYmE5ZjVjMzFhN2VkNGY1NTk4YzNmZTA3ZTdkMDhiNzhlZWE2OGE3MGMzNTgwN2UyYTRkNDc4YzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjOGE4ZThhY2ZmYjNmNmIyOGU2MWM2ZDYzYjhkYTRkMWYzN2UxZGY3MDEyOTY4NTk0ZjAyNGIzN2RmNjBlZDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1ZjE0MjFkMWQzMTcwZWYyYTY1Yzg1MTljZWZhZGNhNTY1ZWM1N2VjZjFiZDVlZTQ0ZDkxNjBhZjEzMWM3NjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkN2MzMGI0ZDM4MzAzZDBlNjZiMzBhY2E0YTU5OGNkMGUyOTQ5ODhhNGRhYTFiOTI5YTllNDAyZTA1MDFjMDYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_luacelllint.cpp#L72-L110",
+          "version": "repo-lines-v1:sha256:81a0a026fbf0f519cf0979a24f6a00fe52251a89271da86a499703fab86864b3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzOTIwOGFkNmQ4MTk0OWM5ZDVhZTZiNDlkZDQwN2NiN2EzZTc3MDMxNWNkOTdhYmQ3NDZjYmI3NzFlNTI1MzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjOWVjZjczN2EwYjAwYzhmZGZmNzkxYTU3ZTdmM2JlNGFmODI0OTc3OThlZmI2NzU2ZDA3NTY5MDZlMmY3YjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhMWNmZGEwNDk2OTgxNWUxNTgwNzEzNDQ2MTM1MjNmNDMzNzNjMmIzOWJiNTU2NDY4ZjliMjYzMzBmOTJhZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OTFhYTk1NjQwYWFjMzk3NzYyZTQwOTdlZmViYjQyM2RkY2U5MmI4Y2NiZWNlZGI4OThkZjhiNGNhYTY0YTQifQ"
+        },
+        {
+          "resource": "repo://tests/tst_lualanguageclient.cpp#L225-L260",
+          "version": "repo-lines-v1:sha256:f16b49522b744ce107ddeb36e61a57130532fc860474407457321c50631381a5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyYjRlZjNlZWJiYWNjZDFiZjVkNDc1N2VkMTcxMTIxYzM0OTI0NzQ5MjE1YzAyODFhZTBjN2E3YTdlMTYxYmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkNGNlMDcwNmQyZDZlN2EwNDNjYzc4ZTI5MmM0MjY0YTBlOWQ0YmZmNTIzNjg1NmI0NDI2NTk3ZWVhYjI1MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxZDE5NGE1OTJkMjNhN2NiMGI2M2NmMTgzMjRiNmFhMWI2ZmM1NmQ4YzUzZWMzNzlmMTRhMmE4ZTUyYmUzOTYifQ"
+        },
+        {
+          "resource": "repo://tests/tst_luasession.cpp#L221-L260",
+          "version": "repo-lines-v1:sha256:656b8006bded97422e6d3f3bace2e4fd516d55860707b3e2600b3886d60759e8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0NThlMDFiNjU4NjFmYWU3MTRhZjZmYmYxMmI5YmI0OTllNDY3MDY5OGE0YTZmZjBmMjYzNmJkMzc1NzJlZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2NjlhMTk4ZTJjMWJkNDkzNjM5ZGE4YTcyMWYxMDA5Yjg2NjU5OGUxMzE5OTNhNjhjNjRkMGMyYjFlZmNhOTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3YTBjM2NiZWMzZjQ0YTg5N2FiMjdkM2MxNTUxYzU3MTc3YzI2ZGU2MjNlMmQ3M2U3Y2JlMDk1ZGYzZDBlYjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0NmJmNDUxNmJjYjU0NzliMTY0YzI3ZGJjZjYwNmFkMTM0MTdkNDRiZmY3NDQ1ZWMwMGI1ZDg2ZWE0ZWZmZTgifQ"
+        },
+        {
+          "resource": "repo://tests/tst_luasession.cpp#L57-L120",
+          "version": "repo-lines-v1:sha256:c92953797e1d4ea5bdf824d20510a0a550e0e1bf4b005c7cb124ba83238d3ded:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyZGViYjFjYjc1MGQyZGYyZGUyYWVmNTljZjI0ZTg4ZmE0YzI1YjNjOWQ2MjBkY2UzMTczMzNhNGFmODQ1ZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkYTA5MjI2NDgzNjBmMTcyMDllNjhmNmVjOTk0YzQ1YmNiNmQ2MjcxOTExY2M0NTZiMGQ1Zjk0N2MxMTAwZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBjNDVmZmIyODlmNmJkOTA1ZmViNDVlMDUzMjY5YzM3MGExYzE3ZGUxZmM2NjBmMzQ2N2ZiMWMwYTE4ODYzNjkifQ"
+        },
+        {
+          "resource": "repo://tests/tst_luasyntaxchecker.cpp#L14-L40",
+          "version": "repo-lines-v1:sha256:f4e82da6040aa301a6b5298485984be6857e35652d766a2ae93de0baa0ef644c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNjNkMGExMjgyNDBhOTUxYmYxYTE1NDI2NDBmYTBjYTg5NTNjZTQ4OWI3MmQ3MWIzZmQyMWE4OWE4MDJlYTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNDk1NTViOTgzNGFkNzRlMDZjNDVlMjQ2ZTMyYzQ3NDBiOGI1ZGE0MGRiZjAzODRkMWIwNjMwMjA5ZTRmZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4OGM1M2YxNDM1OTY3YWU0ODZlODI3OTJmMmI0NGVlMjQyNjFmMDE5ZTVhYjVlYjQ3ODQ4ZGRiNzRlZTYyNWMifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}

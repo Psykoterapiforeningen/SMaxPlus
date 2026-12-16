@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:c2d58e0831266bef87705339a9b54070d0cee5064afd4e57b5a0cb481c97fe46",
+  "claims": [
+    {
+      "id": "claim_9cf2702f763441f69cfa9feffa9bcd9c",
+      "statement": "When --mcp is present, main() creates a QCoreApplication and delegates to McpBridge::run instead of initializing the GUI, KDE theme, or QML engine.",
+      "evidence": [
+        {
+          "resource": "repo://src/main.cpp#L37-L53",
+          "version": "repo-lines-v1:sha256:d195eac44fc7504e19dc1a538d8e7080f2a9bf567e7b50d016bd0cf7e5b42805:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkNmY4Y2U5ZGIzNTIzZDA1ZTcyYmI0MDlhYzlkM2FjYWJkMmRkODFhMDgzMTQ4NjAyZGEyNWM0NjRmNzJlMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzZDFlNDZjZTI1MGNlYWYxYjliMWIzMTI4ZWQwN2Y3ODY2NmU3OGFkMjQ2M2E4Y2NkZmU0MzcyYjBkNjVhZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU5YmNiNjg0OGY1YTg4ZGUwOTBiOWU2MWM5YTZkMjY4YTU5NjcxZmNmOThhNTk2NDQ2MjdmN2Q0NDAyOGNiM2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1MTIzZmQwZDE0OTZhYjUxZWY0Y2EwMzMzOWM0YmNlODU5ZTExMWJmNjk4OTJkZDMyY2MxYTA4YjRhZDc2N2EifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_edd21b059e6e4f55b7c1f5ff2dc75c1e",
+      "statement": "The GUI startup constructs AppSettings, ToolInstaller, MaximaReference, WorkspaceManager, and McpServer in dependency order, starts recovery in AppLocalDataLocation/recovery, sweeps stale Lua cell directories, opens positional notebook arguments, and otherwise creates a welcome notebook.",
+      "evidence": [
+        {
+          "resource": "repo://src/main.cpp#L91-L123",
+          "version": "repo-lines-v1:sha256:04b3717d00ed0718b9eed6d76147e60e36ccdcad4eaf90022c48db7734679c30:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4NTZhMTJlNWUyYTk0OTlkYzRiOTQ2MjU2MTZjNzFhOWUxZmZjMDA2MTMzZjJkNzM1NjA4ZGVlYTM3ZDYxMmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhZGY2ZjM0MjdlOTJjMmI3ZDRhM2U0ZDdiMjMxZGRhODYxZGMzYmUyYzU0YzViYjhmYTI1ZDI3MjBmYWJlOWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM2N2U4NjFlMGEzNzAzNTMyZmMxMWIwOTU5ZTZjOWJhMDcxODczNTk5NDRiNDM3MWRmNjlmZDQxNGNhMDkxN2IifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_205f8ac02ca648d994a536ea869919f7",
+      "statement": "The runtime exposes AppSettings, ToolInstaller, Workspace, MaximaRef, McpServer, and AboutData to QML, registers MathFormulaItem and the model/document types, applies the resolved Quick Controls style and color scheme, and loads Main from the dk.insanitysmp.smaxplus module.",
+      "evidence": [
+        {
+          "resource": "repo://src/main.cpp#L125-L189",
+          "version": "repo-lines-v1:sha256:87785d296b06fc4348177b452a985e253c4bfe73a0a65cc26d56b1607f6810d4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5YjMxYzU3MGViMzE1YzNlZjAyNTMzYmJlYzJhOWZiYzczNmIzODkxOGFlMGM5NjhkYjAwZTQ5NzBhOGFhNjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1YTViODcyNDRkODMxNWQyY2U2ZDU2YzRmZmU5Y2QwZWJmOGFmNzVkOTEzMzc5YTkwMDk5ZDY4NzkxMmFiZTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjODNhMWNmYzk3NjY5ZmNjODYyMWY1ZmY0NzU4MGQ1OTlmOGI3MGU2ZmM4YjIxMDY3YjU0ZDkyMjE1YWQxMDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1YTY3ZjQ1OTA0MDNmNzVjNDc2NTE1Yzk5YjJkY2EzNWUyNTZlMWFmNjBlMDhiMzYzMWVmZDZmNDE0NTJjMjIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b07f1f68e24d497c82599438f101e067",
+      "statement": "WorkspaceManager attaches each document to NotebookRecovery and forwards helpLookupRequested, notificationRequested, activePageChanged, and contentModified so reference lookups, notifications, and inspector row refreshes stay synchronized across pages.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L148-L177",
+          "version": "repo-lines-v1:sha256:8f8a8af7d8e594cc3b657349ea83de8104ee933d3323511a568abcfe6a78e62c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMDU2MzdmYmMyMzcxNDBiOTAzYzY4ZjQwYjc2OTA0ZDcwNGFiOGQ4MWZjMWJkM2ZjYjM4ZWQxNmU4NzA2NjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5ZjkzMDgzYzE5NzEyMWI5ODI3MDBiYThhZmFiZDE3MjJjZjFkM2U3NDA0NTA5ZTgwZWZhMjcyNDdmNjJmMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNkMGU4ZTlmOThhOWExZmY2YmZhMmE0MjQ1YTA1ZThkMzE1OTFmMTJjNmU4ZDk2MDBiMjVhZGU0MzZkODE5NjYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_12c0f76bbac0435fb4020090aeffd08d",
+      "statement": "WorkspaceManager destructor disconnects and waits for child QFutureWatcherBase jobs before teardown, preventing background export/plot callbacks from running after the workspace is destroyed.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L48-L54",
+          "version": "repo-lines-v1:sha256:6d1fbecb9d1d8814b7b6d01311ce060b2feed88ab73c652ee1f294ff9d8fe04f:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTg3YzVjMzdkZjczMGIzYWNjYzA4NDgyZDFiOTEwM2RjOTBhNjhjNjkzOTdjNTk5NGQ2YjJmMWY3Nzk5ZDgwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2ZmOGVkODJlM2EwMTA3MzU2MTVkZDBlNjAyNDE3YjZhZGI0Y2YyZmU4ODdkOTg1ZDFmYjJlZWQzMzdiNjBmOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_4e926e27dab64e0dbce0da339c609e4b",
+      "statement": "WorkspaceManager reserves export target paths (and matching _assets directories for md/tex) in a pending-path set to reject concurrent exports to the same path, and async notebook exports snapshot the document then write via QtConcurrent::run.",
+      "evidence": [
+        {
+          "resource": "repo://src/app/WorkspaceManager.cpp#L893-L982",
+          "version": "repo-lines-v1:sha256:34cbee2ea855f455876a608c269c7a061f1051e3939e9a24b49620faff6f0247:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkMzJkMjU1ZjkyN2U0OTA2NTAzNTAwNzA2OTk2ZmE5ZmRjYTQyMjY1NjFkODdiN2Y5NDFhZTcxZmNlMzE4MjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRhYjM1YmQ3NDQzYjUxZmYxNmNkOTQ1YzNlYzhjZTIzODU0MjQ0NDE2YWVjYWRmNWU5Njk4ZWQ5NjAzYzZmN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1MTM5NGExMGVhZWQwNmEwNjRjNWQyZTNlNjgzZjM0Mjg1NGU0NDg4YzdmMTRiZWNhYTBiOWZjOGRhZDQ1N2EifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6bdb7f9f2d234baaa156dafc3592bfea",
+      "statement": "McpServer owns McpTools and McpProtocol, synchronizes its listening lifecycle with AppSettings::mcpSettingsChanged, and checks for an existing socket owner before listening.",
+      "evidence": [
+        {
+          "resource": "repo://src/mcp/McpServer.cpp#L103-L140",
+          "version": "repo-lines-v1:sha256:f6f0a018b7fee58225f45dda826c8be0fa3013f3117e880af4c785acb61d9a09:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiMDQzODRiZGNjNzlhYmY5NjBiM2U0YzYyZDQzZGI2YjU2YjViNTA2MzQ2OGVkOGE2ZTdlZDgyYTg5OWFhY2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIzZjNmN2E5NjIzZThmOGNkMjc2MTQ5MTFjMjYwMmYzNjA5NjU2Njk3ZjQ4NDQ5NjEzNDI2NmMzZjMwNjAyMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhODA5ZTYxMTRkNWU5OTJiZDA3MWNlYzViZWJhNWJlZjYyZjljYjZmNmQ4MTUxZTQ1N2QzMjBlMWZjMzgyOGIifQ"
+        },
+        {
+          "resource": "repo://src/mcp/McpServer.cpp#L39-L60",
+          "version": "repo-lines-v1:sha256:86bac01900bbfd473b3267723f43f7467877e0276365b83b109c4eba7b8a8c88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhMTZjMmVkY2M2MGQyOGVkNGFmOGJiOTkxNmM5OWRkZDY0MzExMzRhMGYxODM4OTczZjkzYzVhMDlhN2FkMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmYzVmMTA2NTBhN2ZiYWNmZjVlMmE4NzY4Y2MwZDY0Y2E2NjRiOTZlMjMwNzRiZGNmNmI0ZGMzNzA4OTkxNDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1Y2E1YWFkNmVmYTcxOTM3YjdmMzY2MWU4ZWZiYTY1MjVhMDNmOWRiMTk5YjczYzcxNjAxMTA4YTVjZDU3YTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8a9b569bcde04d6582842641ee4b6d86",
+      "statement": "QML app integration tests exercise WorkspaceManager, AppSettings, and production Main.qml under an offscreen QML harness, including recovery prompts, settings dialogs, and slider playback.",
+      "evidence": [
+        {
+          "resource": "repo://tests/tst_qml_app.cpp#L751-L808",
+          "version": "repo-lines-v1:sha256:2b41c4804161f434f3ca5f33c02ef7de8ccceff19e47dc452cecf79753ebd8e9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlOTY5ZmRiMDkwY2MxZWNlNzFiMzVmM2IzMzI0NGE5MjkyZjM0YzRmNmM5MGIyODA2YjFlNWQyZTg5ZTliMmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiZjI0OWRjNzI0ZjAyMmM2NjFhZDAxZjlmNzVmNzEyMjU5YzU1NmYyYmFlYzFhNmFiM2RkOGIwM2NiM2U5ZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhOTFjM2EyMjkyOWJhMTQxNTMyODE2MmUyNGViOTIzMzQ5NmMyN2VmMTE2ZTU3OWExZTdlN2VmZDQyNTcyZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxZThhOWQwNDcxYjkwYWE5MjkwZGRlMGY1ZmQ5OTcyYWVjNDVlYjNiM2IwZWUxNzYzNGYwZGE1MzZlMWViNWMifQ"
+        },
+        {
+          "resource": "repo://tests/tst_qml_app.cpp#L86-L89",
+          "version": "repo-lines-v1:sha256:c854a5df6448dc77d8ae0dfb48bf6e97c7ed5fddc8f35994c0cd87605a462de2:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2ZmNDk2ZjhlYTJkN2UzNmEyNzdlZTEyYTg0ZTExYmMyNjQ0ZWMzODNhMTM5ZWUwMzgxZWU3OTNlNTk4OWI2OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTAyMjQyNmMyMjAzZmIxMTJmNmU4Y2QyOGJkNDAxMzQyYmFiZTNjNjczMzRjYzJiZjc4YWY1MGVhMWVlZTIxYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGM1NDliMDU5YjRiNWFkZDRmMmQ5NTMxOTUzMWU4OGFhYTMwMzc5ODE2MDg0YTlhMmViMWJhZjAxNmI2Y2QzYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmFhMjhhZDQyYzIyOWE4NjkzMWYxZjUxYTUyODdhMjRjOTRhZTdjNTRkMjgwMTAxMjg3ODM0MTI1OTVmZGNjMCJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T10:12:01.383Z"
+  }
+}
