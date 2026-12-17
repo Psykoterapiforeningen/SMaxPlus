@@ -2,6 +2,7 @@
 #include "app/CellModel.h"
 #include "app/LuaCellFileStore.h"
 #include "app/NotebookDocument.h"
+#include "app/StartupLog.h"
 #include "app/ToolInstaller.h"
 #include "app/WorkspaceManager.h"
 #include "engine/MaximaReference.h"
@@ -18,6 +19,7 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -45,44 +47,19 @@ namespace {
 QString s_logFilePath;
 QMutex s_logMutex;
 
-QString startupLogFilePath()
+QString logFileHint()
 {
-    QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    if (base.isEmpty()) {
-        base = QDir::tempPath();
+    if (s_logFilePath.isEmpty()) {
+        return {};
     }
-    const QString logDir = QDir(base).filePath(QStringLiteral("logs"));
-    if (!QDir().mkpath(logDir)) {
-        return QDir(QDir::tempPath()).filePath(QStringLiteral("smaxplus.log"));
-    }
-    return QDir(logDir).filePath(QStringLiteral("smaxplus.log"));
-}
-
-const char *messageLevel(QtMsgType type)
-{
-    switch (type) {
-    case QtDebugMsg:
-        return "DEBUG";
-    case QtInfoMsg:
-        return "INFO";
-    case QtWarningMsg:
-        return "WARNING";
-    case QtCriticalMsg:
-        return "CRITICAL";
-    case QtFatalMsg:
-        return "FATAL";
-    }
-    return "INFO";
+    return QStringLiteral(" See the log for details: %1").arg(s_logFilePath);
 }
 
 void smaxplusMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     Q_UNUSED(context);
-    const char *level = messageLevel(type);
-    QByteArray line(level);
-    line.append(": ");
-    line.append(message.toUtf8());
-    line.append('\n');
+    const QByteArray line = StartupLog::formatLine(
+        type, message, QDateTime::currentDateTimeUtc(), QCoreApplication::applicationPid());
 
     {
         QMutexLocker locker(&s_logMutex);
@@ -97,11 +74,25 @@ void smaxplusMessageHandler(QtMsgType type, const QMessageLogContext &context, c
         // handle when launched by double-click; avoid writing to an invalid
         // CRT stream in that case.
         const HANDLE stderrHandle = GetStdHandle(STD_ERROR_HANDLE);
-        if (stderrHandle != nullptr && stderrHandle != INVALID_HANDLE_VALUE
-            && GetFileType(stderrHandle) != FILE_TYPE_UNKNOWN) {
-            DWORD written = 0;
-            WriteFile(stderrHandle, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
+        if (stderrHandle != nullptr && stderrHandle != INVALID_HANDLE_VALUE) {
+            const DWORD fileType = GetFileType(stderrHandle);
+            if (fileType == FILE_TYPE_CHAR) {
+                const QString wideLine = QString::fromUtf8(line);
+                DWORD written = 0;
+                if (!WriteConsoleW(stderrHandle,
+                                   reinterpret_cast<LPCWCH>(wideLine.utf16()),
+                                   static_cast<DWORD>(wideLine.size()),
+                                   &written,
+                                   nullptr)) {
+                    WriteFile(stderrHandle, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
+                }
+            } else if (fileType != FILE_TYPE_UNKNOWN) {
+                DWORD written = 0;
+                WriteFile(stderrHandle, line.constData(), static_cast<DWORD>(line.size()), &written, nullptr);
+            }
         }
+        const QString debugLine = message + QLatin1Char('\n');
+        OutputDebugStringW(reinterpret_cast<LPCWSTR>(debugLine.utf16()));
 #else
         std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stderr);
         std::fflush(stderr);
@@ -120,6 +111,7 @@ int main(int argc, char *argv[])
     // Detect --mcp early so the stdio bridge runs on a lightweight QCoreApplication
     // without initializing Qt GUI or KDE Breeze.
     bool mcpMode = false;
+    bool informationalOnly = false;
     QString mcpSocketOverride;
     bool mcpNoLaunch = false;
     for (int i = 1; i < argc; ++i) {
@@ -130,12 +122,35 @@ int main(int argc, char *argv[])
             mcpSocketOverride = QString::fromLocal8Bit(argv[++i]);
         } else if (arg == QStringLiteral("--mcp-no-launch")) {
             mcpNoLaunch = true;
+        } else if (arg == QStringLiteral("--help") || arg == QStringLiteral("-h")
+                   || arg == QStringLiteral("-?") || arg == QStringLiteral("--help-all")
+                   || arg == QStringLiteral("--version")
+                   || arg == QStringLiteral("-v") || arg == QStringLiteral("--author")
+                   || arg == QStringLiteral("--license")) {
+            informationalOnly = true;
         }
     }
     if (mcpMode) {
         QCoreApplication app(argc, argv);
         const int timeoutMs = mcpNoLaunch ? 0 : McpBridge::DefaultLaunchTimeoutMs;
         return McpBridge::run(mcpSocketOverride, QCoreApplication::applicationFilePath(), timeoutMs);
+    }
+
+    QCoreApplication::setApplicationName(QStringLiteral("smaxplus"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(SMAXPLUS_VERSION));
+    QCoreApplication::setOrganizationDomain(QByteArrayLiteral("insanitysmp.dk"));
+    if (!informationalOnly) {
+        // Install logging before GUI/KDE initialization so platform-plugin
+        // and early startup failures are captured in the log.
+        s_logFilePath = StartupLog::initialize();
+        qInstallMessageHandler(smaxplusMessageHandler);
+        if (s_logFilePath.isEmpty()) {
+            qInfo().noquote() << QStringLiteral("SMaxPlus %1 starting; log file unavailable")
+                                     .arg(QStringLiteral(SMAXPLUS_VERSION));
+        } else {
+            qInfo().noquote() << QStringLiteral("SMaxPlus %1 starting; log file: %2")
+                                     .arg(QStringLiteral(SMAXPLUS_VERSION), s_logFilePath);
+        }
     }
 
     KIconTheme::initTheme();
@@ -163,14 +178,6 @@ int main(int argc, char *argv[])
         QStringLiteral("https://www.lua.org/"),
         KAboutLicense::MIT);
     KAboutData::setApplicationData(aboutData);
-
-    // Always keep startup diagnostics in a log file as well as on stderr:
-    // Windows GUI builds do not attach to a terminal, so QML/plugin errors
-    // would otherwise be invisible and the window would simply never appear.
-    s_logFilePath = startupLogFilePath();
-    qInstallMessageHandler(smaxplusMessageHandler);
-    qInfo().noquote() << QStringLiteral("SMaxPlus %1 starting; log file: %2")
-                             .arg(QStringLiteral(SMAXPLUS_VERSION), s_logFilePath);
 
     QGuiApplication::setWindowIcon(QIcon::fromTheme(
         QStringLiteral("dk.insanitysmp.smaxplus"),
@@ -278,7 +285,7 @@ int main(int argc, char *argv[])
         &app,
         []() {
             qCritical().noquote()
-                << QStringLiteral("Failed to create the main window. See the log for details: %1").arg(s_logFilePath);
+                << QStringLiteral("Failed to create the main window.%1").arg(logFileHint());
             QCoreApplication::exit(-1);
         },
         Qt::QueuedConnection);
@@ -286,8 +293,8 @@ int main(int argc, char *argv[])
     engine.loadFromModule(QStringLiteral("dk.insanitysmp.smaxplus"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) {
         qCritical().noquote()
-            << QStringLiteral("SMaxPlus could not start: the main window failed to load. See the log for details: %1")
-                   .arg(s_logFilePath);
+            << QStringLiteral("SMaxPlus could not start: the main window failed to load.%1")
+                   .arg(logFileHint());
         return EXIT_FAILURE;
     }
 
