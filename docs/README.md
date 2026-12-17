@@ -141,7 +141,7 @@ The table lists every file that exists under `docs/` (22 files including this in
 | [`developer/QML_UI.md`](developer/QML_UI.md) | Interface | UI contributors | Window chrome, cell cards, dock panels, tool views, dialogs, shortcuts, QML ↔ C++ boundary | `src/qml/`, `src/main.cpp` |
 | [`developer/MCP.md`](developer/MCP.md) | Interface | Integration contributors | `McpBridge`/`McpServer`/`McpProtocol`/`McpTools`, NDJSON transport, tool catalog, guardrails | `src/mcp/*`, `src/main.cpp` |
 | [`developer/CODE_STANDARDS.md`](developer/CODE_STANDARDS.md) | Process | Contributors, agents | C++/QML/CMake/test/doc rules, change-to-file matrix, checklists, commit rules | `AGENTS.md`, `CMakeLists.txt`, `tests/CMakeLists.txt` |
-| [`developer/TESTING.md`](developer/TESTING.md) | Process | Test authors | `smax_add_test()`, the 29 registered suites, QML harness, tool skips, smoke test, adding a suite | `tests/CMakeLists.txt`, `tests/tst_*.cpp` |
+| [`developer/TESTING.md`](developer/TESTING.md) | Process | Test authors | `smax_add_test()`, the 30 registered suites, QML harness, tool skips, smoke test, adding a suite | `tests/CMakeLists.txt`, `tests/tst_*.cpp` |
 | [`developer/CI.md`](developer/CI.md) | Process | Release maintainers | Workflows, composite actions, caching, packaging, artifacts, checksums, installer contract | `.github/`, `scripts/` |
 | [`developer/LUA_EDITOR_ASSISTANCE.md`](developer/LUA_EDITOR_ASSISTANCE.md) | Engine | Engine and UI contributors | Lua cell editor assistance: current state, highlighting/lint/LSP option matrices, verified tool licences and footprints, the P2 cell-file and P3 syntax-diagnostic designs, effort and risk, decision checklist | `src/engine/Lua*`, `src/qml/LuaCellCard.qml`, `src/app/LuaCellFileStore.*` |
 | [`user/USER_GUIDE.md`](user/USER_GUIDE.md) | User | End users | Task-oriented usage: cell types, evaluation, Inspector, layout, export, MCP setup, shortcuts | `src/qml/`, `src/app/` behavior |
@@ -392,7 +392,7 @@ A short, repeatable path for a documentation change:
    ```
 
    Both commands are the ones defined in
-   [`developer/BUILDING.md`](developer/BUILDING.md); the expected suite count is 29
+   [`developer/BUILDING.md`](developer/BUILDING.md); the expected suite count is 30
    ([`developer/TESTING.md`](developer/TESTING.md)).
 
 ---
@@ -405,8 +405,8 @@ change. Nothing in this section has been applied to `ARCHITECTURE.md` or `BUILDI
 
 | # | Baseline claim | Verified reality | Evidence | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | `ARCHITECTURE.md` §8 test table | **29** suites are registered and listed, including the Lua and tool-installer suites | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt), [`ARCHITECTURE.md`](developer/ARCHITECTURE.md) §8 | Updated |
-| 2 | `ARCHITECTURE.md` §9 CI summary | Workflows run `ctest` over whatever is registered, currently 29 suites | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt), [`developer/TESTING.md`](developer/TESTING.md) §3.1, [`developer/CI.md`](developer/CI.md) §5 | Updated |
+| 1 | `ARCHITECTURE.md` §8 test table | **30** suites are registered and listed, including the Lua, tool-installer, and startup-log suites | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt), [`ARCHITECTURE.md`](developer/ARCHITECTURE.md) §8 | Updated |
+| 2 | `ARCHITECTURE.md` §9 CI summary | Workflows run `ctest` over whatever is registered, currently 30 suites | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt), [`developer/TESTING.md`](developer/TESTING.md) §3.1, [`developer/CI.md`](developer/CI.md) §5 | Updated |
 | 3 | `ARCHITECTURE.md` §3 tree lists 11 `tests/tst_*.cpp` files | `tests/tst_plottoolbar.cpp` exists and is registered with `SMAXPLUS_QML_DIR` | [`tests/CMakeLists.txt`](../tests/CMakeLists.txt) lines 19–22 | `[NEEDS REVIEW: add tst_plottoolbar.cpp to the repository tree.]` |
 | 4 | `ARCHITECTURE.md` §3 tree lists QML files without `EditorFocus.js` | `src/qml/EditorFocus.js` exists and is part of `SMAX_QML_FILES` | [`CMakeLists.txt`](../CMakeLists.txt) line 135, [`developer/QML_UI.md`](developer/QML_UI.md) §10.3 | `[NEEDS REVIEW: add EditorFocus.js to the §3 tree.]` |
 | 5 | `ARCHITECTURE.md` §4.7: PDF is generated “via `QPrinter` + `QTextDocument`” | The PDF path uses `QPdfWriter` with `QPageSize(QPageSize::A4)` plus `QTextDocument` | [`src/app/NotebookExporter.cpp`](../src/app/NotebookExporter.cpp) includes `<QPdfWriter>` (line 17) and constructs `QPdfWriter pdfWriter(filePath)` (line 1700) | `[NEEDS REVIEW: correct the writer class in ARCHITECTURE.md §4.7.]` |

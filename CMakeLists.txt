@@ -91,6 +91,8 @@ add_library(smaxplus_core STATIC
     src/app/NotebookRecovery.cpp
     src/app/WorkspaceManager.h
     src/app/WorkspaceManager.cpp
+    src/app/StartupLog.h
+    src/app/StartupLog.cpp
     src/engine/MaximaSession.h
     src/engine/MaximaSession.cpp
     src/engine/LuaSession.h

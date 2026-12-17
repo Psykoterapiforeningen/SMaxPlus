@@ -125,6 +125,7 @@ SMaxPlus/
 │   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Lua + Gnuplot)
 │   │   ├── NotebookSliders.cpp          # Slider changes and pending updates for each notebook
 │   │   ├── SliderSettings.h / .cpp      # Slider validation, Maxima bindings and dependency detection
+│   │   ├── StartupLog.h / .cpp          # Private startup log path resolution, rotation, and line formatting
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
 │   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v2 (pages) read/write + legacy v1 loading
@@ -192,6 +193,7 @@ SMaxPlus/
     ├── tst_mcpprotocol.cpp              # JSON-RPC protocol and tool guards
     ├── tst_mcptools.cpp                 # Workspace, cell, Maxima, plotting, and settings tools
     ├── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_startuplog.cpp               # Startup log formatting, permissions, rotation
     ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
     ├── tst_cellmodel.cpp                # CellModel roles, CRUD, plot fields, summaries
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
@@ -396,6 +398,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
 | `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, Lua `add_cell`/`evaluate_cell`/`evaluate_all` and shared symbol payloads, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
+| `tst_startuplog` | `tests/tst_startuplog.cpp` | Startup-log level mapping, UTC/PID line format, private file permissions, unusable-location rejection, and 1 MiB rotation |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, Lua type/roles/summary, undo delegation |
 | `tst_symbolregistry` | `tests/tst_symbolregistry.cpp` | Identifier validation, per-cell staging/fallback, last-writer-wins, snapshot/restore, origin clearing, formatting, and `${...}` substitution |
@@ -424,11 +427,11 @@ All three workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub 
   - **`setup-linux/action.yml`** (`ubuntu:26.04` container): Switches APT to `azure.archive.ubuntu.com`, disables APT translations and `dpkg` fsyncs (`force-unsafe-io`), shares one unified `/var/cache/apt/archives` cache keyed by the action file across all workflows, installs the minimal Qt6/KF6/Maxima/Gnuplot/ccache toolchain, and restores/saves a unified Release `ccache` (`CCACHE_NOHASHDIR=true`, falling back to `main`'s cache on PRs and tags).
   - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2@v2` `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
 - **Pull Request Testing (`.github/workflows/pr-test.yml`)**:
-  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the Linux offscreen QML startup smoke test.
+  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the offscreen QML startup smoke test on both platforms.
 - **Main Branch Builds (`.github/workflows/main-build.yml`)**:
   - Triggered on `push` to `main` (plus manual `workflow_dispatch`).
-  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packaging Linux `.tar.gz` and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`) and uploading `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
+  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packages Linux `.tar.gz` and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`), verifies the staged Windows bundle contains every required KDE QML module and passes a smoke test with MSYS2's KDE QML path hidden, and uploads `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
 - **Release Testing & Packaging (`.github/workflows/release.yml`)**:
   - Triggered on `release: [published]` (plus manual `workflow_dispatch`).
-  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` + `.sha256` checksums, and attaches all assets to the GitHub Release in **`publish-release`**.
+  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` + `.sha256` checksums (with the packaged-bundle Windows smoke test), and attaches all assets to the GitHub Release in **`publish-release`**.
 - **macOS Note**: Not currently included in CI because Homebrew does not provide prebuilt bottles for the full KF6/Kirigami stack; adding macOS packaging cleanly would require a KDE Craft build pipeline.

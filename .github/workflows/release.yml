@@ -139,6 +139,18 @@ jobs:
       - name: Run CTest suite
         run: ctest --test-dir build --output-on-failure
 
+      - name: Offscreen QML startup smoke test
+        run: |
+          set +e
+          timeout 3 ./build/smaxplus.exe > /tmp/smax_smoke.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi
+
       - name: Deploy Qt/KF6 runtime & create Windows archive
         run: |
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
@@ -150,10 +162,12 @@ jobs:
 
           # Bundle KDE QML modules and Breeze icons
           mkdir -p "$STAGE_DIR/qml/org/kde"
-          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config; do
-            if [ -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
-              cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
+          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config sonnet kitemmodels; do
+            if [ ! -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
+              echo "Missing KDE QML module in MSYS2: org.kde.${mod}" >&2
+              exit 1
             fi
+            cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
           done
           if [ -f "/ucrt64/share/icons/breeze/breeze-icons.rcc" ]; then
             mkdir -p "$STAGE_DIR/data"
@@ -177,6 +191,39 @@ jobs:
           fi
           (cd artifacts && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
           ls -lh artifacts/
+
+      - name: Smoke test packaged Windows bundle
+        run: |
+          STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
+          for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config sonnet kitemmodels; do
+            if [ ! -d "$STAGE_DIR/qml/org/kde/${mod}" ]; then
+              echo "Packaged bundle is missing org.kde.${mod}" >&2
+              exit 1
+            fi
+          done
+
+          KDE_QML_SYSTEM="/ucrt64/share/qt6/qml/org/kde"
+          KDE_QML_HIDDEN="/ucrt64/share/qt6/qml/org/kde.ci-hidden"
+          cleanup() {
+            if [ -d "$KDE_QML_HIDDEN" ]; then
+              rm -rf "$KDE_QML_SYSTEM"
+              mv "$KDE_QML_HIDDEN" "$KDE_QML_SYSTEM"
+            fi
+          }
+          trap cleanup EXIT
+          # Force KDE QML modules to come from the staged bundle, not MSYS2.
+          if [ -d "$KDE_QML_SYSTEM" ]; then
+            mv "$KDE_QML_SYSTEM" "$KDE_QML_HIDDEN"
+          fi
+          set +e
+          PATH="/usr/bin" timeout 3 "$STAGE_DIR/smaxplus.exe" > /tmp/smax_smoke_packaged.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/smax_smoke_packaged.log
+          if [ "$status" -ne 124 ]; then
+            echo "Expected clean offscreen packaged run terminated by timeout (124), got exit code $status"
+            exit 1
+          fi
 
       - name: Upload Windows release artifact
         uses: actions/upload-artifact@v7

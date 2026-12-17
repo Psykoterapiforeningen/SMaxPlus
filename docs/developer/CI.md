@@ -29,9 +29,9 @@ CI has three jobs-to-be-done, one per workflow, plus a shared setup layer:
 
 | Area | Responsibility | Authoritative file |
 | --- | --- | --- |
-| Pull-request verification | Build the Release configuration on Linux and Windows and run the full CTest suite; run the Linux offscreen QML startup smoke test. No artifacts, no uploads. | [`pr-test.yml`](../../.github/workflows/pr-test.yml) |
-| `main` build artifacts | Build, test, run the Linux ELF COPY-relocation check and smoke test, package Linux `.tar.gz` / Windows `.zip`, and upload `smaxplus-linux-x86_64` / `smaxplus-windows-x86_64` for 90 days. These are the artifacts `install.sh --main` / `install.ps1 -Main` consume. | [`main-build.yml`](../../.github/workflows/main-build.yml) |
-| Release packaging & publishing | Rebuild and test on a published release (or manual dispatch), package versioned archives + SHA-256 files, attach them to the GitHub Release, and leave the same artifact names the installers recognize. | [`release.yml`](../../.github/workflows/release.yml) |
+| Pull-request verification | Build the Release configuration on Linux and Windows, run the full CTest suite, and run the offscreen QML startup smoke test. No artifacts, no uploads. | [`pr-test.yml`](../../.github/workflows/pr-test.yml) |
+| `main` build artifacts | Build, test, run the Linux ELF COPY-relocation check and smoke test, package Linux `.tar.gz` / Windows `.zip` (including a packaged-bundle Windows smoke test), and upload `smaxplus-linux-x86_64` / `smaxplus-windows-x86_64` for 90 days. These are the artifacts `install.sh --main` / `install.ps1 -Main` consume. | [`main-build.yml`](../../.github/workflows/main-build.yml) |
+| Release packaging & publishing | Rebuild and test on a published release (or manual dispatch), package versioned archives + SHA-256 files (including a packaged-bundle Windows smoke test), attach them to the GitHub Release, and leave the same artifact names the installers recognize. | [`release.yml`](../../.github/workflows/release.yml) |
 | Shared environment | APT/ccache/MSYS2/Defender setup so all three workflows share caches and tool versions. | [`setup-linux/action.yml`](../../.github/actions/setup-linux/action.yml), [`setup-windows/action.yml`](../../.github/actions/setup-windows/action.yml) |
 | Artifact contract | Consume releases, prereleases, `main`, or commit builds; verify checksums. Documented here only where it touches CI artifacts; the complete option tables live in [BUILDING.md](BUILDING.md#advanced-installer-options). | [`install.sh`](../../scripts/install.sh), [`install.ps1`](../../scripts/install.ps1) |
 
@@ -153,7 +153,8 @@ Linux job-level (all Linux build jobs):
 | `XDG_RUNTIME_DIR` | `/tmp/xdg-runtime` |
 
 Windows job-level (all Windows build jobs): `QT_QPA_PLATFORM=offscreen` only.
-Windows jobs do not set `XDG_RUNTIME_DIR` and do not run the smoke test.
+Windows jobs do not set `XDG_RUNTIME_DIR` and run the offscreen QML startup smoke
+test with `./build/smaxplus.exe` after CTest.
 
 Set by both setup actions into `$GITHUB_ENV`:
 
@@ -252,7 +253,7 @@ This installs `maxima` (so Linux live Maxima slots run) but **no** `pdflatex` or
 
 #### Windows (`UCRT64`)
 
-`setup-windows/action.yml` first adds Defender exclusions, then installs 17
+`setup-windows/action.yml` first adds Defender exclusions, then installs 19
 packages through `msys2/setup-msys2@v2`:
 
 ```text
@@ -271,6 +272,8 @@ mingw-w64-ucrt-x86_64-kiconthemes
 mingw-w64-ucrt-x86_64-kirigami
 mingw-w64-ucrt-x86_64-syntax-highlighting
 mingw-w64-ucrt-x86_64-qqc2-desktop-style
+mingw-w64-ucrt-x86_64-sonnet
+mingw-w64-ucrt-x86_64-kitemmodels
 mingw-w64-ucrt-x86_64-breeze-icons
 mingw-w64-ucrt-x86_64-gnuplot
 ```
@@ -346,7 +349,8 @@ relocation still appears. `pr-test.yml` does **not** run this check.
 
 ### 2.11 Offscreen QML startup smoke test
 
-Runs in all three **Linux** jobs only:
+Runs in all three **Linux** jobs and all three **Windows** jobs (Windows uses
+`./build/smaxplus.exe`):
 
 ```bash
 mkdir -p "$XDG_RUNTIME_DIR"
@@ -369,7 +373,18 @@ fi
 
 This is separate from CTest and is not a registered suite. See
 [TESTING.md §7.3](TESTING.md#73-offscreen-qml-startup-smoke-test) for the local
-form of the same check. The Windows jobs build and test but never run it.
+form of the same check.
+
+In `main-build.yml` and `release.yml`, the Windows packaging jobs also run a
+**packaged-bundle smoke test** after staging and before upload. It first asserts
+that every expected directory under `$STAGE_DIR/qml/org/kde/` exists
+(`kirigami`, `desktop`, `qqc2desktopstyle`, `syntaxhighlighting`, `i18n`,
+`coreaddons`, `iconthemes`, `config`, `sonnet`, `kitemmodels`). It then
+temporarily moves MSYS2's `/ucrt64/share/qt6/qml/org/kde` aside (restored by an
+`EXIT` trap), runs `$STAGE_DIR/smaxplus.exe` with `PATH=/usr/bin` under the
+same 3-second timeout, and requires exit status `124`. This catches modules or
+DLLs that resolve in the build tree but were omitted from the bundled archive;
+`pr-test.yml` runs only the build-tree smoke test.
 
 ### 2.12 Packaging: Linux
 
@@ -415,10 +430,12 @@ cp README.md "$STAGE_DIR/"
 windeployqt6 --qmldir src/qml --no-translations "$STAGE_DIR/smaxplus.exe"
 
 mkdir -p "$STAGE_DIR/qml/org/kde"
-for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config; do
-  if [ -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
-    cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
+for mod in kirigami desktop qqc2desktopstyle syntaxhighlighting i18n coreaddons iconthemes config sonnet kitemmodels; do
+  if [ ! -d "/ucrt64/share/qt6/qml/org/kde/${mod}" ]; then
+    echo "Missing KDE QML module in MSYS2: org.kde.${mod}" >&2
+    exit 1
   fi
+  cp -r "/ucrt64/share/qt6/qml/org/kde/${mod}" "$STAGE_DIR/qml/org/kde/"
 done
 if [ -f "/ucrt64/share/icons/breeze/breeze-icons.rcc" ]; then
   mkdir -p "$STAGE_DIR/data"
@@ -457,7 +474,7 @@ Archive layout:
 | `…/smaxplus.exe` | copied from `build/` |
 | `…/README.md` | copied |
 | `…/*.dll`, plugin folders | `windeployqt6 --qmldir src/qml --no-translations` |
-| `…/qml/org/kde/{kirigami,desktop,qqc2desktopstyle,syntaxhighlighting,i18n,coreaddons,iconthemes,config}` | copied when present in `/ucrt64/share/qt6/qml/org/kde/` |
+| `…/qml/org/kde/{kirigami,desktop,qqc2desktopstyle,syntaxhighlighting,i18n,coreaddons,iconthemes,config,sonnet,kitemmodels}` | copied from `/ucrt64/share/qt6/qml/org/kde/`; packaging fails if any module is missing |
 | `…/data/icontheme.rcc` | `/ucrt64/share/icons/breeze/breeze-icons.rcc`, when present |
 | `…/*.dll` (transitive UCRT64 runtime) | `find` + `ldd` + `awk` + `sort -u` + `cp -u -t` |
 
@@ -616,9 +633,9 @@ flowchart LR
    `CMAKE_BUILD_TYPE=Release`, `CMAKE_CXX_COMPILER_LAUNCHER=ccache`, and
    `BUILD_TESTING=ON`, then runs `ctest --test-dir build --output-on-failure`
    under `QT_QPA_PLATFORM=offscreen`.
-3. **Linux-only gates.** `readelf` COPY-relocation verification and the
-   `timeout 3` offscreen startup test exist only in Linux jobs. Windows jobs test
-   but never gate on either.
+3. **Platform-specific gates.** `readelf` COPY-relocation verification exists
+   only in Linux jobs. The `timeout 3` offscreen startup test runs in both Linux
+   and Windows jobs (Windows launches `./build/smaxplus.exe`).
 4. **Version resolution → archive names.** Release events use
    `github.event.release.tag_name`; manual runs use the `version` input
    (default `dev`). `main` pushes use `main-<first 7 chars of GITHUB_SHA>`.
@@ -708,7 +725,7 @@ if readelf -r ./build/smaxplus | grep -q 'R_.*_COPY'; then
   exit 1
 fi
 
-# pr-test.yml / main-build.yml: offscreen QML startup smoke test
+# all workflows: offscreen QML startup smoke test (Windows uses smaxplus.exe)
 set +e
 timeout 3 ./build/smaxplus > /tmp/smax_smoke.log 2>&1
 status=$?
@@ -735,8 +752,8 @@ Expected results:
 
 | Step | Expected |
 | --- | --- |
-| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 12 test targets. |
-| CTest | All 12 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
+| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 30 test targets. |
+| CTest | All 30 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
 | ELF check | No output and exit 0. Any `R_*_COPY` line is a hard failure. |
 | Smoke test | `timeout` returns `124`; the log may show warnings but no fatal QML error. |
 | Packaging | `artifacts/` contains `smaxplus-main-<7>-linux-x86_64.tar.gz` and its `.sha256`. |
@@ -761,10 +778,21 @@ cmake --build build -j"$(nproc)"
 ccache -s
 
 ctest --test-dir build --output-on-failure
+
+set +e
+timeout 3 ./build/smaxplus.exe > /tmp/smax_smoke.log 2>&1
+status=$?
+set -e
+cat /tmp/smax_smoke.log
+if [ "$status" -ne 124 ]; then
+  echo "Expected clean offscreen run terminated by timeout (124), got exit code $status"
+  exit 1
+fi
 ```
 
-There is no ELF check, no smoke test, and no `-DCMAKE_INSTALL_PREFIX` in the
-Windows jobs. Packaging then follows §2.13 verbatim.
+There is no ELF check and no `-DCMAKE_INSTALL_PREFIX` in the Windows jobs.
+Packaging then follows §2.13 verbatim, including the packaged-bundle smoke test
+described in §2.11.
 
 ### 4.4 Why this example is not a CI claim
 
@@ -786,10 +814,10 @@ architecture summary.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says the PR workflow runs “all 9 CTest suites”, and §8 says “all eleven”. [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **12** (`tst_plottoolbar` is the twelfth). Every workflow simply runs `ctest`, so all 12 run on both platforms. | `[NEEDS REVIEW: update ARCHITECTURE.md to 12 or remove the hard-coded count.]` |
+| Suite count | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **30** suites (including `tst_plottoolbar` and `tst_startuplog`); every workflow runs `ctest` over all registered suites. | — |
 | Artifact uploads in PR CI | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says all three workflows use `actions/upload-artifact@v7`. `pr-test.yml` has no upload or download step. | `[NEEDS REVIEW: qualify the ARCHITECTURE.md sentence to the two packaging workflows.]` |
 | Release download action | `release.yml` uses `actions/download-artifact@v8`, which §9 does not list. | `[NEEDS REVIEW: add `download-artifact@v8` to the ARCHITECTURE.md §9 action list.]` |
-| Smoke-test coverage | The offscreen startup smoke test exists only in the three Linux jobs. Windows jobs never run it. | Documented here; ARCHITECTURE.md's “Linux offscreen QML startup smoke test” wording is accurate. |
+| Smoke-test coverage | The offscreen startup smoke test runs in all three Linux jobs and all three Windows jobs. The two packaging workflows additionally smoke-test the staged Windows bundle so missing bundled QML modules fail CI. | Documented here and in ARCHITECTURE.md §9. |
 | ELF COPY check coverage | Present in `main-build.yml` and `release.yml` only; absent from `pr-test.yml`. | Documented here. |
 | `GIT_DEFAULT_HASH: sha256` | Set in all three workflows, but no step initializes a Git repository; `actions/checkout` fetches into an existing one. | `[NEEDS REVIEW: confirm intent (SHA-256 repo compatibility) or remove.]` |
 | Release artifact retention | `main-build.yml` pins `retention-days: 90`; `release.yml` omits it, so release uploads use the repository default. | `[NEEDS REVIEW: decide whether release artifacts should also pin 90 days.]` |
@@ -803,7 +831,7 @@ architecture summary.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — subsystem layout, build system notes, and the §9 CI summary.
 - [BUILDING.md](BUILDING.md) — dependencies, local build/test commands, and the complete installer option tables.
-- [TESTING.md](TESTING.md) — the 12 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
+- [TESTING.md](TESTING.md) — the 30 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
 - [Glossary](../GLOSSARY.md) — canonical terminology used in workflow names, archive names, and artifact names.
 - [`.github/workflows/`](../../.github/workflows) — `pr-test.yml`, `main-build.yml`, `release.yml`.
 - [`.github/actions/`](../../.github/actions) — `setup-linux/action.yml`, `setup-windows/action.yml`.
