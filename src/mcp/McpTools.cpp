@@ -13,6 +13,7 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QSvgRenderer>
 #include <QTimer>
 #include <QUuid>
@@ -21,6 +22,67 @@
 #include <memory>
 
 namespace {
+
+struct AsyncWait
+{
+    bool finished = false;
+    QVector<QMetaObject::Connection> conns;
+    QTimer *timer = nullptr;
+
+    template <typename Sender, typename Signal, typename Slot>
+    void watch(Sender *sender, Signal signal, QObject *context, Slot &&slot)
+    {
+        conns.append(QObject::connect(sender, signal, context, std::forward<Slot>(slot)));
+    }
+
+    void cleanup()
+    {
+        for (const auto &c : std::as_const(conns)) QObject::disconnect(c);
+        conns.clear();
+        if (timer) {
+            timer->stop();
+            timer->deleteLater();
+            timer = nullptr;
+        }
+    }
+
+    template <typename Callback>
+    void finish(Callback &&cb)
+    {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        cb();
+    }
+
+    template <typename TimeoutFn>
+    void startTimer(QObject *owner, int timeoutMs, TimeoutFn &&onTimeout)
+    {
+        timer = new QTimer(owner);
+        timer->setSingleShot(true);
+        QObject::connect(timer, &QTimer::timeout, owner, std::forward<TimeoutFn>(onTimeout));
+        timer->start(timeoutMs);
+    }
+};
+
+QJsonObject overwriteProp()
+{
+    return {
+        {QStringLiteral("type"), QStringLiteral("boolean")},
+        {QStringLiteral("description"), QStringLiteral("Must be true to overwrite an existing file.")},
+    };
+}
+
+QJsonObject outputViewProp(const QString &desc)
+{
+    return {
+        {QStringLiteral("type"), QStringLiteral("string")},
+        {QStringLiteral("enum"), QJsonArray{QStringLiteral("math2d"), QStringLiteral("unicode2d"),
+                                            QStringLiteral("linear"), QStringLiteral("latex"),
+                                            QStringLiteral("maxima")}},
+        {QStringLiteral("description"), desc},
+    };
+}
 
 QJsonObject schemaProp(const QString &type, const QString &description)
 {
@@ -271,6 +333,79 @@ McpTools::~McpTools() = default;
 void McpTools::addTool(Tool tool)
 {
     m_tools.append(std::move(tool));
+}
+
+void McpTools::addSyncTool(const QString &name, const QString &title, const QString &description,
+                           const QJsonObject &schema, const std::function<QJsonObject(const QJsonObject &)> &fn,
+                           bool readOnly, bool destructive)
+{
+    addTool({name, title, description, schema, readOnly, destructive, nullptr,
+             [fn](const QJsonObject &args, const Done &done) { done(fn(args)); }});
+}
+
+void McpTools::addDocTool(const QString &name, const QString &title, const QString &description,
+                          const QJsonObject &schema,
+                          const std::function<QJsonObject(NotebookDocument *, const QJsonObject &)> &fn,
+                          bool readOnly, bool destructive)
+{
+    addSyncTool(name, title, description, schema,
+                [this, fn](const QJsonObject &args) {
+                    QString err;
+                    NotebookDocument *doc = resolveDocument(args, &err);
+                    return doc ? fn(doc, args) : errorResult(err);
+                },
+                readOnly, destructive);
+}
+
+void McpTools::addPlotActionTool(const QString &name, const QString &title, const QString &description,
+                                 const QJsonObject &extraProps, const QStringList &required,
+                                 const std::function<std::function<void()>(NotebookDocument *, int, const QJsonObject &, QString *)> &prepare)
+{
+    QJsonObject props = extraProps;
+    props.insert(QStringLiteral("notebook_id"), notebookIdProp());
+    props.insert(QStringLiteral("cell_id"), cellIdProp());
+    props.insert(QStringLiteral("timeout_ms"), timeoutProp());
+    addTool({name, title, description, makeObjectSchema(props, required), false, false, nullptr,
+             [this, name, prepare](const QJsonObject &args, const Done &done) {
+                 QString err;
+                 NotebookDocument *doc = resolveDocument(args, &err);
+                 if (!doc) { done(errorResult(err)); return; }
+                 const int row = resolveCellRow(doc, args, &err);
+                 if (row < 0) { done(errorResult(err)); return; }
+                 const NotebookCell *cell = doc->cellModel()->cellAt(row);
+                 if (cell->type != CellType::Plot) {
+                     done(errorResult(QStringLiteral("%1 only applies to dedicated Plot cells.").arg(name)));
+                     return;
+                 }
+                 auto trigger = prepare(doc, row, args, &err);
+                 if (!trigger) { done(errorResult(err)); return; }
+                 waitForPlot(doc, cell->id, timeoutFrom(args), trigger, done);
+             }});
+}
+
+bool McpTools::resolvePageIndex(NotebookDocument *doc, const QJsonObject &args, int *pageIndexOut, QString *error) const
+{
+    int pageIndex = doc->activePageIndex();
+    if (args.contains(QStringLiteral("page_id"))) {
+        const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
+        pageIndex = doc->pageIndexOfId(requestedPageId);
+        if (pageIndex < 0) {
+            if (error) *error = QStringLiteral("Page not found: %1").arg(requestedPageId);
+            return false;
+        }
+    }
+    if (pageIndexOut) *pageIndexOut = pageIndex;
+    return true;
+}
+
+QJsonArray McpTools::pageCellsToJson(NotebookDocument *doc, int pageIndex, bool includeOutputs) const
+{
+    QJsonArray cells;
+    const CellModel *model = doc->cellModelForPage(pageIndex);
+    for (int i = 0; model && i < model->rowCount(); ++i) {
+        cells.append(cellToJson(doc, pageIndex, i, includeOutputs));
+    }
+    return cells;
 }
 
 const McpTools::Tool *McpTools::findTool(const QString &name) const
@@ -774,52 +909,17 @@ void McpTools::waitForPlot(NotebookDocument *doc,
                            const std::function<void()> &trigger,
                            const Done &done)
 {
-    struct WaitState {
-        bool finished = false;
-        QMetaObject::Connection plotConn;
-        QMetaObject::Connection destroyConn;
-        QMetaObject::Connection removedConn;
-        QTimer *timer = nullptr;
-    };
-    auto state = std::make_shared<WaitState>();
+    auto wait = std::make_shared<AsyncWait>();
     QPointer<NotebookDocument> safeDoc(doc);
-
-    auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
-        if (state->finished) return;
-        state->finished = true;
-        QObject::disconnect(state->plotConn);
-        QObject::disconnect(state->destroyConn);
-        QObject::disconnect(state->removedConn);
-        if (state->timer) {
-            state->timer->stop();
-            state->timer->deleteLater();
-            state->timer = nullptr;
-        }
-        done(plotResult(safeDoc.data(), cellId, timedOut));
+    auto finish = [this, wait, safeDoc, cellId, done](bool timedOut) {
+        wait->finish([&]() { done(plotResult(safeDoc.data(), cellId, timedOut)); });
     };
-
-    state->plotConn = connect(doc, &NotebookDocument::plotUpdated, this,
-                              [cellId, finish](const QString &updatedId) {
-                                  if (updatedId == cellId) {
-                                      finish(false);
-                                  }
-                              });
-    state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                 [cellId, finish](const QString &removedId) {
-                                     if (removedId == cellId) {
-                                         finish(false);
-                                     }
-                                 });
-    state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
-        finish(false);
-    });
-    state->timer = new QTimer(this);
-    state->timer->setSingleShot(true);
-    connect(state->timer, &QTimer::timeout, this, [finish]() {
-        finish(true);
-    });
-    state->timer->start(timeoutMs);
-
+    wait->watch(doc, &NotebookDocument::plotUpdated, this,
+                [cellId, finish](const QString &updatedId) { if (updatedId == cellId) finish(false); });
+    wait->watch(doc, &NotebookDocument::cellRemoved, this,
+                [cellId, finish](const QString &removedId) { if (removedId == cellId) finish(false); });
+    wait->watch(doc, &QObject::destroyed, this, [finish]() { finish(false); });
+    wait->startTimer(this, timeoutMs, [finish]() { finish(true); });
     trigger();
 }
 
@@ -863,189 +963,86 @@ void McpTools::registerWorkspaceTools()
         },
     });
 
-    addTool({
-        QStringLiteral("get_notebook"),
-        QStringLiteral("Get Notebook Details"),
-        QStringLiteral("Return metadata, pages, and cells (with inputs, outputs, and plot specifications) for a notebook. "
-                       "The top-level cells array is the active page unless page_id is given."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("page_id"), pageIdProp()},
-        }),
-        true,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            int pageIndex = doc->activePageIndex();
-            if (args.contains(QStringLiteral("page_id"))) {
-                const QString requestedPageId = args.value(QStringLiteral("page_id")).toString();
-                pageIndex = doc->pageIndexOfId(requestedPageId);
-                if (pageIndex < 0) {
-                    done(errorResult(QStringLiteral("Page not found: %1").arg(requestedPageId)));
-                    return;
-                }
-            }
-            QJsonObject out = notebookSummary(doc);
-            QJsonArray pagesArr;
-            for (int p = 0; p < doc->pageCount(); ++p) {
-                QJsonObject pageObj = pageSummaryJson(doc, p);
-                QJsonArray pageCells;
-                const CellModel *model = doc->cellModelForPage(p);
-                for (int i = 0; model && i < model->rowCount(); ++i) {
-                    pageCells.append(cellToJson(doc, p, i, true));
-                }
-                pageObj.insert(QStringLiteral("cells"), pageCells);
-                pagesArr.append(pageObj);
-            }
-            out.insert(QStringLiteral("pages"), pagesArr);
-            out.insert(QStringLiteral("symbols"), symbolsToJsonArray(doc->sharedSymbols()));
-            QJsonArray cells;
-            const CellModel *model = doc->cellModelForPage(pageIndex);
-            for (int i = 0; model && i < model->rowCount(); ++i) {
-                cells.append(cellToJson(doc, pageIndex, i, true));
-            }
-            out.insert(QStringLiteral("cells"), cells);
-            if (const NotebookPage *page = doc->pageAt(pageIndex)) {
-                out.insert(QStringLiteral("page_id"), page->id);
-            }
-            done(jsonResult(out));
-        },
-    });
+    addDocTool(QStringLiteral("get_notebook"), QStringLiteral("Get Notebook Details"),
+               QStringLiteral("Return metadata, pages, and cells (with inputs, outputs, and plot specifications) for a notebook. "
+                              "The top-level cells array is the active page unless page_id is given."),
+               makeObjectSchema({{QStringLiteral("notebook_id"), notebookIdProp()}, {QStringLiteral("page_id"), pageIdProp()}}),
+               [this](NotebookDocument *doc, const QJsonObject &args) {
+                   int pageIndex = 0;
+                   QString err;
+                   if (!resolvePageIndex(doc, args, &pageIndex, &err)) return errorResult(err);
+                   QJsonObject out = notebookSummary(doc);
+                   QJsonArray pagesArr;
+                   for (int p = 0; p < doc->pageCount(); ++p) {
+                       QJsonObject pageObj = pageSummaryJson(doc, p);
+                       pageObj.insert(QStringLiteral("cells"), pageCellsToJson(doc, p, true));
+                       pagesArr.append(pageObj);
+                   }
+                   out.insert(QStringLiteral("pages"), pagesArr);
+                   out.insert(QStringLiteral("symbols"), symbolsToJsonArray(doc->sharedSymbols()));
+                   out.insert(QStringLiteral("cells"), pageCellsToJson(doc, pageIndex, true));
+                   if (const NotebookPage *page = doc->pageAt(pageIndex)) out.insert(QStringLiteral("page_id"), page->id);
+                   return jsonResult(out);
+               },
+               true);
 
-    addTool({
-        QStringLiteral("new_notebook"),
-        QStringLiteral("Create New Notebook"),
-        QStringLiteral("Create a new notebook tab and make it active."),
-        makeObjectSchema({
-            {QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional title for the new notebook."))},
-        }),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            if (!m_workspace) {
-                done(errorResult(QStringLiteral("Workspace is not available.")));
-                return;
-            }
-            NotebookDocument *doc = m_workspace->createNotebook();
-            const QString title = args.value(QStringLiteral("title")).toString().trimmed();
-            if (!title.isEmpty()) {
-                doc->loadTitle(title);
-            }
-            QJsonObject out = notebookSummary(doc);
-            QJsonArray cells;
-            for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                cells.append(cellToJson(doc, i, true));
-            }
-            out.insert(QStringLiteral("cells"), cells);
-            done(jsonResult(out));
-        },
-    });
+    auto notebookWithCells = [this](NotebookDocument *doc) {
+        QJsonObject out = notebookSummary(doc);
+        out.insert(QStringLiteral("cells"), pageCellsToJson(doc, doc->activePageIndex(), true));
+        return jsonResult(out);
+    };
 
-    addTool({
-        QStringLiteral("open_notebook"),
-        QStringLiteral("Open Notebook File"),
-        QStringLiteral("Open an existing .smax notebook file from an absolute path into a new tab."),
-        makeObjectSchema({
-            {QStringLiteral("path"), schemaProp(QStringLiteral("string"), QStringLiteral("Absolute path to the .smax file."))},
-        }, {QStringLiteral("path")}),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            if (!m_workspace) {
-                done(errorResult(QStringLiteral("Workspace is not available.")));
-                return;
-            }
-            const QString path = args.value(QStringLiteral("path")).toString();
-            QString err;
-            if (!validateAbsolutePath(path, &err)) {
-                done(errorResult(err));
-                return;
-            }
-            NotebookDocument *doc = m_workspace->openNotebookFile(path, &err);
-            if (!doc) {
-                done(errorResult(err.isEmpty() ? QStringLiteral("Failed to open notebook.") : err));
-                return;
-            }
-            QJsonObject out = notebookSummary(doc);
-            QJsonArray cells;
-            for (int i = 0; i < doc->cellModel()->rowCount(); ++i) {
-                cells.append(cellToJson(doc, i, true));
-            }
-            out.insert(QStringLiteral("cells"), cells);
-            done(jsonResult(out));
-        },
-    });
+    addSyncTool(QStringLiteral("new_notebook"), QStringLiteral("Create New Notebook"),
+                QStringLiteral("Create a new notebook tab and make it active."),
+                makeObjectSchema({{QStringLiteral("title"), schemaProp(QStringLiteral("string"), QStringLiteral("Optional title for the new notebook."))}}),
+                [this, notebookWithCells](const QJsonObject &args) {
+                    if (!m_workspace) return errorResult(QStringLiteral("Workspace is not available."));
+                    NotebookDocument *doc = m_workspace->createNotebook();
+                    const QString title = args.value(QStringLiteral("title")).toString().trimmed();
+                    if (!title.isEmpty()) doc->loadTitle(title);
+                    return notebookWithCells(doc);
+                });
 
-    addTool({
-        QStringLiteral("save_notebook"),
-        QStringLiteral("Save Notebook"),
-        QStringLiteral("Save a notebook to its existing file path. Fails if the notebook has not been saved before (use save_notebook_as)."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-        }),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            if (!m_workspace->saveNotebook(doc, QString(), &err)) {
-                done(errorResult(err));
-                return;
-            }
-            done(jsonResult(notebookSummary(doc)));
-        },
-    });
+    addSyncTool(QStringLiteral("open_notebook"), QStringLiteral("Open Notebook File"),
+                QStringLiteral("Open an existing .smax notebook file from an absolute path into a new tab."),
+                makeObjectSchema({{QStringLiteral("path"), schemaProp(QStringLiteral("string"), QStringLiteral("Absolute path to the .smax file."))}},
+                                 {QStringLiteral("path")}),
+                [this, notebookWithCells](const QJsonObject &args) {
+                    if (!m_workspace) return errorResult(QStringLiteral("Workspace is not available."));
+                    QString err;
+                    const QString path = args.value(QStringLiteral("path")).toString();
+                    if (!validateAbsolutePath(path, &err)) return errorResult(err);
+                    NotebookDocument *doc = m_workspace->openNotebookFile(path, &err);
+                    if (!doc) return errorResult(err.isEmpty() ? QStringLiteral("Failed to open notebook.") : err);
+                    return notebookWithCells(doc);
+                });
 
-    addTool({
-        QStringLiteral("save_notebook_as"),
-        QStringLiteral("Save Notebook As"),
-        QStringLiteral("Save a notebook to an absolute .smax file path. Refuses to overwrite an existing file unless overwrite is true."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("path"), schemaProp(QStringLiteral("string"), QStringLiteral("Absolute destination file path (.smax is appended if missing)."))},
-            {QStringLiteral("overwrite"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Must be true to overwrite an existing file."))},
-        }, {QStringLiteral("path")}),
-        false,
-        true,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            const QString rawPath = args.value(QStringLiteral("path")).toString();
-            if (!validateAbsolutePath(rawPath, &err)) {
-                done(errorResult(err));
-                return;
-            }
-            const QString path = WorkspaceManager::pathWithExtension(rawPath, QStringLiteral("smax"));
-            const bool overwrite = args.value(QStringLiteral("overwrite")).toBool(false);
-            if (QFileInfo::exists(path) && !overwrite) {
-                done(errorResult(QStringLiteral("File already exists: %1. Pass overwrite: true to replace it.").arg(path)));
-                return;
-            }
-            if (!m_workspace->saveNotebook(doc, path, &err)) {
-                done(errorResult(err));
-                return;
-            }
-            done(jsonResult(notebookSummary(doc)));
-        },
-    });
+    addDocTool(QStringLiteral("save_notebook"), QStringLiteral("Save Notebook"),
+               QStringLiteral("Save a notebook to its existing file path. Fails if the notebook has not been saved before (use save_notebook_as)."),
+               makeObjectSchema({{QStringLiteral("notebook_id"), notebookIdProp()}}),
+               [this](NotebookDocument *doc, const QJsonObject &) {
+                   QString err;
+                   return m_workspace->saveNotebook(doc, QString(), &err) ? jsonResult(notebookSummary(doc)) : errorResult(err);
+               });
+
+    addDocTool(QStringLiteral("save_notebook_as"), QStringLiteral("Save Notebook As"),
+               QStringLiteral("Save a notebook to an absolute .smax file path. Refuses to overwrite an existing file unless overwrite is true."),
+               makeObjectSchema({
+                   {QStringLiteral("notebook_id"), notebookIdProp()},
+                   {QStringLiteral("path"), schemaProp(QStringLiteral("string"), QStringLiteral("Absolute destination file path (.smax is appended if missing)."))},
+                   {QStringLiteral("overwrite"), overwriteProp()},
+               }, {QStringLiteral("path")}),
+               [this](NotebookDocument *doc, const QJsonObject &args) {
+                   QString err;
+                   const QString rawPath = args.value(QStringLiteral("path")).toString();
+                   if (!validateAbsolutePath(rawPath, &err)) return errorResult(err);
+                   const QString path = WorkspaceManager::pathWithExtension(rawPath, QStringLiteral("smax"));
+                   if (QFileInfo::exists(path) && !args.value(QStringLiteral("overwrite")).toBool(false)) {
+                       return errorResult(QStringLiteral("File already exists: %1. Pass overwrite: true to replace it.").arg(path));
+                   }
+                   return m_workspace->saveNotebook(doc, path, &err) ? jsonResult(notebookSummary(doc)) : errorResult(err);
+               },
+               false, true);
 
     addTool({
         QStringLiteral("close_notebook"),
@@ -1968,64 +1965,31 @@ void McpTools::registerEvaluationTools()
                 return;
             }
             if (cell->type == CellType::Latex) {
-                struct LatexWait {
-                    bool finished = false;
-                    QMetaObject::Connection latexConn;
-                    QMetaObject::Connection destroyConn;
-                    QMetaObject::Connection removedConn;
-                    QTimer *timer = nullptr;
-                };
-                auto state = std::make_shared<LatexWait>();
+                auto wait = std::make_shared<AsyncWait>();
                 QPointer<NotebookDocument> safeDoc(doc);
-
-                auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
-                    if (state->finished) return;
-                    state->finished = true;
-                    QObject::disconnect(state->latexConn);
-                    QObject::disconnect(state->destroyConn);
-                    QObject::disconnect(state->removedConn);
-                    if (state->timer) {
-                        state->timer->stop();
-                        state->timer->deleteLater();
-                        state->timer = nullptr;
-                    }
-                    if (!safeDoc) {
-                        done(errorResult(QStringLiteral("Notebook was closed during LaTeX rendering.")));
-                        return;
-                    }
-                    const int curRow = safeDoc->cellModel()->indexOfId(cellId);
-                    if (curRow < 0) {
-                        done(errorResult(QStringLiteral("Cell was deleted during LaTeX rendering.")));
-                        return;
-                    }
-                    QJsonObject out = cellToJson(safeDoc.data(), curRow, true);
-                    out.insert(QStringLiteral("notebook_id"), safeDoc->id());
-                    out.insert(QStringLiteral("timed_out"), timedOut);
-                    done(jsonResult(out));
+                auto finish = [this, wait, safeDoc, cellId, done](bool timedOut) {
+                    wait->finish([&]() {
+                        if (!safeDoc) {
+                            done(errorResult(QStringLiteral("Notebook was closed during LaTeX rendering.")));
+                            return;
+                        }
+                        const int curRow = safeDoc->cellModel()->indexOfId(cellId);
+                        if (curRow < 0) {
+                            done(errorResult(QStringLiteral("Cell was deleted during LaTeX rendering.")));
+                            return;
+                        }
+                        QJsonObject out = cellToJson(safeDoc.data(), curRow, true);
+                        out.insert(QStringLiteral("notebook_id"), safeDoc->id());
+                        out.insert(QStringLiteral("timed_out"), timedOut);
+                        done(jsonResult(out));
+                    });
                 };
-
-                state->latexConn = connect(doc, &NotebookDocument::latexUpdated, this,
-                                           [cellId, finish](const QString &finishedId, bool) {
-                                               if (finishedId == cellId) {
-                                                   finish(false);
-                                               }
-                                           });
-                state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                             [cellId, finish](const QString &removedId) {
-                                                 if (removedId == cellId) {
-                                                     finish(false);
-                                                 }
-                                             });
-                state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
-                    finish(false);
-                });
-                state->timer = new QTimer(this);
-                state->timer->setSingleShot(true);
-                connect(state->timer, &QTimer::timeout, this, [finish]() {
-                    finish(true);
-                });
-                state->timer->start(timeoutMs);
-
+                wait->watch(doc, &NotebookDocument::latexUpdated, this,
+                            [cellId, finish](const QString &id, bool) { if (id == cellId) finish(false); });
+                wait->watch(doc, &NotebookDocument::cellRemoved, this,
+                            [cellId, finish](const QString &id) { if (id == cellId) finish(false); });
+                wait->watch(doc, &QObject::destroyed, this, [finish]() { finish(false); });
+                wait->startTimer(this, timeoutMs, [finish]() { finish(true); });
                 doc->renderLatexCell(row, true);
                 return;
             }
@@ -2035,67 +1999,34 @@ void McpTools::registerEvaluationTools()
             }
 
             const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            struct EvalWait {
-                bool finished = false;
-                QMetaObject::Connection evalConn;
-                QMetaObject::Connection destroyConn;
-                QMetaObject::Connection removedConn;
-                QTimer *timer = nullptr;
-            };
-            auto state = std::make_shared<EvalWait>();
+            auto wait = std::make_shared<AsyncWait>();
             QPointer<NotebookDocument> safeDoc(doc);
-
-            auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
-                if (state->finished) return;
-                state->finished = true;
-                QObject::disconnect(state->evalConn);
-                QObject::disconnect(state->destroyConn);
-                QObject::disconnect(state->removedConn);
-                if (state->timer) {
-                    state->timer->stop();
-                    state->timer->deleteLater();
-                    state->timer = nullptr;
-                }
-                if (!safeDoc) {
-                    done(errorResult(QStringLiteral("Notebook was closed during evaluation.")));
-                    return;
-                }
-                const CellLocation curLoc = safeDoc->findCellById(cellId);
-                if (!curLoc) {
-                    done(errorResult(QStringLiteral("Cell was deleted during evaluation.")));
-                    return;
-                }
-                QJsonObject out = cellToJson(safeDoc.data(), curLoc.pageIndex, curLoc.row, true);
-                out.insert(QStringLiteral("notebook_id"), safeDoc->id());
-                out.insert(QStringLiteral("timed_out"), timedOut);
-                if (timedOut) {
-                    out.insert(QStringLiteral("still_running"), true);
-                }
-                done(jsonResult(out));
+            auto finish = [this, wait, safeDoc, cellId, done](bool timedOut) {
+                wait->finish([&]() {
+                    if (!safeDoc) {
+                        done(errorResult(QStringLiteral("Notebook was closed during evaluation.")));
+                        return;
+                    }
+                    const CellLocation curLoc = safeDoc->findCellById(cellId);
+                    if (!curLoc) {
+                        done(errorResult(QStringLiteral("Cell was deleted during evaluation.")));
+                        return;
+                    }
+                    QJsonObject out = cellToJson(safeDoc.data(), curLoc.pageIndex, curLoc.row, true);
+                    out.insert(QStringLiteral("notebook_id"), safeDoc->id());
+                    out.insert(QStringLiteral("timed_out"), timedOut);
+                    if (timedOut) out.insert(QStringLiteral("still_running"), true);
+                    done(jsonResult(out));
+                });
             };
-
-            state->evalConn = connect(doc, &NotebookDocument::cellEvaluationFinished, this,
-                                      [cellId, requestId, finish](const QString &finishedId, const QString &completedRequestId, bool) {
-                                          if (finishedId == cellId && completedRequestId == requestId) {
-                                              finish(false);
-                                          }
-                                      });
-            state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                         [cellId, finish](const QString &removedId) {
-                                             if (removedId == cellId) {
-                                                 finish(false);
-                                             }
-                                         });
-            state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
-                finish(false);
-            });
-            state->timer = new QTimer(this);
-            state->timer->setSingleShot(true);
-            connect(state->timer, &QTimer::timeout, this, [finish]() {
-                finish(true);
-            });
-            state->timer->start(timeoutMs);
-
+            wait->watch(doc, &NotebookDocument::cellEvaluationFinished, this,
+                        [cellId, requestId, finish](const QString &id, const QString &req, bool) {
+                            if (id == cellId && req == requestId) finish(false);
+                        });
+            wait->watch(doc, &NotebookDocument::cellRemoved, this,
+                        [cellId, finish](const QString &id) { if (id == cellId) finish(false); });
+            wait->watch(doc, &QObject::destroyed, this, [finish]() { finish(false); });
+            wait->startTimer(this, timeoutMs, [finish]() { finish(true); });
             doc->evaluateCellForRequest(row, requestId);
         },
     });
@@ -2132,33 +2063,21 @@ void McpTools::registerEvaluationTools()
             }
             const int timeoutMs = timeoutFrom(args);
 
-            struct AllWait {
-                bool finished = false;
+            struct AllWait : AsyncWait {
                 bool targetPageRemoving = false;
                 QSet<QString> pendingMath;
                 QSet<QString> pendingPlot;
                 QSet<QString> pendingLatex;
-                QMetaObject::Connection evalConn;
-                QMetaObject::Connection plotConn;
-                QMetaObject::Connection latexConn;
-                QMetaObject::Connection destroyConn;
-                QMetaObject::Connection removedConn;
-                QTimer *timer = nullptr;
             };
             auto state = std::make_shared<AllWait>();
 
             auto collectPendingForPage = [state](NotebookDocument *document, int pageIndex) {
                 const CellModel *model = document->cellModelForPage(pageIndex);
-                if (!model) {
-                    return;
-                }
-                for (int i = 0; i < model->rowCount(); ++i) {
+                for (int i = 0; model && i < model->rowCount(); ++i) {
                     const NotebookCell *c = model->cellAt(i);
                     if (!c) continue;
                     if (c->type == CellType::Math || c->type == CellType::Lua) {
-                        if (!c->input.trimmed().isEmpty()) {
-                            state->pendingMath.insert(c->id);
-                        }
+                        if (!c->input.trimmed().isEmpty()) state->pendingMath.insert(c->id);
                     } else if (c->type == CellType::Plot) {
                         state->pendingPlot.insert(c->id);
                     } else if (c->type == CellType::Latex) {
@@ -2166,151 +2085,84 @@ void McpTools::registerEvaluationTools()
                     }
                 }
             };
-            if (initialTargetPage >= 0) {
-                collectPendingForPage(doc, initialTargetPage);
-            } else {
-                for (int p = 0; p < doc->pageCount(); ++p) {
-                    collectPendingForPage(doc, p);
-                }
-            }
+            if (initialTargetPage >= 0) collectPendingForPage(doc, initialTargetPage);
+            else for (int p = 0; p < doc->pageCount(); ++p) collectPendingForPage(doc, p);
 
             auto collectCells = [this](NotebookDocument *document, const QString &pageId) {
-                QJsonArray cells;
                 if (!pageId.isEmpty()) {
                     const int pageIndex = document->pageIndexOfId(pageId);
-                    if (pageIndex < 0) {
-                        return cells;
-                    }
-                    const CellModel *model = document->cellModelForPage(pageIndex);
-                    for (int i = 0; model && i < model->rowCount(); ++i) {
-                        cells.append(cellToJson(document, pageIndex, i, true));
-                    }
-                    return cells;
+                    return pageIndex < 0 ? QJsonArray{} : pageCellsToJson(document, pageIndex, true);
                 }
+                QJsonArray cells;
                 for (int p = 0; p < document->pageCount(); ++p) {
-                    const CellModel *model = document->cellModelForPage(p);
-                    for (int i = 0; model && i < model->rowCount(); ++i) {
-                        cells.append(cellToJson(document, p, i, true));
-                    }
+                    for (const auto &v : pageCellsToJson(document, p, true)) cells.append(v);
                 }
                 return cells;
             };
+            auto buildResult = [this, targetPageId, collectCells](NotebookDocument *document, bool timedOut) {
+                QJsonObject out{
+                    {QStringLiteral("notebook_id"), document->id()},
+                    {QStringLiteral("timed_out"), timedOut},
+                    {QStringLiteral("cells"), collectCells(document, targetPageId)},
+                };
+                if (!targetPageId.isEmpty()) out.insert(QStringLiteral("page_id"), targetPageId);
+                if (timedOut) out.insert(QStringLiteral("still_running"), true);
+                return jsonResult(out);
+            };
 
             if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
-                if (initialTargetPage >= 0) {
-                    doc->evaluatePage(initialTargetPage);
-                } else {
-                    doc->evaluateAll();
-                }
-                QJsonObject out{
-                    {QStringLiteral("notebook_id"), doc->id()},
-                    {QStringLiteral("timed_out"), false},
-                    {QStringLiteral("cells"), collectCells(doc, targetPageId)},
-                };
-                if (!targetPageId.isEmpty()) {
-                    out.insert(QStringLiteral("page_id"), targetPageId);
-                }
-                done(jsonResult(out));
+                if (initialTargetPage >= 0) doc->evaluatePage(initialTargetPage);
+                else doc->evaluateAll();
+                done(buildResult(doc, false));
                 return;
             }
 
             QPointer<NotebookDocument> safeDoc(doc);
-            auto finish = [this, state, safeDoc, done, targetPageId, collectCells](bool timedOut) {
-                if (state->finished) return;
-                state->finished = true;
-                QObject::disconnect(state->evalConn);
-                QObject::disconnect(state->plotConn);
-                QObject::disconnect(state->latexConn);
-                QObject::disconnect(state->destroyConn);
-                QObject::disconnect(state->removedConn);
-                if (state->timer) {
-                    state->timer->stop();
-                    state->timer->deleteLater();
-                    state->timer = nullptr;
-                }
-                if (!safeDoc) {
-                    done(errorResult(QStringLiteral("Notebook was closed during evaluate_all.")));
-                    return;
-                }
-                if (state->targetPageRemoving
-                    || (!targetPageId.isEmpty() && safeDoc->pageIndexOfId(targetPageId) < 0)) {
-                    done(errorResult(QStringLiteral("Page was removed during evaluate_all.")));
-                    return;
-                }
-                QJsonObject out{
-                    {QStringLiteral("notebook_id"), safeDoc->id()},
-                    {QStringLiteral("timed_out"), timedOut},
-                    {QStringLiteral("cells"), collectCells(safeDoc.data(), targetPageId)},
-                };
-                if (!targetPageId.isEmpty()) {
-                    out.insert(QStringLiteral("page_id"), targetPageId);
-                }
-                if (timedOut) {
-                    out.insert(QStringLiteral("still_running"), true);
-                }
-                done(jsonResult(out));
+            auto finish = [state, safeDoc, done, targetPageId, buildResult](bool timedOut) {
+                state->finish([&]() {
+                    if (!safeDoc) {
+                        done(errorResult(QStringLiteral("Notebook was closed during evaluate_all.")));
+                        return;
+                    }
+                    if (state->targetPageRemoving
+                        || (!targetPageId.isEmpty() && safeDoc->pageIndexOfId(targetPageId) < 0)) {
+                        done(errorResult(QStringLiteral("Page was removed during evaluate_all.")));
+                        return;
+                    }
+                    done(buildResult(safeDoc.data(), timedOut));
+                });
             };
-
             const auto finishWhenReady = [state, finish]() {
                 if (state->pendingMath.isEmpty() && state->pendingPlot.isEmpty() && state->pendingLatex.isEmpty()) {
                     finish(false);
                 }
             };
             const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            state->evalConn = connect(doc, &NotebookDocument::cellEvaluationFinished, this,
-                                      [state, requestId, finishWhenReady](const QString &cellId, const QString &completedRequestId, bool) {
-                                          if (completedRequestId == requestId) {
-                                              state->pendingMath.remove(cellId);
-                                              finishWhenReady();
-                                          }
-                                      });
-            state->plotConn = connect(doc, &NotebookDocument::plotUpdated, this,
-                                      [state, finishWhenReady](const QString &cellId) {
-                                          state->pendingPlot.remove(cellId);
-                                          finishWhenReady();
-                                      });
-            state->latexConn = connect(doc, &NotebookDocument::latexUpdated, this,
-                                       [state, finishWhenReady](const QString &cellId, bool) {
-                                           state->pendingLatex.remove(cellId);
-                                           finishWhenReady();
-                                       });
-            state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                         [state, finishWhenReady, doc, targetPageId](const QString &cellId) {
-                                             if (!targetPageId.isEmpty()) {
-                                                 // Page removal emits cellRemoved before the page is
-                                                 // erased, so a cell that is still present in the
-                                                 // target page means the whole page is going away.
-                                                 const int pageIndex = doc->pageIndexOfId(targetPageId);
-                                                 const CellModel *model = pageIndex >= 0
-                                                     ? doc->cellModelForPage(pageIndex) : nullptr;
-                                                 for (int i = 0; model && i < model->rowCount(); ++i) {
-                                                     const NotebookCell *cell = model->cellAt(i);
-                                                     if (cell && cell->id == cellId) {
-                                                         state->targetPageRemoving = true;
-                                                         break;
-                                                     }
-                                                 }
-                                             }
-                                             state->pendingMath.remove(cellId);
-                                             state->pendingPlot.remove(cellId);
-                                             state->pendingLatex.remove(cellId);
-                                             finishWhenReady();
-                                         });
-            state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
-                finish(false);
-            });
-            state->timer = new QTimer(this);
-            state->timer->setSingleShot(true);
-            connect(state->timer, &QTimer::timeout, this, [finish]() {
-                finish(true);
-            });
-            state->timer->start(timeoutMs);
+            state->watch(doc, &NotebookDocument::cellEvaluationFinished, this,
+                         [state, requestId, finishWhenReady](const QString &cellId, const QString &req, bool) {
+                             if (req == requestId) { state->pendingMath.remove(cellId); finishWhenReady(); }
+                         });
+            state->watch(doc, &NotebookDocument::plotUpdated, this,
+                         [state, finishWhenReady](const QString &cellId) { state->pendingPlot.remove(cellId); finishWhenReady(); });
+            state->watch(doc, &NotebookDocument::latexUpdated, this,
+                         [state, finishWhenReady](const QString &cellId, bool) { state->pendingLatex.remove(cellId); finishWhenReady(); });
+            state->watch(doc, &NotebookDocument::cellRemoved, this,
+                         [state, finishWhenReady, doc, targetPageId](const QString &cellId) {
+                             if (!targetPageId.isEmpty()) {
+                                 const int pageIndex = doc->pageIndexOfId(targetPageId);
+                                 const CellModel *model = pageIndex >= 0 ? doc->cellModelForPage(pageIndex) : nullptr;
+                                 if (model && model->indexOfId(cellId) >= 0) state->targetPageRemoving = true;
+                             }
+                             state->pendingMath.remove(cellId);
+                             state->pendingPlot.remove(cellId);
+                             state->pendingLatex.remove(cellId);
+                             finishWhenReady();
+                         });
+            state->watch(doc, &QObject::destroyed, this, [finish]() { finish(false); });
+            state->startTimer(this, timeoutMs, [finish]() { finish(true); });
 
-            if (initialTargetPage >= 0) {
-                doc->evaluatePageForRequest(initialTargetPage, requestId);
-            } else {
-                doc->evaluateAllForRequest(requestId);
-            }
+            if (initialTargetPage >= 0) doc->evaluatePageForRequest(initialTargetPage, requestId);
+            else doc->evaluateAllForRequest(requestId);
         },
     });
 
@@ -2337,147 +2189,76 @@ void McpTools::registerEvaluationTools()
             const int timeoutMs = timeoutFrom(args);
             const QString reqId = QStringLiteral("mcp-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
 
-            struct ExprWait {
-                bool finished = false;
-                QMetaObject::Connection conn;
-                QMetaObject::Connection destroyConn;
-                QTimer *timer = nullptr;
-            };
-            auto state = std::make_shared<ExprWait>();
+            auto wait = std::make_shared<AsyncWait>();
             QPointer<NotebookDocument> safeDoc(doc);
-
-            auto cleanup = [state]() {
-                QObject::disconnect(state->conn);
-                QObject::disconnect(state->destroyConn);
-                if (state->timer) {
-                    state->timer->stop();
-                    state->timer->deleteLater();
-                    state->timer = nullptr;
-                }
-            };
-
-            state->conn = connect(doc, &NotebookDocument::expressionEvaluated, this,
-                                  [state, safeDoc, reqId, cleanup, done](const MaximaEvalResult &res) {
-                                      if (state->finished || res.cellId != reqId) return;
-                                      state->finished = true;
-                                      cleanup();
-                                      QJsonObject out{
-                                          {QStringLiteral("notebook_id"), safeDoc ? safeDoc->id() : QString()},
-                                          {QStringLiteral("success"), res.success},
-                                          {QStringLiteral("execution_count"), res.executionCount},
-                                          {QStringLiteral("output_linear"), res.linear},
-                                          {QStringLiteral("output_latex"), res.latex},
-                                          {QStringLiteral("output_2d"), res.pretty2D},
-                                          {QStringLiteral("error"), res.errorMessage},
-                                          {QStringLiteral("timed_out"), false},
-                                      };
-                                      if (!res.capturedPlotScript.isEmpty()) {
-                                          out.insert(QStringLiteral("captured_plot_script"), res.capturedPlotScript);
-                                      }
-                                      done(jsonResult(out));
-                                  });
-            state->destroyConn = connect(doc, &QObject::destroyed, this, [state, cleanup, done]() {
-                if (state->finished) return;
-                state->finished = true;
-                cleanup();
-                done(errorResult(QStringLiteral("Notebook was closed during expression evaluation.")));
+            wait->watch(doc, &NotebookDocument::expressionEvaluated, this,
+                        [wait, safeDoc, reqId, done](const MaximaEvalResult &res) {
+                            if (res.cellId != reqId) return;
+                            wait->finish([&]() {
+                                QJsonObject out{
+                                    {QStringLiteral("notebook_id"), safeDoc ? safeDoc->id() : QString()},
+                                    {QStringLiteral("success"), res.success},
+                                    {QStringLiteral("execution_count"), res.executionCount},
+                                    {QStringLiteral("output_linear"), res.linear},
+                                    {QStringLiteral("output_latex"), res.latex},
+                                    {QStringLiteral("output_2d"), res.pretty2D},
+                                    {QStringLiteral("error"), res.errorMessage},
+                                    {QStringLiteral("timed_out"), false},
+                                };
+                                if (!res.capturedPlotScript.isEmpty()) {
+                                    out.insert(QStringLiteral("captured_plot_script"), res.capturedPlotScript);
+                                }
+                                done(jsonResult(out));
+                            });
+                        });
+            wait->watch(doc, &QObject::destroyed, this, [wait, done]() {
+                wait->finish([&]() { done(errorResult(QStringLiteral("Notebook was closed during expression evaluation."))); });
             });
-            state->timer = new QTimer(this);
-            state->timer->setSingleShot(true);
-            connect(state->timer, &QTimer::timeout, this, [state, safeDoc, cleanup, done]() {
-                if (state->finished) return;
-                state->finished = true;
-                cleanup();
-                done(jsonResult(QJsonObject{
-                    {QStringLiteral("notebook_id"), safeDoc ? safeDoc->id() : QString()},
-                    {QStringLiteral("timed_out"), true},
-                    {QStringLiteral("still_running"), true},
-                }));
+            wait->startTimer(this, timeoutMs, [wait, safeDoc, done]() {
+                wait->finish([&]() {
+                    done(jsonResult(QJsonObject{
+                        {QStringLiteral("notebook_id"), safeDoc ? safeDoc->id() : QString()},
+                        {QStringLiteral("timed_out"), true},
+                        {QStringLiteral("still_running"), true},
+                    }));
+                });
             });
-            state->timer->start(timeoutMs);
-
             doc->evaluateExpression(reqId, code);
         },
     });
 
-    addTool({
-        QStringLiteral("interrupt_maxima"),
-        QStringLiteral("Interrupt Maxima"),
-        QStringLiteral("Interrupt the currently running Maxima evaluation in a notebook (restarts the Maxima process cleanly)."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-        }),
-        false,
-        true,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            doc->interruptMaxima();
-            done(jsonResult(QJsonObject{
-                {QStringLiteral("notebook_id"), doc->id()},
-                {QStringLiteral("maxima_running"), doc->maximaRunning()},
-                {QStringLiteral("maxima_busy"), doc->maximaBusy()},
-                {QStringLiteral("session_status"), doc->sessionStatus()},
-            }));
-        },
-    });
+    auto addSessionAction = [this](const QString &name, const QString &title, const QString &desc,
+                                   void (NotebookDocument::*action)()) {
+        addDocTool(name, title, desc, makeObjectSchema({{QStringLiteral("notebook_id"), notebookIdProp()}}),
+                   [action](NotebookDocument *doc, const QJsonObject &) {
+                       (doc->*action)();
+                       return jsonResult({
+                           {QStringLiteral("notebook_id"), doc->id()},
+                           {QStringLiteral("maxima_running"), doc->maximaRunning()},
+                           {QStringLiteral("maxima_busy"), doc->maximaBusy()},
+                           {QStringLiteral("session_status"), doc->sessionStatus()},
+                       });
+                   },
+                   false, true);
+    };
+    addSessionAction(QStringLiteral("interrupt_maxima"), QStringLiteral("Interrupt Maxima"),
+                     QStringLiteral("Interrupt the currently running Maxima evaluation in a notebook (restarts the Maxima process cleanly)."),
+                     &NotebookDocument::interruptMaxima);
+    addSessionAction(QStringLiteral("restart_maxima"), QStringLiteral("Restart Maxima Session"),
+                     QStringLiteral("Restart the notebook's Maxima session, clearing all in-memory variables, functions, and assumptions."),
+                     &NotebookDocument::restartMaxima);
 
-    addTool({
-        QStringLiteral("restart_maxima"),
-        QStringLiteral("Restart Maxima Session"),
-        QStringLiteral("Restart the notebook's Maxima session, clearing all in-memory variables, functions, and assumptions."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-        }),
-        false,
-        true,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            doc->restartMaxima();
-            done(jsonResult(QJsonObject{
-                {QStringLiteral("notebook_id"), doc->id()},
-                {QStringLiteral("maxima_running"), doc->maximaRunning()},
-                {QStringLiteral("maxima_busy"), doc->maximaBusy()},
-                {QStringLiteral("session_status"), doc->sessionStatus()},
-            }));
-        },
-    });
-
-    addTool({
-        QStringLiteral("clear_outputs"),
-        QStringLiteral("Clear All Outputs"),
-        QStringLiteral("Clear all evaluation and plot outputs in a notebook without deleting cell inputs."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-        }),
-        false,
-        true,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            doc->clearOutputs();
-            done(jsonResult(QJsonObject{
-                {QStringLiteral("notebook_id"), doc->id()},
-                {QStringLiteral("cleared"), true},
-            }));
-        },
-    });
+    addDocTool(QStringLiteral("clear_outputs"), QStringLiteral("Clear All Outputs"),
+               QStringLiteral("Clear all evaluation and plot outputs in a notebook without deleting cell inputs."),
+               makeObjectSchema({{QStringLiteral("notebook_id"), notebookIdProp()}}),
+               [](NotebookDocument *doc, const QJsonObject &) {
+                   doc->clearOutputs();
+                   return jsonResult({
+                       {QStringLiteral("notebook_id"), doc->id()},
+                       {QStringLiteral("cleared"), true},
+                   });
+               },
+               false, true);
 }
 
 void McpTools::registerPlotTools()
@@ -2516,155 +2297,55 @@ void McpTools::registerPlotTools()
         },
     });
 
-    addTool({
-        QStringLiteral("zoom_plot"),
-        QStringLiteral("Zoom Plot"),
+    addPlotActionTool(
+        QStringLiteral("zoom_plot"), QStringLiteral("Zoom Plot"),
         QStringLiteral("Zoom a Plot cell by a scale factor (< 1 zooms in, > 1 zooms out), re-render it, and return the updated PNG image."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("cell_id"), cellIdProp()},
-            {QStringLiteral("factor"), schemaProp(QStringLiteral("number"), QStringLiteral("Positive zoom factor (e.g. 0.5 zooms in 2x, 2.0 zooms out 2x)."))},
-            {QStringLiteral("timeout_ms"), timeoutProp()},
-        }, {QStringLiteral("cell_id"), QStringLiteral("factor")}),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
-                return;
-            }
-            const NotebookCell *cell = doc->cellModel()->cellAt(row);
-            if (cell->type != CellType::Plot) {
-                done(errorResult(QStringLiteral("zoom_plot only applies to dedicated Plot cells.")));
-                return;
-            }
+        {{QStringLiteral("factor"), schemaProp(QStringLiteral("number"), QStringLiteral("Positive zoom factor (e.g. 0.5 zooms in 2x, 2.0 zooms out 2x)."))}},
+        {QStringLiteral("cell_id"), QStringLiteral("factor")},
+        [](NotebookDocument *doc, int row, const QJsonObject &args, QString *err) -> std::function<void()> {
             const double factor = args.value(QStringLiteral("factor")).toDouble(0.0);
             if (factor <= 0.0) {
-                done(errorResult(QStringLiteral("factor must be positive.")));
-                return;
+                if (err) *err = QStringLiteral("factor must be positive.");
+                return {};
             }
-            const QString cellId = cell->id;
-            waitForPlot(doc, cellId, timeoutFrom(args), [doc, row, factor]() { doc->zoomPlotCell(row, factor); }, done);
-        },
-    });
+            return [doc, row, factor]() { doc->zoomPlotCell(row, factor); };
+        });
 
-    addTool({
-        QStringLiteral("pan_plot"),
-        QStringLiteral("Pan Plot"),
+    addPlotActionTool(
+        QStringLiteral("pan_plot"), QStringLiteral("Pan Plot"),
         QStringLiteral("Pan a Plot cell by fractions of its current X and Y spans, re-render it, and return the updated PNG image."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("cell_id"), cellIdProp()},
+        {
             {QStringLiteral("dx_fraction"), schemaProp(QStringLiteral("number"), QStringLiteral("Horizontal shift as a fraction of the X span."))},
             {QStringLiteral("dy_fraction"), schemaProp(QStringLiteral("number"), QStringLiteral("Vertical shift as a fraction of the Y span (when autoY is false)."))},
-            {QStringLiteral("timeout_ms"), timeoutProp()},
-        }, {QStringLiteral("cell_id")}),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
-                return;
-            }
-            const NotebookCell *cell = doc->cellModel()->cellAt(row);
-            if (cell->type != CellType::Plot) {
-                done(errorResult(QStringLiteral("pan_plot only applies to dedicated Plot cells.")));
-                return;
-            }
+        },
+        {QStringLiteral("cell_id")},
+        [](NotebookDocument *doc, int row, const QJsonObject &args, QString *) -> std::function<void()> {
             const double dx = args.value(QStringLiteral("dx_fraction")).toDouble(0.0);
             const double dy = args.value(QStringLiteral("dy_fraction")).toDouble(0.0);
-            const QString cellId = cell->id;
-            waitForPlot(doc, cellId, timeoutFrom(args), [doc, row, dx, dy]() { doc->panPlotCell(row, dx, dy); }, done);
-        },
-    });
+            return [doc, row, dx, dy]() { doc->panPlotCell(row, dx, dy); };
+        });
 
-    addTool({
-        QStringLiteral("rotate_plot"),
-        QStringLiteral("Rotate 3D Plot"),
+    addPlotActionTool(
+        QStringLiteral("rotate_plot"), QStringLiteral("Rotate 3D Plot"),
         QStringLiteral("Rotate a 3D Plot cell by delta X and Z angles in degrees, re-render it, and return the updated PNG image."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("cell_id"), cellIdProp()},
+        {
             {QStringLiteral("d_rot_x"), schemaProp(QStringLiteral("number"), QStringLiteral("Delta rotation around X axis in degrees."))},
             {QStringLiteral("d_rot_z"), schemaProp(QStringLiteral("number"), QStringLiteral("Delta rotation around Z axis in degrees."))},
-            {QStringLiteral("timeout_ms"), timeoutProp()},
-        }, {QStringLiteral("cell_id")}),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
-                return;
-            }
-            const NotebookCell *cell = doc->cellModel()->cellAt(row);
-            if (cell->type != CellType::Plot) {
-                done(errorResult(QStringLiteral("rotate_plot only applies to dedicated Plot cells.")));
-                return;
-            }
-            const double dRotX = args.value(QStringLiteral("d_rot_x")).toDouble(0.0);
-            const double dRotZ = args.value(QStringLiteral("d_rot_z")).toDouble(0.0);
-            const QString cellId = cell->id;
-            waitForPlot(doc, cellId, timeoutFrom(args), [doc, row, dRotX, dRotZ]() { doc->rotatePlot3D(row, dRotX, dRotZ); }, done);
         },
-    });
+        {QStringLiteral("cell_id")},
+        [](NotebookDocument *doc, int row, const QJsonObject &args, QString *) -> std::function<void()> {
+            const double dx = args.value(QStringLiteral("d_rot_x")).toDouble(0.0);
+            const double dz = args.value(QStringLiteral("d_rot_z")).toDouble(0.0);
+            return [doc, row, dx, dz]() { doc->rotatePlot3D(row, dx, dz); };
+        });
 
-    addTool({
-        QStringLiteral("reset_plot_view"),
-        QStringLiteral("Reset Plot View"),
+    addPlotActionTool(
+        QStringLiteral("reset_plot_view"), QStringLiteral("Reset Plot View"),
         QStringLiteral("Reset a Plot cell's axis bounds and 3D rotation to defaults, re-render it, and return the updated PNG image."),
-        makeObjectSchema({
-            {QStringLiteral("notebook_id"), notebookIdProp()},
-            {QStringLiteral("cell_id"), cellIdProp()},
-            {QStringLiteral("timeout_ms"), timeoutProp()},
-        }, {QStringLiteral("cell_id")}),
-        false,
-        false,
-        nullptr,
-        [this](const QJsonObject &args, const Done &done) {
-            QString err;
-            NotebookDocument *doc = resolveDocument(args, &err);
-            if (!doc) {
-                done(errorResult(err));
-                return;
-            }
-            const int row = resolveCellRow(doc, args, &err);
-            if (row < 0) {
-                done(errorResult(err));
-                return;
-            }
-            const NotebookCell *cell = doc->cellModel()->cellAt(row);
-            if (cell->type != CellType::Plot) {
-                done(errorResult(QStringLiteral("reset_plot_view only applies to dedicated Plot cells.")));
-                return;
-            }
-            const QString cellId = cell->id;
-            waitForPlot(doc, cellId, timeoutFrom(args), [doc, row]() { doc->resetPlotView(row); }, done);
-        },
-    });
+        {}, {QStringLiteral("cell_id")},
+        [](NotebookDocument *doc, int row, const QJsonObject &, QString *) -> std::function<void()> {
+            return [doc, row]() { doc->resetPlotView(row); };
+        });
 }
 
 void McpTools::registerSessionTools()
@@ -2940,40 +2621,57 @@ void McpTools::registerSettingsTools()
         },
     });
 
+    struct SettingDesc {
+        QString key;
+        QJsonObject schema;
+        std::function<void(AppSettings *, const QJsonValue &)> apply;
+    };
+    const QVector<SettingDesc> settingDescs = {
+        {QStringLiteral("numeric_precision"), schemaProp(QStringLiteral("integer"), QStringLiteral("Floating-point precision (4-64).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setNumericPrecision(v.toInt()); }},
+        {QStringLiteral("prefer_float_output"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Prefer floating-point approximations (numer: true).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setPreferFloatOutput(v.toBool()); }},
+        {QStringLiteral("editor_font_size"), schemaProp(QStringLiteral("integer"), QStringLiteral("Editor font size in points (8-28).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setEditorFontSize(v.toInt()); }},
+        {QStringLiteral("plot_width"), schemaProp(QStringLiteral("integer"), i18n("Default plot width in pixels (320–2400).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setPlotWidth(v.toInt()); }},
+        {QStringLiteral("plot_height"), schemaProp(QStringLiteral("integer"), i18n("Default plot height in pixels (200–1600).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setPlotHeight(v.toInt()); }},
+        {QStringLiteral("sync_plot_theme_with_breeze"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Sync Gnuplot colors with KDE Breeze theme.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setSyncPlotThemeWithBreeze(v.toBool()); }},
+        {QStringLiteral("default_plot_style"), schemaEnum({QStringLiteral("breeze"), QStringLiteral("breeze_light"), QStringLiteral("breeze_dark"), QStringLiteral("gnuplot")}, QStringLiteral("Default editor plot visual style.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setDefaultPlotStyle(v.toString()); }},
+        {QStringLiteral("default_export_plot_style"), schemaEnum({QStringLiteral("gnuplot"), QStringLiteral("breeze"), QStringLiteral("breeze_light"), QStringLiteral("breeze_dark")}, QStringLiteral("Default export plot visual style.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setDefaultExportPlotStyle(v.toString()); }},
+        {QStringLiteral("plot_config_auto_update"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Automatically re-render plots when plot settings change.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setPlotConfigAutoUpdate(v.toBool()); }},
+        {QStringLiteral("default_output_view"), outputViewProp(QStringLiteral("Default math output display mode.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setDefaultOutputView(v.toString()); }},
+        {QStringLiteral("format_maxima_symbols"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Format Maxima symbols (such as %pi -> π) in 2D text output and Gnuplot labels.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setFormatMaximaSymbols(v.toBool()); }},
+        {QStringLiteral("inline_completion_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable inline ghost-text completions.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setInlineCompletionEnabled(v.toBool()); }},
+        {QStringLiteral("parameter_hints_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable function signature calltips.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setParameterHintsEnabled(v.toBool()); }},
+        {QStringLiteral("completion_min_prefix_length"), schemaProp(QStringLiteral("integer"), QStringLiteral("Minimum prefix length for completion (1-4).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setCompletionMinPrefixLength(v.toInt()); }},
+        {QStringLiteral("completion_insert_mode"), schemaEnum({QStringLiteral("name"), QStringLiteral("parens"), QStringLiteral("params")}, QStringLiteral("How function completions are inserted.")),
+         [](AppSettings *s, const QJsonValue &v) { s->setCompletionInsertMode(v.toString()); }},
+        {QStringLiteral("use_pdflatex"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Use pdflatex + dvisvgm to render LaTeX cells when installed (disable to always use the built-in math renderer).")),
+         [](AppSettings *s, const QJsonValue &v) { s->setUsePdflatex(v.toBool()); }},
+    };
+    QJsonObject settingsSchemaProps;
+    for (const auto &d : settingDescs) settingsSchemaProps.insert(d.key, d.schema);
+
     addTool({
         QStringLiteral("update_settings"),
         QStringLiteral("Update Application Settings"),
         QStringLiteral("Update SMaxPlus preference settings. Only available when 'Allow MCP to change settings' is enabled. Executable paths (Maxima/Gnuplot) and MCP toggles cannot be modified via MCP."),
-        makeObjectSchema({
-            {QStringLiteral("numeric_precision"), schemaProp(QStringLiteral("integer"), QStringLiteral("Floating-point precision (4-64)."))},
-            {QStringLiteral("prefer_float_output"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Prefer floating-point approximations (numer: true)."))},
-            {QStringLiteral("editor_font_size"), schemaProp(QStringLiteral("integer"), QStringLiteral("Editor font size in points (8-28)."))},
-            {QStringLiteral("plot_width"), schemaProp(QStringLiteral("integer"), i18n("Default plot width in pixels (320–2400)."))},
-            {QStringLiteral("plot_height"), schemaProp(QStringLiteral("integer"), i18n("Default plot height in pixels (200–1600)."))},
-            {QStringLiteral("sync_plot_theme_with_breeze"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Sync Gnuplot colors with KDE Breeze theme."))},
-            {QStringLiteral("default_plot_style"), schemaEnum({QStringLiteral("breeze"), QStringLiteral("breeze_light"),
-                                                               QStringLiteral("breeze_dark"), QStringLiteral("gnuplot")},
-                                                              QStringLiteral("Default editor plot visual style."))},
-            {QStringLiteral("default_export_plot_style"), schemaEnum({QStringLiteral("gnuplot"), QStringLiteral("breeze"),
-                                                                      QStringLiteral("breeze_light"), QStringLiteral("breeze_dark")},
-                                                                     QStringLiteral("Default export plot visual style."))},
-            {QStringLiteral("plot_config_auto_update"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Automatically re-render plots when plot settings change."))},
-            {QStringLiteral("default_output_view"), schemaEnum({QStringLiteral("math2d"), QStringLiteral("unicode2d"),
-                                                                QStringLiteral("linear"), QStringLiteral("latex"),
-                                                                QStringLiteral("maxima")},
-                                                               QStringLiteral("Default math output display mode."))},
-            {QStringLiteral("format_maxima_symbols"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Format Maxima symbols (such as %pi -> π) in 2D text output and Gnuplot labels."))},
-            {QStringLiteral("inline_completion_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable inline ghost-text completions."))},
-            {QStringLiteral("parameter_hints_enabled"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Enable function signature calltips."))},
-            {QStringLiteral("completion_min_prefix_length"), schemaProp(QStringLiteral("integer"), QStringLiteral("Minimum prefix length for completion (1-4)."))},
-            {QStringLiteral("completion_insert_mode"), schemaEnum({QStringLiteral("name"), QStringLiteral("parens"), QStringLiteral("params")},
-                                                                  QStringLiteral("How function completions are inserted."))},
-            {QStringLiteral("use_pdflatex"), schemaProp(QStringLiteral("boolean"), QStringLiteral("Use pdflatex + dvisvgm to render LaTeX cells when installed (disable to always use the built-in math renderer)."))},
-        }),
+        makeObjectSchema(settingsSchemaProps),
         false,
         false,
         [this]() { return m_settings && m_settings->mcpAllowSettingsChanges(); },
-        [this](const QJsonObject &args, const Done &done) {
+        [this, settingDescs](const QJsonObject &args, const Done &done) {
             if (!m_settings || !m_settings->mcpAllowSettingsChanges()) {
                 done(errorResult(QStringLiteral("Changing settings via MCP is disabled in SMaxPlus Settings.")));
                 return;
@@ -3005,81 +2703,17 @@ void McpTools::registerSettingsTools()
                     return;
                 }
             }
-
-            static const QStringList allowed = {
-                QStringLiteral("numeric_precision"),
-                QStringLiteral("prefer_float_output"),
-                QStringLiteral("editor_font_size"),
-                QStringLiteral("plot_width"),
-                QStringLiteral("plot_height"),
-                QStringLiteral("sync_plot_theme_with_breeze"),
-                QStringLiteral("default_plot_style"),
-                QStringLiteral("default_export_plot_style"),
-                QStringLiteral("plot_config_auto_update"),
-                QStringLiteral("default_output_view"),
-                QStringLiteral("format_maxima_symbols"),
-                QStringLiteral("inline_completion_enabled"),
-                QStringLiteral("parameter_hints_enabled"),
-                QStringLiteral("completion_min_prefix_length"),
-                QStringLiteral("completion_insert_mode"),
-                QStringLiteral("use_pdflatex"),
-            };
             for (auto it = args.begin(); it != args.end(); ++it) {
-                if (!allowed.contains(it.key())) {
+                const bool known = std::any_of(settingDescs.cbegin(), settingDescs.cend(),
+                                               [&it](const SettingDesc &d) { return d.key == it.key(); });
+                if (!known) {
                     done(errorResult(QStringLiteral("Unknown or unsupported setting: %1").arg(it.key())));
                     return;
                 }
             }
-
-            if (args.contains(QStringLiteral("numeric_precision"))) {
-                m_settings->setNumericPrecision(args.value(QStringLiteral("numeric_precision")).toInt());
+            for (const auto &d : settingDescs) {
+                if (args.contains(d.key)) d.apply(m_settings, args.value(d.key));
             }
-            if (args.contains(QStringLiteral("prefer_float_output"))) {
-                m_settings->setPreferFloatOutput(args.value(QStringLiteral("prefer_float_output")).toBool());
-            }
-            if (args.contains(QStringLiteral("editor_font_size"))) {
-                m_settings->setEditorFontSize(args.value(QStringLiteral("editor_font_size")).toInt());
-            }
-            if (args.contains(QStringLiteral("plot_width"))) {
-                m_settings->setPlotWidth(args.value(QStringLiteral("plot_width")).toInt());
-            }
-            if (args.contains(QStringLiteral("plot_height"))) {
-                m_settings->setPlotHeight(args.value(QStringLiteral("plot_height")).toInt());
-            }
-            if (args.contains(QStringLiteral("sync_plot_theme_with_breeze"))) {
-                m_settings->setSyncPlotThemeWithBreeze(args.value(QStringLiteral("sync_plot_theme_with_breeze")).toBool());
-            }
-            if (args.contains(QStringLiteral("default_plot_style"))) {
-                m_settings->setDefaultPlotStyle(args.value(QStringLiteral("default_plot_style")).toString());
-            }
-            if (args.contains(QStringLiteral("default_export_plot_style"))) {
-                m_settings->setDefaultExportPlotStyle(args.value(QStringLiteral("default_export_plot_style")).toString());
-            }
-            if (args.contains(QStringLiteral("plot_config_auto_update"))) {
-                m_settings->setPlotConfigAutoUpdate(args.value(QStringLiteral("plot_config_auto_update")).toBool());
-            }
-            if (args.contains(QStringLiteral("default_output_view"))) {
-                m_settings->setDefaultOutputView(args.value(QStringLiteral("default_output_view")).toString());
-            }
-            if (args.contains(QStringLiteral("format_maxima_symbols"))) {
-                m_settings->setFormatMaximaSymbols(args.value(QStringLiteral("format_maxima_symbols")).toBool());
-            }
-            if (args.contains(QStringLiteral("inline_completion_enabled"))) {
-                m_settings->setInlineCompletionEnabled(args.value(QStringLiteral("inline_completion_enabled")).toBool());
-            }
-            if (args.contains(QStringLiteral("parameter_hints_enabled"))) {
-                m_settings->setParameterHintsEnabled(args.value(QStringLiteral("parameter_hints_enabled")).toBool());
-            }
-            if (args.contains(QStringLiteral("completion_min_prefix_length"))) {
-                m_settings->setCompletionMinPrefixLength(args.value(QStringLiteral("completion_min_prefix_length")).toInt());
-            }
-            if (args.contains(QStringLiteral("completion_insert_mode"))) {
-                m_settings->setCompletionInsertMode(args.value(QStringLiteral("completion_insert_mode")).toString());
-            }
-            if (args.contains(QStringLiteral("use_pdflatex"))) {
-                m_settings->setUsePdflatex(args.value(QStringLiteral("use_pdflatex")).toBool());
-            }
-
             done(jsonResult(settingsToJson()));
         },
     });
