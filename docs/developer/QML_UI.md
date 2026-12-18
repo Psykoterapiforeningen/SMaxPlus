@@ -1532,7 +1532,13 @@ The test does not go through `NotebookPage`; it supplies the same required prope
 | [`src/qml/GuidePage.qml`](../../src/qml/GuidePage.qml) | `initialTab`, `tryExample`, `tryPlotExample` |
 | [`src/qml/SettingsDialog.qml`](../../src/qml/SettingsDialog.qml) | `Kirigami.FormLayout` sections and footer actions |
 | [`src/qml/NotebookConfigDialog.qml`](../../src/qml/NotebookConfigDialog.qml) | `onAboutToShow`, `onAccepted`, preamble `EditorFocus.move(..., true)` |
-| [`src/qml/EditorFocus.js`](../../src/qml/EditorFocus.js) | `move(editor, event, navigateOnTab)` |
+| [`src/qml/EditorFocus.js`](../../src/qml/EditorFocus.js) | `move(editor, event, navigateOnTab)`, `syncTextPreservingCursor(editor, value)` |
+| [`src/qml/IconToolButton.qml`](../../src/qml/IconToolButton.qml) | shared icon-only `ToolButton` with `tooltipText` bound to `Accessible.name` and `ToolTip` |
+| [`src/qml/CodeEditorBox.qml`](../../src/qml/CodeEditorBox.qml) | shared syntax-highlighted `TextArea` frame with `EditorFocus` and Shift+Enter signal |
+| [`src/qml/CellCardFrame.qml`](../../src/qml/CellCardFrame.qml) | shared `AbstractCard`, accent rail, collapse toggle, title/page/drag/move/delete header |
+| [`src/qml/PlotHelpers.js`](../../src/qml/PlotHelpers.js) | `effectiveStyle()`, `canvasColor()` |
+| [`src/qml/PlotSvgCanvas.qml`](../../src/qml/PlotSvgCanvas.qml) | shared debounced SVG `Image` with `PlotTraceOverlay` |
+| [`src/qml/ImageFileDialogs.qml`](../../src/qml/ImageFileDialogs.qml) | lazy `Loader`-wrapped Open, Link-Save, and Export `FileDialog`s |
 | [`tests/tst_plottoolbar.cpp`](../../tests/tst_plottoolbar.cpp) | responsive toolbar assertions; `PlotCellCard` instantiation and range-field `Shift+Enter` |
 | [`tests/tst_notebookio.cpp`](../../tests/tst_notebookio.cpp) | dock-layout defaults/migration and `AppSettings` behavior relied on by `Main`/`DockPanel` |
 

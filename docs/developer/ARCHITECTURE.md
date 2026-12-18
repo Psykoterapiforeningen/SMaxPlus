@@ -140,7 +140,8 @@ SMaxPlus/
 │   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, disk-cached symbol index, and Maxima manual lookup
 │   │   ├── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
 │   │   ├── PlotTrace.h / .cpp           # Cartesian SVG curve interpolation and markers
-│   │   └── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   ├── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   └── ProcessReaper.h              # Shared async/sync QProcess detach and shutdown helpers
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
@@ -153,6 +154,13 @@ SMaxPlus/
 │   │   ├── McpProtocol.h / .cpp         # JSON-RPC request dispatch and responses
 │   │   └── McpTools.h / .cpp            # Notebook, Maxima, rendering, and settings tools
 │   └── qml/
+│       ├── EditorFocus.js               # Tab/Backtab focus navigation & cursor-preserving text sync
+│       ├── IconToolButton.qml           # Shared icon-only ToolButton with Accessible.name & ToolTip
+│       ├── CodeEditorBox.qml            # Shared syntax-highlighted code editor frame
+│       ├── CellCardFrame.qml            # Shared cell card chrome, accent rail, and header controls
+│       ├── PlotHelpers.js               # Shared plot style & canvas color helpers
+│       ├── PlotSvgCanvas.qml            # Shared debounced SVG plot canvas with trace overlay
+│       ├── ImageFileDialogs.qml         # Lazy Open/Link-Save/Export image FileDialogs
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookConfigDialog.qml     # Notebook title, LaTeX preamble, and report export options
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
