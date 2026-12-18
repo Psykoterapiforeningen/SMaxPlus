@@ -83,149 +83,142 @@ class AppSettings : public QObject
 public:
     explicit AppSettings(QObject *parent = nullptr);
 
-    QString maximaPath() const;
+    QString maximaPath() const { return m_maximaPath; }
     void setMaximaPath(const QString &path);
 
-    QString gnuplotPath() const;
+    QString gnuplotPath() const { return m_gnuplotPath; }
     void setGnuplotPath(const QString &path);
 
-    // Lua tooling (docs/developer/LUA_EDITOR_ASSISTANCE.md): configured paths,
-    // the resolved executables, and the two feature toggles.
-    QString luacheckPath() const;
+    QString luacheckPath() const { return m_luacheckPath; }
     void setLuacheckPath(const QString &path);
-    QString luaLanguageServerPath() const;
+    QString luaLanguageServerPath() const { return m_luaLanguageServerPath; }
     void setLuaLanguageServerPath(const QString &path);
-    QString resolvedLuacheckPath() const;
-    QString resolvedLuaLanguageServerPath() const;
-    bool luacheckAvailable() const;
-    bool luaLanguageServerAvailable() const;
-    bool luaLintEnabled() const;
+    QString resolvedLuacheckPath() const { return m_resolvedLuacheckPath; }
+    QString resolvedLuaLanguageServerPath() const { return m_resolvedLuaLanguageServerPath; }
+    bool luacheckAvailable() const { return !m_resolvedLuacheckPath.isEmpty(); }
+    bool luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
+    bool luaLintEnabled() const { return m_luaLintEnabled; }
     void setLuaLintEnabled(bool enabled);
-    bool luaLanguageServerEnabled() const;
+    bool luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }
     void setLuaLanguageServerEnabled(bool enabled);
-    bool luaHideFormattingWarnings() const;
+    bool luaHideFormattingWarnings() const { return m_luaHideFormattingWarnings; }
     void setLuaHideFormattingWarnings(bool hidden);
 
-    QString pdflatexPath() const;
+    QString pdflatexPath() const { return m_pdflatexPath; }
     void setPdflatexPath(const QString &path);
 
-    QString dvisvgmPath() const;
+    QString dvisvgmPath() const { return m_dvisvgmPath; }
     void setDvisvgmPath(const QString &path);
 
-    bool usePdflatex() const;
+    bool usePdflatex() const { return m_usePdflatex; }
     void setUsePdflatex(bool enabled);
 
-    QString resolvedMaximaPath() const;
-    QString resolvedGnuplotPath() const;
-    QString resolvedPdflatexPath() const;
-    QString resolvedDvisvgmPath() const;
-    bool maximaAvailable() const;
-    bool gnuplotAvailable() const;
-    bool pdflatexAvailable() const;
-    bool dvisvgmAvailable() const;
-    bool latexAvailable() const;
-    bool latexPdflatexActive() const;
+    QString resolvedMaximaPath() const { return m_resolvedMaximaPath; }
+    QString resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
+    QString resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
+    QString resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
+    bool maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
+    bool gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
+    bool pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
+    bool dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
+    bool latexAvailable() const { return pdflatexAvailable() && dvisvgmAvailable(); }
+    bool latexPdflatexActive() const { return m_usePdflatex && latexAvailable(); }
 
-    int autosaveSeconds() const;
+    int autosaveSeconds() const { return m_autosaveSeconds; }
     void setAutosaveSeconds(int seconds);
-    int numericPrecision() const;
+    int numericPrecision() const { return m_numericPrecision; }
     void setNumericPrecision(int precision);
 
-    bool preferFloatOutput() const;
+    bool preferFloatOutput() const { return m_preferFloatOutput; }
     void setPreferFloatOutput(bool prefer);
 
-    int editorFontSize() const;
+    int editorFontSize() const { return m_editorFontSize; }
     void setEditorFontSize(int size);
 
-    QString uiStyle() const;
+    QString uiStyle() const { return m_uiStyle; }
     void setUiStyle(const QString &style);
 
-    QString activeUiStyle() const;
+    QString activeUiStyle() const { return m_activeUiStyle; }
     void setActiveUiStyle(const QString &style);
 
-    bool breezeStyleAvailable() const;
+    bool breezeStyleAvailable() const { return m_breezeStyleAvailable; }
     void setBreezeStyleAvailable(bool available);
 
-    QString colorScheme() const;
+    QString colorScheme() const { return m_colorScheme; }
     void setColorScheme(const QString &scheme);
 
-    int plotWidth() const;
+    int plotWidth() const { return m_plotWidth; }
     void setPlotWidth(int width);
 
-    int plotHeight() const;
+    int plotHeight() const { return m_plotHeight; }
     void setPlotHeight(int height);
 
-    bool syncPlotThemeWithBreeze() const;
+    bool syncPlotThemeWithBreeze() const { return m_syncPlotThemeWithBreeze; }
     void setSyncPlotThemeWithBreeze(bool sync);
 
-    QString defaultPlotStyle() const;
+    QString defaultPlotStyle() const { return m_defaultPlotStyle; }
     void setDefaultPlotStyle(const QString &style);
 
-    QString defaultExportPlotStyle() const;
+    QString defaultExportPlotStyle() const { return m_defaultExportPlotStyle; }
     void setDefaultExportPlotStyle(const QString &style);
 
-    bool plotConfigAutoUpdate() const;
+    bool plotConfigAutoUpdate() const { return m_plotConfigAutoUpdate; }
     void setPlotConfigAutoUpdate(bool autoUpdate);
 
-    QString defaultOutputView() const;
+    QString defaultOutputView() const { return m_defaultOutputView; }
     void setDefaultOutputView(const QString &view);
 
-    bool formatMaximaSymbols() const;
+    bool formatMaximaSymbols() const { return m_formatMaximaSymbols; }
     void setFormatMaximaSymbols(bool enabled);
 
-    bool inlineCompletionEnabled() const;
+    bool inlineCompletionEnabled() const { return m_inlineCompletionEnabled; }
     void setInlineCompletionEnabled(bool enabled);
 
-    bool parameterHintsEnabled() const;
+    bool parameterHintsEnabled() const { return m_parameterHintsEnabled; }
     void setParameterHintsEnabled(bool enabled);
 
-    int completionMinPrefixLength() const;
+    int completionMinPrefixLength() const { return m_completionMinPrefixLength; }
     void setCompletionMinPrefixLength(int length);
 
-    QString completionInsertMode() const;
+    QString completionInsertMode() const { return m_completionInsertMode; }
     void setCompletionInsertMode(const QString &mode);
 
-    // Lua cell file workspace (see docs/developer/LUA_EDITOR_ASSISTANCE.md).
-    QString luaCellFilesDirectory() const;
+    QString luaCellFilesDirectory() const { return m_luaCellFilesDirectory; }
     void setLuaCellFilesDirectory(const QString &path);
-    // The configured directory, or the platform default when it is unset.
     QString resolvedLuaCellFilesDirectory() const;
-    QString luaCellExternalEditorCommand() const;
+    QString luaCellExternalEditorCommand() const { return m_luaCellExternalEditorCommand; }
     void setLuaCellExternalEditorCommand(const QString &command);
-    // QUrl round-trips for the folder dialog, so Windows drive paths and
-    // percent-encoded characters survive intact.
     Q_INVOKABLE QString localFileUrl(const QString &path) const;
     Q_INVOKABLE QString localFilePath(const QUrl &url) const;
 
-    bool mcpEnabled() const;
+    bool mcpEnabled() const { return m_mcpEnabled; }
     void setMcpEnabled(bool enabled);
 
-    bool mcpAllowSettingsChanges() const;
+    bool mcpAllowSettingsChanges() const { return m_mcpAllowSettingsChanges; }
     void setMcpAllowSettingsChanges(bool allow);
 
-    // Dockable side panel getters/setters & actions
-    QStringList leftPanelViews() const;
-    QStringList rightPanelViews() const;
+    QStringList leftPanelViews() const { return m_leftPanelViews; }
+    QStringList rightPanelViews() const { return m_rightPanelViews; }
     QStringList visibleLeftPanelViews() const;
     QStringList visibleRightPanelViews() const;
-    QStringList hiddenViews() const;
+    QStringList hiddenViews() const { return m_hiddenViews; }
 
-    bool leftPanelVisible() const;
+    bool leftPanelVisible() const { return m_leftPanelVisible; }
     void setLeftPanelVisible(bool visible);
 
-    bool rightPanelVisible() const;
+    bool rightPanelVisible() const { return m_rightPanelVisible; }
     void setRightPanelVisible(bool visible);
 
-    int leftPanelWidth() const;
+    int leftPanelWidth() const { return m_leftPanelWidth; }
     void setLeftPanelWidth(int width);
 
-    int rightPanelWidth() const;
+    int rightPanelWidth() const { return m_rightPanelWidth; }
     void setRightPanelWidth(int width);
 
-    QString activeLeftView() const;
+    QString activeLeftView() const { return m_activeLeftView; }
     void setActiveLeftView(const QString &viewId);
 
-    QString activeRightView() const;
+    QString activeRightView() const { return m_activeRightView; }
     void setActiveRightView(const QString &viewId);
 
     Q_INVOKABLE bool isViewShown(const QString &viewId) const;
@@ -285,6 +278,17 @@ private:
     void load();
     void save();
     void ensureValidLayout();
+    void applyDefaultPanelLayout();
+    void commitPanelLayoutChange(bool widthChanged = false);
+    QStringList visibleViewsFor(const QStringList &views) const;
+    void setPanelVisible(bool &member, const QStringList &views, bool visible);
+    void setActiveView(QString &member, const QStringList &views, const QString &viewId);
+    template <typename T, typename Signal>
+    bool setSetting(T &member, T value, Signal signal, bool persist = true);
+    template <typename Signal>
+    void setToolPath(QString &member, const QString &path, Signal signal);
+    template <typename Signal>
+    void setClamped(int &member, int value, int lo, int hi, Signal signal);
     static QStringList allKnownViews();
     // Tools that were downloaded into the SMaxPlus data directory. An explicit
     // install beats whatever a stale PATH finds, and loses to a path the user
