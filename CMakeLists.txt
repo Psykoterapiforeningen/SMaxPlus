@@ -111,6 +111,7 @@ add_library(smaxplus_core STATIC
     src/engine/PlotTrace.cpp
     src/engine/LatexEngine.h
     src/engine/LatexEngine.cpp
+    src/engine/ProcessReaper.h
     src/math/MathAst.h
     src/math/LatexParser.h
     src/math/LatexParser.cpp

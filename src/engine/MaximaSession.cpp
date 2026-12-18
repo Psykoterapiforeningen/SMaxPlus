@@ -6,8 +6,6 @@
 #include "MaximaReference.h"
 #include "math/MaximaSymbolFormatter.h"
 
-#include <KLocalizedString>
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -868,42 +866,10 @@ bool MaximaSession::parseBatchEvalResult(const QString &linearOutput,
     return true;
 }
 
-qsizetype MaximaSession::findLineAnchoredMarker(QByteArrayView data,
-                                                QByteArrayView marker,
-                                                qsizetype from,
-                                                qsizetype *lineEndOut)
-{
-    if (marker.isEmpty()) {
-        return -1;
-    }
-    qsizetype pos = qMax<qsizetype>(0, from);
-    while (pos <= data.size() - marker.size()) {
-        const qsizetype found = data.indexOf(marker, pos);
-        if (found == -1) {
-            return -1;
-        }
-        const bool atLineStart = (found == 0 || data.at(found - 1) == '\n');
-        if (atLineStart) {
-            qsizetype end = found + marker.size();
-            while (end < data.size() && (data.at(end) == ' ' || data.at(end) == '\r')) {
-                ++end;
-            }
-            if (end < data.size() && data.at(end) == '\n') {
-                if (lineEndOut) {
-                    *lineEndOut = end + 1;
-                }
-                return found;
-            }
-        }
-        pos = found + 1;
-    }
-    return -1;
-}
+namespace {
 
-qsizetype MaximaSession::findLineAnchoredMarker(QStringView text,
-                                                QStringView marker,
-                                                qsizetype from,
-                                                qsizetype *contentStartOut)
+template <typename View, typename Char, bool RequireTrailingNewline>
+qsizetype findLineAnchoredMarkerImpl(View text, View marker, qsizetype from, qsizetype *endOut)
 {
     if (marker.isEmpty()) {
         return -1;
@@ -914,15 +880,15 @@ qsizetype MaximaSession::findLineAnchoredMarker(QStringView text,
         if (found == -1) {
             return -1;
         }
-        const bool atLineStart = (found == 0 || text.at(found - 1) == QLatin1Char('\n'));
-        if (atLineStart) {
+        if (found == 0 || text.at(found - 1) == Char('\n')) {
             qsizetype end = found + marker.size();
-            while (end < text.size() && (text.at(end) == QLatin1Char(' ') || text.at(end) == QLatin1Char('\r'))) {
+            while (end < text.size() && (text.at(end) == Char(' ') || text.at(end) == Char('\r'))) {
                 ++end;
             }
-            if (end == text.size() || text.at(end) == QLatin1Char('\n')) {
-                if (contentStartOut) {
-                    *contentStartOut = (end < text.size()) ? (end + 1) : end;
+            const bool atLineEnd = (end < text.size() && text.at(end) == Char('\n'));
+            if (atLineEnd || (!RequireTrailingNewline && end == text.size())) {
+                if (endOut) {
+                    *endOut = (end < text.size()) ? (end + 1) : end;
                 }
                 return found;
             }
@@ -930,6 +896,24 @@ qsizetype MaximaSession::findLineAnchoredMarker(QStringView text,
         pos = found + 1;
     }
     return -1;
+}
+
+} // namespace
+
+qsizetype MaximaSession::findLineAnchoredMarker(QByteArrayView data,
+                                                QByteArrayView marker,
+                                                qsizetype from,
+                                                qsizetype *lineEndOut)
+{
+    return findLineAnchoredMarkerImpl<QByteArrayView, char, true>(data, marker, from, lineEndOut);
+}
+
+qsizetype MaximaSession::findLineAnchoredMarker(QStringView text,
+                                                QStringView marker,
+                                                qsizetype from,
+                                                qsizetype *contentStartOut)
+{
+    return findLineAnchoredMarkerImpl<QStringView, QLatin1Char, false>(text, marker, from, contentStartOut);
 }
 
 QString MaximaSession::selectErrorMessage(const QString &rawPreErr,

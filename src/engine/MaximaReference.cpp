@@ -1,5 +1,6 @@
 #include "MaximaReference.h"
 #include "MaximaSession.h"
+#include "ProcessReaper.h"
 
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,9 @@
 #include <utility>
 
 namespace {
+
+constexpr auto reapProcessAsync = ProcessReaper::reapAsync;
+inline void reapProcessSync(QProcess *proc, int timeoutMs = 500) { ProcessReaper::reapSync(proc, timeoutMs); }
 
 inline bool isAllAscii(QStringView s) noexcept
 {
@@ -172,41 +176,6 @@ void appendRanked(QVector<T> &entries, T entry, int limit, Less better)
         std::pop_heap(entries.begin(), entries.end(), better);
         entries.last() = std::move(entry);
         std::push_heap(entries.begin(), entries.end(), better);
-    }
-}
-
-void detachProcess(QProcess *proc)
-{
-    proc->disconnect();
-    for (QTimer *t : proc->findChildren<QTimer *>()) {
-        t->stop();
-        t->disconnect();
-    }
-}
-
-void reapProcessAsync(QProcess *proc)
-{
-    if (!proc) return;
-    detachProcess(proc);
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-        return;
-    }
-    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) proc->deleteLater();
-    });
-    proc->kill();
-    if (proc->state() == QProcess::NotRunning) proc->deleteLater();
-}
-
-void reapProcessSync(QProcess *proc, int timeoutMs = 500)
-{
-    if (!proc) return;
-    detachProcess(proc);
-    if (proc->state() != QProcess::NotRunning) {
-        proc->kill();
-        proc->waitForFinished(timeoutMs);
     }
 }
 

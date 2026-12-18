@@ -1,4 +1,5 @@
 #include "GnuplotEngine.h"
+#include "ProcessReaper.h"
 #include "math/MaximaSymbolFormatter.h"
 
 #include <KLocalizedString>
@@ -18,49 +19,8 @@
 
 namespace {
 
-void reapProcessAsync(QProcess *proc)
-{
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    const auto timers = proc->findChildren<QTimer *>();
-    for (QTimer *t : timers) {
-        t->stop();
-        t->disconnect();
-    }
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-        return;
-    }
-    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
-            proc->deleteLater();
-        }
-    });
-    proc->kill();
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-    }
-}
-
-void reapProcessSync(QProcess *proc, int timeoutMs = 500)
-{
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    const auto timers = proc->findChildren<QTimer *>();
-    for (QTimer *t : timers) {
-        t->stop();
-        t->disconnect();
-    }
-    if (proc->state() != QProcess::NotRunning) {
-        proc->kill();
-        proc->waitForFinished(timeoutMs);
-    }
-}
+constexpr auto reapProcessAsync = ProcessReaper::reapAsync;
+inline void reapProcessSync(QProcess *proc, int timeoutMs = 500) { ProcessReaper::reapSync(proc, timeoutMs); }
 
 const QStringList kBreezeSeriesColors = {
     QStringLiteral("#3daee9"), // Breeze Plasma Blue
@@ -1340,22 +1300,15 @@ QString GnuplotEngine::buildTerminalHeader(const GnuplotTheme &theme,
                                            int width,
                                            int height)
 {
-    QString header;
-    header += QStringLiteral("reset\n");
+    QString header = QStringLiteral("reset\n");
+    const QString term = (format == QStringLiteral("png"))
+                             ? QStringLiteral("pngcairo size %1,%2 enhanced").arg(width).arg(height)
+                             : QStringLiteral("svg size %1,%2 dynamic enhanced").arg(width).arg(height);
 
     if (!theme.useBreezeStyle) {
         // Default Gnuplot styling on a crisp white canvas so axes remain readable on dark themes
-        if (format == QStringLiteral("png")) {
-            header += QStringLiteral("set terminal pngcairo size %1,%2 enhanced background rgb \"#ffffff\"\n")
-                          .arg(width)
-                          .arg(height);
-        } else {
-            header += QStringLiteral("set terminal svg size %1,%2 dynamic enhanced background rgb \"#ffffff\"\n")
-                          .arg(width)
-                          .arg(height);
-        }
-        header += QStringLiteral("set output \"%1\"\n").arg(escapeGnuplotString(outputPath));
-        header += QStringLiteral("set encoding utf8\n");
+        header += QStringLiteral("set terminal %1 background rgb \"#ffffff\"\n").arg(term);
+        header += QStringLiteral("set output \"%1\"\nset encoding utf8\n").arg(escapeGnuplotString(outputPath));
         return header;
     }
 
@@ -1364,22 +1317,10 @@ QString GnuplotEngine::buildTerminalHeader(const GnuplotTheme &theme,
     const QString grid = theme.gridColor.name(QColor::HexRgb);
     const QString font = QStringLiteral("%1,%2").arg(theme.fontFamily).arg(theme.fontSize);
 
-    if (format == QStringLiteral("png")) {
-        header += QStringLiteral("set terminal pngcairo size %1,%2 enhanced font \"%3\" background rgb \"%4\"\n")
-                      .arg(width)
-                      .arg(height)
-                      .arg(escapeGnuplotString(font), bg);
-    } else {
-        header += QStringLiteral("set terminal svg size %1,%2 dynamic enhanced font \"%3\" background rgb \"%4\"\n")
-                      .arg(width)
-                      .arg(height)
-                      .arg(escapeGnuplotString(font), bg);
-    }
-    header += QStringLiteral("set output \"%1\"\n").arg(escapeGnuplotString(outputPath));
-    header += QStringLiteral("set encoding utf8\n");
-    header += QStringLiteral("set border lw 1.2 lc rgb \"%1\"\n").arg(fg);
-    header += QStringLiteral("set tics textcolor rgb \"%1\"\n").arg(fg);
-    header += QStringLiteral("set key textcolor rgb \"%1\"\n").arg(fg);
+    header += QStringLiteral("set terminal %1 font \"%2\" background rgb \"%3\"\n")
+                  .arg(term, escapeGnuplotString(font), bg);
+    header += QStringLiteral("set output \"%1\"\nset encoding utf8\n").arg(escapeGnuplotString(outputPath));
+    header += QStringLiteral("set border lw 1.2 lc rgb \"%1\"\nset tics textcolor rgb \"%1\"\nset key textcolor rgb \"%1\"\n").arg(fg);
     header += QStringLiteral("set style line 101 lc rgb \"%1\" lt 0 lw 1\n").arg(grid);
 
     // Register Breeze palette line types
