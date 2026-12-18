@@ -634,25 +634,14 @@ WorkspaceManager::ExportSnapshot WorkspaceManager::snapshotForExport(const Noteb
                                                                      bool currentPageOnly) const
 {
     ExportSnapshot snapshot;
-    if (currentPageOnly) {
-        if (const NotebookPage *page = doc.pageAt(doc.activePageIndex())) {
+    const int firstPage = currentPageOnly ? doc.activePageIndex() : 0;
+    const int lastPage = currentPageOnly ? firstPage : (doc.pageCount() - 1);
+    for (int pageIndex = firstPage; pageIndex <= lastPage; ++pageIndex) {
+        if (const NotebookPage *page = doc.pageAt(pageIndex)) {
             ExportPage exportPage;
             exportPage.title = page->title;
-            if (page->cells) {
-                exportPage.cells = page->cells->cells();
-            }
+            if (page->cells) exportPage.cells = page->cells->cells();
             snapshot.pages.append(std::move(exportPage));
-        }
-    } else {
-        for (int pageIndex = 0; pageIndex < doc.pageCount(); ++pageIndex) {
-            if (const NotebookPage *page = doc.pageAt(pageIndex)) {
-                ExportPage exportPage;
-                exportPage.title = page->title;
-                if (page->cells) {
-                    exportPage.cells = page->cells->cells();
-                }
-                snapshot.pages.append(std::move(exportPage));
-            }
         }
     }
     snapshot.temporaryAssets = doc.temporaryAssets();
@@ -1079,51 +1068,25 @@ bool WorkspaceManager::copyCellOutput(int row)
         return false;
     }
 
-    if (cell->type == CellType::Lua) {
-        if (cell->luaOutput.isEmpty()) {
-            return false;
-        }
-        cb->setText(cell->luaOutput);
-        showNotification(i18n("Copied Lua output to clipboard"), 0);
+    auto copyText = [&](const QString &text, const QString &message, bool checkTrimmed = true) {
+        if (checkTrimmed ? text.trimmed().isEmpty() : text.isEmpty()) return false;
+        cb->setText(text);
+        showNotification(message, 0);
         return true;
+    };
+
+    if (cell->type == CellType::Lua) {
+        return copyText(cell->luaOutput, i18n("Copied Lua output to clipboard"), false);
     }
-    if (cell->type != CellType::Math) {
-        return false;
-    }
+    if (cell->type != CellType::Math) return false;
 
     const QString mode = cell->outputViewMode;
-    if (mode == QStringLiteral("maxima")) {
-        if (cell->input.trimmed().isEmpty()) {
-            return false;
-        }
-        cb->setText(cell->input);
-        showNotification(i18n("Copied Maxima code to clipboard"), 0);
-        return true;
-    }
-    if (mode == QStringLiteral("latex")) {
-        if (cell->outputLatex.trimmed().isEmpty()) {
-            return false;
-        }
-        cb->setText(cell->outputLatex);
-        showNotification(i18n("Copied LaTeX to clipboard"), 0);
-        return true;
-    }
-    if (mode == QStringLiteral("linear")) {
-        if (cell->outputLinear.trimmed().isEmpty()) {
-            return false;
-        }
-        cb->setText(cell->outputLinear);
-        showNotification(i18n("Copied linear result to clipboard"), 0);
-        return true;
-    }
+    if (mode == QStringLiteral("maxima")) return copyText(cell->input, i18n("Copied Maxima code to clipboard"));
+    if (mode == QStringLiteral("latex")) return copyText(cell->outputLatex, i18n("Copied LaTeX to clipboard"));
+    if (mode == QStringLiteral("linear")) return copyText(cell->outputLinear, i18n("Copied linear result to clipboard"));
     if (mode == QStringLiteral("unicode2d")) {
-        const QString text = !cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear;
-        if (text.trimmed().isEmpty()) {
-            return false;
-        }
-        cb->setText(text);
-        showNotification(i18n("Copied 2D text result to clipboard"), 0);
-        return true;
+        return copyText(!cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear,
+                        i18n("Copied 2D text result to clipboard"));
     }
 
     // Default: "math2d" -> copy tightly-cropped rendered 2D Math image (white background for readability)
@@ -1137,14 +1100,8 @@ bool WorkspaceManager::copyCellOutput(int row)
             return true;
         }
     }
-
-    const QString fallback = !cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear;
-    if (fallback.trimmed().isEmpty()) {
-        return false;
-    }
-    cb->setText(fallback);
-    showNotification(i18n("Copied result to clipboard"), 0);
-    return true;
+    return copyText(!cell->output2D.trimmed().isEmpty() ? cell->output2D : cell->outputLinear,
+                    i18n("Copied result to clipboard"));
 }
 
 bool WorkspaceManager::copyCellPlot(int row, const QString &format)

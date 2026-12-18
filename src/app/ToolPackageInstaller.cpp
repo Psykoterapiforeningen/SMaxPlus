@@ -563,96 +563,66 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
     if (error) {
         error->clear();
     }
+    auto fail = [&](const QString &message) {
+        if (error) *error = message;
+        return false;
+    };
     const QString tar = tarProgram();
-    if (tar.isEmpty()) {
-        if (error) {
-            *error = i18n("No tar program was found to unpack the download.");
-        }
-        return false;
-    }
-    if (!QDir().mkpath(destination)) {
-        if (error) {
-            *error = i18n("Could not create %1.", destination);
-        }
-        return false;
-    }
+    if (tar.isEmpty()) return fail(i18n("No tar program was found to unpack the download."));
+    if (!QDir().mkpath(destination)) return fail(i18n("Could not create %1.", destination));
     const QProcessEnvironment environment = canonicalLocaleEnvironment();
+
+    auto runTar = [&](const QStringList &args, const QString &timeoutMsg, const QString &failMsg, QByteArray *stdoutOut) {
+        QProcess proc;
+        proc.setStandardInputFile(QProcess::nullDevice());
+        proc.setProcessEnvironment(environment);
+        proc.start(tar, args);
+        if (!proc.waitForStarted(kStartTimeoutMs)
+            || !waitForProcess(proc, kArchiveTimeoutMs, cancel, error,
+                               i18n("The download was canceled."), timeoutMsg)
+            || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+            if (error && error->isEmpty()) *error = failMsg;
+            return false;
+        }
+        if (stdoutOut) *stdoutOut = proc.readAllStandardOutput();
+        return true;
+    };
 
     // Inspect the verbose listing first: it carries the entry types, sizes, and
     // link targets that a plain name listing hides.
-    QProcess verboseListing;
-    verboseListing.setStandardInputFile(QProcess::nullDevice());
-    verboseListing.setProcessEnvironment(environment);
-    verboseListing.start(tar, {QStringLiteral("-tvf"), archive});
-    if (!verboseListing.waitForStarted(kStartTimeoutMs)
-        || !waitForProcess(verboseListing, kArchiveTimeoutMs, cancel, error,
-                           i18n("The download was canceled."),
-                           i18n("The archive could not be read in time."))
-        || verboseListing.exitStatus() != QProcess::NormalExit || verboseListing.exitCode() != 0) {
-        if (error && error->isEmpty()) {
-            *error = i18n("The download could not be read as an archive.");
-        }
+    QByteArray verboseOutput;
+    if (!runTar({QStringLiteral("-tvf"), archive},
+                i18n("The archive could not be read in time."),
+                i18n("The download could not be read as an archive."), &verboseOutput)) {
         return false;
     }
-    const QByteArray verboseOutput = verboseListing.readAllStandardOutput();
     qint64 totalBytes = 0;
     int verboseCount = 0;
     QString parseError;
     if (!parseVerboseListing(verboseOutput, &totalBytes, &verboseCount, &parseError)) {
-        if (error) {
-            *error = parseError;
-        }
-        return false;
+        return fail(parseError);
     }
 
     // Separate plain name listing: entriesStayInside() checks absolute paths,
     // parent hops, drive letters, and Windows aliases.
-    QProcess namesListing;
-    namesListing.setStandardInputFile(QProcess::nullDevice());
-    namesListing.setProcessEnvironment(environment);
-    namesListing.start(tar, {QStringLiteral("-tf"), archive});
-    if (!namesListing.waitForStarted(kStartTimeoutMs)
-        || !waitForProcess(namesListing, kArchiveTimeoutMs, cancel, error,
-                           i18n("The download was canceled."),
-                           i18n("The archive could not be read in time."))
-        || namesListing.exitStatus() != QProcess::NormalExit || namesListing.exitCode() != 0) {
-        if (error && error->isEmpty()) {
-            *error = i18n("The download could not be read as an archive.");
-        }
+    QByteArray namesOutput;
+    if (!runTar({QStringLiteral("-tf"), archive},
+                i18n("The archive could not be read in time."),
+                i18n("The download could not be read as an archive."), &namesOutput)) {
         return false;
     }
-    QStringList entries =
-        QString::fromLocal8Bit(namesListing.readAllStandardOutput()).split(QLatin1Char('\n'));
+    QStringList entries = QString::fromLocal8Bit(namesOutput).split(QLatin1Char('\n'));
     for (QString &entry : entries) {
-        if (entry.endsWith(QLatin1Char('\r'))) {
-            entry.chop(1);
-        }
+        if (entry.endsWith(QLatin1Char('\r'))) entry.chop(1);
     }
-    if (!entries.isEmpty() && entries.last().isEmpty()) {
-        entries.removeLast();
-    }
+    if (!entries.isEmpty() && entries.last().isEmpty()) entries.removeLast();
     if (entries.size() != verboseCount || !entriesStayInside(entries)) {
-        if (error) {
-            *error = i18n("The download contains paths outside its own folder and was not unpacked.");
-        }
-        return false;
+        return fail(i18n("The download contains paths outside its own folder and was not unpacked."));
     }
 
-    QProcess process;
-    process.setStandardInputFile(QProcess::nullDevice());
-    process.setProcessEnvironment(environment);
-    process.start(tar, {QStringLiteral("-xf"), archive, QStringLiteral("-C"), destination});
-    if (!process.waitForStarted(kStartTimeoutMs)
-        || !waitForProcess(process, kArchiveTimeoutMs, cancel, error,
-                           i18n("The download was canceled."),
-                           i18n("The archive could not be unpacked in time."))
-        || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        if (error && error->isEmpty()) {
-            *error = i18n("The download could not be unpacked.");
-        }
-        return false;
-    }
-    return true;
+    return runTar({QStringLiteral("-xf"), archive, QStringLiteral("-C"), destination},
+                  i18n("The archive could not be unpacked in time."),
+                  i18n("The download could not be unpacked."), nullptr);
 }
 
 ToolPackageInstaller::ToolPackageInstaller(Fetcher fetcher)
