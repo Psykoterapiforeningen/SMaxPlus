@@ -123,7 +123,7 @@ int McpBridge::runWithInput(std::istream &input,
         app->quit();
     });
 
-    auto postToApp = [&state](auto getTarget, auto fn) {
+    auto postToApp = [state](auto getTarget, auto fn) {
         std::lock_guard<std::mutex> lock(state->mutex);
         QObject *target = state->alive ? getTarget() : nullptr;
         if (!target) return;
