@@ -291,6 +291,7 @@ Kirigami.AbstractCard {
 
             // Native built-in math renderer fallback
             Flickable {
+                id: latexFallbackFlick
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
@@ -308,8 +309,15 @@ Kirigami.AbstractCard {
 
                 MathFormulaItem {
                     id: fallbackFormula
+                    readonly property bool overflowX: latexFallbackFlick.width > 0
+                                                      && implicitWidth + Kirigami.Units.largeSpacing * 2 > latexFallbackFlick.width
                     anchors.verticalCenter: parent.verticalCenter
-                    x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
+                    x: overflowX
+                       ? latexFallbackFlick.contentX
+                       : (contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing)
+                    width: overflowX ? latexFallbackFlick.width : implicitWidth
+                    height: implicitHeight
+                    viewportX: overflowX ? Math.max(0, latexFallbackFlick.contentX - Kirigami.Units.largeSpacing) : 0
                     latex: visible ? (card.document ? card.document.latexFallbackText(card.cellInput) : card.cellInput) : ""
                     textColor: Kirigami.Theme.textColor
                     fontSize: AppSettings.editorFontSize + 5

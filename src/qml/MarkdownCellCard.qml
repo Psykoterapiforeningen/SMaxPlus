@@ -22,8 +22,8 @@ Kirigami.AbstractCard {
     signal activated()
 
     function focusPrimaryEditor() {
-        if (card.cellEditing) {
-            mdEditor.forceActiveFocus()
+        if (card.cellEditing && mdEditorLoader.item && mdEditorLoader.item.editor) {
+            mdEditorLoader.item.editor.forceActiveFocus()
         }
     }
 
@@ -36,7 +36,9 @@ Kirigami.AbstractCard {
         anchors.bottom: parent.bottom
         width: 3
         radius: 1.5
-        color: (card.isActive || mdEditor.activeFocus) ? Kirigami.Theme.highlightColor : "transparent"
+        color: (card.isActive || (mdEditorLoader.item && mdEditorLoader.item.editorActiveFocus))
+               ? Kirigami.Theme.highlightColor
+               : "transparent"
     }
 
     Connections {
@@ -44,17 +46,18 @@ Kirigami.AbstractCard {
         function onCellEditingChanged() {
             if (card.cellEditing && !card.cellCollapsed) {
                 Qt.callLater(() => {
-                    if (card.cellEditing && !card.cellCollapsed) {
-                        mdEditor.forceActiveFocus()
+                    if (card.cellEditing && !card.cellCollapsed && mdEditorLoader.item && mdEditorLoader.item.editor) {
+                        mdEditorLoader.item.editor.forceActiveFocus()
                     }
                 })
             }
         }
         function onCellInputChanged() {
-            if (mdEditor.text !== card.cellInput) {
-                const pos = Math.min(mdEditor.cursorPosition, card.cellInput.length)
-                mdEditor.text = card.cellInput
-                mdEditor.cursorPosition = pos
+            const editor = mdEditorLoader.item ? mdEditorLoader.item.editor : null
+            if (editor && editor.text !== card.cellInput) {
+                const pos = Math.min(editor.cursorPosition, card.cellInput.length)
+                editor.text = card.cellInput
+                editor.cursorPosition = pos
             }
         }
     }
@@ -166,62 +169,69 @@ Kirigami.AbstractCard {
             }
         }
 
-        // Markdown editor
-        Rectangle {
+        // Markdown editor (instantiated lazily while editing)
+        Loader {
+            id: mdEditorLoader
             Layout.fillWidth: true
-            visible: !card.cellCollapsed && card.cellEditing
-            implicitHeight: Math.max(Kirigami.Units.gridUnit * 4, mdEditor.implicitHeight + Kirigami.Units.smallSpacing)
-            radius: Kirigami.Units.cornerRadius
-            color: Kirigami.Theme.alternateBackgroundColor
-            border.width: mdEditor.activeFocus ? 2 : 1
-            border.color: mdEditor.activeFocus ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+            active: !card.cellCollapsed && card.cellEditing
+            visible: active
+            sourceComponent: Rectangle {
+                property alias editor: mdEditor
+                readonly property bool editorActiveFocus: mdEditor.activeFocus
 
-            Controls.TextArea {
-                id: mdEditor
-                Accessible.name: i18n("Markdown cell input")
-                anchors.fill: parent
-                text: card.cellInput
-                wrapMode: TextEdit.Wrap
-                selectByMouse: true
-                font.family: Kirigami.Theme.fixedWidthFont.family
-                font.pointSize: AppSettings.editorFontSize
-                background: null
-                padding: Kirigami.Units.smallSpacing
+                implicitHeight: Math.max(Kirigami.Units.gridUnit * 4, mdEditor.implicitHeight + Kirigami.Units.smallSpacing)
+                radius: Kirigami.Units.cornerRadius
+                color: Kirigami.Theme.alternateBackgroundColor
+                border.width: mdEditor.activeFocus ? 2 : 1
+                border.color: mdEditor.activeFocus ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
 
-                onActiveFocusChanged: if (activeFocus) card.activated()
+                Controls.TextArea {
+                    id: mdEditor
+                    Accessible.name: i18n("Markdown cell input")
+                    anchors.fill: parent
+                    text: card.cellInput
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                    font.family: Kirigami.Theme.fixedWidthFont.family
+                    font.pointSize: AppSettings.editorFontSize
+                    background: null
+                    padding: Kirigami.Units.smallSpacing
 
-                onTextChanged: {
-                    if (text !== card.cellInput && card.document) {
-                        card.document.cells.updateInput(card.cellRow, text)
-                    }
-                }
+                    onActiveFocusChanged: if (activeFocus) card.activated()
 
-                Keys.onPressed: (event) => {
-                    if (EditorFocus.move(mdEditor, event, false)) return
-                    if (event.matches(StandardKey.Undo)) {
-                        event.accepted = true
-                        if (card.document && card.document.canUndo) {
-                            card.document.undo()
+                    onTextChanged: {
+                        if (text !== card.cellInput && card.document) {
+                            card.document.cells.updateInput(card.cellRow, text)
                         }
-                        return
                     }
-                    if (event.matches(StandardKey.Redo)) {
-                        event.accepted = true
-                        if (card.document && card.document.canRedo) {
-                            card.document.redo()
-                        }
-                        return
-                    }
-                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                        && (event.modifiers & Qt.ShiftModifier)) {
-                        event.accepted = true
-                        card.document.cells.setEditing(card.cellRow, false)
-                    }
-                }
 
-                SyntaxHighlighting.SyntaxHighlighter {
-                    textEdit: mdEditor
-                    definition: "Markdown"
+                    Keys.onPressed: (event) => {
+                        if (EditorFocus.move(mdEditor, event, false)) return
+                        if (event.matches(StandardKey.Undo)) {
+                            event.accepted = true
+                            if (card.document && card.document.canUndo) {
+                                card.document.undo()
+                            }
+                            return
+                        }
+                        if (event.matches(StandardKey.Redo)) {
+                            event.accepted = true
+                            if (card.document && card.document.canRedo) {
+                                card.document.redo()
+                            }
+                            return
+                        }
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                            && (event.modifiers & Qt.ShiftModifier)) {
+                            event.accepted = true
+                            card.document.cells.setEditing(card.cellRow, false)
+                        }
+                    }
+
+                    SyntaxHighlighting.SyntaxHighlighter {
+                        textEdit: mdEditor
+                        definition: "Markdown"
+                    }
                 }
             }
         }

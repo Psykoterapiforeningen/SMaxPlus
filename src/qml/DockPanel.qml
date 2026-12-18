@@ -303,6 +303,7 @@ Rectangle {
             id: viewLoader
             Layout.fillWidth: true
             Layout.fillHeight: true
+            active: panel.visible
             sourceComponent: {
                 if (panel.activeViewId === "palette") return paletteComp
                 if (panel.activeViewId === "outline") return outlineComp

@@ -12,6 +12,17 @@ class TestMaximaReference : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QFile::remove(MaximaReference::symbolCacheFilePath());
+    }
+
+    void cleanupTestCase()
+    {
+        QFile::remove(MaximaReference::symbolCacheFilePath());
+    }
+
     void testLimitedResultsMatchFullRanking()
     {
         MaximaReference ref;
@@ -603,6 +614,109 @@ private Q_SLOTS:
         QVERIFY(unknown.value(QStringLiteral("found")).toBool());
         QCOMPARE(unknown.value(QStringLiteral("curated")).toBool(), false);
         QCOMPARE(unknown.value(QStringLiteral("kind")).toString(), QStringLiteral("symbol"));
+    }
+
+    void testSymbolIndexDiskCache()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cachePath = MaximaReference::symbolCacheFilePath();
+        QVERIFY(!cachePath.isEmpty());
+        QFile::remove(cachePath);
+
+        const QString countLog = dir.filePath(QStringLiteral("runs.log"));
+        const QString scriptPath = dir.filePath(QStringLiteral("mock_maxima.sh"));
+        auto writeScript = [&](const QByteArray &symbols) {
+            QFile f(scriptPath);
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            f.write("#!/bin/sh\necho run >> \"");
+            f.write(countLog.toUtf8());
+            f.write("\"\necho '");
+            f.write(symbols);
+            f.write("'\n");
+            f.close();
+            return f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        };
+        auto runCount = [&]() {
+            QFile f(countLog);
+            if (!f.open(QIODevice::ReadOnly)) return 0;
+            return int(f.readAll().count('\n'));
+        };
+
+        QVERIFY(writeScript("[cache_a, cache_b, cache_c]"));
+
+        // 1. Cold cache: runs script and writes cache file.
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(scriptPath);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 3, 3000);
+            QCOMPARE(runCount(), 1);
+            QVERIFY(QFileInfo::exists(cachePath));
+        }
+
+        // 2. Warm cache: loads from disk without re-running script.
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(scriptPath);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 3, 3000);
+            QCOMPARE(runCount(), 1);
+        }
+
+        // 3. Corrupted cache falls back to running script.
+        {
+            QFile cf(cachePath);
+            QVERIFY(cf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            cf.write("garbage\n");
+            cf.close();
+
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(scriptPath);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 3, 3000);
+            QCOMPARE(runCount(), 2);
+        }
+
+        // 4. Modifying executable invalidates cache and refreshes symbols.
+        QVERIFY(writeScript("[cache_a, cache_b, cache_c, cache_d]"));
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(3000);
+            ref.setMaximaExecutable(scriptPath);
+            QTRY_COMPARE_WITH_TIMEOUT(ref.indexedSymbolCount(), 4, 3000);
+            QCOMPARE(runCount(), 3);
+        }
+
+        QFile::remove(cachePath);
+#endif
+    }
+
+    void testUnicodeCaseInsensitiveMatching()
+    {
+        MaximaReference ref;
+        const QStringList symbols = {
+            QStringLiteral("α_one"),
+            QStringLiteral("Α_two"),
+            QStringLiteral("beta_α"),
+            QStringLiteral("gamma"),
+            QStringLiteral("GAMMA_2"),
+        };
+
+        const auto greekComp = ref.completions(QStringLiteral("α"), 1, {}, {}, symbols, QStringLiteral("parens"), 10);
+        QVERIFY(greekComp.size() >= 3);
+        QVERIFY(greekComp.first().toMap().value(QStringLiteral("name")).toString().startsWith(QStringLiteral("α"), Qt::CaseInsensitive));
+
+        const auto greekSearch = ref.searchReference(QStringLiteral("Α"), QStringLiteral("All"), {}, {}, symbols, 10);
+        QVERIFY(greekSearch.size() >= 3);
+
+        const auto asciiDup = ref.searchReference(QStringLiteral("gamma"), QStringLiteral("All"), {}, {}, symbols, 2);
+        QCOMPARE(asciiDup.size(), 2);
+        QCOMPARE(asciiDup.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("gamma"));
+        QCOMPARE(asciiDup.at(1).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("GAMMA_2"));
     }
 };
 

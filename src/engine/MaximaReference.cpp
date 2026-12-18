@@ -1,7 +1,11 @@
 #include "MaximaReference.h"
 #include "MaximaSession.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
@@ -9,6 +13,150 @@
 #include <utility>
 
 namespace {
+
+inline bool isAllAscii(QStringView s) noexcept
+{
+    for (const QChar ch : s) {
+        if (ch.unicode() >= 128) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline char16_t asciiLower(char16_t c) noexcept
+{
+    return (c >= u'A' && c <= u'Z') ? static_cast<char16_t>(c + (u'a' - u'A')) : c;
+}
+
+inline int compareCaseInsensitiveFast(QStringView a, QStringView b)
+{
+    const qsizetype minLen = std::min(a.size(), b.size());
+    for (qsizetype i = 0; i < minLen; ++i) {
+        const char16_t ca = a.at(i).unicode();
+        const char16_t cb = b.at(i).unicode();
+        if (ca >= 128 || cb >= 128) {
+            return a.compare(b, Qt::CaseInsensitive);
+        }
+        const char16_t la = asciiLower(ca);
+        const char16_t lb = asciiLower(cb);
+        if (la != lb) {
+            return la < lb ? -1 : 1;
+        }
+    }
+    if (a.size() == b.size()) {
+        return 0;
+    }
+    return a.size() < b.size() ? -1 : 1;
+}
+
+inline bool startsWithCaseInsensitiveFast(QStringView s, QStringView lowerPrefix, bool prefixIsAscii)
+{
+    const qsizetype pLen = lowerPrefix.size();
+    if (s.size() < pLen) {
+        return false;
+    }
+    if (!prefixIsAscii) {
+        return s.startsWith(lowerPrefix, Qt::CaseInsensitive);
+    }
+    for (qsizetype i = 0; i < pLen; ++i) {
+        const char16_t c = s.at(i).unicode();
+        if (c >= 128) {
+            return s.startsWith(lowerPrefix, Qt::CaseInsensitive);
+        }
+        if (asciiLower(c) != lowerPrefix.at(i).unicode()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool containsCaseInsensitiveFast(QStringView s, QStringView lowerNeedle, bool needleIsAscii)
+{
+    const qsizetype nLen = lowerNeedle.size();
+    if (nLen == 0) {
+        return true;
+    }
+    if (s.size() < nLen) {
+        return false;
+    }
+    if (!needleIsAscii) {
+        return s.contains(lowerNeedle, Qt::CaseInsensitive);
+    }
+    const char16_t first = lowerNeedle.at(0).unicode();
+    const qsizetype lastStart = s.size() - nLen;
+    for (qsizetype i = 0; i <= lastStart; ++i) {
+        const char16_t c0 = s.at(i).unicode();
+        if (c0 >= 128) {
+            return s.contains(lowerNeedle, Qt::CaseInsensitive);
+        }
+        if (asciiLower(c0) != first) {
+            continue;
+        }
+        bool match = true;
+        for (qsizetype j = 1; j < nLen; ++j) {
+            const char16_t cj = s.at(i + j).unicode();
+            if (cj >= 128) {
+                return s.contains(lowerNeedle, Qt::CaseInsensitive);
+            }
+            if (asciiLower(cj) != lowerNeedle.at(j).unicode()) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool readSymbolCache(const QString &cachePath, const QString &expectedHeader, QStringList *outSymbols)
+{
+    if (expectedHeader.isEmpty() || !outSymbols) {
+        return false;
+    }
+    QFile file(cachePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray headerLine = file.readLine(4096).trimmed();
+    if (QString::fromUtf8(headerLine) != expectedHeader) {
+        return false;
+    }
+    QStringList symbols;
+    while (!file.atEnd()) {
+        const QByteArray line = file.readLine(1024).trimmed();
+        if (!line.isEmpty()) {
+            symbols.append(QString::fromUtf8(line));
+        }
+    }
+    if (symbols.isEmpty()) {
+        return false;
+    }
+    *outSymbols = std::move(symbols);
+    return true;
+}
+
+void writeSymbolCache(const QString &cachePath, const QString &header, const QStringList &symbols)
+{
+    if (cachePath.isEmpty() || header.isEmpty() || symbols.isEmpty()) {
+        return;
+    }
+    const QFileInfo fi(cachePath);
+    QDir().mkpath(fi.path());
+    QSaveFile file(cachePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return;
+    }
+    file.write(header.toUtf8());
+    file.write("\n", 1);
+    for (const QString &sym : symbols) {
+        file.write(sym.toUtf8());
+        file.write("\n", 1);
+    }
+    file.commit();
+}
 
 // Keep the weakest retained match at the front once the caller's limit is
 // reached. A common prefix can match thousands of symbols on every keystroke.
@@ -685,29 +833,32 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
     int maxResults) const
 {
     QVector<CompletionCandidate> results;
-    const auto better = [](const CompletionCandidate &a, const CompletionCandidate &b) {
-        if (a.priority != b.priority) {
-            return a.priority > b.priority;
+    results.reserve(maxResults > 0 ? maxResults : 64);
+    const auto betterValues = [](int prioA, QStringView nameA, int prioB, QStringView nameB) {
+        if (prioA != prioB) {
+            return prioA > prioB;
         }
-        if (a.name.size() != b.name.size()) {
-            return a.name.size() < b.name.size();
+        if (nameA.size() != nameB.size()) {
+            return nameA.size() < nameB.size();
         }
-        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
-        return cmp != 0 ? cmp < 0 : a.name < b.name;
+        const int cmp = compareCaseInsensitiveFast(nameA, nameB);
+        return cmp != 0 ? cmp < 0 : nameA < nameB;
+    };
+    const auto better = [&betterValues](const CompletionCandidate &a, const CompletionCandidate &b) {
+        return betterValues(a.priority, a.name, b.priority, b.name);
     };
     QSet<QString> seen;
+    const QString prefixLower = prefix.toLower();
+    const bool prefixIsAscii = isAllAscii(prefixLower);
 
-    auto matchScore = [&](const QString &name) -> int {
-        if (prefix.isEmpty()) {
+    auto matchScore = [&](QStringView name) -> int {
+        if (prefixLower.isEmpty()) {
             return 1;
         }
-        if (name.compare(prefix, Qt::CaseInsensitive) == 0) {
-            return 0; // Exact match (no suffix to complete unless parens needed)
+        if (startsWithCaseInsensitiveFast(name, prefixLower, prefixIsAscii)) {
+            return name.size() == prefixLower.size() ? 0 : 2;
         }
-        if (name.startsWith(prefix, Qt::CaseInsensitive)) {
-            return 2; // Prefix match
-        }
-        if (allowSubstring && name.contains(prefix, Qt::CaseInsensitive)) {
+        if (allowSubstring && containsCaseInsensitiveFast(name, prefixLower, prefixIsAscii)) {
             return 1; // Substring match
         }
         return -1;
@@ -794,29 +945,51 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
     }
 
     // 4. Per-session discovered symbols (e.g. after load()) & global Maxima apropos index
+    static const QString kSymbolKind = QStringLiteral("symbol");
+    static const QString kMaximaCategory = QStringLiteral("Maxima");
+    static const QString kIndexedSummary = QStringLiteral("Maxima built-in / loaded symbol (press F1 for manual)");
     auto addIndexedList = [&](const QStringList &list, int basePriority, const QString &sourceTag) {
         // Each subsequent source ranks below every match from earlier sources.
-        if (maxResults > 0 && results.size() >= maxResults) {
-            return;
+        const bool heapFullAtStart = (maxResults > 0 && results.size() >= maxResults);
+        if (heapFullAtStart) {
+            const int maxPossiblePriority = basePriority + (prefixLower.isEmpty() ? 10 : 20);
+            if (maxPossiblePriority < results.constFirst().priority) {
+                return;
+            }
         }
         for (const QString &sym : list) {
-            const int m = matchScore(sym);
+            const bool full = (maxResults > 0 && results.size() >= maxResults);
+            int m = -1;
+            if (prefixLower.isEmpty()) {
+                m = 1;
+            } else if (startsWithCaseInsensitiveFast(sym, prefixLower, prefixIsAscii)) {
+                m = (sym.size() == prefixLower.size()) ? 0 : 2;
+            } else if (allowSubstring) {
+                if (!full || basePriority + 10 >= results.constFirst().priority) {
+                    if (containsCaseInsensitiveFast(sym, prefixLower, prefixIsAscii)) {
+                        m = 1;
+                    }
+                }
+            }
             if (m < 0) {
+                continue;
+            }
+            const int prio = basePriority + m * 10;
+            if (full && !betterValues(prio, sym, results.constFirst().priority, results.constFirst().name)) {
                 continue;
             }
             if (seen.contains(sym)) {
                 continue;
             }
+            if (full) {
+                seen.remove(results.constFirst().name);
+            }
             seen.insert(sym);
 
             CompletionCandidate c;
             c.name = sym;
-            c.kind = QStringLiteral("symbol");
-            c.category = QStringLiteral("Maxima");
-            c.signature = sym;
-            c.summary = QStringLiteral("Maxima built-in / loaded symbol (press F1 for manual)");
             c.source = sourceTag;
-            c.priority = basePriority + m * 10;
+            c.priority = prio;
             appendRanked(results, std::move(c), maxResults, better);
         }
     };
@@ -825,6 +998,14 @@ QVector<MaximaReference::CompletionCandidate> MaximaReference::collectCandidates
     addIndexedList(m_indexedSymbols, 100, QStringLiteral("indexed"));
 
     std::sort(results.begin(), results.end(), better);
+    for (CompletionCandidate &c : results) {
+        if (c.kind.isEmpty()) {
+            c.kind = kSymbolKind;
+            c.category = kMaximaCategory;
+            c.signature = c.name;
+            c.summary = kIndexedSummary;
+        }
+    }
     return results;
 }
 
@@ -1088,25 +1269,30 @@ QVariantList MaximaReference::searchReference(const QString &query,
         QString indexedSource;
     };
     QVector<ScoredEntry> scored;
-    const auto better = [](const ScoredEntry &a, const ScoredEntry &b) {
-        if (a.score != b.score) {
-            return a.score > b.score;
+    scored.reserve(maxResults > 0 ? maxResults : 64);
+    const bool qIsAscii = isAllAscii(q);
+    const auto betterValues = [](int scoreA, QStringView nameA, int scoreB, QStringView nameB) {
+        if (scoreA != scoreB) {
+            return scoreA > scoreB;
         }
-        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
-        return cmp != 0 ? cmp < 0 : a.name < b.name;
+        const int cmp = compareCaseInsensitiveFast(nameA, nameB);
+        return cmp != 0 ? cmp < 0 : nameA < nameB;
+    };
+    const auto better = [&betterValues](const ScoredEntry &a, const ScoredEntry &b) {
+        return betterValues(a.score, a.name, b.score, b.name);
     };
     QSet<QString> seen;
 
-    auto scoreMatch = [&](const QString &name, const QString &summary, const QString &cat) -> int {
+    auto scoreMatch = [&](QStringView name, QStringView summary, QStringView cat) -> int {
         if (q.isEmpty()) {
             return 10;
         }
-        const QString ln = name.toLower();
-        if (ln == q) return 1000;
-        if (ln.startsWith(q)) return 700;
-        if (ln.contains(q)) return 400;
-        if (summary.toLower().contains(q)) return 200;
-        if (cat.toLower().contains(q)) return 100;
+        if (startsWithCaseInsensitiveFast(name, q, qIsAscii)) {
+            return name.size() == q.size() ? 1000 : 700;
+        }
+        if (containsCaseInsensitiveFast(name, q, qIsAscii)) return 400;
+        if (containsCaseInsensitiveFast(summary, q, qIsAscii)) return 200;
+        if (containsCaseInsensitiveFast(cat, q, qIsAscii)) return 100;
         return -1;
     };
 
@@ -1180,17 +1366,28 @@ QVariantList MaximaReference::searchReference(const QString &query,
     if (!q.isEmpty() && (!filterCat || category == QStringLiteral("Session"))) {
         auto addIndexed = [&](const QStringList &list, const QString &srcTag, int bonus) {
             for (const QString &sym : list) {
-                if (seen.contains(sym)) continue;
-                const QString lowerSym = sym.toLower();
+                const bool full = (maxResults > 0 && scored.size() >= maxResults);
                 int sc = -1;
-                if (lowerSym == q) sc = 950;
-                else if (lowerSym.startsWith(q)) sc = 650;
-                else if (lowerSym.contains(q)) sc = 350;
+                if (startsWithCaseInsensitiveFast(sym, q, qIsAscii)) {
+                    sc = (sym.size() == q.size()) ? 950 : 650;
+                } else if (!full || 350 + bonus >= scored.constFirst().score) {
+                    if (containsCaseInsensitiveFast(sym, q, qIsAscii)) {
+                        sc = 350;
+                    }
+                }
                 if (sc < 0) continue;
+                const int totalScore = sc + bonus;
+                if (full && !betterValues(totalScore, sym, scored.constFirst().score, scored.constFirst().name)) {
+                    continue;
+                }
+                if (seen.contains(sym)) continue;
+                if (full) {
+                    seen.remove(scored.constFirst().name);
+                }
                 seen.insert(sym);
 
                 // Materialize the QML map only for symbols in the final result.
-                appendRanked(scored, {{}, sc + bonus, sym, srcTag}, maxResults, better);
+                appendRanked(scored, {{}, totalScore, sym, srcTag}, maxResults, better);
             }
         };
         addIndexed(sessionSymbols, QStringLiteral("session"), 10);
@@ -1442,6 +1639,31 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=%1").arg(batchExpr)});
 }
 
+QString MaximaReference::symbolCacheFilePath()
+{
+    const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (cacheDir.isEmpty()) {
+        return {};
+    }
+    return cacheDir + QStringLiteral("/maxima-symbols-v1.cache");
+}
+
+QString MaximaReference::symbolCacheHeader(const QString &executablePath)
+{
+    const QString trimmed = executablePath.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+    const QFileInfo fi(trimmed);
+    if (!fi.exists() || !fi.isFile()) {
+        return {};
+    }
+    return QStringLiteral("v1\t%1\t%2\t%3")
+        .arg(fi.canonicalFilePath())
+        .arg(fi.size())
+        .arg(fi.lastModified().toMSecsSinceEpoch());
+}
+
 void MaximaReference::refreshSymbolIndex()
 {
     if (m_executable.trimmed().isEmpty()) {
@@ -1454,6 +1676,15 @@ void MaximaReference::refreshSymbolIndex()
         QProcess *prev = m_indexProcess;
         m_indexProcess = nullptr;
         reapProcessAsync(prev);
+    }
+
+    const QString cachePath = symbolCacheFilePath();
+    const QString cacheHeader = symbolCacheHeader(m_executable);
+    QStringList cachedSymbols;
+    if (!cachePath.isEmpty() && readSymbolCache(cachePath, cacheHeader, &cachedSymbols)) {
+        m_indexedSymbols = std::move(cachedSymbols);
+        Q_EMIT indexedSymbolsChanged();
+        return;
     }
 
     auto *proc = new QProcess(this);
@@ -1470,7 +1701,7 @@ void MaximaReference::refreshSymbolIndex()
         reapProcessAsync(proc);
     });
 
-    connect(proc, &QProcess::finished, this, [this, proc, timer](int, QProcess::ExitStatus) {
+    connect(proc, &QProcess::finished, this, [this, proc, timer, cachePath, cacheHeader](int, QProcess::ExitStatus) {
         timer->stop();
         if (m_indexProcess != proc) {
             proc->deleteLater();
@@ -1482,6 +1713,7 @@ void MaximaReference::refreshSymbolIndex()
         proc->deleteLater();
 
         if (!parsed.isEmpty()) {
+            writeSymbolCache(cachePath, cacheHeader, parsed);
             m_indexedSymbols = parsed;
             Q_EMIT indexedSymbolsChanged();
         }

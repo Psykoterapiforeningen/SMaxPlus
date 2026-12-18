@@ -923,6 +923,7 @@ Kirigami.AbstractCard {
 
             // 2D Native Qt Math Renderer (Breeze themed)
             Flickable {
+                id: mathFormulaFlick
                 Layout.fillWidth: true
                 visible: outputSection.hasResult && card.outputViewMode === "math2d" && card.outputLatex.length > 0
                 implicitHeight: Math.min(Kirigami.Units.gridUnit * 18, formulaItem.implicitHeight + Kirigami.Units.smallSpacing)
@@ -933,12 +934,16 @@ Kirigami.AbstractCard {
 
                 MathFormulaItem {
                     id: formulaItem
+                    x: mathFormulaFlick.contentX
+                    y: mathFormulaFlick.contentY
                     latex: visible ? card.outputLatex : ""
                     textColor: Kirigami.Theme.textColor
                     accentColor: Kirigami.Theme.highlightColor
                     fontSize: Math.max(15, AppSettings.editorFontSize * 1.65)
-                    width: implicitWidth
-                    height: implicitHeight
+                    width: Math.min(implicitWidth, mathFormulaFlick.width > 0 ? mathFormulaFlick.width : Kirigami.Units.gridUnit * 58)
+                    height: Math.min(implicitHeight, mathFormulaFlick.height > 0 ? mathFormulaFlick.height : Kirigami.Units.gridUnit * 18)
+                    viewportX: mathFormulaFlick.contentX
+                    viewportY: mathFormulaFlick.contentY
                 }
 
                 Controls.ScrollBar.horizontal: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }

@@ -237,50 +237,34 @@ qreal matrixCellOffset(MathAst::MatrixAlignment alignment, qsizetype column, qre
 
 struct TextCommand {
     QString text;
-    QFont font;
+    uint16_t fontIndex = 0;
     QPointF baseline;
-
-    void paint(QPainter &painter, const QColor &color) const
-    {
-        painter.setFont(font);
-        painter.setPen(color);
-        painter.drawText(baseline, text);
-    }
+    qreal minX = 0.0;
+    qreal maxX = 0.0;
 };
 
 struct CenteredTextCommand {
     QString text;
-    QFont font;
+    uint16_t fontIndex = 0;
     QRectF rect;
-
-    void paint(QPainter &painter, const QColor &color) const
-    {
-        painter.setFont(font);
-        painter.setPen(color);
-        painter.drawText(rect, Qt::AlignCenter, text);
-    }
 };
 
 struct PathCommand {
     QPainterPath path;
-    qreal width;
-
-    void paint(QPainter &painter, const QColor &color) const
-    {
-        painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(path);
-    }
+    QRectF bounds;
+    qreal width = 0.0;
 };
 
 struct FontMetrics {
     QFont font;
     QFontMetricsF metrics;
+    uint16_t fontIndex = 0;
 };
 
 } // namespace
 
 struct MathFormulaRenderer::LayoutData {
+    QVector<QFont> fonts;
     QVector<std::variant<TextCommand, CenteredTextCommand, PathCommand>> commands;
 };
 
@@ -313,7 +297,9 @@ const FontMetrics &MathFormulaRenderer::LayoutBuilder::fontMetrics(qreal pxSize,
     auto cached = m_fonts.constFind(key);
     if (cached == m_fonts.cend()) {
         const QFont font = pi ? makePiFont(pixels, italic, bold) : makeFont(pixels, italic, bold);
-        cached = m_fonts.insert(key, {font, QFontMetricsF(font)});
+        const uint16_t index = static_cast<uint16_t>(data.fonts.size());
+        data.fonts.append(font);
+        cached = m_fonts.insert(key, {font, QFontMetricsF(font), index});
     }
     return cached.value();
 }
@@ -560,11 +546,13 @@ void MathFormulaRenderer::LayoutBuilder::recordDelimiter(const QString &delim, q
         line(QPointF(x + w * 0.35, topY), QPointF(x + w * 0.35, topY + height));
         line(QPointF(x + w * 0.65, topY), QPointF(x + w * 0.65, topY + height));
     } else {
-        data.commands.append(CenteredTextCommand{delim, fontMetrics(pxSize).font, QRectF(x, topY, w, height)});
+        const uint16_t fontIdx = fontMetrics(pxSize).fontIndex;
+        data.commands.append(CenteredTextCommand{delim, fontIdx, QRectF(x, topY, w, height)});
         return;
     }
 
-    data.commands.append(PathCommand{std::move(path), strokeW});
+    const QRectF bounds = path.boundingRect();
+    data.commands.append(PathCommand{std::move(path), bounds, strokeW});
 }
 
 void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node, qreal x, qreal baselineY, qreal pxSize, int depth)
@@ -591,14 +579,20 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
 
     case NodeKind::Text: {
         const bool pi = node->text == QStringLiteral("π");
-        const auto &font = fontMetrics(pxSize, node->italic, node->bold, pi).font;
-        data.commands.append(TextCommand{node->text, font, QPointF(x, baselineY)});
+        const auto &fm = fontMetrics(pxSize, node->italic, node->bold, pi);
+        const qreal italicPad = node->italic ? pxSize * 0.07 : 0.0;
+        const BoxMetrics box = measured(node, pxSize);
+        const qreal width = box.width > 0.0 ? box.width : (fm.metrics.horizontalAdvance(node->text) + italicPad);
+        data.commands.append(TextCommand{node->text, fm.fontIndex, QPointF(x, baselineY), x, x + width});
         break;
     }
 
     case NodeKind::Operator: {
-        data.commands.append(TextCommand{node->text, fontMetrics(pxSize, false, node->bold).font,
-                                         QPointF(x + pxSize * 0.24, baselineY)});
+        const auto &fm = fontMetrics(pxSize, false, node->bold);
+        const qreal pad = pxSize * 0.24;
+        const qreal drawX = x + pad;
+        const qreal advance = fm.metrics.horizontalAdvance(node->text);
+        data.commands.append(TextCommand{node->text, fm.fontIndex, QPointF(drawX, baselineY), drawX, drawX + advance});
         break;
     }
 
@@ -622,7 +616,8 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
 
         QPainterPath rule(QPointF(x + hPad * 0.4, axisY));
         rule.lineTo(QPointF(x + totalW - hPad * 0.4, axisY));
-        data.commands.append(PathCommand{std::move(rule), qMax(1.1, pxSize * 0.065)});
+        const QRectF ruleBounds = rule.boundingRect();
+        data.commands.append(PathCommand{std::move(rule), ruleBounds, qMax(1.1, pxSize * 0.065)});
 
         const qreal denX = x + (totalW - den.width) * 0.5;
         const qreal denBaseline = axisY + ruleHalf + gap + den.ascent;
@@ -649,7 +644,8 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
         radical.lineTo(radX + hookW * 0.52, botY);
         radical.lineTo(radX + hookW * 0.92, topY);
         radical.lineTo(x + layout.metrics.width - pxSize * 0.05, topY);
-        data.commands.append(PathCommand{std::move(radical), qMax(1.0, pxSize * 0.06)});
+        const QRectF radBounds = radical.boundingRect();
+        data.commands.append(PathCommand{std::move(radical), radBounds, qMax(1.0, pxSize * 0.06)});
 
         recordNode(node->primary, radX + hookW, baselineY, pxSize, depth + 1);
         break;
@@ -675,7 +671,14 @@ void MathFormulaRenderer::LayoutBuilder::recordNode(const MathAst::NodePtr &node
         const BoxMetrics upper = measured(node->tertiary, limitPx);
         const auto layout = bigOperatorLayout(*node, lower, upper, pxSize);
 
-        data.commands.append(TextCommand{node->text, layout.font, QPointF(x + layout.glyphX, baselineY + layout.glyphBaseline)});
+        const bool isLimit = node->text == QStringLiteral("lim");
+        const qreal opPx = isLimit ? pxSize : pxSize * 1.55;
+        const auto &opFm = fontMetrics(opPx, false, node->bold);
+        const qreal drawX = x + layout.glyphX;
+        const qreal opWidth = qMax(opFm.metrics.horizontalAdvance(node->text), layout.metrics.width - layout.glyphX);
+        data.commands.append(TextCommand{node->text, opFm.fontIndex,
+                                         QPointF(drawX, baselineY + layout.glyphBaseline),
+                                         drawX, drawX + opWidth});
         recordNode(node->tertiary, x + layout.upperX, baselineY + layout.upperBaseline, limitPx, depth + 1);
         recordNode(node->secondary, x + layout.lowerX, baselineY + layout.lowerBaseline, limitPx, depth + 1);
         break;
@@ -758,16 +761,64 @@ MathFormulaRenderer::Layout MathFormulaRenderer::prepareLayout(const MathAst::Pa
     return buildLayout(parsed, fontSize, nullptr);
 }
 
-void MathFormulaRenderer::paint(QPainter *painter, const Layout &layout, const QColor &textColor)
+void MathFormulaRenderer::paint(QPainter *painter, const Layout &layout, const QColor &textColor, const QRectF &clipRect)
 {
     if (!painter || !layout.m_data) {
         return;
     }
+    const bool useClip = clipRect.isValid() && clipRect.width() > 0.0 && clipRect.height() > 0.0;
+    const qreal clipLeft = clipRect.left() - 16.0;
+    const qreal clipRight = clipRect.right() + 16.0;
+    const auto &fonts = layout.m_data->fonts;
+
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setRenderHint(QPainter::TextAntialiasing, true);
+
+    int activeFontIndex = -1;
+    bool textPenSet = false;
     for (const auto &command : layout.m_data->commands) {
-        std::visit([&](const auto &op) { op.paint(*painter, textColor); }, command);
+        std::visit([&](const auto &op) {
+            using T = std::decay_t<decltype(op)>;
+            if constexpr (std::is_same_v<T, TextCommand>) {
+                if (useClip && (op.maxX < clipLeft || op.minX > clipRight)) {
+                    return;
+                }
+                if (activeFontIndex != op.fontIndex && op.fontIndex < fonts.size()) {
+                    painter->setFont(fonts.at(op.fontIndex));
+                    activeFontIndex = op.fontIndex;
+                }
+                if (!textPenSet) {
+                    painter->setPen(textColor);
+                    textPenSet = true;
+                }
+                painter->drawText(op.baseline, op.text);
+            } else if constexpr (std::is_same_v<T, CenteredTextCommand>) {
+                if (useClip && !op.rect.intersects(clipRect.adjusted(-16.0, -16.0, 16.0, 16.0))) {
+                    return;
+                }
+                if (activeFontIndex != op.fontIndex && op.fontIndex < fonts.size()) {
+                    painter->setFont(fonts.at(op.fontIndex));
+                    activeFontIndex = op.fontIndex;
+                }
+                if (!textPenSet) {
+                    painter->setPen(textColor);
+                    textPenSet = true;
+                }
+                painter->drawText(op.rect, Qt::AlignCenter, op.text);
+            } else if constexpr (std::is_same_v<T, PathCommand>) {
+                if (useClip) {
+                    const qreal pad = op.width + 2.0;
+                    if (!op.bounds.adjusted(-pad, -pad, pad, pad).intersects(clipRect)) {
+                        return;
+                    }
+                }
+                painter->setPen(QPen(textColor, op.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter->setBrush(Qt::NoBrush);
+                textPenSet = false;
+                painter->drawPath(op.path);
+            }
+        }, command);
     }
     painter->restore();
 }

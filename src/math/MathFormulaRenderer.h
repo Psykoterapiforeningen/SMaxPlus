@@ -44,7 +44,10 @@ public:
 
     static Layout prepareLayout(const MathAst::ParseResult &parsed, qreal fontSize);
 
-    static void paint(QPainter *painter, const Layout &layout, const QColor &textColor);
+    static void paint(QPainter *painter,
+                      const Layout &layout,
+                      const QColor &textColor,
+                      const QRectF &clipRect = QRectF());
 
     static void paint(QPainter *painter,
                       const MathAst::ParseResult &parsed,

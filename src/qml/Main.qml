@@ -30,17 +30,18 @@ Kirigami.ApplicationWindow {
     property var pendingCloseQueue: []
     property var pendingPromptDoc: null
     property var saveDialogTargetDoc: null
+    property url lastSaveFolder: ""
 
     readonly property bool leftPanelShown: AppSettings.leftPanelVisible && AppSettings.visibleLeftPanelViews.length > 0
     readonly property bool rightPanelShown: AppSettings.rightPanelVisible && AppSettings.visibleRightPanelViews.length > 0
     readonly property bool windowShortcutsEnabled: root.pageStack.layers.depth === 1
-                                                   && !recoveryDialog.visible
-                                                   && !settingsDialog.opened
-                                                   && !notebookConfigDialog.opened
-                                                   && !openDialog.visible
-                                                   && !saveDialog.visible
-                                                   && !exportDialog.visible
-                                                   && !exportPlotDialog.visible
+                                                   && !(recoveryDialogLoader.item && recoveryDialogLoader.item.visible)
+                                                   && !(settingsDialogLoader.item && settingsDialogLoader.item.opened)
+                                                   && !(notebookConfigDialogLoader.item && notebookConfigDialogLoader.item.opened)
+                                                   && !(openDialogLoader.item && openDialogLoader.item.visible)
+                                                   && !(saveDialogLoader.item && saveDialogLoader.item.visible)
+                                                   && !(exportDialogLoader.item && exportDialogLoader.item.visible)
+                                                   && !(exportPlotDialogLoader.item && exportPlotDialogLoader.item.visible)
     readonly property bool notebookShortcutsEnabled: Workspace.currentDocument !== null
                                                      && windowShortcutsEnabled
 
@@ -67,7 +68,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         syncThemeToBackend()
         if (Workspace.recoveryEntries.length > 0)
-            Qt.callLater(recoveryDialog.open)
+            Qt.callLater(root.openRecoveryDialog)
     }
 
     Connections {
@@ -176,12 +177,61 @@ Kirigami.ApplicationWindow {
         pendingPromptDoc = null
     }
 
+    function openRecoveryDialog() {
+        recoveryDialogLoader.active = true
+        if (recoveryDialogLoader.item) {
+            recoveryDialogLoader.item.open()
+        }
+    }
+
+    function openSettingsDialog() {
+        settingsDialogLoader.active = true
+        if (settingsDialogLoader.item) {
+            settingsDialogLoader.item.open()
+        }
+    }
+
+    function openNotebookConfigDialog() {
+        notebookConfigDialogLoader.active = true
+        if (notebookConfigDialogLoader.item) {
+            notebookConfigDialogLoader.item.open()
+        }
+    }
+
+    function openTrustLatexDialog(doc) {
+        trustLatexDialogLoader.active = true
+        if (trustLatexDialogLoader.item) {
+            trustLatexDialogLoader.item.document = doc
+            trustLatexDialogLoader.item.open()
+        }
+    }
+
+    function openUnsavedChangesDialog() {
+        unsavedChangesDialogLoader.active = true
+        if (unsavedChangesDialogLoader.item) {
+            unsavedChangesDialogLoader.item.open()
+        }
+    }
+
+    function openFileDialog() {
+        openDialogLoader.active = true
+        if (openDialogLoader.item) {
+            openDialogLoader.item.open()
+        }
+    }
+
     function openSaveDialogFor(doc) {
         saveDialogTargetDoc = doc
-        if (doc) {
-            saveDialog.selectedFile = doc.suggestedSaveUrl(saveDialog.currentFolder)
+        saveDialogLoader.active = true
+        if (saveDialogLoader.item) {
+            if (doc) {
+                const folder = root.lastSaveFolder.toString().length > 0
+                               ? root.lastSaveFolder
+                               : saveDialogLoader.item.currentFolder
+                saveDialogLoader.item.selectedFile = doc.suggestedSaveUrl(folder)
+            }
+            saveDialogLoader.item.open()
         }
-        saveDialog.open()
     }
 
     function requestCloseNotebook(index) {
@@ -196,7 +246,7 @@ Kirigami.ApplicationWindow {
         pendingCloseMode = "tab"
         pendingCloseQueue = []
         pendingPromptDoc = doc
-        unsavedChangesDialog.open()
+        openUnsavedChangesDialog()
     }
 
     function promptNextQuitDocument() {
@@ -206,7 +256,7 @@ Kirigami.ApplicationWindow {
             if (nextDoc && Workspace.containsDocument(nextDoc) && nextDoc.dirty) {
                 pendingPromptDoc = nextDoc
                 Workspace.activateDocument(nextDoc)
-                unsavedChangesDialog.open()
+                openUnsavedChangesDialog()
                 return
             }
         }
@@ -271,33 +321,39 @@ Kirigami.ApplicationWindow {
     function triggerExport(fmt, currentPageOnly) {
         pendingExportFormat = fmt
         pendingExportCurrentPageOnly = currentPageOnly === true
+        exportDialogLoader.active = true
+        const dlg = exportDialogLoader.item
+        if (!dlg) return
         if (fmt === "md") {
-            exportDialog.nameFilters = [i18n("Markdown files (*.md)")]
-            exportDialog.defaultSuffix = "md"
+            dlg.nameFilters = [i18n("Markdown files (*.md)")]
+            dlg.defaultSuffix = "md"
         } else if (fmt === "tex") {
-            exportDialog.nameFilters = [i18n("LaTeX files (*.tex)")]
-            exportDialog.defaultSuffix = "tex"
+            dlg.nameFilters = [i18n("LaTeX files (*.tex)")]
+            dlg.defaultSuffix = "tex"
         } else if (fmt === "mac") {
-            exportDialog.nameFilters = [i18n("Maxima scripts (*.mac)")]
-            exportDialog.defaultSuffix = "mac"
+            dlg.nameFilters = [i18n("Maxima scripts (*.mac)")]
+            dlg.defaultSuffix = "mac"
         } else if (fmt === "pdf") {
-            exportDialog.nameFilters = [i18n("PDF documents (*.pdf)")]
-            exportDialog.defaultSuffix = "pdf"
+            dlg.nameFilters = [i18n("PDF documents (*.pdf)")]
+            dlg.defaultSuffix = "pdf"
         }
-        exportDialog.open()
+        dlg.open()
     }
 
     function triggerExportPlot(row, fmt) {
         pendingPlotExportRow = row
         pendingPlotExportFormat = fmt
+        exportPlotDialogLoader.active = true
+        const dlg = exportPlotDialogLoader.item
+        if (!dlg) return
         if (fmt === "png") {
-            exportPlotDialog.nameFilters = [i18n("PNG image (*.png)")]
-            exportPlotDialog.defaultSuffix = "png"
+            dlg.nameFilters = [i18n("PNG image (*.png)")]
+            dlg.defaultSuffix = "png"
         } else {
-            exportPlotDialog.nameFilters = [i18n("SVG vector image (*.svg)")]
-            exportPlotDialog.defaultSuffix = "svg"
+            dlg.nameFilters = [i18n("SVG vector image (*.svg)")]
+            dlg.defaultSuffix = "svg"
         }
-        exportPlotDialog.open()
+        dlg.open()
     }
 
     // Top header: Row 1 = MenuBar, Row 2 = Notebook Tabs.
@@ -343,13 +399,13 @@ Kirigami.ApplicationWindow {
                             icon.name: "document-open"
                             shortcut: "Ctrl+O"
                             enabled: root.windowShortcutsEnabled
-                            onTriggered: openDialog.open()
+                            onTriggered: root.openFileDialog()
                         }
                         Controls.Action {
                             text: i18n("Recover Notebooks…")
                             icon.name: "document-revert"
                             enabled: root.windowShortcutsEnabled && Workspace.recoveryEntries.length > 0
-                            onTriggered: recoveryDialog.open()
+                            onTriggered: root.openRecoveryDialog()
                         }
                         Controls.MenuSeparator {}
                         Controls.Action {
@@ -466,14 +522,13 @@ Kirigami.ApplicationWindow {
                             icon.name: "configure"
                             shortcut: "Ctrl+Shift+,"
                             enabled: root.notebookShortcutsEnabled
-                            onTriggered: notebookConfigDialog.open()
+                            onTriggered: root.openNotebookConfigDialog()
                         }
                         Controls.Action {
                             text: i18n("Trust Notebook LaTeX…")
                             enabled: Workspace.currentDocument !== null && !Workspace.currentDocument.externalLatexAllowed
                             onTriggered: {
-                                trustLatexDialog.document = Workspace.currentDocument
-                                trustLatexDialog.open()
+                                root.openTrustLatexDialog(Workspace.currentDocument)
                             }
                         }
                         Controls.Action {
@@ -797,8 +852,9 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Configure SMaxPlus…")
                             icon.name: "configure"
                             shortcut: "Ctrl+,"
-                            enabled: !settingsDialog.opened && !notebookConfigDialog.opened
-                            onTriggered: settingsDialog.open()
+                            enabled: !(settingsDialogLoader.item && settingsDialogLoader.item.opened)
+                                     && !(notebookConfigDialogLoader.item && notebookConfigDialogLoader.item.opened)
+                            onTriggered: root.openSettingsDialog()
                         }
                         Controls.Action {
                             text: i18n("&About SMaxPlus")
@@ -915,7 +971,7 @@ Kirigami.ApplicationWindow {
                     Accessible.name: Controls.ToolTip.text
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: i18n("Notebook Settings (Ctrl+Shift+,)")
-                    onClicked: notebookConfigDialog.open()
+                    onClicked: root.openNotebookConfigDialog()
                 }
 
                 Kirigami.Separator {
@@ -944,7 +1000,7 @@ Kirigami.ApplicationWindow {
                         display: Controls.AbstractButton.IconOnly
                         focusPolicy: Qt.StrongFocus
                         flat: true
-                        onClicked: settingsDialog.open()
+                        onClicked: root.openSettingsDialog()
 
                         contentItem: Item {
                             Rectangle {
@@ -1110,11 +1166,11 @@ Kirigami.ApplicationWindow {
 
                 document: Workspace.currentDocument
                 onRequestSave: root.triggerSave()
-                onRequestOpen: openDialog.open()
+                onRequestOpen: root.openFileDialog()
                 onRequestExport: (fmt, currentPageOnly) => root.triggerExport(fmt, currentPageOnly)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
-                onRequestOpenSettings: settingsDialog.open()
-                onRequestOpenNotebookConfig: notebookConfigDialog.open()
+                onRequestOpenSettings: root.openSettingsDialog()
+                onRequestOpenNotebookConfig: root.openNotebookConfigDialog()
                 onRequestToggleInspector: AppSettings.toggleView("inspector")
             }
 
@@ -1240,39 +1296,56 @@ Kirigami.ApplicationWindow {
     }
 
     // Settings Dialog (KDE HIG FormLayout)
-    Controls.Dialog {
-        id: trustLatexDialog
-        property NotebookDocument document
-        modal: true
-        anchors.centerIn: parent
-        title: i18n("Trust Notebook LaTeX?")
-        standardButtons: Controls.Dialog.Yes | Controls.Dialog.Cancel
-        onAccepted: {
-            if (document)
-                document.trustExternalLatex()
-            document = null
-        }
-        onRejected: document = null
+    Loader {
+        id: trustLatexDialogLoader
+        active: false
+        sourceComponent: Controls.Dialog {
+            id: trustLatexDialog
+            property NotebookDocument document
+            modal: true
+            anchors.centerIn: parent
+            title: i18n("Trust Notebook LaTeX?")
+            standardButtons: Controls.Dialog.Yes | Controls.Dialog.Cancel
+            onAccepted: {
+                if (document)
+                    document.trustExternalLatex()
+                document = null
+            }
+            onRejected: document = null
 
-        Controls.Label {
-            width: Math.min(root.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 23)
-            wrapMode: Text.WordWrap
-            text: i18n("External LaTeX can read local files. Trust this notebook only if you know its source. This choice applies until you close the notebook.")
+            Controls.Label {
+                width: Math.min(root.width - Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 23)
+                wrapMode: Text.WordWrap
+                text: i18n("External LaTeX can read local files. Trust this notebook only if you know its source. This choice applies until you close the notebook.")
+            }
         }
     }
 
-    RecoveryDialog {
-        id: recoveryDialog
+    Loader {
+        id: recoveryDialogLoader
+        active: Workspace.recoveryEntries.length > 0
+        sourceComponent: RecoveryDialog {
+            id: recoveryDialog
+        }
     }
 
-    SettingsDialog {
-        id: settingsDialog
+    Loader {
+        id: settingsDialogLoader
+        active: false
+        sourceComponent: SettingsDialog {
+            id: settingsDialog
+        }
     }
 
     // Guides & Documentation Page
-    NotebookConfigDialog {
-        id: notebookConfigDialog
-        document: Workspace.currentDocument
+    Loader {
+        id: notebookConfigDialogLoader
+        active: false
+        sourceComponent: NotebookConfigDialog {
+            id: notebookConfigDialog
+            document: Workspace.currentDocument
+            onClosed: notebookConfigDialogLoader.active = false
+        }
     }
 
     Component {
@@ -1292,77 +1365,99 @@ Kirigami.ApplicationWindow {
     }
 
     // Unsaved Changes Prompt
-    Kirigami.PromptDialog {
-        id: unsavedChangesDialog
-        title: i18n("Unsaved Changes")
-        subtitle: root.pendingPromptDoc
-                  ? i18n("Save changes to \"%1\" before closing?", root.pendingPromptDoc.title)
-                  : ""
-        dialogType: Kirigami.PromptDialog.Warning
-        standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
-        modal: true
-        closePolicy: Controls.Popup.CloseOnEscape
+    Loader {
+        id: unsavedChangesDialogLoader
+        active: false
+        sourceComponent: Kirigami.PromptDialog {
+            id: unsavedChangesDialog
+            title: i18n("Unsaved Changes")
+            subtitle: root.pendingPromptDoc
+                      ? i18n("Save changes to \"%1\" before closing?", root.pendingPromptDoc.title)
+                      : ""
+            dialogType: Kirigami.PromptDialog.Warning
+            standardButtons: Kirigami.Dialog.Save | Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
+            modal: true
+            closePolicy: Controls.Popup.CloseOnEscape
 
-        onAccepted: root.handleUnsavedPromptSave()
-        onDiscarded: {
-            unsavedChangesDialog.close()
-            root.handleUnsavedPromptDiscard()
+            onAccepted: root.handleUnsavedPromptSave()
+            onDiscarded: {
+                unsavedChangesDialog.close()
+                root.handleUnsavedPromptDiscard()
+            }
+            onRejected: root.handleUnsavedPromptCancel()
         }
-        onRejected: root.handleUnsavedPromptCancel()
     }
 
     // File Dialogs
-    FileDialog {
-        id: openDialog
-        title: i18n("Open SMaxPlus Notebook")
-        fileMode: FileDialog.OpenFile
-        nameFilters: [i18n("SMaxPlus Notebooks (*.smax)"), i18n("All files (*)")]
-        onAccepted: Workspace.openNotebookUrl(selectedFile)
+    Loader {
+        id: openDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: openDialog
+            title: i18n("Open SMaxPlus Notebook")
+            fileMode: FileDialog.OpenFile
+            nameFilters: [i18n("SMaxPlus Notebooks (*.smax)"), i18n("All files (*)")]
+            onAccepted: Workspace.openNotebookUrl(selectedFile)
+        }
     }
 
-    FileDialog {
-        id: saveDialog
-        title: i18n("Save SMaxPlus Notebook")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: "smax"
-        nameFilters: [i18n("SMaxPlus Notebooks (*.smax)")]
-        onAccepted: {
-            const target = root.saveDialogTargetDoc || Workspace.currentDocument
-            root.saveDialogTargetDoc = null
-            const ok = target ? Workspace.saveDocumentAs(target, selectedFile) : false
-            if (root.pendingCloseMode === "tab") {
-                if (ok && target) {
-                    Workspace.closeDocument(target)
+    Loader {
+        id: saveDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: saveDialog
+            title: i18n("Save SMaxPlus Notebook")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: "smax"
+            nameFilters: [i18n("SMaxPlus Notebooks (*.smax)")]
+            onCurrentFolderChanged: root.lastSaveFolder = currentFolder
+            onAccepted: {
+                root.lastSaveFolder = currentFolder
+                const target = root.saveDialogTargetDoc || Workspace.currentDocument
+                root.saveDialogTargetDoc = null
+                const ok = target ? Workspace.saveDocumentAs(target, selectedFile) : false
+                if (root.pendingCloseMode === "tab") {
+                    if (ok && target) {
+                        Workspace.closeDocument(target)
+                    }
+                    root.resetPendingClose()
+                } else if (root.pendingCloseMode === "quit") {
+                    if (ok) {
+                        Qt.callLater(root.promptNextQuitDocument)
+                    } else {
+                        root.resetPendingClose()
+                    }
                 }
-                root.resetPendingClose()
-            } else if (root.pendingCloseMode === "quit") {
-                if (ok) {
-                    Qt.callLater(root.promptNextQuitDocument)
-                } else {
+            }
+            onRejected: {
+                root.saveDialogTargetDoc = null
+                if (root.pendingCloseMode !== "") {
                     root.resetPendingClose()
                 }
             }
         }
-        onRejected: {
-            root.saveDialogTargetDoc = null
-            if (root.pendingCloseMode !== "") {
-                root.resetPendingClose()
-            }
+    }
+
+    Loader {
+        id: exportDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: exportDialog
+            title: i18n("Export Notebook")
+            fileMode: FileDialog.SaveFile
+            onAccepted: Workspace.exportCurrentNotebook(selectedFile, root.pendingExportFormat,
+                                                         root.pendingExportCurrentPageOnly)
         }
     }
 
-    FileDialog {
-        id: exportDialog
-        title: i18n("Export Notebook")
-        fileMode: FileDialog.SaveFile
-        onAccepted: Workspace.exportCurrentNotebook(selectedFile, root.pendingExportFormat,
-                                                     root.pendingExportCurrentPageOnly)
-    }
-
-    FileDialog {
-        id: exportPlotDialog
-        title: i18n("Export Plot Image")
-        fileMode: FileDialog.SaveFile
-        onAccepted: Workspace.exportCellPlotUrl(root.pendingPlotExportRow, selectedFile, root.pendingPlotExportFormat)
+    Loader {
+        id: exportPlotDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: exportPlotDialog
+            title: i18n("Export Plot Image")
+            fileMode: FileDialog.SaveFile
+            onAccepted: Workspace.exportCellPlotUrl(root.pendingPlotExportRow, selectedFile, root.pendingPlotExportFormat)
+        }
     }
 }

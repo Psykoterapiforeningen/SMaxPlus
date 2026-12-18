@@ -12,8 +12,10 @@ commands from the project root.
 ```bash
 cmake -B build -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target smaxplus bench_performance
-python3 tests/measure_performance.py build
+LC_ALL=C python3 tests/measure_performance.py build
 ```
+
+(`LC_ALL=C` ensures C-locale decimal points in the benchmark output.)
 
 The runner creates a temporary profile and synthetic notebooks. Each reported
 number is the median of three fresh processes. Use the same compiler, build
@@ -75,13 +77,60 @@ window geometry, fonts and the number of instantiated delegates.
   at an estimated 4 MiB of text and string objects. Socket reads resume scanning
   at the end of the previously checked partial line.
 
+## Follow-up pass results
+
+A second Release pass on Linux x86-64, Qt 6.12.1 (`175f8c5` baseline vs the
+optimized working tree) measured:
+
+| Core workload | Before (ms) | After (ms) | Speedup | Peak before (MiB) | Peak after (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Append 5,000 prepared math cells to the model | 290.4 | 4.9 | 59.3× | 51.1 | 51.4 |
+| Clear outputs and undo across 5,000 math cells | 103.9 | 2.3 | 45.5× | 46.2 | 46.4 |
+| Complete a prefix 20 times over 10,000 symbols, limit 30 | 82.3 | 47.4 | 1.74× | 37.1 | 36.3 |
+| Search 20 times over 10,000 symbols, limit 100 | 82.5 | 47.3 | 1.75× | 37.1 | 36.5 |
+| Parse, clean and restyle a 100,000-row plot script three times | 43.6 | 10.9 | 4.00× | 62.0 | 61.1 |
+| Save 10,000 math cells | 41.6 | 8.3 | 5.03× | 51.8 | 51.6 |
+| Load 10,000 math cells | 35.0 | 23.0 | 1.53× | 89.1 | 80.0 |
+| Save 32 embedded image payloads of 1 MiB each | 34.9 | 33.6 | 1.04× | 70.2 | 70.2 |
+
+| UI workload (RSS MiB at 2 s) | Before (MiB) | After (MiB) | Change |
+| --- | ---: | ---: | ---: |
+| Linear result visible | 172.4 | 162.0 | −10.4 MiB |
+| Long formula visible (`math2d`) | 294.5 | 162.4 | −132.1 MiB (−44.9%) |
+| Cells collapsed | 186.4 | 177.6 | −8.8 MiB |
+| Short formula visible | 169.1 | 158.8 | −10.3 MiB |
+| Welcome notebook (warm cache) | 188.5 | 178.5 | −10.0 MiB, 0 child `maxima` processes |
+| Empty notebook (warm cache) | 148.6 | 136.2 | −12.4 MiB, 0 child `maxima` processes |
+
+Key changes in the follow-up pass:
+
+- **Outline model.** Indexed page and cell lookups with hash maps (`O(1)`),
+  emitted incremental `rowsInserted` for tail appends, and avoided linear
+  scans during `dataChanged` notifications.
+- **2D math rendering.** Interned `QFont` objects per layout, recorded command
+  bounds for viewport-clipped painting, released the parsed AST immediately
+  after layout, and bound `MathFormulaItem` to the `Flickable` viewport.
+- **Lazy QML & symbol index cache.** Converted dialogs and file dialogs to
+  `Loader`s, wrapped `SliderPanel` and the Markdown editor in `Loader`s,
+  deactivated hidden `DockPanel` content, and cached `apropos("")` results on
+  disk keyed by Maxima executable path, size, and modification time.
+- **Maxima reference search & completions.** Added ASCII case-insensitive fast
+  paths, avoided allocating lowercased symbol copies, checked heap thresholds
+  and capped the `seen` set on eviction, and deferred candidate metadata.
+- **Plots.** Replaced full-string `\r\n` copies with `QStringView` preamble
+  scanning and zero-copy bulk body copying (`appendPlotBodySkippingUnsetOutput`).
+- **Notebook serialization.** Streamed indented JSON cell output directly into
+  a byte buffer and added a streaming UTF-8 JSON + base64 reader with
+  incremental SHA-256 hashing for `fromJson()` and `loadFromFile()`.
+
 ## Remaining costs and scope
 
-Opening a notebook still reads the complete JSON file. Large embedded images
-can coexist with their encoded representation during loading. Exports retain
-snapshots, and the 200-command undo history can hold large outputs or images.
-Profile those paths with representative workloads before changing retention
-or the file format.
+On Linux x86-64 with Qt 6.12.1 and Kirigami, mapped shared libraries and the
+executable account for ~85–88 MiB of `RssFile` before application heap
+allocations (compared with ~71 MiB total RSS for a minimal empty
+`Kirigami.ApplicationWindow`). Exports still retain snapshots, and the
+200-command undo history can hold large outputs or images. Profile those paths
+with representative workloads before changing retention or the file format.
 
 These measurements cover synthetic workloads in the main process. They exclude
 child-process memory, live CAS computation, full PDF export and long editing

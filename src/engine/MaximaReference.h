@@ -75,6 +75,8 @@ public:
     static QVariantList parseManualBlocks(const QString &cleanedText);
     static QStringList parseAproposOutput(const QString &rawStdout);
     static void parseUserFunctionSpec(const QString &rawName, QString *outBaseName, QStringList *outParams);
+    static QString symbolCacheFilePath();
+    static QString symbolCacheHeader(const QString &executablePath);
 
     Q_INVOKABLE QVariantMap ghostCompletion(const QString &text,
                                             int cursorPos,

@@ -341,55 +341,88 @@ Controls.ScrollView {
         function onCountChanged() { root.refreshTick++ }
     }
 
-    FileDialog {
-        id: openImageDialog
-        title: root.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
-        fileMode: FileDialog.OpenFile
-        nameFilters: [
-            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
-            i18n("PNG (*.png)"),
-            i18n("JPEG (*.jpg *.jpeg)"),
-            i18n("SVG (*.svg)"),
-            i18n("WebP (*.webp)"),
-            i18n("GIF (*.gif)"),
-            i18n("BMP (*.bmp)"),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.document && root.targetRow >= 0 && root.isImageCell) {
-                root.document.setImageFromUrl(root.targetRow, selectedFile, !root.pendingImageLinkMode)
+    function openImageFileDialog() {
+        openImageDialogLoader.active = true
+        if (openImageDialogLoader.item) {
+            openImageDialogLoader.item.open()
+        }
+    }
+
+    function openLinkImageSaveDialog() {
+        linkImageSaveDialogLoader.active = true
+        if (linkImageSaveDialogLoader.item) {
+            linkImageSaveDialogLoader.item.open()
+        }
+    }
+
+    function openExportImageDialog() {
+        exportImageDialogLoader.active = true
+        if (exportImageDialogLoader.item) {
+            exportImageDialogLoader.item.open()
+        }
+    }
+
+    Loader {
+        id: openImageDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: openImageDialog
+            title: root.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
+            fileMode: FileDialog.OpenFile
+            nameFilters: [
+                i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
+                i18n("PNG (*.png)"),
+                i18n("JPEG (*.jpg *.jpeg)"),
+                i18n("SVG (*.svg)"),
+                i18n("WebP (*.webp)"),
+                i18n("GIF (*.gif)"),
+                i18n("BMP (*.bmp)"),
+                i18n("All files (*)")
+            ]
+            onAccepted: {
+                if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                    root.document.setImageFromUrl(root.targetRow, selectedFile, !root.pendingImageLinkMode)
+                }
             }
         }
     }
 
-    FileDialog {
-        id: linkImageSaveDialog
-        title: i18n("Save and Link Image")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: root.imageDefaultSuffix()
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.document && root.targetRow >= 0 && root.isImageCell) {
-                root.document.convertImageToLinkedUrl(root.targetRow, selectedFile)
+    Loader {
+        id: linkImageSaveDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: linkImageSaveDialog
+            title: i18n("Save and Link Image")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: root.imageDefaultSuffix()
+            nameFilters: [
+                i18n("Image (*.%1)", defaultSuffix),
+                i18n("All files (*)")
+            ]
+            onAccepted: {
+                if (root.document && root.targetRow >= 0 && root.isImageCell) {
+                    root.document.convertImageToLinkedUrl(root.targetRow, selectedFile)
+                }
             }
         }
     }
 
-    FileDialog {
-        id: exportImageDialog
-        title: i18n("Save Image As")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: root.imageDefaultSuffix()
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.targetRow >= 0 && root.isImageCell) {
-                Workspace.exportCellImageUrl(root.targetRow, selectedFile)
+    Loader {
+        id: exportImageDialogLoader
+        active: false
+        sourceComponent: FileDialog {
+            id: exportImageDialog
+            title: i18n("Save Image As")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: root.imageDefaultSuffix()
+            nameFilters: [
+                i18n("Image (*.%1)", defaultSuffix),
+                i18n("All files (*)")
+            ]
+            onAccepted: {
+                if (root.targetRow >= 0 && root.isImageCell) {
+                    Workspace.exportCellImageUrl(root.targetRow, selectedFile)
+                }
             }
         }
     }
@@ -567,7 +600,7 @@ Controls.ScrollView {
                     text: i18n("Choose Image…")
                     onClicked: {
                         root.pendingImageLinkMode = false
-                        openImageDialog.open()
+                        root.openImageFileDialog()
                     }
                 }
 
@@ -577,7 +610,7 @@ Controls.ScrollView {
                     text: i18n("Link File…")
                     onClicked: {
                         root.pendingImageLinkMode = true
-                        openImageDialog.open()
+                        root.openImageFileDialog()
                     }
                 }
 
@@ -612,7 +645,7 @@ Controls.ScrollView {
                         icon.name: "document-save"
                         text: i18n("Save Image…")
                         enabled: root.targetCell !== null && Boolean(root.targetCell.imagePreviewPath && root.targetCell.imagePreviewPath.length > 0)
-                        onClicked: exportImageDialog.open()
+                        onClicked: root.openExportImageDialog()
                     }
                 }
 
@@ -627,7 +660,7 @@ Controls.ScrollView {
                         text: i18n("Replace…")
                         onClicked: {
                             root.pendingImageLinkMode = root.targetCell ? !Boolean(root.targetCell.imageEmbedded) : false
-                            openImageDialog.open()
+                            root.openImageFileDialog()
                         }
                     }
                     Controls.Button {
@@ -862,7 +895,7 @@ Controls.ScrollView {
                     visible: root.targetCell !== null && Boolean(root.targetCell.imageEmbedded)
                     text: i18n("Link to File…")
                     icon.name: "insert-link"
-                    onClicked: linkImageSaveDialog.open()
+                    onClicked: root.openLinkImageSaveDialog()
                 }
             }
         }

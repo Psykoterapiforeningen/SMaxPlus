@@ -17,8 +17,15 @@ void MathFormulaItem::setLatex(const QString &latex)
         return;
     }
     m_latex = latex;
-    m_parsed = LatexParser::parse(m_latex);
-    relayout();
+    if (m_latex.isEmpty()) {
+        m_layout = {};
+        m_fallbackRecommended = false;
+        setImplicitWidth(0.0);
+        setImplicitHeight(0.0);
+        update();
+    } else {
+        relayout();
+    }
     Q_EMIT latexChanged();
 }
 
@@ -51,18 +58,44 @@ void MathFormulaItem::setFontSize(qreal size)
         return;
     }
     m_fontSize = size;
-    relayout();
+    if (!m_latex.isEmpty()) {
+        relayout();
+    }
     Q_EMIT fontSizeChanged();
 }
 
 bool MathFormulaItem::fallbackRecommended() const
 {
-    return !m_parsed.ok || m_parsed.unknownCommandCount > 0;
+    return m_fallbackRecommended;
+}
+
+qreal MathFormulaItem::viewportX() const { return m_viewportX; }
+void MathFormulaItem::setViewportX(qreal x)
+{
+    if (qFuzzyCompare(m_viewportX, x)) {
+        return;
+    }
+    m_viewportX = x;
+    Q_EMIT viewportChanged();
+    update();
+}
+
+qreal MathFormulaItem::viewportY() const { return m_viewportY; }
+void MathFormulaItem::setViewportY(qreal y)
+{
+    if (qFuzzyCompare(m_viewportY, y)) {
+        return;
+    }
+    m_viewportY = y;
+    Q_EMIT viewportChanged();
+    update();
 }
 
 void MathFormulaItem::relayout()
 {
-    m_layout = MathFormulaRenderer::prepareLayout(m_parsed, m_fontSize);
+    const MathAst::ParseResult parsed = LatexParser::parse(m_latex);
+    m_fallbackRecommended = !parsed.ok || parsed.unknownCommandCount > 0;
+    m_layout = MathFormulaRenderer::prepareLayout(parsed, m_fontSize);
     const QSizeF sz = m_layout.size();
     setImplicitWidth(sz.width());
     setImplicitHeight(sz.height());
@@ -71,5 +104,8 @@ void MathFormulaItem::relayout()
 
 void MathFormulaItem::paint(QPainter *painter)
 {
-    MathFormulaRenderer::paint(painter, m_layout, m_textColor);
+    if (m_viewportX != 0.0 || m_viewportY != 0.0) {
+        painter->translate(-m_viewportX, -m_viewportY);
+    }
+    MathFormulaRenderer::paint(painter, m_layout, m_textColor, QRectF(m_viewportX, m_viewportY, width(), height()));
 }
