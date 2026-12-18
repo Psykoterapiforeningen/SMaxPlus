@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -17,90 +16,16 @@ Kirigami.ScrollablePage {
     property string pendingImageSuffix: "png"
     property bool sliderPanelRequested: false
 
-    function openImageDialog() {
-        sharedOpenImageDialogLoader.active = true
-        if (sharedOpenImageDialogLoader.item) {
-            sharedOpenImageDialogLoader.item.open()
-        }
-    }
+    function openImageDialog() { imageFileDialogs.openImage() }
+    function openLinkSaveDialog() { imageFileDialogs.openLinkSave() }
+    function openExportImageDialog() { imageFileDialogs.openExport() }
 
-    function openLinkSaveDialog() {
-        sharedLinkSaveDialogLoader.active = true
-        if (sharedLinkSaveDialogLoader.item) {
-            sharedLinkSaveDialogLoader.item.open()
-        }
-    }
-
-    function openExportImageDialog() {
-        sharedExportImageDialogLoader.active = true
-        if (sharedExportImageDialogLoader.item) {
-            sharedExportImageDialogLoader.item.open()
-        }
-    }
-
-    Loader {
-        id: sharedOpenImageDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            id: sharedOpenImageDialog
-            title: page.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
-            fileMode: FileDialog.OpenFile
-            nameFilters: [
-                i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
-                i18n("PNG (*.png)"),
-                i18n("JPEG (*.jpg *.jpeg)"),
-                i18n("SVG (*.svg)"),
-                i18n("WebP (*.webp)"),
-                i18n("GIF (*.gif)"),
-                i18n("BMP (*.bmp)"),
-                i18n("All files (*)")
-            ]
-            onAccepted: {
-                if (page.document && page.pendingImageRow >= 0) {
-                    page.document.setImageFromUrl(page.pendingImageRow, selectedFile, !page.pendingImageLinkMode)
-                }
-            }
-        }
-    }
-
-    Loader {
-        id: sharedLinkSaveDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            id: sharedLinkSaveDialog
-            title: i18n("Save and Link Image")
-            fileMode: FileDialog.SaveFile
-            defaultSuffix: page.pendingImageSuffix
-            nameFilters: [
-                i18n("Image (*.%1)", defaultSuffix),
-                i18n("All files (*)")
-            ]
-            onAccepted: {
-                if (page.document && page.pendingImageRow >= 0) {
-                    page.document.convertImageToLinkedUrl(page.pendingImageRow, selectedFile)
-                }
-            }
-        }
-    }
-
-    Loader {
-        id: sharedExportImageDialogLoader
-        active: false
-        sourceComponent: FileDialog {
-            id: sharedExportImageDialog
-            title: i18n("Save Image As")
-            fileMode: FileDialog.SaveFile
-            defaultSuffix: page.pendingImageSuffix
-            nameFilters: [
-                i18n("Image (*.%1)", defaultSuffix),
-                i18n("All files (*)")
-            ]
-            onAccepted: {
-                if (page.pendingImageRow >= 0) {
-                    Workspace.exportCellImageUrl(page.pendingImageRow, selectedFile)
-                }
-            }
-        }
+    ImageFileDialogs {
+        id: imageFileDialogs
+        document: page.document
+        targetRow: page.pendingImageRow
+        linkMode: page.pendingImageLinkMode
+        defaultSuffix: page.pendingImageSuffix
     }
 
     onDocumentChanged: {

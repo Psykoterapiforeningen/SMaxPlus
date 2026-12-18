@@ -28,6 +28,37 @@ Kirigami.Dialog {
         }
     ]
 
+    component ToolPathRow: RowLayout {
+        property string value: ""
+        property string resolvedValue: ""
+        property string fallbackPlaceholder: ""
+        property bool available: false
+        property string unavailableIcon: "data-warning"
+        signal pathEdited(string newPath)
+
+        Layout.fillWidth: true
+        Controls.TextField {
+            Layout.fillWidth: true
+            text: parent.value
+            placeholderText: parent.resolvedValue.length > 0 ? parent.resolvedValue : parent.fallbackPlaceholder
+            onEditingFinished: parent.pathEdited(text)
+        }
+        Kirigami.Icon {
+            source: parent.available ? "data-success" : parent.unavailableIcon
+            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+        }
+    }
+
+    component SettingCombo: Controls.ComboBox {
+        property var ids: []
+        property string selectedValue: ""
+        signal valueSelected(string newValue)
+
+        currentIndex: Math.max(0, ids.indexOf(selectedValue))
+        onActivated: (idx) => valueSelected(ids[idx])
+    }
+
     Kirigami.FormLayout {
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
@@ -43,42 +74,25 @@ Kirigami.Dialog {
             allowDownloadConsent: false
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("Maxima executable:")
             enabled: !ToolInstaller.busy
-            Layout.fillWidth: true
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.maximaPath
-                placeholderText: AppSettings.resolvedMaximaPath.length > 0
-                                 ? AppSettings.resolvedMaximaPath
-                                 : i18n("Auto-detect (maxima)")
-                onEditingFinished: AppSettings.maximaPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.maximaAvailable ? "data-success" : "data-error"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.maximaPath
+            resolvedValue: AppSettings.resolvedMaximaPath
+            fallbackPlaceholder: i18n("Auto-detect (maxima)")
+            available: AppSettings.maximaAvailable
+            unavailableIcon: "data-error"
+            onPathEdited: (p) => AppSettings.maximaPath = p
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("Gnuplot executable:")
             enabled: !ToolInstaller.busy
-            Layout.fillWidth: true
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.gnuplotPath
-                placeholderText: AppSettings.resolvedGnuplotPath.length > 0
-                                 ? AppSettings.resolvedGnuplotPath
-                                 : i18n("Auto-detect (gnuplot)")
-                onEditingFinished: AppSettings.gnuplotPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.gnuplotAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.gnuplotPath
+            resolvedValue: AppSettings.resolvedGnuplotPath
+            fallbackPlaceholder: i18n("Auto-detect (gnuplot)")
+            available: AppSettings.gnuplotAvailable
+            onPathEdited: (p) => AppSettings.gnuplotPath = p
         }
 
         Controls.CheckBox {
@@ -89,42 +103,24 @@ Kirigami.Dialog {
             onToggled: AppSettings.usePdflatex = checked
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("pdflatex executable:")
-            Layout.fillWidth: true
             enabled: AppSettings.usePdflatex
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.pdflatexPath
-                placeholderText: AppSettings.resolvedPdflatexPath.length > 0
-                                 ? AppSettings.resolvedPdflatexPath
-                                 : i18n("Auto-detect (pdflatex)")
-                onEditingFinished: AppSettings.pdflatexPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.pdflatexAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.pdflatexPath
+            resolvedValue: AppSettings.resolvedPdflatexPath
+            fallbackPlaceholder: i18n("Auto-detect (pdflatex)")
+            available: AppSettings.pdflatexAvailable
+            onPathEdited: (p) => AppSettings.pdflatexPath = p
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("dvisvgm executable:")
-            Layout.fillWidth: true
             enabled: AppSettings.usePdflatex
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.dvisvgmPath
-                placeholderText: AppSettings.resolvedDvisvgmPath.length > 0
-                                 ? AppSettings.resolvedDvisvgmPath
-                                 : i18n("Auto-detect (dvisvgm)")
-                onEditingFinished: AppSettings.dvisvgmPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.dvisvgmAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.dvisvgmPath
+            resolvedValue: AppSettings.resolvedDvisvgmPath
+            fallbackPlaceholder: i18n("Auto-detect (dvisvgm)")
+            available: AppSettings.dvisvgmAvailable
+            onPathEdited: (p) => AppSettings.dvisvgmPath = p
         }
 
         RowLayout {
@@ -187,23 +183,14 @@ Kirigami.Dialog {
             onToggled: AppSettings.luaLintEnabled = checked
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("luacheck executable:")
-            Layout.fillWidth: true
             enabled: !ToolInstaller.busy && AppSettings.luaLintEnabled
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.luacheckPath
-                placeholderText: AppSettings.resolvedLuacheckPath.length > 0
-                                 ? AppSettings.resolvedLuacheckPath
-                                 : i18n("Auto-detect (luacheck)")
-                onEditingFinished: AppSettings.luacheckPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.luacheckAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.luacheckPath
+            resolvedValue: AppSettings.resolvedLuacheckPath
+            fallbackPlaceholder: i18n("Auto-detect (luacheck)")
+            available: AppSettings.luacheckAvailable
+            onPathEdited: (p) => AppSettings.luacheckPath = p
         }
 
         Controls.CheckBox {
@@ -214,23 +201,14 @@ Kirigami.Dialog {
             onToggled: AppSettings.luaLanguageServerEnabled = checked
         }
 
-        RowLayout {
+        ToolPathRow {
             Kirigami.FormData.label: i18n("lua-language-server executable:")
-            Layout.fillWidth: true
             enabled: !ToolInstaller.busy && AppSettings.luaLanguageServerEnabled
-            Controls.TextField {
-                Layout.fillWidth: true
-                text: AppSettings.luaLanguageServerPath
-                placeholderText: AppSettings.resolvedLuaLanguageServerPath.length > 0
-                                 ? AppSettings.resolvedLuaLanguageServerPath
-                                 : i18n("Auto-detect (lua-language-server)")
-                onEditingFinished: AppSettings.luaLanguageServerPath = text
-            }
-            Kirigami.Icon {
-                source: AppSettings.luaLanguageServerAvailable ? "data-success" : "data-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-            }
+            value: AppSettings.luaLanguageServerPath
+            resolvedValue: AppSettings.resolvedLuaLanguageServerPath
+            fallbackPlaceholder: i18n("Auto-detect (lua-language-server)")
+            available: AppSettings.luaLanguageServerAvailable
+            onPathEdited: (p) => AppSettings.luaLanguageServerPath = p
         }
 
         Controls.CheckBox {
@@ -403,11 +381,11 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            Controls.ComboBox {
-                readonly property var ids: ["breeze", "fusion"]
+            SettingCombo {
+                ids: ["breeze", "fusion"]
                 model: [i18n("Breeze"), i18n("Fusion")]
-                currentIndex: Math.max(0, ids.indexOf(AppSettings.uiStyle))
-                onActivated: (idx) => AppSettings.uiStyle = ids[idx]
+                selectedValue: AppSettings.uiStyle
+                onValueSelected: (v) => AppSettings.uiStyle = v
             }
 
             Controls.Label {
@@ -423,12 +401,12 @@ Kirigami.Dialog {
             }
         }
 
-        Controls.ComboBox {
+        SettingCombo {
             Kirigami.FormData.label: i18n("Color scheme:")
-            readonly property var ids: ["system", "light", "dark"]
+            ids: ["system", "light", "dark"]
             model: [i18n("System"), i18n("Light"), i18n("Dark")]
-            currentIndex: Math.max(0, ids.indexOf(AppSettings.colorScheme))
-            onActivated: (idx) => AppSettings.colorScheme = ids[idx]
+            selectedValue: AppSettings.colorScheme
+            onValueSelected: (v) => AppSettings.colorScheme = v
         }
 
         Controls.SpinBox {
@@ -440,12 +418,12 @@ Kirigami.Dialog {
             onValueModified: AppSettings.editorFontSize = value
         }
 
-        Controls.ComboBox {
+        SettingCombo {
             Kirigami.FormData.label: i18n("Default math output:")
-            readonly property var ids: ["math2d", "unicode2d", "linear", "latex", "maxima"]
+            ids: ["math2d", "unicode2d", "linear", "latex", "maxima"]
             model: [i18n("2D Math"), i18n("2D Text"), i18n("Linear"), i18n("LaTeX"), i18n("Maxima")]
-            currentIndex: Math.max(0, ids.indexOf(AppSettings.defaultOutputView))
-            onActivated: (idx) => AppSettings.defaultOutputView = ids[idx]
+            selectedValue: AppSettings.defaultOutputView
+            onValueSelected: (v) => AppSettings.defaultOutputView = v
         }
 
         Controls.CheckBox {
@@ -456,30 +434,20 @@ Kirigami.Dialog {
             onToggled: AppSettings.formatMaximaSymbols = checked
         }
 
-        Controls.ComboBox {
+        SettingCombo {
             Kirigami.FormData.label: i18n("Editor plot styling:")
-            readonly property var styleIds: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]
-            model: [
-                i18n("System Theme"),
-                i18n("Light"),
-                i18n("Dark"),
-                i18n("Classic Gnuplot")
-            ]
-            currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultPlotStyle))
-            onActivated: (idx) => AppSettings.defaultPlotStyle = styleIds[idx]
+            ids: ["breeze", "breeze_light", "breeze_dark", "gnuplot"]
+            model: [i18n("System Theme"), i18n("Light"), i18n("Dark"), i18n("Classic Gnuplot")]
+            selectedValue: AppSettings.defaultPlotStyle
+            onValueSelected: (v) => AppSettings.defaultPlotStyle = v
         }
 
-        Controls.ComboBox {
+        SettingCombo {
             Kirigami.FormData.label: i18n("Export plot styling:")
-            readonly property var styleIds: ["gnuplot", "breeze", "breeze_light", "breeze_dark"]
-            model: [
-                i18n("Classic Gnuplot"),
-                i18n("System Theme"),
-                i18n("Light"),
-                i18n("Dark")
-            ]
-            currentIndex: Math.max(0, styleIds.indexOf(AppSettings.defaultExportPlotStyle))
-            onActivated: (idx) => AppSettings.defaultExportPlotStyle = styleIds[idx]
+            ids: ["gnuplot", "breeze", "breeze_light", "breeze_dark"]
+            model: [i18n("Classic Gnuplot"), i18n("System Theme"), i18n("Light"), i18n("Dark")]
+            selectedValue: AppSettings.defaultExportPlotStyle
+            onValueSelected: (v) => AppSettings.defaultExportPlotStyle = v
         }
 
         Controls.CheckBox {
@@ -533,16 +501,16 @@ Kirigami.Dialog {
             onToggled: AppSettings.parameterHintsEnabled = checked
         }
 
-        Controls.ComboBox {
+        SettingCombo {
             Kirigami.FormData.label: i18n("Function completion inserts:")
-            readonly property var ids: ["name", "parens", "params"]
+            ids: ["name", "parens", "params"]
             model: [
                 i18n("Name only (integrate)"),
                 i18n("Name with parentheses (integrate())"),
                 i18n("Name with parameter names (integrate(expr, x))")
             ]
-            currentIndex: Math.max(0, ids.indexOf(AppSettings.completionInsertMode))
-            onActivated: (idx) => AppSettings.completionInsertMode = ids[idx]
+            selectedValue: AppSettings.completionInsertMode
+            onValueSelected: (v) => AppSettings.completionInsertMode = v
         }
 
         Controls.SpinBox {

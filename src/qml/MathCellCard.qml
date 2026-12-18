@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
 import "EditorFocus.js" as EditorFocus
+import "PlotHelpers.js" as PlotHelpers
 
 Kirigami.AbstractCard {
     id: card
@@ -36,15 +37,8 @@ Kirigami.AbstractCard {
     property bool isActive: false
     property real stableCardWidth: 0
 
-    readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
-                                                 ? AppSettings.defaultPlotStyle
-                                                 : card.plotStyle
-    readonly property color plotCanvasColor: {
-        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
-        if (effectivePlotStyle === "breeze_dark") return "#232629"
-        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
-        return "#ffffff"
-    }
+    readonly property string effectivePlotStyle: PlotHelpers.effectiveStyle(card.plotStyle, AppSettings.defaultPlotStyle)
+    readonly property color plotCanvasColor: PlotHelpers.canvasColor(effectivePlotStyle, Kirigami.Theme.backgroundColor)
     readonly property int effectivePlotWidth: card.plotWidth > 0 ? card.plotWidth : AppSettings.plotWidth
     readonly property int effectivePlotHeight: card.plotHeight > 0 ? card.plotHeight : AppSettings.plotHeight
 
@@ -268,12 +262,9 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            Controls.ToolButton {
+            IconToolButton {
                 icon.name: card.cellCollapsed ? "go-next" : "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                tooltipText: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
                 onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
 
@@ -1068,14 +1059,11 @@ Kirigami.AbstractCard {
                     Flow {
                         spacing: capturedPlotActions.groupSpacing
 
-                        Controls.ToolButton {
+                        IconToolButton {
                             id: capturedPlotCollapse
                             height: capturedPlotActions.controlHeight
                             icon.name: card.plotCollapsed ? "go-next" : "go-down"
-                            display: Controls.AbstractButton.IconOnly
-                            Accessible.name: Controls.ToolTip.text
-                            Controls.ToolTip.visible: hovered || activeFocus
-                            Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                            tooltipText: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
                             onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
                         }
                         Item {
@@ -1162,7 +1150,7 @@ Kirigami.AbstractCard {
                 text: card.capturedPlotError
             }
 
-            Rectangle {
+            PlotSvgCanvas {
                 Layout.fillWidth: true
                 visible: card.linkedPlotCellId.length === 0 && !card.plotCollapsed && card.capturedPlotSvgPath.length > 0
                 // Derive height from stableCardWidth (independent of the page scrollbar)
@@ -1174,39 +1162,13 @@ Kirigami.AbstractCard {
                         Math.round((card.stableCardWidth > 0 ? Math.max(1, card.stableCardWidth - Kirigami.Units.largeSpacing * 2) : (width > 0 ? width : 640)) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
                     )
                 )
-                radius: Kirigami.Units.cornerRadius
-                color: card.plotCanvasColor
-                border.width: 1
-                border.color: Kirigami.Theme.disabledTextColor
-
-                Image {
-                    id: capturedPlotImage
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    fillMode: Image.PreserveAspectFit
-                    cache: true
-                    asynchronous: true
-                    smooth: true
-                    readonly property int desiredSourceWidth: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
-                    property int debouncedSourceWidth: card.effectivePlotWidth
-                    onDesiredSourceWidthChanged: capturedPlotResizeTimer.restart()
-                    Timer {
-                        id: capturedPlotResizeTimer
-                        interval: 120
-                        repeat: false
-                        onTriggered: capturedPlotImage.debouncedSourceWidth = capturedPlotImage.desiredSourceWidth
-                    }
-                    PlotTraceOverlay {
-                        document: card.document
-                        cellId: card.cellId
-                        revision: card.capturedPlotRevision
-                    }
-
-                    sourceSize.width: debouncedSourceWidth
-                    source: visible && card.capturedPlotSvgPath.length > 0
-                            ? ((card.capturedPlotSvgPath.startsWith("/") ? "file://" : "file:///") + card.capturedPlotSvgPath + "?v=" + card.capturedPlotRevision)
-                            : ""
-                }
+                document: card.document
+                cellId: card.cellId
+                svgPath: card.capturedPlotSvgPath
+                revision: card.capturedPlotRevision
+                effectivePlotWidth: card.effectivePlotWidth
+                effectivePlotHeight: card.effectivePlotHeight
+                canvasColor: card.plotCanvasColor
             }
         }
         }

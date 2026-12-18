@@ -177,61 +177,28 @@ Kirigami.ApplicationWindow {
         pendingPromptDoc = null
     }
 
-    function openRecoveryDialog() {
-        recoveryDialogLoader.active = true
-        if (recoveryDialogLoader.item) {
-            recoveryDialogLoader.item.open()
-        }
+    function openLazyDialog(loader, setupFn) {
+        loader.active = true
+        if (!loader.item) return
+        if (setupFn) setupFn(loader.item)
+        loader.item.open()
     }
 
-    function openSettingsDialog() {
-        settingsDialogLoader.active = true
-        if (settingsDialogLoader.item) {
-            settingsDialogLoader.item.open()
-        }
-    }
-
-    function openNotebookConfigDialog() {
-        notebookConfigDialogLoader.active = true
-        if (notebookConfigDialogLoader.item) {
-            notebookConfigDialogLoader.item.open()
-        }
-    }
-
-    function openTrustLatexDialog(doc) {
-        trustLatexDialogLoader.active = true
-        if (trustLatexDialogLoader.item) {
-            trustLatexDialogLoader.item.document = doc
-            trustLatexDialogLoader.item.open()
-        }
-    }
-
-    function openUnsavedChangesDialog() {
-        unsavedChangesDialogLoader.active = true
-        if (unsavedChangesDialogLoader.item) {
-            unsavedChangesDialogLoader.item.open()
-        }
-    }
-
-    function openFileDialog() {
-        openDialogLoader.active = true
-        if (openDialogLoader.item) {
-            openDialogLoader.item.open()
-        }
-    }
+    function openRecoveryDialog() { openLazyDialog(recoveryDialogLoader) }
+    function openSettingsDialog() { openLazyDialog(settingsDialogLoader) }
+    function openNotebookConfigDialog() { openLazyDialog(notebookConfigDialogLoader) }
+    function openTrustLatexDialog(doc) { openLazyDialog(trustLatexDialogLoader, (d) => { d.document = doc }) }
+    function openUnsavedChangesDialog() { openLazyDialog(unsavedChangesDialogLoader) }
+    function openFileDialog() { openLazyDialog(openDialogLoader) }
 
     function openSaveDialogFor(doc) {
         saveDialogTargetDoc = doc
-        saveDialogLoader.active = true
-        if (saveDialogLoader.item) {
+        openLazyDialog(saveDialogLoader, (d) => {
             if (doc) {
-                const folder = root.lastSaveFolder.toString().length > 0
-                               ? root.lastSaveFolder
-                               : saveDialogLoader.item.currentFolder
-                saveDialogLoader.item.selectedFile = doc.suggestedSaveUrl(folder)
+                const folder = root.lastSaveFolder.toString().length > 0 ? root.lastSaveFolder : d.currentFolder
+                d.selectedFile = doc.suggestedSaveUrl(folder)
             }
-            saveDialogLoader.item.open()
-        }
+        })
     }
 
     function requestCloseNotebook(index) {
@@ -321,39 +288,27 @@ Kirigami.ApplicationWindow {
     function triggerExport(fmt, currentPageOnly) {
         pendingExportFormat = fmt
         pendingExportCurrentPageOnly = currentPageOnly === true
-        exportDialogLoader.active = true
-        const dlg = exportDialogLoader.item
-        if (!dlg) return
-        if (fmt === "md") {
-            dlg.nameFilters = [i18n("Markdown files (*.md)")]
-            dlg.defaultSuffix = "md"
-        } else if (fmt === "tex") {
-            dlg.nameFilters = [i18n("LaTeX files (*.tex)")]
-            dlg.defaultSuffix = "tex"
-        } else if (fmt === "mac") {
-            dlg.nameFilters = [i18n("Maxima scripts (*.mac)")]
-            dlg.defaultSuffix = "mac"
-        } else if (fmt === "pdf") {
-            dlg.nameFilters = [i18n("PDF documents (*.pdf)")]
-            dlg.defaultSuffix = "pdf"
+        const filters = {
+            md: i18n("Markdown files (*.md)"),
+            tex: i18n("LaTeX files (*.tex)"),
+            mac: i18n("Maxima scripts (*.mac)"),
+            pdf: i18n("PDF documents (*.pdf)")
         }
-        dlg.open()
+        openLazyDialog(exportDialogLoader, (dlg) => {
+            if (filters[fmt]) {
+                dlg.nameFilters = [filters[fmt]]
+                dlg.defaultSuffix = fmt
+            }
+        })
     }
 
     function triggerExportPlot(row, fmt) {
         pendingPlotExportRow = row
         pendingPlotExportFormat = fmt
-        exportPlotDialogLoader.active = true
-        const dlg = exportPlotDialogLoader.item
-        if (!dlg) return
-        if (fmt === "png") {
-            dlg.nameFilters = [i18n("PNG image (*.png)")]
-            dlg.defaultSuffix = "png"
-        } else {
-            dlg.nameFilters = [i18n("SVG vector image (*.svg)")]
-            dlg.defaultSuffix = "svg"
-        }
-        dlg.open()
+        openLazyDialog(exportPlotDialogLoader, (dlg) => {
+            dlg.nameFilters = [fmt === "png" ? i18n("PNG image (*.png)") : i18n("SVG vector image (*.svg)")]
+            dlg.defaultSuffix = fmt === "png" ? "png" : "svg"
+        })
     }
 
     // Top header: Row 1 = MenuBar, Row 2 = Notebook Tabs.
@@ -953,24 +908,18 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                Controls.ToolButton {
+                IconToolButton {
                     id: newNotebookBtn
                     icon.name: "tab-new"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("New Notebook (Ctrl+N)")
+                    tooltipText: i18n("New Notebook (Ctrl+N)")
                     onClicked: Workspace.newNotebook()
                 }
 
-                Controls.ToolButton {
+                IconToolButton {
                     id: notebookSettingsBtn
                     icon.name: "configure"
-                    display: Controls.AbstractButton.IconOnly
                     enabled: Workspace.currentDocument !== null
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Notebook Settings (Ctrl+Shift+,)")
+                    tooltipText: i18n("Notebook Settings (Ctrl+Shift+,)")
                     onClicked: root.openNotebookConfigDialog()
                 }
 

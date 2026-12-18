@@ -283,16 +283,11 @@ Rectangle {
                 }
 
                 // Hide this panel button
-                Controls.ToolButton {
+                IconToolButton {
                     id: hidePanelBtn
                     Layout.alignment: Qt.AlignTop
                     icon.name: panel.panelSide === "left" ? "sidebar-collapse-left" : "sidebar-collapse-right"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: panel.panelSide === "left"
-                                           ? i18n("Hide Left Panel")
-                                           : i18n("Hide Right Panel")
+                    tooltipText: panel.panelSide === "left" ? i18n("Hide Left Panel") : i18n("Hide Right Panel")
                     onClicked: panel.hidePanelRequested()
                 }
             }

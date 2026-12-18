@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.syntaxhighlighting as SyntaxHighlighting
 import dk.insanitysmp.smaxplus 1.0
 import "EditorFocus.js" as EditorFocus
+import "PlotHelpers.js" as PlotHelpers
 
 Kirigami.AbstractCard {
     id: card
@@ -69,15 +70,8 @@ Kirigami.AbstractCard {
         if (!card.document || card.isBoundToMaxima) return []
         return card.document.plotPlaceholderInfoForCell(card.cellId)
     }
-    readonly property string effectivePlotStyle: (card.plotStyle === "auto" || card.plotStyle.length === 0)
-                                                 ? AppSettings.defaultPlotStyle
-                                                 : card.plotStyle
-    readonly property color plotCanvasColor: {
-        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
-        if (effectivePlotStyle === "breeze_dark") return "#232629"
-        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
-        return "#ffffff"
-    }
+    readonly property string effectivePlotStyle: PlotHelpers.effectiveStyle(card.plotStyle, AppSettings.defaultPlotStyle)
+    readonly property color plotCanvasColor: PlotHelpers.canvasColor(effectivePlotStyle, Kirigami.Theme.backgroundColor)
     readonly property int effectivePlotWidth: card.plotWidth > 0 ? card.plotWidth : AppSettings.plotWidth
     readonly property int effectivePlotHeight: card.plotHeight > 0 ? card.plotHeight : AppSettings.plotHeight
 
@@ -107,16 +101,12 @@ Kirigami.AbstractCard {
     function handleUndoRedoKey(event) {
         if (event.matches(StandardKey.Undo)) {
             event.accepted = true
-            if (card.document && card.document.canUndo) {
-                card.document.undo()
-            }
+            if (card.document && card.document.canUndo) card.document.undo()
             return true
         }
         if (event.matches(StandardKey.Redo)) {
             event.accepted = true
-            if (card.document && card.document.canRedo) {
-                card.document.redo()
-            }
+            if (card.document && card.document.canRedo) card.document.redo()
             return true
         }
         return false
@@ -200,27 +190,9 @@ Kirigami.AbstractCard {
 
     Connections {
         target: card
-        function onPlotExpressionsChanged() {
-            if (exprField.text !== card.plotExpressions) {
-                const pos = Math.min(exprField.cursorPosition, card.plotExpressions.length)
-                exprField.text = card.plotExpressions
-                exprField.cursorPosition = pos
-            }
-        }
-        function onPlotTitleChanged() {
-            if (titleField.text !== card.plotTitle) {
-                const pos = Math.min(titleField.cursorPosition, card.plotTitle.length)
-                titleField.text = card.plotTitle
-                titleField.cursorPosition = pos
-            }
-        }
-        function onPlotRawScriptChanged() {
-            if (rawScriptEditor.text !== card.plotRawScript) {
-                const pos = Math.min(rawScriptEditor.cursorPosition, card.plotRawScript.length)
-                rawScriptEditor.text = card.plotRawScript
-                rawScriptEditor.cursorPosition = pos
-            }
-        }
+        function onPlotExpressionsChanged() { EditorFocus.syncTextPreservingCursor(exprField, card.plotExpressions) }
+        function onPlotTitleChanged() { EditorFocus.syncTextPreservingCursor(titleField, card.plotTitle) }
+        function onPlotRawScriptChanged() { EditorFocus.syncTextPreservingCursor(rawScriptEditor, card.plotRawScript) }
         function onPlotModeChanged() { card.syncRangeFields() }
         function onPlotXMinChanged() { card.syncRangeFields() }
         function onPlotXMaxChanged() { card.syncRangeFields() }
@@ -265,12 +237,9 @@ Kirigami.AbstractCard {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            Controls.ToolButton {
+            IconToolButton {
                 icon.name: card.cellCollapsed ? "go-next" : "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
+                tooltipText: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
                 onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
             }
 
@@ -356,32 +325,23 @@ Kirigami.AbstractCard {
                 cellRow: card.cellRow
             }
 
-            Controls.ToolButton {
+            IconToolButton {
                 icon.name: "go-up"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Move cell up")
+                tooltipText: i18n("Move cell up")
                 enabled: card.cellRow > 0
                 onClicked: card.document.moveCellUp(card.cellRow)
             }
 
-            Controls.ToolButton {
+            IconToolButton {
                 icon.name: "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Move cell down")
+                tooltipText: i18n("Move cell down")
                 enabled: card.document && card.cellRow + 1 < card.document.cells.count
                 onClicked: card.document.moveCellDown(card.cellRow)
             }
 
-            Controls.ToolButton {
+            IconToolButton {
                 icon.name: "edit-delete"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Delete cell")
+                tooltipText: i18n("Delete cell")
                 onClicked: card.document.removeCell(card.cellRow)
             }
         }
@@ -723,102 +683,21 @@ Kirigami.AbstractCard {
                 Flow {
                     spacing: plotActions.groupSpacing
 
-                    Controls.ToolButton {
+                    IconToolButton {
                         height: plotActions.controlHeight
                         icon.name: card.plotCollapsed ? "go-next" : "go-down"
-                        display: Controls.AbstractButton.IconOnly
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
+                        tooltipText: card.plotCollapsed ? i18n("Expand plot") : i18n("Collapse plot")
                         onClicked: card.document.cells.updatePlotField(card.cellRow, "collapsed", !card.plotCollapsed)
                     }
-                    Controls.ToolButton {
-                        height: plotActions.controlHeight
-                        icon.name: "zoom-in"
-                        enabled: card.plotMode !== "script"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Zoom in")
-                        onClicked: card.document.zoomPlotCell(card.cellRow, 0.7)
-                    }
-                    Controls.ToolButton {
-                        height: plotActions.controlHeight
-                        icon.name: "zoom-out"
-                        enabled: card.plotMode !== "script"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Zoom out")
-                        onClicked: card.document.zoomPlotCell(card.cellRow, 1.4)
-                    }
-                    Controls.ToolButton {
-                        height: plotActions.controlHeight
-                        icon.name: "go-previous"
-                        enabled: card.plotMode !== "script"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Pan left")
-                        onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellPanRightButton"
-                        height: plotActions.controlHeight
-                        icon.name: "go-next"
-                        enabled: card.plotMode !== "script"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Pan right")
-                        onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellRotateLeftButton"
-                        height: plotActions.controlHeight
-                        icon.name: "object-rotate-left"
-                        visible: card.plotMode === "plot3d"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Rotate 3D view left")
-                        onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellRotateRightButton"
-                        height: plotActions.controlHeight
-                        icon.name: "object-rotate-right"
-                        visible: card.plotMode === "plot3d"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Rotate 3D view right")
-                        onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellRotateUpButton"
-                        height: plotActions.controlHeight
-                        icon.name: "go-up"
-                        visible: card.plotMode === "plot3d"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Rotate 3D view up")
-                        onClicked: card.document.rotatePlot3D(card.cellRow, -10, 0)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellRotateDownButton"
-                        height: plotActions.controlHeight
-                        icon.name: "go-down"
-                        visible: card.plotMode === "plot3d"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Rotate 3D view down")
-                        onClicked: card.document.rotatePlot3D(card.cellRow, 10, 0)
-                    }
-                    Controls.ToolButton {
-                        objectName: "cellResetViewButton"
-                        height: plotActions.controlHeight
-                        icon.name: "zoom-original"
-                        enabled: card.plotMode !== "script"
-                        Accessible.name: Controls.ToolTip.text
-                        Controls.ToolTip.visible: hovered || activeFocus
-                        Controls.ToolTip.text: i18n("Reset plot view")
-                        onClicked: card.document.resetPlotView(card.cellRow)
-                    }
+                    IconToolButton { height: plotActions.controlHeight; icon.name: "zoom-in"; enabled: card.plotMode !== "script"; tooltipText: i18n("Zoom in"); onClicked: card.document.zoomPlotCell(card.cellRow, 0.7) }
+                    IconToolButton { height: plotActions.controlHeight; icon.name: "zoom-out"; enabled: card.plotMode !== "script"; tooltipText: i18n("Zoom out"); onClicked: card.document.zoomPlotCell(card.cellRow, 1.4) }
+                    IconToolButton { height: plotActions.controlHeight; icon.name: "go-previous"; enabled: card.plotMode !== "script"; tooltipText: i18n("Pan left"); onClicked: card.document.panPlotCell(card.cellRow, -0.2, 0.0) }
+                    IconToolButton { objectName: "cellPanRightButton"; height: plotActions.controlHeight; icon.name: "go-next"; enabled: card.plotMode !== "script"; tooltipText: i18n("Pan right"); onClicked: card.document.panPlotCell(card.cellRow, 0.2, 0.0) }
+                    IconToolButton { objectName: "cellRotateLeftButton"; height: plotActions.controlHeight; icon.name: "object-rotate-left"; visible: card.plotMode === "plot3d"; tooltipText: i18n("Rotate 3D view left"); onClicked: card.document.rotatePlot3D(card.cellRow, 0, -15) }
+                    IconToolButton { objectName: "cellRotateRightButton"; height: plotActions.controlHeight; icon.name: "object-rotate-right"; visible: card.plotMode === "plot3d"; tooltipText: i18n("Rotate 3D view right"); onClicked: card.document.rotatePlot3D(card.cellRow, 0, 15) }
+                    IconToolButton { objectName: "cellRotateUpButton"; height: plotActions.controlHeight; icon.name: "go-up"; visible: card.plotMode === "plot3d"; tooltipText: i18n("Rotate 3D view up"); onClicked: card.document.rotatePlot3D(card.cellRow, -10, 0) }
+                    IconToolButton { objectName: "cellRotateDownButton"; height: plotActions.controlHeight; icon.name: "go-down"; visible: card.plotMode === "plot3d"; tooltipText: i18n("Rotate 3D view down"); onClicked: card.document.rotatePlot3D(card.cellRow, 10, 0) }
+                    IconToolButton { objectName: "cellResetViewButton"; height: plotActions.controlHeight; icon.name: "zoom-original"; enabled: card.plotMode !== "script"; tooltipText: i18n("Reset plot view"); onClicked: card.document.resetPlotView(card.cellRow) }
                 }
             }
             trailingContent: Component {
@@ -866,7 +745,7 @@ Kirigami.AbstractCard {
         }
 
         // Rendered Gnuplot SVG Canvas (separately collapsible via plotCollapsed)
-        Rectangle {
+        PlotSvgCanvas {
             Layout.fillWidth: true
             visible: !card.plotCollapsed && card.plotSvgPath.length > 0
             // Derive height from stableCardWidth (independent of the page scrollbar)
@@ -878,39 +757,13 @@ Kirigami.AbstractCard {
                     Math.round((card.stableCardWidth > 0 ? Math.max(1, card.stableCardWidth - Kirigami.Units.largeSpacing * 2) : (width > 0 ? width : 640)) * (card.effectivePlotHeight / Math.max(1, card.effectivePlotWidth)))
                 )
             )
-            radius: Kirigami.Units.cornerRadius
-            color: card.plotCanvasColor
-            border.width: 1
-            border.color: Kirigami.Theme.disabledTextColor
-
-            Image {
-                id: plotSvgImage
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.smallSpacing
-                fillMode: Image.PreserveAspectFit
-                cache: true
-                asynchronous: true
-                smooth: true
-                readonly property int desiredSourceWidth: Math.max(card.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
-                property int debouncedSourceWidth: card.effectivePlotWidth
-                onDesiredSourceWidthChanged: plotSvgResizeTimer.restart()
-                Timer {
-                    id: plotSvgResizeTimer
-                    interval: 120
-                    repeat: false
-                    onTriggered: plotSvgImage.debouncedSourceWidth = plotSvgImage.desiredSourceWidth
-                }
-                PlotTraceOverlay {
-                    document: card.document
-                    cellId: card.cellId
-                    revision: card.plotRevision
-                }
-
-                sourceSize.width: debouncedSourceWidth
-                source: visible && card.plotSvgPath.length > 0
-                        ? ((card.plotSvgPath.startsWith("/") ? "file://" : "file:///") + card.plotSvgPath + "?v=" + card.plotRevision)
-                        : ""
-            }
+            document: card.document
+            cellId: card.cellId
+            svgPath: card.plotSvgPath
+            revision: card.plotRevision
+            effectivePlotWidth: card.effectivePlotWidth
+            effectivePlotHeight: card.effectivePlotHeight
+            canvasColor: card.plotCanvasColor
         }
 
         // Placeholder before first render

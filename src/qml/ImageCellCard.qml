@@ -4,12 +4,9 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
 
-Kirigami.AbstractCard {
+CellCardFrame {
     id: card
 
-    required property NotebookDocument document
-    required property int cellRow
-    required property string cellId
     required property bool imageEmbedded
     required property string imageMimeType
     required property string imageFilePath
@@ -23,9 +20,6 @@ Kirigami.AbstractCard {
     required property int imageNaturalHeight
     required property real imageByteSize
     required property bool imageHasContent
-    required property bool cellCollapsed
-    required property string cellSummary
-    required property string cellTitle
     required property real stableCardWidth
     property bool isActive: false
 
@@ -65,157 +59,72 @@ Kirigami.AbstractCard {
         card.requestOpenImage(card.cellRow, Boolean(linkOnly))
     }
 
-    showClickFeedback: false
-
-    // Subtle Breeze left accent rail
-    Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 3
-        radius: 1.5
-        color: {
-            if (card.imageError.length > 0) return Kirigami.Theme.negativeTextColor
-            if (card.isActive || bodyFocusScope.activeFocus) return Kirigami.Theme.highlightColor
-            return "transparent"
-        }
+    railColor: {
+        if (card.imageError.length > 0) return Kirigami.Theme.negativeTextColor
+        if (card.isActive || bodyFocusScope.activeFocus) return Kirigami.Theme.highlightColor
+        return "transparent"
     }
+    onTitleActivated: card.activated()
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.smallSpacing
+    headerLeading: [
+        Kirigami.Icon {
+            source: "insert-image"
+            implicitWidth: Kirigami.Units.iconSizes.small
+            implicitHeight: Kirigami.Units.iconSizes.small
+        },
+        Controls.Label {
+            text: i18n("Image")
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        },
+        Controls.Label {
+            visible: card.imageHasContent && !card.imageEmbedded
+            text: i18n("(Linked)")
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.disabledTextColor
+        }
+    ]
 
-        // Cell header bar
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            Controls.ToolButton {
-                icon.name: card.cellCollapsed ? "go-next" : "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: card.cellCollapsed ? i18n("Expand cell") : i18n("Collapse cell")
-                onClicked: card.document.cells.setCollapsed(card.cellRow, !card.cellCollapsed)
+    headerTrailing: [
+        Controls.ToolButton {
+            visible: !card.cellCollapsed
+            icon.name: "view-right-new"
+            text: i18n("Inspector")
+            display: Controls.AbstractButton.TextBesideIcon
+            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.text: i18n("Open in Inspector")
+            onClicked: {
+                card.activated()
+                Workspace.openCellInInspector(card.cellId)
             }
-
-            Kirigami.Icon {
-                source: "insert-image"
-                implicitWidth: Kirigami.Units.iconSizes.small
-                implicitHeight: Kirigami.Units.iconSizes.small
+        },
+        IconToolButton {
+            visible: !card.cellCollapsed && card.imageHasContent
+            icon.name: "document-open"
+            tooltipText: i18n("Replace image…")
+            onClicked: card.openImagePicker(!card.imageEmbedded)
+        },
+        IconToolButton {
+            visible: !card.cellCollapsed && card.imagePreviewPath.length > 0
+            icon.name: "edit-copy"
+            tooltipText: i18n("Copy image to clipboard")
+            onClicked: {
+                card.activated()
+                Workspace.copyCellImage(card.cellRow)
             }
-
-            Controls.Label {
-                text: i18n("Image")
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
-            }
-
-            Controls.Label {
-                visible: card.imageHasContent && !card.imageEmbedded
-                text: i18n("(Linked)")
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
-            }
-
-            CellTitleEditor {
-                document: card.document
-                cellRow: card.cellRow
-                cellTitle: card.cellTitle
-                cellSummary: card.cellSummary
-                cellCollapsed: card.cellCollapsed
-                onActivated: card.activated()
-            }
-
-            Controls.ToolButton {
-                visible: !card.cellCollapsed
-                icon.name: "view-right-new"
-                text: i18n("Inspector")
-                display: Controls.AbstractButton.TextBesideIcon
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Open in Inspector")
-                onClicked: {
-                    card.activated()
-                    Workspace.openCellInInspector(card.cellId)
-                }
-            }
-
-            Controls.ToolButton {
-                visible: !card.cellCollapsed && card.imageHasContent
-                icon.name: "document-open"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Replace image…")
-                onClicked: card.openImagePicker(!card.imageEmbedded)
-            }
-
-            Controls.ToolButton {
-                visible: !card.cellCollapsed && card.imagePreviewPath.length > 0
-                icon.name: "edit-copy"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Copy image to clipboard")
-                onClicked: {
-                    card.activated()
-                    Workspace.copyCellImage(card.cellRow)
-                }
-            }
-
-            Controls.ToolButton {
-                visible: !card.cellCollapsed && card.imagePreviewPath.length > 0
-                icon.name: "document-save"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Save image to file…")
-                onClicked: {
-                    card.activated()
-                    card.requestExportImage(card.cellRow, card.defaultFileSuffix())
-                }
-            }
-
-            CellPageMoveButton {
-                document: card.document
-                cellId: card.cellId
-            }
-
-            CellDragHandle {
-                document: card.document
-                cellRow: card.cellRow
-            }
-
-            Controls.ToolButton {
-                icon.name: "go-up"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Move cell up")
-                enabled: card.cellRow > 0
-                onClicked: card.document.moveCellUp(card.cellRow)
-            }
-
-            Controls.ToolButton {
-                icon.name: "go-down"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Move cell down")
-                enabled: card.document && card.cellRow + 1 < card.document.cells.count
-                onClicked: card.document.moveCellDown(card.cellRow)
-            }
-
-            Controls.ToolButton {
-                icon.name: "edit-delete"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: Controls.ToolTip.text
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.text: i18n("Delete cell")
-                onClicked: card.document.removeCell(card.cellRow)
+        },
+        IconToolButton {
+            visible: !card.cellCollapsed && card.imagePreviewPath.length > 0
+            icon.name: "document-save"
+            tooltipText: i18n("Save image to file…")
+            onClicked: {
+                card.activated()
+                card.requestExportImage(card.cellRow, card.defaultFileSuffix())
             }
         }
+    ]
 
-        // Missing/invalid linked file error banner
+    // Missing/invalid linked file error banner
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: !card.cellCollapsed && card.imageError.length > 0
@@ -489,7 +398,6 @@ Kirigami.AbstractCard {
                         card.document.setImageFromUrl(card.cellRow, drop.urls[0], card.imageHasContent ? card.imageEmbedded : true)
                     }
                 }
-            }
         }
     }
 }
