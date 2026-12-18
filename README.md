@@ -4,6 +4,8 @@
 
 A mathematical notebook application powered by Maxima and Gnuplot.
 
+**Website:** [smp.insanitysmp.dk](https://smp.insanitysmp.dk) (also at [smp.gameoggoon.org](https://smp.gameoggoon.org))
+
 SMaxPlus is a desktop mathematical notebook application for symbolic math, formatted notes, and interactive 2D/3D plotting.
 
 ## Table of Contents
