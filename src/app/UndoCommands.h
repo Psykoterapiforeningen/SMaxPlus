@@ -7,8 +7,10 @@
 #include <QStringList>
 #include <QUndoCommand>
 #include <QVector>
+#include <utility>
 
 class NotebookDocument;
+struct CellLocation;
 
 enum UndoCommandId {
     EditInputCommandId = 1001,
@@ -16,6 +18,57 @@ enum UndoCommandId {
     EditImageStateCommandId = 1003,
     EditImageMetadataCommandId = 1004,
     EditCellTitleCommandId = 1005,
+};
+
+class CellTextEditCommand : public QUndoCommand
+{
+public:
+    CellTextEditCommand(NotebookDocument *doc,
+                        QString cellId,
+                        QString oldText,
+                        QString newText,
+                        const QString &text,
+                        QUndoCommand *parent = nullptr);
+
+    bool mergeWith(const QUndoCommand *other) override;
+    void undo() override;
+    void redo() override;
+
+protected:
+    virtual void applyText(CellModel *model, int row, const QString &value) const = 0;
+
+private:
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_oldText;
+    QString m_newText;
+    bool m_mergeable = false;
+    bool m_firstRedo = true;
+    qint64 m_timestampMs = 0;
+};
+
+class KeyedCellEditCommand : public QUndoCommand
+{
+public:
+    KeyedCellEditCommand(NotebookDocument *doc,
+                         QString cellId,
+                         QString mergeKey,
+                         const QString &text,
+                         QUndoCommand *parent = nullptr);
+
+protected:
+    template <typename Derived>
+    const Derived *matchMerge(const QUndoCommand *other) const;
+    CellLocation locateCell(bool activate) const;
+    bool consumeFirstRedo() { return std::exchange(m_firstRedo, false); }
+    NotebookDocument *document() const { return m_doc; }
+    const QString &cellId() const { return m_cellId; }
+
+    NotebookDocument *m_doc = nullptr;
+    QString m_cellId;
+    QString m_mergeKey;
+    bool m_firstRedo = true;
+    qint64 m_timestampMs = 0;
 };
 
 class InsertCellCommand : public QUndoCommand
@@ -89,57 +142,27 @@ private:
     int m_toRow = 0;
 };
 
-class EditCellInputCommand : public QUndoCommand
+class EditCellInputCommand : public CellTextEditCommand
 {
 public:
-    EditCellInputCommand(NotebookDocument *doc,
-                         QString cellId,
-                         QString oldText,
-                         QString newText,
-                         const QString &text,
-                         QUndoCommand *parent = nullptr);
-
+    using CellTextEditCommand::CellTextEditCommand;
     int id() const override { return EditInputCommandId; }
-    bool mergeWith(const QUndoCommand *other) override;
-    void undo() override;
-    void redo() override;
 
-private:
-    NotebookDocument *m_doc = nullptr;
-    QString m_cellId;
-    QString m_oldText;
-    QString m_newText;
-    bool m_mergeable = false;
-    bool m_firstRedo = true;
-    qint64 m_timestampMs = 0;
+protected:
+    void applyText(CellModel *model, int row, const QString &value) const override;
 };
 
-class EditCellTitleCommand : public QUndoCommand
+class EditCellTitleCommand : public CellTextEditCommand
 {
 public:
-    EditCellTitleCommand(NotebookDocument *doc,
-                         QString cellId,
-                         QString oldTitle,
-                         QString newTitle,
-                         const QString &text,
-                         QUndoCommand *parent = nullptr);
-
+    using CellTextEditCommand::CellTextEditCommand;
     int id() const override { return EditCellTitleCommandId; }
-    bool mergeWith(const QUndoCommand *other) override;
-    void undo() override;
-    void redo() override;
 
-private:
-    NotebookDocument *m_doc = nullptr;
-    QString m_cellId;
-    QString m_oldTitle;
-    QString m_newTitle;
-    bool m_mergeable = false;
-    bool m_firstRedo = true;
-    qint64 m_timestampMs = 0;
+protected:
+    void applyText(CellModel *model, int row, const QString &value) const override;
 };
 
-class EditPlotStateCommand : public QUndoCommand
+class EditPlotStateCommand : public KeyedCellEditCommand
 {
 public:
     EditPlotStateCommand(NotebookDocument *doc,
@@ -164,9 +187,6 @@ private:
     void applyState(const PlotSpec &spec, const QStringList &customFields, bool boundAutoUpdate,
                     bool triggerRender, bool activate);
 
-    NotebookDocument *m_doc = nullptr;
-    QString m_cellId;
-    QString m_mergeKey;
     PlotSpec m_beforePlot;
     QStringList m_beforeCustomFields;
     bool m_beforeBoundAutoUpdate = true;
@@ -174,8 +194,6 @@ private:
     QStringList m_afterCustomFields;
     bool m_afterBoundAutoUpdate = true;
     bool m_renderOnInitialRedo = false;
-    bool m_firstRedo = true;
-    qint64 m_timestampMs = 0;
 };
 
 class UnbindPlotCellCommand : public QUndoCommand
@@ -240,7 +258,7 @@ private:
     QVector<CellOutputSnapshot> m_snapshots;
 };
 
-class EditImageStateCommand : public QUndoCommand
+class EditImageStateCommand : public KeyedCellEditCommand
 {
 public:
     EditImageStateCommand(NotebookDocument *doc,
@@ -259,18 +277,13 @@ public:
 private:
     void applyState(const ImageSpec &spec, const QString &absPath, bool activate);
 
-    NotebookDocument *m_doc = nullptr;
-    QString m_cellId;
-    QString m_mergeKey;
     ImageSpec m_beforeImage;
     ImageSpec m_afterImage;
     QString m_beforeAbsPath;
     QString m_afterAbsPath;
-    bool m_firstRedo = true;
-    qint64 m_timestampMs = 0;
 };
 
-class EditImageMetadataCommand : public QUndoCommand
+class EditImageMetadataCommand : public KeyedCellEditCommand
 {
 public:
     struct ImageMetadata {
@@ -297,13 +310,8 @@ public:
 private:
     void applyMetadata(const ImageMetadata &meta, bool activate);
 
-    NotebookDocument *m_doc = nullptr;
-    QString m_cellId;
-    QString m_mergeKey;
     ImageMetadata m_before;
     ImageMetadata m_after;
-    bool m_firstRedo = true;
-    qint64 m_timestampMs = 0;
 };
 
 class AddPageCommand : public QUndoCommand

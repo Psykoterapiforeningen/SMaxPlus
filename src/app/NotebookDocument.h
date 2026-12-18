@@ -427,6 +427,10 @@ private:
                                           const QString &rawMaximaGp,
                                           bool preserveCustom);
     void setLastError(const QString &err);
+    QString insertNewCell(NotebookCell cell, int insertRow, const QString &label);
+    void enqueuePagesForEvaluation(int firstPage, int lastPage, const QString &requestId);
+    void editImageMetadata(int row, const QString &mergeKey, const QString &label,
+                           const std::function<void(QString &, int &, QString &)> &mutate);
     void handleCellInputEdit(CellModel *model, int row, const QString &oldText, const QString &newText);
     void handlePlotFieldEdit(CellModel *model, int row, const QString &field, const QVariant &value);
     void handleCellTitleEdit(CellModel *model, int row, const QString &oldTitle, const QString &newTitle);

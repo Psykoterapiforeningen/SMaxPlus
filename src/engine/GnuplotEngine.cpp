@@ -1,4 +1,5 @@
 #include "GnuplotEngine.h"
+#include "ProcessReaper.h"
 #include "math/MaximaSymbolFormatter.h"
 
 #include <KLocalizedString>
@@ -18,49 +19,8 @@
 
 namespace {
 
-void reapProcessAsync(QProcess *proc)
-{
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    const auto timers = proc->findChildren<QTimer *>();
-    for (QTimer *t : timers) {
-        t->stop();
-        t->disconnect();
-    }
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-        return;
-    }
-    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
-            proc->deleteLater();
-        }
-    });
-    proc->kill();
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-    }
-}
-
-void reapProcessSync(QProcess *proc, int timeoutMs = 500)
-{
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    const auto timers = proc->findChildren<QTimer *>();
-    for (QTimer *t : timers) {
-        t->stop();
-        t->disconnect();
-    }
-    if (proc->state() != QProcess::NotRunning) {
-        proc->kill();
-        proc->waitForFinished(timeoutMs);
-    }
-}
+constexpr auto reapProcessAsync = ProcessReaper::reapAsync;
+inline void reapProcessSync(QProcess *proc, int timeoutMs = 500) { ProcessReaper::reapSync(proc, timeoutMs); }
 
 const QStringList kBreezeSeriesColors = {
     QStringLiteral("#3daee9"), // Breeze Plasma Blue
@@ -673,10 +633,11 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
     bool hasKeyTitleInPlot = false;
 
     for (const QStringView rawLine : QStringView(rawMaximaGp).tokenize(u'\n')) {
-        const QString trimmed = rawLine.trimmed().toString();
-        if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))) {
+        const QStringView trimmedView = rawLine.trimmed();
+        if (trimmedView.isEmpty() || trimmedView.startsWith(u'#')) {
             continue;
         }
+        const QString trimmed = trimmedView.toString();
 
         if (trimmed.startsWith(QStringLiteral("splot ")) || trimmed.startsWith(QStringLiteral("plot "))) {
             if (trimmed.startsWith(QStringLiteral("splot "))) {
@@ -920,34 +881,93 @@ MaximaPlotMetadata GnuplotEngine::parseMaximaPlot(const QString &maximaInput, co
     return meta;
 }
 
+static void appendPlotBodySkippingUnsetOutput(QString &out, QStringView rest)
+{
+    if (rest.isEmpty()) {
+        return;
+    }
+    const bool hasCr = rest.contains(u'\r');
+    if (!hasCr) {
+        qsizetype cursor = 0;
+        const qsizetype len = rest.size();
+        while (cursor < len) {
+            const qsizetype hit = rest.indexOf(u"unset output", cursor);
+            if (hit < 0) {
+                out += rest.sliced(cursor);
+                if (rest.back() != u'\n') {
+                    out += u'\n';
+                }
+                return;
+            }
+            const qsizetype prevNl = rest.lastIndexOf(u'\n', hit);
+            const qsizetype lineStart = (prevNl < cursor) ? cursor : (prevNl + 1);
+            const qsizetype nextNl = rest.indexOf(u'\n', hit);
+            const qsizetype lineEnd = (nextNl < 0) ? len : nextNl;
+            if (rest.sliced(lineStart, lineEnd - lineStart).trimmed() == u"unset output") {
+                out += rest.sliced(cursor, lineStart - cursor);
+                cursor = (nextNl < 0) ? len : (nextNl + 1);
+            } else {
+                const qsizetype keepEnd = (nextNl < 0) ? len : (nextNl + 1);
+                out += rest.sliced(cursor, keepEnd - cursor);
+                if (nextNl < 0) {
+                    out += u'\n';
+                }
+                cursor = keepEnd;
+            }
+        }
+        return;
+    }
+
+    qsizetype pos = 0;
+    const qsizetype len = rest.size();
+    while (pos < len) {
+        const qsizetype nl = rest.indexOf(u'\n', pos);
+        const qsizetype rawEnd = (nl < 0) ? len : nl;
+        const qsizetype lineEnd = (rawEnd > pos && rest.at(rawEnd - 1) == u'\r') ? (rawEnd - 1) : rawEnd;
+        const QStringView line = rest.sliced(pos, lineEnd - pos);
+        if (line.trimmed() != u"unset output") {
+            out += line;
+            out += u'\n';
+        }
+        if (nl < 0) {
+            break;
+        }
+        pos = nl + 1;
+    }
+}
+
 QString GnuplotEngine::cleanMaximaRawScript(const QString &rawMaximaGp)
 {
     QString kept;
     kept.reserve(rawMaximaGp.size());
-    QString source = rawMaximaGp;
-    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    bool pastPlotCmd = false;
-    for (const QStringView line : QStringView(source).tokenize(u'\n')) {
+    const QStringView source(rawMaximaGp);
+    qsizetype pos = 0;
+    const qsizetype len = source.size();
+    while (pos < len) {
+        const qsizetype nl = source.indexOf(u'\n', pos);
+        const qsizetype rawEnd = (nl < 0) ? len : nl;
+        const qsizetype lineEnd = (rawEnd > pos && source.at(rawEnd - 1) == u'\r') ? (rawEnd - 1) : rawEnd;
+        const QStringView line = source.sliced(pos, lineEnd - pos);
         const QStringView trimmed = line.trimmed();
-        if (!pastPlotCmd) {
-            if (kMaximaBorderCommands.contains(trimmed)
-                || trimmed.startsWith(QStringLiteral("reset"))
-                || trimmed.startsWith(QStringLiteral("set term "))
-                || trimmed.startsWith(QStringLiteral("set terminal "))
-                || trimmed.startsWith(QStringLiteral("set output "))
-                || trimmed.startsWith(QStringLiteral("unset output"))
-                || trimmed.startsWith(QStringLiteral("set obj 1 rectangle behind"))
-                || trimmed.startsWith(QStringLiteral("set obj 1 fc rgb"))) {
-                continue;
-            }
-            if (trimmed.startsWith(QStringLiteral("plot ")) || trimmed.startsWith(QStringLiteral("splot "))) {
-                pastPlotCmd = true;
-            }
-        } else if (trimmed == QStringLiteral("unset output")) {
+        const qsizetype nextPos = (nl < 0) ? len : (nl + 1);
+        if (kMaximaBorderCommands.contains(trimmed)
+            || trimmed.startsWith(QStringLiteral("reset"))
+            || trimmed.startsWith(QStringLiteral("set term "))
+            || trimmed.startsWith(QStringLiteral("set terminal "))
+            || trimmed.startsWith(QStringLiteral("set output "))
+            || trimmed.startsWith(QStringLiteral("unset output"))
+            || trimmed.startsWith(QStringLiteral("set obj 1 rectangle behind"))
+            || trimmed.startsWith(QStringLiteral("set obj 1 fc rgb"))) {
+            pos = nextPos;
             continue;
         }
         kept += line;
         kept += u'\n';
+        if (trimmed.startsWith(QStringLiteral("plot ")) || trimmed.startsWith(QStringLiteral("splot "))) {
+            appendPlotBodySkippingUnsetOutput(kept, source.sliced(nextPos));
+            break;
+        }
+        pos = nextPos;
     }
     return std::move(kept).trimmed();
 }
@@ -1280,22 +1300,15 @@ QString GnuplotEngine::buildTerminalHeader(const GnuplotTheme &theme,
                                            int width,
                                            int height)
 {
-    QString header;
-    header += QStringLiteral("reset\n");
+    QString header = QStringLiteral("reset\n");
+    const QString term = (format == QStringLiteral("png"))
+                             ? QStringLiteral("pngcairo size %1,%2 enhanced").arg(width).arg(height)
+                             : QStringLiteral("svg size %1,%2 dynamic enhanced").arg(width).arg(height);
 
     if (!theme.useBreezeStyle) {
         // Default Gnuplot styling on a crisp white canvas so axes remain readable on dark themes
-        if (format == QStringLiteral("png")) {
-            header += QStringLiteral("set terminal pngcairo size %1,%2 enhanced background rgb \"#ffffff\"\n")
-                          .arg(width)
-                          .arg(height);
-        } else {
-            header += QStringLiteral("set terminal svg size %1,%2 dynamic enhanced background rgb \"#ffffff\"\n")
-                          .arg(width)
-                          .arg(height);
-        }
-        header += QStringLiteral("set output \"%1\"\n").arg(escapeGnuplotString(outputPath));
-        header += QStringLiteral("set encoding utf8\n");
+        header += QStringLiteral("set terminal %1 background rgb \"#ffffff\"\n").arg(term);
+        header += QStringLiteral("set output \"%1\"\nset encoding utf8\n").arg(escapeGnuplotString(outputPath));
         return header;
     }
 
@@ -1304,22 +1317,10 @@ QString GnuplotEngine::buildTerminalHeader(const GnuplotTheme &theme,
     const QString grid = theme.gridColor.name(QColor::HexRgb);
     const QString font = QStringLiteral("%1,%2").arg(theme.fontFamily).arg(theme.fontSize);
 
-    if (format == QStringLiteral("png")) {
-        header += QStringLiteral("set terminal pngcairo size %1,%2 enhanced font \"%3\" background rgb \"%4\"\n")
-                      .arg(width)
-                      .arg(height)
-                      .arg(escapeGnuplotString(font), bg);
-    } else {
-        header += QStringLiteral("set terminal svg size %1,%2 dynamic enhanced font \"%3\" background rgb \"%4\"\n")
-                      .arg(width)
-                      .arg(height)
-                      .arg(escapeGnuplotString(font), bg);
-    }
-    header += QStringLiteral("set output \"%1\"\n").arg(escapeGnuplotString(outputPath));
-    header += QStringLiteral("set encoding utf8\n");
-    header += QStringLiteral("set border lw 1.2 lc rgb \"%1\"\n").arg(fg);
-    header += QStringLiteral("set tics textcolor rgb \"%1\"\n").arg(fg);
-    header += QStringLiteral("set key textcolor rgb \"%1\"\n").arg(fg);
+    header += QStringLiteral("set terminal %1 font \"%2\" background rgb \"%3\"\n")
+                  .arg(term, escapeGnuplotString(font), bg);
+    header += QStringLiteral("set output \"%1\"\nset encoding utf8\n").arg(escapeGnuplotString(outputPath));
+    header += QStringLiteral("set border lw 1.2 lc rgb \"%1\"\nset tics textcolor rgb \"%1\"\nset key textcolor rgb \"%1\"\n").arg(fg);
     header += QStringLiteral("set style line 101 lc rgb \"%1\" lt 0 lw 1\n").arg(grid);
 
     // Register Breeze palette line types
@@ -1587,18 +1588,16 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                ? QStringLiteral("\n# Restyled Maxima Gnuplot output (Breeze)\n")
                : QStringLiteral("\n# Maxima Gnuplot output (Classic Gnuplot style)\n");
 
-    QString source = rawMaximaGp;
-    source.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    bool pastPlotCmd = false;
+    const QStringView source(rawMaximaGp);
     out.reserve(out.size() + source.size());
-    for (const QStringView rawLine : QStringView(source).tokenize(u'\n')) {
-        if (pastPlotCmd) {
-            if (rawLine.trimmed() != u"unset output") {
-                out += rawLine;
-                out += u'\n';
-            }
-            continue;
-        }
+    qsizetype pos = 0;
+    const qsizetype len = source.size();
+    while (pos < len) {
+        const qsizetype nl = source.indexOf(u'\n', pos);
+        const qsizetype rawEnd = (nl < 0) ? len : nl;
+        const qsizetype lineEnd = (rawEnd > pos && source.at(rawEnd - 1) == u'\r') ? (rawEnd - 1) : rawEnd;
+        const QStringView rawLine = source.sliced(pos, lineEnd - pos);
+        pos = (nl < 0) ? len : (nl + 1);
 
         QString line = rawLine.toString();
         const QString trimmed = line.trimmed();
@@ -1716,8 +1715,8 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                 line.replace(QStringLiteral("rgb \"#ffffff\""), QStringLiteral("rgb \"%1\"").arg(bg));
             }
             out += line + QLatin1Char('\n');
-            pastPlotCmd = true;
-            continue;
+            appendPlotBodySkippingUnsetOutput(out, source.sliced(pos));
+            break;
         }
 
         if (breeze) {

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -15,58 +14,18 @@ Kirigami.ScrollablePage {
     property int pendingImageRow: -1
     property bool pendingImageLinkMode: false
     property string pendingImageSuffix: "png"
+    property bool sliderPanelRequested: false
 
-    FileDialog {
-        id: sharedOpenImageDialog
-        title: page.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
-        fileMode: FileDialog.OpenFile
-        nameFilters: [
-            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
-            i18n("PNG (*.png)"),
-            i18n("JPEG (*.jpg *.jpeg)"),
-            i18n("SVG (*.svg)"),
-            i18n("WebP (*.webp)"),
-            i18n("GIF (*.gif)"),
-            i18n("BMP (*.bmp)"),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (page.document && page.pendingImageRow >= 0) {
-                page.document.setImageFromUrl(page.pendingImageRow, selectedFile, !page.pendingImageLinkMode)
-            }
-        }
-    }
+    function openImageDialog() { imageFileDialogs.openImage() }
+    function openLinkSaveDialog() { imageFileDialogs.openLinkSave() }
+    function openExportImageDialog() { imageFileDialogs.openExport() }
 
-    FileDialog {
-        id: sharedLinkSaveDialog
-        title: i18n("Save and Link Image")
-        fileMode: FileDialog.SaveFile
+    ImageFileDialogs {
+        id: imageFileDialogs
+        document: page.document
+        targetRow: page.pendingImageRow
+        linkMode: page.pendingImageLinkMode
         defaultSuffix: page.pendingImageSuffix
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (page.document && page.pendingImageRow >= 0) {
-                page.document.convertImageToLinkedUrl(page.pendingImageRow, selectedFile)
-            }
-        }
-    }
-
-    FileDialog {
-        id: sharedExportImageDialog
-        title: i18n("Save Image As")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: page.pendingImageSuffix
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (page.pendingImageRow >= 0) {
-                Workspace.exportCellImageUrl(page.pendingImageRow, selectedFile)
-            }
-        }
     }
 
     onDocumentChanged: {
@@ -390,18 +349,26 @@ Kirigami.ScrollablePage {
     ]
 
     function addSlider() {
-        sliderPanel.editSlider(null)
+        page.sliderPanelRequested = true
+        sliderPanelLoader.active = true
+        if (sliderPanelLoader.item) {
+            sliderPanelLoader.item.editSlider(null)
+        }
     }
 
     header: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
-        SliderPanel {
-            id: sliderPanel
+        Loader {
+            id: sliderPanelLoader
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            document: page.document
-            visible: sliders.length > 0
+            active: page.document !== null && (page.document.sliders.length > 0 || page.sliderPanelRequested)
+            visible: item !== null && item.sliders.length > 0
+            sourceComponent: SliderPanel {
+                id: sliderPanel
+                document: page.document
+            }
         }
 
         ToolInstallMessage {
@@ -778,17 +745,17 @@ Kirigami.ScrollablePage {
                     onRequestOpenImage: (row, linkOnly) => {
                         page.pendingImageRow = row
                         page.pendingImageLinkMode = linkOnly
-                        sharedOpenImageDialog.open()
+                        page.openImageDialog()
                     }
                     onRequestLinkSave: (row, suffix) => {
                         page.pendingImageRow = row
                         page.pendingImageSuffix = suffix
-                        sharedLinkSaveDialog.open()
+                        page.openLinkSaveDialog()
                     }
                     onRequestExportImage: (row, suffix) => {
                         page.pendingImageRow = row
                         page.pendingImageSuffix = suffix
-                        sharedExportImageDialog.open()
+                        page.openExportImageDialog()
                     }
                 }
             }

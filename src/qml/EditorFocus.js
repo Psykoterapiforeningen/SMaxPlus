@@ -22,3 +22,11 @@ function move(editor, event, navigateOnTab) {
     event.accepted = true
     return true
 }
+
+function syncTextPreservingCursor(editor, value) {
+    if (editor && editor.text !== value) {
+        const pos = Math.min(editor.cursorPosition, value.length)
+        editor.text = value
+        editor.cursorPosition = pos
+    }
+}

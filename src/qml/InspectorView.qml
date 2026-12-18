@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Controls as Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
+import "PlotHelpers.js" as PlotHelpers
 
 Controls.ScrollView {
     id: root
@@ -111,17 +111,8 @@ Controls.ScrollView {
     readonly property bool is3DPlot: targetCell !== null && targetCell.plotMode === "plot3d"
     readonly property bool isParametricOrPolar: targetCell !== null
                                                 && (targetCell.plotMode === "parametric" || targetCell.plotMode === "polar")
-    readonly property string effectivePlotStyle: {
-        if (!targetCell) return AppSettings.defaultPlotStyle
-        const st = targetCell.plotStyle || "auto"
-        return (st === "auto" || st.length === 0) ? AppSettings.defaultPlotStyle : st
-    }
-    readonly property color plotCanvasColor: {
-        if (effectivePlotStyle === "breeze_light") return "#fcfcfc"
-        if (effectivePlotStyle === "breeze_dark") return "#232629"
-        if (effectivePlotStyle === "breeze") return Kirigami.Theme.backgroundColor
-        return "#ffffff"
-    }
+    readonly property string effectivePlotStyle: PlotHelpers.effectiveStyle(targetCell ? targetCell.plotStyle : "", AppSettings.defaultPlotStyle)
+    readonly property color plotCanvasColor: PlotHelpers.canvasColor(effectivePlotStyle, Kirigami.Theme.backgroundColor)
     readonly property color plotCanvasPlaceholderColor: {
         if (effectivePlotStyle === "breeze_dark") return "#bdc3c7"
         if (effectivePlotStyle === "breeze") return Kirigami.Theme.disabledTextColor
@@ -341,57 +332,17 @@ Controls.ScrollView {
         function onCountChanged() { root.refreshTick++ }
     }
 
-    FileDialog {
-        id: openImageDialog
-        title: root.pendingImageLinkMode ? i18n("Link Image File") : i18n("Choose Image")
-        fileMode: FileDialog.OpenFile
-        nameFilters: [
-            i18n("Images (*.png *.jpg *.jpeg *.svg *.webp *.gif *.bmp)"),
-            i18n("PNG (*.png)"),
-            i18n("JPEG (*.jpg *.jpeg)"),
-            i18n("SVG (*.svg)"),
-            i18n("WebP (*.webp)"),
-            i18n("GIF (*.gif)"),
-            i18n("BMP (*.bmp)"),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.document && root.targetRow >= 0 && root.isImageCell) {
-                root.document.setImageFromUrl(root.targetRow, selectedFile, !root.pendingImageLinkMode)
-            }
-        }
-    }
+    function openImageFileDialog() { imageFileDialogs.openImage() }
+    function openLinkImageSaveDialog() { imageFileDialogs.openLinkSave() }
+    function openExportImageDialog() { imageFileDialogs.openExport() }
 
-    FileDialog {
-        id: linkImageSaveDialog
-        title: i18n("Save and Link Image")
-        fileMode: FileDialog.SaveFile
+    ImageFileDialogs {
+        id: imageFileDialogs
+        document: root.document
+        targetRow: root.targetRow
+        linkMode: root.pendingImageLinkMode
         defaultSuffix: root.imageDefaultSuffix()
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.document && root.targetRow >= 0 && root.isImageCell) {
-                root.document.convertImageToLinkedUrl(root.targetRow, selectedFile)
-            }
-        }
-    }
-
-    FileDialog {
-        id: exportImageDialog
-        title: i18n("Save Image As")
-        fileMode: FileDialog.SaveFile
-        defaultSuffix: root.imageDefaultSuffix()
-        nameFilters: [
-            i18n("Image (*.%1)", defaultSuffix),
-            i18n("All files (*)")
-        ]
-        onAccepted: {
-            if (root.targetRow >= 0 && root.isImageCell) {
-                Workspace.exportCellImageUrl(root.targetRow, selectedFile)
-            }
-        }
+        enabledCondition: root.isImageCell
     }
 
     ColumnLayout {
@@ -567,7 +518,7 @@ Controls.ScrollView {
                     text: i18n("Choose Image…")
                     onClicked: {
                         root.pendingImageLinkMode = false
-                        openImageDialog.open()
+                        root.openImageFileDialog()
                     }
                 }
 
@@ -577,7 +528,7 @@ Controls.ScrollView {
                     text: i18n("Link File…")
                     onClicked: {
                         root.pendingImageLinkMode = true
-                        openImageDialog.open()
+                        root.openImageFileDialog()
                     }
                 }
 
@@ -612,7 +563,7 @@ Controls.ScrollView {
                         icon.name: "document-save"
                         text: i18n("Save Image…")
                         enabled: root.targetCell !== null && Boolean(root.targetCell.imagePreviewPath && root.targetCell.imagePreviewPath.length > 0)
-                        onClicked: exportImageDialog.open()
+                        onClicked: root.openExportImageDialog()
                     }
                 }
 
@@ -627,7 +578,7 @@ Controls.ScrollView {
                         text: i18n("Replace…")
                         onClicked: {
                             root.pendingImageLinkMode = root.targetCell ? !Boolean(root.targetCell.imageEmbedded) : false
-                            openImageDialog.open()
+                            root.openImageFileDialog()
                         }
                     }
                     Controls.Button {
@@ -862,7 +813,7 @@ Controls.ScrollView {
                     visible: root.targetCell !== null && Boolean(root.targetCell.imageEmbedded)
                     text: i18n("Link to File…")
                     icon.name: "insert-link"
-                    onClicked: linkImageSaveDialog.open()
+                    onClicked: root.openLinkImageSaveDialog()
                 }
             }
         }
@@ -1062,7 +1013,7 @@ Controls.ScrollView {
             }
 
             // Plot preview canvas
-            Rectangle {
+            PlotSvgCanvas {
                 Layout.fillWidth: true
                 // Derive height from the outer ScrollView width (not availableWidth / this.width)
                 // so toggling the vertical scrollbar cannot shrink the preview and cause a size-flashing loop.
@@ -1073,53 +1024,17 @@ Controls.ScrollView {
                         Math.round((root.width > 0 ? Math.max(1, root.width - Kirigami.Units.smallSpacing * 2) : 320) * (root.effectivePlotHeight / Math.max(1, root.effectivePlotWidth)))
                     )
                 )
-                radius: Kirigami.Units.cornerRadius
-                color: root.plotCanvasColor
-                border.width: 1
-                border.color: Kirigami.Theme.disabledTextColor
-
-                readonly property string svgPath: {
-                    if (!root.targetCell) return ""
-                    return root.targetCell.cellType === 1
-                           ? (root.targetCell.plotSvgPath || "")
-                           : (root.targetCell.capturedPlotSvgPath || "")
-                }
-                readonly property int svgRev: {
-                    if (!root.targetCell) return 0
-                    return root.targetCell.cellType === 1
-                           ? (root.targetCell.plotRevision || 0)
-                           : (root.targetCell.capturedPlotRevision || 0)
-                }
-
-                Image {
-                    id: inspectorPlotImage
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    visible: parent.svgPath.length > 0
-                    fillMode: Image.PreserveAspectFit
-                    cache: true
-                    asynchronous: true
-                    smooth: true
-                    readonly property int desiredSourceWidth: Math.max(root.effectivePlotWidth, Math.round(width * Screen.devicePixelRatio))
-                    property int debouncedSourceWidth: root.effectivePlotWidth
-                    onDesiredSourceWidthChanged: inspectorPlotResizeTimer.restart()
-                    Timer {
-                        id: inspectorPlotResizeTimer
-                        interval: 120
-                        repeat: false
-                        onTriggered: inspectorPlotImage.debouncedSourceWidth = inspectorPlotImage.desiredSourceWidth
-                    }
-                    PlotTraceOverlay {
-                        document: root.document
-                        cellId: root.targetCell ? root.targetCell.cellId : ""
-                        revision: inspectorPlotImage.parent.svgRev
-                    }
-
-                    sourceSize.width: debouncedSourceWidth
-                    source: parent.svgPath.length > 0
-                            ? ((parent.svgPath.startsWith("/") ? "file://" : "file:///") + parent.svgPath + "?v=" + parent.svgRev)
-                            : ""
-                }
+                document: root.document
+                cellId: root.targetCell ? root.targetCell.cellId : ""
+                svgPath: root.targetCell
+                         ? (root.targetCell.cellType === 1 ? (root.targetCell.plotSvgPath || "") : (root.targetCell.capturedPlotSvgPath || ""))
+                         : ""
+                revision: root.targetCell
+                          ? (root.targetCell.cellType === 1 ? (root.targetCell.plotRevision || 0) : (root.targetCell.capturedPlotRevision || 0))
+                          : 0
+                effectivePlotWidth: root.effectivePlotWidth
+                effectivePlotHeight: root.effectivePlotHeight
+                canvasColor: root.plotCanvasColor
 
                 Controls.Label {
                     anchors.centerIn: parent
@@ -1145,91 +1060,15 @@ Controls.ScrollView {
                 visible: root.targetCell !== null && !root.isRawScriptMode
                 spacing: Kirigami.Units.smallSpacing
 
-                Controls.ToolButton {
-                    objectName: "inspectorZoomInButton"
-                    icon.name: "zoom-in"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Zoom in")
-                    onClicked: root.document.zoomPlotCell(root.targetRow, 0.7)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorZoomOutButton"
-                    icon.name: "zoom-out"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Zoom out")
-                    onClicked: root.document.zoomPlotCell(root.targetRow, 1.4)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorPanLeftButton"
-                    icon.name: "go-previous"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Pan left")
-                    onClicked: root.document.panPlotCell(root.targetRow, -0.2, 0.0)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorPanRightButton"
-                    icon.name: "go-next"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Pan right")
-                    onClicked: root.document.panPlotCell(root.targetRow, 0.2, 0.0)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorRotateLeftButton"
-                    icon.name: "object-rotate-left"
-                    display: Controls.AbstractButton.IconOnly
-                    visible: root.is3DPlot
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Rotate 3D view left")
-                    onClicked: root.document.rotatePlot3D(root.targetRow, 0, -15)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorRotateRightButton"
-                    icon.name: "object-rotate-right"
-                    display: Controls.AbstractButton.IconOnly
-                    visible: root.is3DPlot
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Rotate 3D view right")
-                    onClicked: root.document.rotatePlot3D(root.targetRow, 0, 15)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorRotateUpButton"
-                    icon.name: "go-up"
-                    display: Controls.AbstractButton.IconOnly
-                    visible: root.is3DPlot
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Rotate 3D view up")
-                    onClicked: root.document.rotatePlot3D(root.targetRow, -10, 0)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorRotateDownButton"
-                    icon.name: "go-down"
-                    display: Controls.AbstractButton.IconOnly
-                    visible: root.is3DPlot
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Rotate 3D view down")
-                    onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0)
-                }
-                Controls.ToolButton {
-                    objectName: "inspectorResetViewButton"
-                    icon.name: "zoom-original"
-                    display: Controls.AbstractButton.IconOnly
-                    Accessible.name: Controls.ToolTip.text
-                    Controls.ToolTip.visible: hovered || activeFocus
-                    Controls.ToolTip.text: i18n("Reset view")
-                    onClicked: root.document.resetPlotView(root.targetRow)
-                }
+                IconToolButton { objectName: "inspectorZoomInButton"; icon.name: "zoom-in"; tooltipText: i18n("Zoom in"); onClicked: root.document.zoomPlotCell(root.targetRow, 0.7) }
+                IconToolButton { objectName: "inspectorZoomOutButton"; icon.name: "zoom-out"; tooltipText: i18n("Zoom out"); onClicked: root.document.zoomPlotCell(root.targetRow, 1.4) }
+                IconToolButton { objectName: "inspectorPanLeftButton"; icon.name: "go-previous"; tooltipText: i18n("Pan left"); onClicked: root.document.panPlotCell(root.targetRow, -0.2, 0.0) }
+                IconToolButton { objectName: "inspectorPanRightButton"; icon.name: "go-next"; tooltipText: i18n("Pan right"); onClicked: root.document.panPlotCell(root.targetRow, 0.2, 0.0) }
+                IconToolButton { objectName: "inspectorRotateLeftButton"; icon.name: "object-rotate-left"; visible: root.is3DPlot; tooltipText: i18n("Rotate 3D view left"); onClicked: root.document.rotatePlot3D(root.targetRow, 0, -15) }
+                IconToolButton { objectName: "inspectorRotateRightButton"; icon.name: "object-rotate-right"; visible: root.is3DPlot; tooltipText: i18n("Rotate 3D view right"); onClicked: root.document.rotatePlot3D(root.targetRow, 0, 15) }
+                IconToolButton { objectName: "inspectorRotateUpButton"; icon.name: "go-up"; visible: root.is3DPlot; tooltipText: i18n("Rotate 3D view up"); onClicked: root.document.rotatePlot3D(root.targetRow, -10, 0) }
+                IconToolButton { objectName: "inspectorRotateDownButton"; icon.name: "go-down"; visible: root.is3DPlot; tooltipText: i18n("Rotate 3D view down"); onClicked: root.document.rotatePlot3D(root.targetRow, 10, 0) }
+                IconToolButton { objectName: "inspectorResetViewButton"; icon.name: "zoom-original"; tooltipText: i18n("Reset view"); onClicked: root.document.resetPlotView(root.targetRow) }
             }
 
             // Collapsible Plot Configuration header + Auto-update toggle.

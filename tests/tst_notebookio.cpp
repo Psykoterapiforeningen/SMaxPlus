@@ -2600,6 +2600,100 @@ private Q_SLOTS:
         QVERIFY(workspace.exportCellImageUrl(imageRow, QUrl::fromLocalFile(exportPath)));
         QVERIFY(QFileInfo::exists(exportPath + QStringLiteral(".png")));
     }
+
+    void testStreamingJsonEdgeCasesAndHash()
+    {
+        // 1. Escapes, control chars, Unicode, and emoji surrogate pairs
+        NotebookCell special;
+        special.id = QStringLiteral("esc-1");
+        special.type = CellType::Math;
+        special.title = QStringLiteral("Title \"quoted\" \\ \t\n\x01 π");
+        special.input = QStringLiteral("x := \"a\\b\nc\rd\te\x08\x0c\"; /* 😀 */");
+        special.outputLinear = special.input;
+        special.outputLatex = QStringLiteral("\\pi + \\alpha");
+        special.output2D = QStringLiteral("π\nline2");
+
+        SerializedNotebook nb;
+        nb.title = QStringLiteral("Stream Test 😀");
+        nb.activePageId = QStringLiteral("p-1");
+        nb.pages.append(SerializedPage{QStringLiteral("p-1"), QStringLiteral("First"), {special}});
+
+        const QByteArray encoded = NotebookSerializer::toJson(nb);
+        SerializedNotebook decoded;
+        QString err;
+        QVERIFY2(NotebookSerializer::fromJson(encoded, &decoded, &err), qPrintable(err));
+        QCOMPARE(decoded.title, nb.title);
+        QCOMPARE(decoded.pages.size(), 1);
+        QCOMPARE(decoded.pages.first().cells.size(), 1);
+        const NotebookCell &out = decoded.pages.first().cells.first();
+        QCOMPARE(out.title, special.title);
+        QCOMPARE(out.input, special.input);
+        QCOMPARE(out.outputLinear, special.outputLinear);
+        QCOMPARE(out.outputLatex, special.outputLatex);
+        QCOMPARE(out.output2D, special.output2D);
+
+        // 2. Arbitrary key order ("type" after "capturedPlotConfig", unknown nested fields, surrogate escape)
+        const QByteArray unordered = R"json({
+            "activePageId": "p2",
+            "unknownObj": { "nested": [1, true, false, null, "str"] },
+            "pages": [
+                {
+                    "id": "p2",
+                    "title": "Two \uD83D\uDE00",
+                    "cells": [
+                        {
+                            "capturedPlotConfig": { "title": "After", "xMin": -5, "xMax": 5, "unknown": [1,2] },
+                            "capturedPlotScript": "plot sin(x)\n",
+                            "executionCount": 7,
+                            "id": "c1",
+                            "input": "plot2d(sin(x),[x,-5,5])",
+                            "type": "math"
+                        }
+                    ]
+                }
+            ]
+        })json";
+        QVERIFY2(NotebookSerializer::fromJson(unordered, &decoded, &err), qPrintable(err));
+        QCOMPARE(decoded.activePageId, QStringLiteral("p2"));
+        QCOMPARE(decoded.pages.first().title, QStringLiteral("Two 😀"));
+        QCOMPARE(decoded.pages.first().cells.first().type, CellType::Math);
+        QCOMPARE(decoded.pages.first().cells.first().executionCount, 7);
+        QCOMPARE(decoded.pages.first().cells.first().plot.title, QStringLiteral("After"));
+        QCOMPARE(decoded.pages.first().cells.first().plot.xMin, -5.0);
+        QCOMPARE(decoded.pages.first().cells.first().plot.xMax, 5.0);
+
+        // 3. Invalid inputs: trailing garbage, truncated JSON, excessive nesting depth
+        QVERIFY(!NotebookSerializer::fromJson("{\"pages\":[]} trailing", &decoded, &err));
+        QVERIFY(!NotebookSerializer::fromJson("{\"pages\":[", &decoded, &err));
+        QByteArray deep = "{\"pages\":[],\"x\":";
+        deep += QByteArray(200, '[');
+        deep += QByteArray(200, ']');
+        deep += '}';
+        QVERIFY(!NotebookSerializer::fromJson(deep, &decoded, &err));
+
+        // 4. Multi-MiB embedded image save/load round-trip with streaming SHA-256 hash
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString imgPath = dir.filePath(QStringLiteral("big_image.smax"));
+        NotebookCell imgCell = CellModel::createDefaultCell(CellType::Image);
+        imgCell.image.embedded = true;
+        imgCell.image.mimeType = QStringLiteral("application/octet-stream");
+        imgCell.image.data.resize(2 * 1024 * 1024 + 17);
+        for (qsizetype i = 0; i < imgCell.image.data.size(); ++i) {
+            imgCell.image.data[i] = static_cast<char>((i * 31 + 7) & 0xFF);
+        }
+        QByteArray saveHash;
+        QVERIFY2(NotebookSerializer::saveToFile(imgPath, QStringLiteral("Big"), {imgCell}, &err, {}, {}, &saveHash),
+                 qPrintable(err));
+        QVERIFY(!saveHash.isEmpty());
+
+        SerializedNotebook loaded;
+        QByteArray loadHash;
+        QVERIFY2(NotebookSerializer::loadFromFile(imgPath, &loaded, &err, &loadHash), qPrintable(err));
+        QCOMPARE(loadHash, saveHash);
+        QCOMPARE(loaded.allCells().size(), 1);
+        QCOMPARE(loaded.allCells().first().image.data, imgCell.image.data);
+    }
 };
 
 QTEST_MAIN(TestNotebookIO)

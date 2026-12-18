@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -59,5 +60,7 @@ private:
 
     NotebookDocument *m_doc = nullptr;
     QVector<Entry> m_entries;
+    QHash<QString, int> m_pageRowMap;
+    QHash<QString, int> m_cellRowMap;
     QVector<QMetaObject::Connection> m_connections;
 };

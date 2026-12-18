@@ -1,4 +1,5 @@
 #include "LatexEngine.h"
+#include "ProcessReaper.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -16,38 +17,14 @@ namespace {
 
 constexpr int kMaxActiveJobs = 2;
 
-void reapProcessAsync(QProcess *proc)
-{
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-        return;
-    }
-    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
-    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
-            proc->deleteLater();
-        }
-    });
-    proc->kill();
-    if (proc->state() == QProcess::NotRunning) {
-        proc->deleteLater();
-    }
-}
+constexpr auto reapProcessAsync = ProcessReaper::reapAsync;
+inline void reapProcessSync(QProcess *proc, int timeoutMs = 1000) { ProcessReaper::reapSync(proc, timeoutMs); }
 
-void reapProcessSync(QProcess *proc, int timeoutMs = 1000)
+bool isUnescapedAt(QStringView s, int pos)
 {
-    if (!proc) {
-        return;
-    }
-    proc->disconnect();
-    if (proc->state() != QProcess::NotRunning) {
-        proc->kill();
-        proc->waitForFinished(timeoutMs);
-    }
+    int backslashes = 0;
+    for (int j = pos - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) ++backslashes;
+    return (backslashes % 2) == 0;
 }
 
 bool isMathInnerEnvironment(const QString &envName)
@@ -81,17 +58,9 @@ QString stripLatexComments(const QString &source)
     int i = 0;
     while (i < n) {
         const QChar ch = source.at(i);
-        if (ch == QLatin1Char('%')) {
-            int backslashes = 0;
-            for (int j = i - 1; j >= 0 && source.at(j) == QLatin1Char('\\'); --j) {
-                ++backslashes;
-            }
-            if ((backslashes % 2) == 0) {
-                while (i < n && source.at(i) != QLatin1Char('\n')) {
-                    ++i;
-                }
-                continue;
-            }
+        if (ch == QLatin1Char('%') && isUnescapedAt(source, i)) {
+            while (i < n && source.at(i) != QLatin1Char('\n')) ++i;
+            continue;
         }
         out += ch;
         ++i;
@@ -104,24 +73,13 @@ bool hasUnescapedMathDelimiter(const QString &s)
     const int n = s.size();
     for (int i = 0; i < n; ++i) {
         const QChar ch = s.at(i);
-        if (ch == QLatin1Char('$')) {
-            int backslashes = 0;
-            for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
-                ++backslashes;
-            }
-            if ((backslashes % 2) == 0) {
-                return true;
-            }
-        } else if (ch == QLatin1Char('\\') && i + 1 < n) {
+        if (ch == QLatin1Char('$') && isUnescapedAt(s, i)) {
+            return true;
+        }
+        if (ch == QLatin1Char('\\') && i + 1 < n) {
             const QChar next = s.at(i + 1);
-            if (next == QLatin1Char('[') || next == QLatin1Char('(')) {
-                int backslashes = 0;
-                for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
-                    ++backslashes;
-                }
-                if ((backslashes % 2) == 0) {
-                    return true;
-                }
+            if ((next == QLatin1Char('[') || next == QLatin1Char('(')) && isUnescapedAt(s, i)) {
+                return true;
             }
         }
     }
@@ -136,18 +94,12 @@ QString stripEscapedPunctuation(const QString &s)
     for (int i = 0; i < n; ++i) {
         if (s.at(i) == QLatin1Char('\\') && i + 1 < n) {
             const QChar next = s.at(i + 1);
-            if (next == QLatin1Char('$') || next == QLatin1Char('%')
-                || next == QLatin1Char('&') || next == QLatin1Char('#')
-                || next == QLatin1Char('_') || next == QLatin1Char('{')
-                || next == QLatin1Char('}')) {
-                int backslashes = 0;
-                for (int j = i - 1; j >= 0 && s.at(j) == QLatin1Char('\\'); --j) {
-                    ++backslashes;
-                }
-                if ((backslashes % 2) == 0) {
-                    ++i;
-                    continue;
-                }
+            if ((next == QLatin1Char('$') || next == QLatin1Char('%')
+                 || next == QLatin1Char('&') || next == QLatin1Char('#')
+                 || next == QLatin1Char('_') || next == QLatin1Char('{')
+                 || next == QLatin1Char('}')) && isUnescapedAt(s, i)) {
+                ++i;
+                continue;
             }
         }
         out += s.at(i);

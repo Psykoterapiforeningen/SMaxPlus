@@ -1970,58 +1970,28 @@ void NotebookDocument::syncToolPaths()
 
 QString NotebookDocument::addMathCell(int insertRow)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
     const QString view = m_settings ? m_settings->defaultOutputView() : QStringLiteral("math2d");
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Math, view);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Math Cell")));
-    return newId;
+    return insertNewCell(CellModel::createDefaultCell(CellType::Math, view), insertRow, i18n("Add Math Cell"));
 }
 
 QString NotebookDocument::addPlotCell(int insertRow)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Plot);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Plot Cell")));
-    return newId;
+    return insertNewCell(CellModel::createDefaultCell(CellType::Plot), insertRow, i18n("Add Plot Cell"));
 }
 
 QString NotebookDocument::addMarkdownCell(int insertRow)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Markdown);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Note")));
-    return newId;
+    return insertNewCell(CellModel::createDefaultCell(CellType::Markdown), insertRow, i18n("Add Note"));
 }
 
 QString NotebookDocument::addLatexCell(int insertRow)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Latex);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add LaTeX Cell")));
-    return newId;
+    return insertNewCell(CellModel::createDefaultCell(CellType::Latex), insertRow, i18n("Add LaTeX Cell"));
 }
 
 QString NotebookDocument::addLuaCell(int insertRow)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
-    NotebookCell cell = CellModel::createDefaultCell(CellType::Lua);
-    const QString newId = cell.id;
-    const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Lua Cell")));
-    return newId;
+    return insertNewCell(CellModel::createDefaultCell(CellType::Lua), insertRow, i18n("Add Lua Cell"));
 }
 
 QString NotebookDocument::addImageCell(int insertRow)
@@ -2031,13 +2001,18 @@ QString NotebookDocument::addImageCell(int insertRow)
 
 QString NotebookDocument::addImageCell(int insertRow, ImageSpec image)
 {
-    CellModel *model = cellModel();
-    if (!model) return {};
     NotebookCell cell = CellModel::createDefaultCell(CellType::Image);
     cell.image = std::move(image);
+    return insertNewCell(std::move(cell), insertRow, i18n("Add Image Cell"));
+}
+
+QString NotebookDocument::insertNewCell(NotebookCell cell, int insertRow, const QString &label)
+{
+    CellModel *model = cellModel();
+    if (!model) return {};
     const QString newId = cell.id;
     const int row = (insertRow < 0 || insertRow > model->rowCount()) ? model->rowCount() : insertRow;
-    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, i18n("Add Image Cell")));
+    m_undoStack.push(new InsertCellCommand(this, std::move(cell), row, false, label));
     return newId;
 }
 
@@ -2466,29 +2441,25 @@ void NotebookDocument::evaluateAll()
     evaluateAllForRequest(QUuid::createUuid().toString(QUuid::WithoutBraces));
 }
 
-void NotebookDocument::evaluateAllForRequest(const QString &requestId)
+void NotebookDocument::enqueuePagesForEvaluation(int firstPage, int lastPage, const QString &requestId)
 {
     syncToolPaths();
     clearLastError();
     cancelEvalQueue();
 
     m_evalQueueRunning = true;
-    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
+    for (int pageIndex = firstPage; pageIndex <= lastPage; ++pageIndex) {
         CellModel *model = cellModelForPage(pageIndex);
         if (!model) continue;
         for (int row = 0; row < model->rowCount(); ++row) {
             const NotebookCell *cell = model->cellAt(row);
             if (!cell) continue;
             if (cell->type == CellType::Math || cell->type == CellType::Lua) {
-                if (!cell->input.trimmed().isEmpty()) {
-                    m_evalQueue.enqueue({cell->id, requestId});
-                }
-            } else if (cell->type == CellType::Plot) {
+                if (!cell->input.trimmed().isEmpty()) m_evalQueue.enqueue({cell->id, requestId});
+            } else if (cell->type == CellType::Plot || cell->type == CellType::Latex) {
                 m_evalQueue.enqueue({cell->id, requestId});
             } else if (cell->type == CellType::Markdown) {
                 model->setEditing(row, false);
-            } else if (cell->type == CellType::Latex) {
-                m_evalQueue.enqueue({cell->id, requestId});
             }
         }
     }
@@ -2498,6 +2469,11 @@ void NotebookDocument::evaluateAllForRequest(const QString &requestId)
         return;
     }
     advanceEvalQueue();
+}
+
+void NotebookDocument::evaluateAllForRequest(const QString &requestId)
+{
+    enqueuePagesForEvaluation(0, pageCount() - 1, requestId);
 }
 
 void NotebookDocument::evaluatePage(int pageIndex)
@@ -2508,36 +2484,8 @@ void NotebookDocument::evaluatePage(int pageIndex)
 
 void NotebookDocument::evaluatePageForRequest(int pageIndex, const QString &requestId)
 {
-    CellModel *model = cellModelForPage(pageIndex);
-    if (!model) {
-        return;
-    }
-    syncToolPaths();
-    clearLastError();
-    cancelEvalQueue();
-
-    m_evalQueueRunning = true;
-    for (int row = 0; row < model->rowCount(); ++row) {
-        const NotebookCell *cell = model->cellAt(row);
-        if (!cell) continue;
-        if (cell->type == CellType::Math || cell->type == CellType::Lua) {
-            if (!cell->input.trimmed().isEmpty()) {
-                m_evalQueue.enqueue({cell->id, requestId});
-            }
-        } else if (cell->type == CellType::Plot) {
-            m_evalQueue.enqueue({cell->id, requestId});
-        } else if (cell->type == CellType::Markdown) {
-            model->setEditing(row, false);
-        } else if (cell->type == CellType::Latex) {
-            m_evalQueue.enqueue({cell->id, requestId});
-        }
-    }
-
-    if (m_evalQueue.isEmpty()) {
-        m_evalQueueRunning = false;
-        return;
-    }
-    advanceEvalQueue();
+    if (!cellModelForPage(pageIndex)) return;
+    enqueuePagesForEvaluation(pageIndex, pageIndex, requestId);
 }
 
 void NotebookDocument::cancelEvalQueue()
@@ -3044,15 +2992,13 @@ static bool useRenderedBounds(PlotSpec &spec, const QRectF &bounds)
 
 void NotebookDocument::zoomPlotCell(int row, double factor)
 {
-    const CellModel *model = cellModel();
-    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
+    const NotebookCell *cell = cellModel() ? cellModel()->cellAt(row) : nullptr;
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget || factor <= 0.0) return;
 
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
-
     if (!useRenderedBounds(afterPlot, cell->plotRenderedBounds)) {
         handleGnuplotFinished(QStringLiteral("plot:%1").arg(cell->id), {}, {},
                               i18n("Click Plot to evaluate the range before zooming or panning."));
@@ -3063,85 +3009,52 @@ void NotebookDocument::zoomPlotCell(int row, double factor)
     afterPlot.xMin = cx - halfX;
     afterPlot.xMax = cx + halfX;
     afterPlot.autoX = false;
-    if (!afterCustom.contains(QStringLiteral("xRange"))) {
-        afterCustom.append(QStringLiteral("xRange"));
-    }
-
+    if (!afterCustom.contains(QStringLiteral("xRange"))) afterCustom.append(QStringLiteral("xRange"));
     if (!afterPlot.autoY) {
         const double cy = 0.5 * (afterPlot.yMin + afterPlot.yMax);
         const double halfY = 0.5 * (afterPlot.yMax - afterPlot.yMin) * factor;
         afterPlot.yMin = cy - halfY;
         afterPlot.yMax = cy + halfY;
-        if (!afterCustom.contains(QStringLiteral("yRange"))) {
-            afterCustom.append(QStringLiteral("yRange"));
-        }
+        if (!afterCustom.contains(QStringLiteral("yRange"))) afterCustom.append(QStringLiteral("yRange"));
     }
-
-    m_undoStack.push(new EditPlotStateCommand(
-        this,
-        cell->id,
-        QStringLiteral("zoom"),
-        cell->plot,
-        cell->plotCustomFields,
-        cell->boundAutoUpdate,
-        afterPlot,
-        afterCustom,
-        cell->boundAutoUpdate,
-        true,
-        i18n("Zoom Plot")));
+    m_undoStack.push(new EditPlotStateCommand(this, cell->id, QStringLiteral("zoom"), cell->plot,
+                                              cell->plotCustomFields, cell->boundAutoUpdate, afterPlot,
+                                              afterCustom, cell->boundAutoUpdate, true, i18n("Zoom Plot")));
 }
 
 void NotebookDocument::panPlotCell(int row, double dxFraction, double dyFraction)
 {
-    const CellModel *model = cellModel();
-    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
+    const NotebookCell *cell = cellModel() ? cellModel()->cellAt(row) : nullptr;
     const bool isPlotTarget = cell && (cell->type == CellType::Plot
                                        || (cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty()));
     if (!isPlotTarget) return;
 
     PlotSpec afterPlot = cell->plot;
     QStringList afterCustom = cell->plotCustomFields;
-
     if (!useRenderedBounds(afterPlot, cell->plotRenderedBounds)) {
         handleGnuplotFinished(QStringLiteral("plot:%1").arg(cell->id), {}, {},
                               i18n("Click Plot to evaluate the range before zooming or panning."));
         return;
     }
     const double spanX = afterPlot.xMax - afterPlot.xMin;
-    afterPlot.xMin = afterPlot.xMin + spanX * dxFraction;
-    afterPlot.xMax = afterPlot.xMax + spanX * dxFraction;
+    afterPlot.xMin += spanX * dxFraction;
+    afterPlot.xMax += spanX * dxFraction;
     afterPlot.autoX = false;
-    if (!afterCustom.contains(QStringLiteral("xRange"))) {
-        afterCustom.append(QStringLiteral("xRange"));
-    }
-
+    if (!afterCustom.contains(QStringLiteral("xRange"))) afterCustom.append(QStringLiteral("xRange"));
     if (!afterPlot.autoY) {
         const double spanY = afterPlot.yMax - afterPlot.yMin;
-        afterPlot.yMin = afterPlot.yMin + spanY * dyFraction;
-        afterPlot.yMax = afterPlot.yMax + spanY * dyFraction;
-        if (!afterCustom.contains(QStringLiteral("yRange"))) {
-            afterCustom.append(QStringLiteral("yRange"));
-        }
+        afterPlot.yMin += spanY * dyFraction;
+        afterPlot.yMax += spanY * dyFraction;
+        if (!afterCustom.contains(QStringLiteral("yRange"))) afterCustom.append(QStringLiteral("yRange"));
     }
-
-    m_undoStack.push(new EditPlotStateCommand(
-        this,
-        cell->id,
-        QStringLiteral("pan"),
-        cell->plot,
-        cell->plotCustomFields,
-        cell->boundAutoUpdate,
-        afterPlot,
-        afterCustom,
-        cell->boundAutoUpdate,
-        true,
-        i18n("Pan Plot")));
+    m_undoStack.push(new EditPlotStateCommand(this, cell->id, QStringLiteral("pan"), cell->plot,
+                                              cell->plotCustomFields, cell->boundAutoUpdate, afterPlot,
+                                              afterCustom, cell->boundAutoUpdate, true, i18n("Pan Plot")));
 }
 
 void NotebookDocument::resetPlotView(int row)
 {
-    const CellModel *model = cellModel();
-    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
+    const NotebookCell *cell = cellModel() ? cellModel()->cellAt(row) : nullptr;
     const bool isCaptured = cell && cell->type == CellType::Math && !cell->capturedPlotScript.isEmpty();
     const bool isBound = cell && cell->type == CellType::Plot && !cell->boundMathCellId.isEmpty() && !cell->boundPlotScript.isEmpty();
     if (!cell || (cell->type != CellType::Plot && !isCaptured)) return;
@@ -3152,14 +3065,8 @@ void NotebookDocument::resetPlotView(int row)
         preview.plotCustomFields.removeAll(QStringLiteral("yRange"));
         preview.plotCustomFields.removeAll(QStringLiteral("viewRot"));
         const QString &gp = isCaptured ? cell->capturedPlotScript : cell->boundPlotScript;
-        QString inputStr = isCaptured ? cell->input : QString();
-        if (isBound) {
-            const CellLocation src = findCellById(cell->boundMathCellId);
-            if (src) {
-                inputStr = src.cell->input;
-            }
-        }
-        applyMaximaMetadataToCell(&preview, inputStr, gp, true);
+        const CellLocation src = isBound ? findCellById(cell->boundMathCellId) : CellLocation{};
+        applyMaximaMetadataToCell(&preview, isCaptured ? cell->input : (src ? src.cell->input : QString()), gp, true);
     } else {
         preview.plot.xMin = -10.0;
         preview.plot.xMax = 10.0;
@@ -3174,19 +3081,10 @@ void NotebookDocument::resetPlotView(int row)
         preview.plot.viewRotX = 60.0;
         preview.plot.viewRotZ = 30.0;
     }
-
-    m_undoStack.push(new EditPlotStateCommand(
-        this,
-        cell->id,
-        QString(),
-        cell->plot,
-        cell->plotCustomFields,
-        cell->boundAutoUpdate,
-        preview.plot,
-        preview.plotCustomFields,
-        cell->boundAutoUpdate,
-        true,
-        i18n("Reset Plot View")));
+    m_undoStack.push(new EditPlotStateCommand(this, cell->id, QString(), cell->plot,
+                                              cell->plotCustomFields, cell->boundAutoUpdate, preview.plot,
+                                              preview.plotCustomFields, cell->boundAutoUpdate, true,
+                                              i18n("Reset Plot View")));
 }
 
 void NotebookDocument::rotatePlot3D(int row, double dRotX, double dRotZ)
@@ -3779,40 +3677,14 @@ void NotebookDocument::renderLatexInPage(int pageIndex, int row, bool closeEdito
     const bool useExternal = externalLatexAllowed()
         && (m_settings ? m_settings->latexPdflatexActive() : m_latex.isAvailable());
 
-    if (!useExternal) {
+    if (!useExternal || cell->input.trimmed().isEmpty()) {
         const QString prevSvgPath = cell->latexSvgPath;
-        cell->latexFallback = true;
+        cell->latexFallback = !useExternal;
         cell->latexBusy = false;
         cell->latexError.clear();
         cell->latexSvgPath.clear();
         cell->latexRevision++;
-        if (closeEditorOnSuccess) {
-            cell->editing = false;
-        }
-        model->notifyCellChanged(row, {
-            CellModel::LatexFallbackRole,
-            CellModel::LatexBusyRole,
-            CellModel::LatexErrorRole,
-            CellModel::LatexSvgPathRole,
-            CellModel::LatexRevisionRole,
-            CellModel::EditingRole,
-        });
-        removeTempFileIfOwned(prevSvgPath);
-        Q_EMIT latexUpdated(cell->id, true);
-        onQueuedCellFinished(cell->id, QString());
-        return;
-    }
-
-    if (cell->input.trimmed().isEmpty()) {
-        const QString prevSvgPath = cell->latexSvgPath;
-        cell->latexFallback = false;
-        cell->latexBusy = false;
-        cell->latexError.clear();
-        cell->latexSvgPath.clear();
-        cell->latexRevision++;
-        if (closeEditorOnSuccess) {
-            cell->editing = false;
-        }
+        if (closeEditorOnSuccess) cell->editing = false;
         model->notifyCellChanged(row, {
             CellModel::LatexFallbackRole,
             CellModel::LatexBusyRole,
@@ -3913,64 +3785,57 @@ void NotebookDocument::handleLatexFinished(const QString &requestId,
 // Image cell helpers & operations
 // ---------------------------------------------------------------------------
 
+namespace {
+struct ImageMimeEntry { const char *ext; const char *altExt; const char *mime; };
+static constexpr ImageMimeEntry kImageMimeTable[] = {
+    {"png", nullptr, "image/png"},
+    {"jpg", "jpeg", "image/jpeg"},
+    {"svg", nullptr, "image/svg+xml"},
+    {"webp", nullptr, "image/webp"},
+    {"gif", nullptr, "image/gif"},
+    {"bmp", nullptr, "image/bmp"},
+};
+} // namespace
+
 QString NotebookDocument::detectImageMimeType(const QString &filePath, const QByteArray &data)
 {
-    if (data.size() >= 8 && data.startsWith(QByteArrayView("\x89PNG\r\n\x1a\n", 8))) {
-        return QStringLiteral("image/png");
-    }
-    if (data.size() >= 3
-        && static_cast<unsigned char>(data[0]) == 0xFF
-        && static_cast<unsigned char>(data[1]) == 0xD8
-        && static_cast<unsigned char>(data[2]) == 0xFF) {
+    if (data.size() >= 8 && data.startsWith(QByteArrayView("\x89PNG\r\n\x1a\n", 8))) return QStringLiteral("image/png");
+    if (data.size() >= 3 && static_cast<unsigned char>(data[0]) == 0xFF
+        && static_cast<unsigned char>(data[1]) == 0xD8 && static_cast<unsigned char>(data[2]) == 0xFF) {
         return QStringLiteral("image/jpeg");
     }
-    if (data.size() >= 6 && (data.startsWith("GIF87a") || data.startsWith("GIF89a"))) {
-        return QStringLiteral("image/gif");
-    }
-    if (data.size() >= 12 && data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") {
-        return QStringLiteral("image/webp");
-    }
-    if (data.size() >= 2 && data.startsWith("BM")) {
-        return QStringLiteral("image/bmp");
-    }
+    if (data.size() >= 6 && (data.startsWith("GIF87a") || data.startsWith("GIF89a"))) return QStringLiteral("image/gif");
+    if (data.size() >= 12 && data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") return QStringLiteral("image/webp");
+    if (data.size() >= 2 && data.startsWith("BM")) return QStringLiteral("image/bmp");
     if (!data.isEmpty()) {
         const QByteArray head = data.left(1024).trimmed();
-        if (head.startsWith("<svg")
-            || (head.startsWith("<?xml") && head.contains("<svg"))
-            || head.contains("<svg ")
-            || head.contains("<svg\n")
-            || head.contains("<svg>")) {
+        if (head.startsWith("<svg") || (head.startsWith("<?xml") && head.contains("<svg"))
+            || head.contains("<svg ") || head.contains("<svg\n") || head.contains("<svg>")) {
             return QStringLiteral("image/svg+xml");
         }
     }
-
     const QString ext = QFileInfo(filePath).suffix().toLower();
-    if (ext == QStringLiteral("png")) return QStringLiteral("image/png");
-    if (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg")) return QStringLiteral("image/jpeg");
-    if (ext == QStringLiteral("svg")) return QStringLiteral("image/svg+xml");
-    if (ext == QStringLiteral("webp")) return QStringLiteral("image/webp");
-    if (ext == QStringLiteral("gif")) return QStringLiteral("image/gif");
-    if (ext == QStringLiteral("bmp")) return QStringLiteral("image/bmp");
+    for (const auto &e : kImageMimeTable) {
+        if (ext == QLatin1String(e.ext) || (e.altExt && ext == QLatin1String(e.altExt))) {
+            return QString::fromLatin1(e.mime);
+        }
+    }
     return {};
 }
 
 bool NotebookDocument::isSupportedImageMimeType(const QString &mimeType)
 {
-    return mimeType == QStringLiteral("image/png")
-        || mimeType == QStringLiteral("image/jpeg")
-        || mimeType == QStringLiteral("image/svg+xml")
-        || mimeType == QStringLiteral("image/webp")
-        || mimeType == QStringLiteral("image/gif")
-        || mimeType == QStringLiteral("image/bmp");
+    for (const auto &e : kImageMimeTable) {
+        if (mimeType == QLatin1String(e.mime)) return true;
+    }
+    return false;
 }
 
 QString NotebookDocument::extensionForMimeType(const QString &mimeType)
 {
-    if (mimeType == QStringLiteral("image/jpeg")) return QStringLiteral("jpg");
-    if (mimeType == QStringLiteral("image/svg+xml")) return QStringLiteral("svg");
-    if (mimeType == QStringLiteral("image/webp")) return QStringLiteral("webp");
-    if (mimeType == QStringLiteral("image/gif")) return QStringLiteral("gif");
-    if (mimeType == QStringLiteral("image/bmp")) return QStringLiteral("bmp");
+    for (const auto &e : kImageMimeTable) {
+        if (mimeType == QLatin1String(e.mime)) return QString::fromLatin1(e.ext);
+    }
     return QStringLiteral("png");
 }
 
@@ -4154,74 +4019,40 @@ bool NotebookDocument::pasteImageFromClipboard(int row)
     return true;
 }
 
-void NotebookDocument::setImageCaption(int row, const QString &caption)
+void NotebookDocument::editImageMetadata(int row, const QString &mergeKey, const QString &label,
+                                         const std::function<void(QString &, int &, QString &)> &mutate)
 {
     const CellModel *model = cellModel();
     const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
-    if (!cell || cell->type != CellType::Image || cell->image.caption == caption) {
-        return;
-    }
+    if (!cell || cell->type != CellType::Image) return;
     const EditImageMetadataCommand::ImageMetadata before{
         cell->image.caption, cell->image.widthPercent, cell->image.alignment};
     EditImageMetadataCommand::ImageMetadata after = before;
-    after.caption = caption;
-    m_undoStack.push(new EditImageMetadataCommand(
-        this,
-        cell->id,
-        QStringLiteral("imageCaption"),
-        before,
-        std::move(after),
-        i18n("Edit Image Caption")));
+    mutate(after.caption, after.widthPercent, after.alignment);
+    if (after == before) return;
+    m_undoStack.push(new EditImageMetadataCommand(this, cell->id, mergeKey, before, std::move(after), label));
+}
+
+void NotebookDocument::setImageCaption(int row, const QString &caption)
+{
+    editImageMetadata(row, QStringLiteral("imageCaption"), i18n("Edit Image Caption"),
+                      [&caption](QString &c, int &, QString &) { c = caption; });
 }
 
 void NotebookDocument::setImageWidthPercent(int row, int widthPercent)
 {
-    const CellModel *model = cellModel();
-    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
-    if (!cell || cell->type != CellType::Image) {
-        return;
-    }
     const int clamped = (widthPercent <= 0) ? 0 : std::clamp(widthPercent, 10, 100);
-    if (cell->image.widthPercent == clamped) {
-        return;
-    }
-    const EditImageMetadataCommand::ImageMetadata before{
-        cell->image.caption, cell->image.widthPercent, cell->image.alignment};
-    EditImageMetadataCommand::ImageMetadata after = before;
-    after.widthPercent = clamped;
-    m_undoStack.push(new EditImageMetadataCommand(
-        this,
-        cell->id,
-        QStringLiteral("imageWidthPercent"),
-        before,
-        std::move(after),
-        i18n("Resize Image")));
+    editImageMetadata(row, QStringLiteral("imageWidthPercent"), i18n("Resize Image"),
+                      [clamped](QString &, int &w, QString &) { w = clamped; });
 }
 
 void NotebookDocument::setImageAlignment(int row, const QString &alignment)
 {
-    const CellModel *model = cellModel();
-    const NotebookCell *cell = model ? model->cellAt(row) : nullptr;
-    if (!cell || cell->type != CellType::Image) {
-        return;
-    }
     const QString norm = (alignment == QStringLiteral("left") || alignment == QStringLiteral("right"))
                              ? alignment
                              : QStringLiteral("center");
-    if (cell->image.alignment == norm) {
-        return;
-    }
-    const EditImageMetadataCommand::ImageMetadata before{
-        cell->image.caption, cell->image.widthPercent, cell->image.alignment};
-    EditImageMetadataCommand::ImageMetadata after = before;
-    after.alignment = norm;
-    m_undoStack.push(new EditImageMetadataCommand(
-        this,
-        cell->id,
-        QStringLiteral("imageAlignment"),
-        before,
-        std::move(after),
-        i18n("Align Image")));
+    editImageMetadata(row, QStringLiteral("imageAlignment"), i18n("Align Image"),
+                      [&norm](QString &, int &, QString &a) { a = norm; });
 }
 
 bool NotebookDocument::convertImageToEmbedded(int row)

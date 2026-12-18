@@ -18,6 +18,143 @@
 #include <QStyleHints>
 #include <QUrl>
 #include <algorithm>
+#include <utility>
+
+namespace {
+
+QString normalizeOutputView(const QString &view)
+{
+    if (view == QStringLiteral("math2d") || view == QStringLiteral("unicode2d")
+        || view == QStringLiteral("linear") || view == QStringLiteral("latex")
+        || view == QStringLiteral("maxima")) {
+        return view;
+    }
+    return QStringLiteral("math2d");
+}
+
+QString normalizePlotStyle(const QString &style, const QString &fallback)
+{
+    if (style == QStringLiteral("breeze") || style == QStringLiteral("breeze_light")
+        || style == QStringLiteral("breeze_dark") || style == QStringLiteral("gnuplot")) {
+        return style;
+    }
+    return fallback;
+}
+
+QString normalizeUiStyle(const QString &style)
+{
+    return style.trimmed().toLower() == QStringLiteral("fusion")
+               ? QStringLiteral("fusion")
+               : QStringLiteral("breeze");
+}
+
+QString normalizeColorScheme(const QString &scheme)
+{
+    const QString lower = scheme.trimmed().toLower();
+    return (lower == QStringLiteral("light") || lower == QStringLiteral("dark"))
+               ? lower
+               : QStringLiteral("system");
+}
+
+QString normalizeInsertMode(const QString &mode)
+{
+    return (mode == QStringLiteral("name") || mode == QStringLiteral("parens") || mode == QStringLiteral("params"))
+               ? mode
+               : QStringLiteral("parens");
+}
+
+QByteArray buildBreezeColorScheme(bool dark)
+{
+    struct ColorRoles {
+        const char *decFocus, *decHover, *fgActive, *fgInactive, *fgLink, *fgNeg, *fgNeu, *fgNorm, *fgPos, *fgVis;
+    };
+    struct SectionBg { const char *name, *alt, *norm; const ColorRoles *roles; };
+
+    static constexpr ColorRoles kLightBase{"61,174,233", "147,206,233", "61,174,233", "112,125,138", "41,128,185",
+                                           "218,68,83", "246,116,0", "35,38,41", "39,174,96", "155,89,182"};
+    static constexpr ColorRoles kLightSel{"61,174,233", "147,206,233", "252,252,252", "112,125,138", "253,188,75",
+                                          "176,55,69", "198,92,0", "255,255,255", "23,104,57", "155,89,182"};
+    static constexpr ColorRoles kDarkBase{"61,174,233", "61,174,233", "61,174,233", "161,169,177", "29,153,243",
+                                          "218,68,83", "246,116,0", "252,252,252", "39,174,96", "155,89,182"};
+    static constexpr ColorRoles kDarkSel{"61,174,233", "61,174,233", "252,252,252", "161,169,177", "253,188,75",
+                                         "176,55,69", "198,92,0", "252,252,252", "23,104,57", "155,89,182"};
+    static constexpr SectionBg kLightSections[] = {
+        {"Colors:Button", "189,195,199", "252,252,252", &kLightBase},
+        {"Colors:Complementary", "30,87,116", "42,46,50", &kDarkBase},
+        {"Colors:Header", "239,240,241", "222,224,226", &kLightBase},
+        {"Colors:Header][Inactive", "227,229,231", "239,240,241", &kLightBase},
+        {"Colors:Selection", "163,212,250", "61,174,233", &kLightSel},
+        {"Colors:Tooltip", "239,240,241", "247,247,247", &kLightBase},
+        {"Colors:View", "247,247,247", "255,255,255", &kLightBase},
+        {"Colors:Window", "227,229,231", "239,240,241", &kLightBase},
+    };
+    static constexpr SectionBg kDarkSections[] = {
+        {"Colors:Button", "30,87,116", "49,54,59", &kDarkBase},
+        {"Colors:Complementary", "30,87,116", "42,46,50", &kDarkBase},
+        {"Colors:Header", "35,38,41", "49,54,59", &kDarkBase},
+        {"Colors:Header][Inactive", "49,54,59", "42,46,50", &kDarkBase},
+        {"Colors:Selection", "29,153,243", "61,174,233", &kDarkSel},
+        {"Colors:Tooltip", "49,54,59", "49,54,59", &kDarkBase},
+        {"Colors:View", "35,38,41", "27,30,32", &kDarkBase},
+        {"Colors:Window", "49,54,59", "42,46,50", &kDarkBase},
+    };
+
+    QByteArray out = dark
+                         ? QByteArray("[General]\nColorScheme=BreezeDark\nName=Breeze Dark\n\n")
+                         : QByteArray("[General]\nColorScheme=BreezeLight\nName=Breeze Light\n\n");
+    out += "[KDE]\ncontrast=4\n\n"
+           "[ColorEffects:Disabled]\nColor=56,56,56\nColorAmount=0\nColorEffect=0\n"
+           "ContrastAmount=0.65\nContrastEffect=1\nIntensityAmount=0.1\nIntensityEffect=2\n\n"
+           "[ColorEffects:Inactive]\nChangeSelectionColor=true\nColor=112,111,110\n"
+           "ColorAmount=0.025\nColorEffect=2\nContrastAmount=0.1\nContrastEffect=2\n"
+           "Enable=false\nIntensityAmount=0\nIntensityEffect=0\n";
+
+    const SectionBg *sections = dark ? kDarkSections : kLightSections;
+    for (int i = 0; i < 8; ++i) {
+        const auto &s = sections[i];
+        const auto &r = *s.roles;
+        out += "\n[";
+        out += s.name;
+        out += "]\nBackgroundAlternate="; out += s.alt;
+        out += "\nBackgroundNormal="; out += s.norm;
+        out += "\nDecorationFocus="; out += r.decFocus;
+        out += "\nDecorationHover="; out += r.decHover;
+        out += "\nForegroundActive="; out += r.fgActive;
+        out += "\nForegroundInactive="; out += r.fgInactive;
+        out += "\nForegroundLink="; out += r.fgLink;
+        out += "\nForegroundNegative="; out += r.fgNeg;
+        out += "\nForegroundNeutral="; out += r.fgNeu;
+        out += "\nForegroundNormal="; out += r.fgNorm;
+        out += "\nForegroundPositive="; out += r.fgPos;
+        out += "\nForegroundVisited="; out += r.fgVis;
+        out += "\n";
+    }
+    return out;
+}
+
+} // namespace
+
+template <typename T, typename Signal>
+bool AppSettings::setSetting(T &member, T value, Signal signal, bool persist)
+{
+    if (member == value) return false;
+    member = std::move(value);
+    if (persist) save();
+    Q_EMIT (this->*signal)();
+    return true;
+}
+
+template <typename Signal>
+void AppSettings::setToolPath(QString &member, const QString &path, Signal signal)
+{
+    if (setSetting(member, path, signal)) refreshToolStatus();
+}
+
+template <typename Signal>
+void AppSettings::setClamped(int &member, int value, int lo, int hi, Signal signal)
+{
+    setSetting(member, std::clamp(value, lo, hi), signal);
+}
 
 AppSettings::AppSettings(QObject *parent)
     : QObject(parent)
@@ -216,38 +353,14 @@ void AppSettings::load()
     const KConfigGroup appearance = cfg->group(QStringLiteral("Appearance"));
     m_editorFontSize = std::clamp(appearance.readEntry(QStringLiteral("EditorFontSize"), 11), 8, 28);
     m_formatMaximaSymbols = appearance.readEntry(QStringLiteral("FormatMaximaSymbols"), true);
-    const QString rawOutputView = appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d"));
-    if (rawOutputView == QStringLiteral("math2d")
-        || rawOutputView == QStringLiteral("unicode2d")
-        || rawOutputView == QStringLiteral("linear")
-        || rawOutputView == QStringLiteral("latex")
-        || rawOutputView == QStringLiteral("maxima")) {
-        m_defaultOutputView = rawOutputView;
-    } else {
-        m_defaultOutputView = QStringLiteral("math2d");
-    }
-    const QString rawUiStyle = appearance.readEntry(QStringLiteral("UiStyle"), QStringLiteral("breeze")).trimmed().toLower();
-    m_uiStyle = (rawUiStyle == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
-    const QString rawColorScheme = appearance.readEntry(QStringLiteral("ColorScheme"), QStringLiteral("system")).trimmed().toLower();
-    if (rawColorScheme == QStringLiteral("light") || rawColorScheme == QStringLiteral("dark")) {
-        m_colorScheme = rawColorScheme;
-    } else {
-        m_colorScheme = QStringLiteral("system");
-    }
+    m_defaultOutputView = normalizeOutputView(appearance.readEntry(QStringLiteral("DefaultOutputView"), QStringLiteral("math2d")));
+    m_uiStyle = normalizeUiStyle(appearance.readEntry(QStringLiteral("UiStyle"), QStringLiteral("breeze")));
+    m_colorScheme = normalizeColorScheme(appearance.readEntry(QStringLiteral("ColorScheme"), QStringLiteral("system")));
 
     const KConfigGroup plotting = cfg->group(QStringLiteral("Plotting"));
     m_plotWidth = std::clamp(plotting.readEntry(QStringLiteral("PlotWidth"), 760), 320, 2400);
     m_plotHeight = std::clamp(plotting.readEntry(QStringLiteral("PlotHeight"), 440), 200, 1600);
-    auto sanitizeStyle = [](const QString &s, const QString &fallback) -> QString {
-        if (s == QStringLiteral("breeze")
-            || s == QStringLiteral("breeze_light")
-            || s == QStringLiteral("breeze_dark")
-            || s == QStringLiteral("gnuplot")) {
-            return s;
-        }
-        return fallback;
-    };
-    m_defaultPlotStyle = sanitizeStyle(
+    m_defaultPlotStyle = normalizePlotStyle(
         plotting.readEntry(QStringLiteral("DefaultPlotStyle"), QStringLiteral("breeze")),
         QStringLiteral("breeze"));
     // Migrate the legacy boolean toggle to the explicit plot style.
@@ -257,7 +370,7 @@ void AppSettings::load()
                                  ? QStringLiteral("breeze")
                                  : QStringLiteral("gnuplot");
     }
-    m_defaultExportPlotStyle = sanitizeStyle(
+    m_defaultExportPlotStyle = normalizePlotStyle(
         plotting.readEntry(QStringLiteral("DefaultExportPlotStyle"), QStringLiteral("gnuplot")),
         QStringLiteral("gnuplot"));
     m_syncPlotThemeWithBreeze = (m_defaultPlotStyle != QStringLiteral("gnuplot"));
@@ -267,12 +380,7 @@ void AppSettings::load()
     m_inlineCompletionEnabled = assistance.readEntry(QStringLiteral("InlineCompletionEnabled"), true);
     m_parameterHintsEnabled = assistance.readEntry(QStringLiteral("ParameterHintsEnabled"), true);
     m_completionMinPrefixLength = std::clamp(assistance.readEntry(QStringLiteral("CompletionMinPrefixLength"), 2), 1, 4);
-    const QString rawInsertMode = assistance.readEntry(QStringLiteral("CompletionInsertMode"), QStringLiteral("parens"));
-    if (rawInsertMode == QStringLiteral("name") || rawInsertMode == QStringLiteral("parens") || rawInsertMode == QStringLiteral("params")) {
-        m_completionInsertMode = rawInsertMode;
-    } else {
-        m_completionInsertMode = QStringLiteral("parens");
-    }
+    m_completionInsertMode = normalizeInsertMode(assistance.readEntry(QStringLiteral("CompletionInsertMode"), QStringLiteral("parens")));
 
     m_luacheckPath = engine.readEntry(QStringLiteral("LuacheckPath"), QString());
     m_luaLanguageServerPath = engine.readEntry(QStringLiteral("LuaLanguageServerPath"), QString());
@@ -405,71 +513,8 @@ void AppSettings::refreshToolStatus()
     }
 }
 
-void AppSettings::resetToDefaults()
+void AppSettings::applyDefaultPanelLayout()
 {
-    const bool maximaPathDiff = !m_maximaPath.isEmpty();
-    const bool gnuplotPathDiff = !m_gnuplotPath.isEmpty();
-    const bool pdflatexPathDiff = !m_pdflatexPath.isEmpty();
-    const bool dvisvgmPathDiff = !m_dvisvgmPath.isEmpty();
-    const bool usePdflatexDiff = (m_usePdflatex != true);
-    const bool autosaveDiff = m_autosaveSeconds != 30;
-    const bool precisionDiff = (m_numericPrecision != 16);
-    const bool floatDiff = (m_preferFloatOutput != false);
-    const bool fontSizeDiff = (m_editorFontSize != 11);
-    const bool uiStyleDiff = (m_uiStyle != QStringLiteral("breeze"));
-    const bool colorSchemeDiff = (m_colorScheme != QStringLiteral("system"));
-    const bool plotWidthDiff = (m_plotWidth != 760);
-    const bool plotHeightDiff = (m_plotHeight != 440);
-    const bool plotStyleDiff = (m_defaultPlotStyle != QStringLiteral("breeze"));
-    const bool syncPlotDiff = (m_syncPlotThemeWithBreeze != true);
-    const bool exportStyleDiff = (m_defaultExportPlotStyle != QStringLiteral("gnuplot"));
-    const bool autoUpdateDiff = (m_plotConfigAutoUpdate != true);
-    const bool outputViewDiff = (m_defaultOutputView != QStringLiteral("math2d"));
-    const bool formatSymbolsDiff = (m_formatMaximaSymbols != true);
-    const bool assistanceDiff = (!m_inlineCompletionEnabled
-                                 || !m_parameterHintsEnabled
-                                 || m_completionMinPrefixLength != 2
-                                 || m_completionInsertMode != QStringLiteral("parens"));
-    const bool luaToolPathsDiff = (!m_luacheckPath.isEmpty() || !m_luaLanguageServerPath.isEmpty());
-    const bool luaToolSettingsDiff = (!m_luaLintEnabled || m_luaLanguageServerEnabled
-                                      || !m_luaHideFormattingWarnings);
-    const bool cellFilesDiff = (!m_luaCellFilesDirectory.isEmpty()
-                                || !m_luaCellExternalEditorCommand.isEmpty());
-    const bool mcpDiff = (m_mcpEnabled || m_mcpAllowSettingsChanges);
-
-    m_maximaPath.clear();
-    m_gnuplotPath.clear();
-    m_pdflatexPath.clear();
-    m_dvisvgmPath.clear();
-    m_usePdflatex = true;
-    m_autosaveSeconds = 30;
-    m_numericPrecision = 16;
-    m_preferFloatOutput = false;
-    m_editorFontSize = 11;
-    m_uiStyle = QStringLiteral("breeze");
-    m_colorScheme = QStringLiteral("system");
-    m_plotWidth = 760;
-    m_plotHeight = 440;
-    m_defaultPlotStyle = QStringLiteral("breeze");
-    m_syncPlotThemeWithBreeze = true;
-    m_defaultExportPlotStyle = QStringLiteral("gnuplot");
-    m_plotConfigAutoUpdate = true;
-    m_defaultOutputView = QStringLiteral("math2d");
-    m_formatMaximaSymbols = true;
-    m_inlineCompletionEnabled = true;
-    m_parameterHintsEnabled = true;
-    m_completionMinPrefixLength = 2;
-    m_completionInsertMode = QStringLiteral("parens");
-    m_luaCellFilesDirectory.clear();
-    m_luaCellExternalEditorCommand.clear();
-    m_luacheckPath.clear();
-    m_luaLanguageServerPath.clear();
-    m_luaLintEnabled = true;
-    m_luaLanguageServerEnabled = false;
-    m_luaHideFormattingWarnings = true;
-    m_mcpEnabled = false;
-    m_mcpAllowSettingsChanges = false;
-
     m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")};
     m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
     m_hiddenViews = {QStringLiteral("reference")};
@@ -480,7 +525,51 @@ void AppSettings::resetToDefaults()
     m_activeLeftView = QStringLiteral("palette");
     m_activeRightView = QStringLiteral("inspector");
     ensureValidLayout();
+}
 
+void AppSettings::resetToDefaults()
+{
+    auto reset = [](auto &member, auto value) {
+        if (member == value) return false;
+        member = std::move(value);
+        return true;
+    };
+
+    const bool maximaPathDiff = reset(m_maximaPath, QString());
+    const bool gnuplotPathDiff = reset(m_gnuplotPath, QString());
+    const bool pdflatexPathDiff = reset(m_pdflatexPath, QString());
+    const bool dvisvgmPathDiff = reset(m_dvisvgmPath, QString());
+    const bool usePdflatexDiff = reset(m_usePdflatex, true);
+    const bool autosaveDiff = reset(m_autosaveSeconds, 30);
+    const bool precisionDiff = reset(m_numericPrecision, 16);
+    const bool floatDiff = reset(m_preferFloatOutput, false);
+    const bool fontSizeDiff = reset(m_editorFontSize, 11);
+    const bool uiStyleDiff = reset(m_uiStyle, QStringLiteral("breeze"));
+    const bool colorSchemeDiff = reset(m_colorScheme, QStringLiteral("system"));
+    const bool plotWidthDiff = reset(m_plotWidth, 760);
+    const bool plotHeightDiff = reset(m_plotHeight, 440);
+    const bool plotStyleDiff = reset(m_defaultPlotStyle, QStringLiteral("breeze"));
+    const bool syncPlotDiff = reset(m_syncPlotThemeWithBreeze, true);
+    const bool exportStyleDiff = reset(m_defaultExportPlotStyle, QStringLiteral("gnuplot"));
+    const bool autoUpdateDiff = reset(m_plotConfigAutoUpdate, true);
+    const bool outputViewDiff = reset(m_defaultOutputView, QStringLiteral("math2d"));
+    const bool formatSymbolsDiff = reset(m_formatMaximaSymbols, true);
+    // Bitwise | so every grouped field is reset (no short-circuiting).
+    const bool assistanceDiff = reset(m_inlineCompletionEnabled, true)
+                                | reset(m_parameterHintsEnabled, true)
+                                | reset(m_completionMinPrefixLength, 2)
+                                | reset(m_completionInsertMode, QStringLiteral("parens"));
+    const bool luaToolPathsDiff = reset(m_luacheckPath, QString())
+                                  | reset(m_luaLanguageServerPath, QString());
+    const bool luaToolSettingsDiff = reset(m_luaLintEnabled, true)
+                                     | reset(m_luaLanguageServerEnabled, false)
+                                     | reset(m_luaHideFormattingWarnings, true);
+    const bool cellFilesDiff = reset(m_luaCellFilesDirectory, QString())
+                               | reset(m_luaCellExternalEditorCommand, QString());
+    const bool mcpDiff = reset(m_mcpEnabled, false)
+                         | reset(m_mcpAllowSettingsChanges, false);
+
+    applyDefaultPanelLayout();
     save();
 
     if (maximaPathDiff) Q_EMIT maximaPathChanged();
@@ -519,510 +608,130 @@ void AppSettings::resetToDefaults()
     refreshToolStatus();
 }
 
-QString AppSettings::maximaPath() const { return m_maximaPath; }
-void AppSettings::setMaximaPath(const QString &path)
-{
-    if (m_maximaPath == path) {
-        return;
-    }
-    m_maximaPath = path;
-    save();
-    Q_EMIT maximaPathChanged();
-    refreshToolStatus();
-}
+void AppSettings::setMaximaPath(const QString &path) { setToolPath(m_maximaPath, path, &AppSettings::maximaPathChanged); }
+void AppSettings::setGnuplotPath(const QString &path) { setToolPath(m_gnuplotPath, path, &AppSettings::gnuplotPathChanged); }
+void AppSettings::setPdflatexPath(const QString &path) { setToolPath(m_pdflatexPath, path, &AppSettings::pdflatexPathChanged); }
+void AppSettings::setDvisvgmPath(const QString &path) { setToolPath(m_dvisvgmPath, path, &AppSettings::dvisvgmPathChanged); }
+void AppSettings::setLuacheckPath(const QString &path) { setToolPath(m_luacheckPath, path, &AppSettings::luaToolPathsChanged); }
+void AppSettings::setLuaLanguageServerPath(const QString &path) { setToolPath(m_luaLanguageServerPath, path, &AppSettings::luaToolPathsChanged); }
 
-QString AppSettings::gnuplotPath() const { return m_gnuplotPath; }
-void AppSettings::setGnuplotPath(const QString &path)
-{
-    if (m_gnuplotPath == path) {
-        return;
-    }
-    m_gnuplotPath = path;
-    save();
-    Q_EMIT gnuplotPathChanged();
-    refreshToolStatus();
-}
-
-QString AppSettings::pdflatexPath() const { return m_pdflatexPath; }
-void AppSettings::setPdflatexPath(const QString &path)
-{
-    if (m_pdflatexPath == path) {
-        return;
-    }
-    m_pdflatexPath = path;
-    save();
-    Q_EMIT pdflatexPathChanged();
-    refreshToolStatus();
-}
-
-QString AppSettings::dvisvgmPath() const { return m_dvisvgmPath; }
-void AppSettings::setDvisvgmPath(const QString &path)
-{
-    if (m_dvisvgmPath == path) {
-        return;
-    }
-    m_dvisvgmPath = path;
-    save();
-    Q_EMIT dvisvgmPathChanged();
-    refreshToolStatus();
-}
-
-bool AppSettings::usePdflatex() const { return m_usePdflatex; }
 void AppSettings::setUsePdflatex(bool enabled)
 {
-    if (m_usePdflatex == enabled) {
-        return;
-    }
-    m_usePdflatex = enabled;
-    save();
-    Q_EMIT usePdflatexChanged();
-    Q_EMIT latexRendererChanged();
+    if (setSetting(m_usePdflatex, enabled, &AppSettings::usePdflatexChanged)) Q_EMIT latexRendererChanged();
 }
+void AppSettings::setLuaLintEnabled(bool enabled) { setSetting(m_luaLintEnabled, enabled, &AppSettings::luaToolSettingsChanged); }
+void AppSettings::setLuaLanguageServerEnabled(bool enabled) { setSetting(m_luaLanguageServerEnabled, enabled, &AppSettings::luaToolSettingsChanged); }
+void AppSettings::setLuaHideFormattingWarnings(bool hidden) { setSetting(m_luaHideFormattingWarnings, hidden, &AppSettings::luaToolSettingsChanged); }
+void AppSettings::setAutosaveSeconds(int seconds) { setClamped(m_autosaveSeconds, seconds, 0, 3600, &AppSettings::autosaveSecondsChanged); }
+void AppSettings::setNumericPrecision(int precision) { setClamped(m_numericPrecision, precision, 4, 64, &AppSettings::numericPrecisionChanged); }
+void AppSettings::setPreferFloatOutput(bool prefer) { setSetting(m_preferFloatOutput, prefer, &AppSettings::preferFloatOutputChanged); }
+void AppSettings::setEditorFontSize(int size) { setClamped(m_editorFontSize, size, 8, 28, &AppSettings::editorFontSizeChanged); }
+void AppSettings::setPlotWidth(int width) { setClamped(m_plotWidth, width, 320, 2400, &AppSettings::plotWidthChanged); }
+void AppSettings::setPlotHeight(int height) { setClamped(m_plotHeight, height, 200, 1600, &AppSettings::plotHeightChanged); }
+void AppSettings::setSyncPlotThemeWithBreeze(bool sync) { setDefaultPlotStyle(sync ? QStringLiteral("breeze") : QStringLiteral("gnuplot")); }
 
-void AppSettings::setLuacheckPath(const QString &path)
-{
-    if (m_luacheckPath == path) {
-        return;
-    }
-    m_luacheckPath = path;
-    save();
-    Q_EMIT luaToolPathsChanged();
-    refreshToolStatus();
-}
-
-void AppSettings::setLuaLanguageServerPath(const QString &path)
-{
-    if (m_luaLanguageServerPath == path) {
-        return;
-    }
-    m_luaLanguageServerPath = path;
-    save();
-    Q_EMIT luaToolPathsChanged();
-    refreshToolStatus();
-}
-
-void AppSettings::setLuaLintEnabled(bool enabled)
-{
-    if (m_luaLintEnabled == enabled) {
-        return;
-    }
-    m_luaLintEnabled = enabled;
-    save();
-    Q_EMIT luaToolSettingsChanged();
-}
-
-void AppSettings::setLuaLanguageServerEnabled(bool enabled)
-{
-    if (m_luaLanguageServerEnabled == enabled) {
-        return;
-    }
-    m_luaLanguageServerEnabled = enabled;
-    save();
-    Q_EMIT luaToolSettingsChanged();
-}
-
-void AppSettings::setLuaHideFormattingWarnings(bool hidden)
-{
-    if (m_luaHideFormattingWarnings == hidden) {
-        return;
-    }
-    m_luaHideFormattingWarnings = hidden;
-    save();
-    Q_EMIT luaToolSettingsChanged();
-}
-
-QString AppSettings::resolvedMaximaPath() const { return m_resolvedMaximaPath; }
-QString AppSettings::resolvedGnuplotPath() const { return m_resolvedGnuplotPath; }
-QString AppSettings::resolvedPdflatexPath() const { return m_resolvedPdflatexPath; }
-QString AppSettings::resolvedDvisvgmPath() const { return m_resolvedDvisvgmPath; }
-bool AppSettings::maximaAvailable() const { return !m_resolvedMaximaPath.isEmpty(); }
-QString AppSettings::luacheckPath() const { return m_luacheckPath; }
-QString AppSettings::luaLanguageServerPath() const { return m_luaLanguageServerPath; }
-QString AppSettings::resolvedLuacheckPath() const { return m_resolvedLuacheckPath; }
-QString AppSettings::resolvedLuaLanguageServerPath() const { return m_resolvedLuaLanguageServerPath; }
-bool AppSettings::luacheckAvailable() const { return !m_resolvedLuacheckPath.isEmpty(); }
-bool AppSettings::luaLanguageServerAvailable() const { return !m_resolvedLuaLanguageServerPath.isEmpty(); }
-bool AppSettings::luaLintEnabled() const { return m_luaLintEnabled; }
-bool AppSettings::luaLanguageServerEnabled() const { return m_luaLanguageServerEnabled; }
-bool AppSettings::luaHideFormattingWarnings() const { return m_luaHideFormattingWarnings; }
-bool AppSettings::gnuplotAvailable() const { return !m_resolvedGnuplotPath.isEmpty(); }
-bool AppSettings::pdflatexAvailable() const { return !m_resolvedPdflatexPath.isEmpty(); }
-bool AppSettings::dvisvgmAvailable() const { return !m_resolvedDvisvgmPath.isEmpty(); }
-bool AppSettings::latexAvailable() const { return pdflatexAvailable() && dvisvgmAvailable(); }
-bool AppSettings::latexPdflatexActive() const { return m_usePdflatex && latexAvailable(); }
-
-int AppSettings::autosaveSeconds() const { return m_autosaveSeconds; }
-void AppSettings::setAutosaveSeconds(int seconds)
-{
-    seconds = std::clamp(seconds, 0, 3600);
-    if (m_autosaveSeconds == seconds) return;
-    m_autosaveSeconds = seconds;
-    save();
-    Q_EMIT autosaveSecondsChanged();
-}
-
-int AppSettings::numericPrecision() const { return m_numericPrecision; }
-void AppSettings::setNumericPrecision(int precision)
-{
-    precision = std::clamp(precision, 4, 64);
-    if (m_numericPrecision == precision) {
-        return;
-    }
-    m_numericPrecision = precision;
-    save();
-    Q_EMIT numericPrecisionChanged();
-}
-
-bool AppSettings::preferFloatOutput() const { return m_preferFloatOutput; }
-void AppSettings::setPreferFloatOutput(bool prefer)
-{
-    if (m_preferFloatOutput == prefer) {
-        return;
-    }
-    m_preferFloatOutput = prefer;
-    save();
-    Q_EMIT preferFloatOutputChanged();
-}
-
-int AppSettings::editorFontSize() const { return m_editorFontSize; }
-void AppSettings::setEditorFontSize(int size)
-{
-    size = std::clamp(size, 8, 28);
-    if (m_editorFontSize == size) {
-        return;
-    }
-    m_editorFontSize = size;
-    save();
-    Q_EMIT editorFontSizeChanged();
-}
-
-int AppSettings::plotWidth() const { return m_plotWidth; }
-void AppSettings::setPlotWidth(int width)
-{
-    width = std::clamp(width, 320, 2400);
-    if (m_plotWidth == width) {
-        return;
-    }
-    m_plotWidth = width;
-    save();
-    Q_EMIT plotWidthChanged();
-}
-
-int AppSettings::plotHeight() const { return m_plotHeight; }
-void AppSettings::setPlotHeight(int height)
-{
-    height = std::clamp(height, 200, 1600);
-    if (m_plotHeight == height) {
-        return;
-    }
-    m_plotHeight = height;
-    save();
-    Q_EMIT plotHeightChanged();
-}
-
-bool AppSettings::syncPlotThemeWithBreeze() const { return m_syncPlotThemeWithBreeze; }
-void AppSettings::setSyncPlotThemeWithBreeze(bool sync)
-{
-    setDefaultPlotStyle(sync ? QStringLiteral("breeze") : QStringLiteral("gnuplot"));
-}
-
-QString AppSettings::defaultPlotStyle() const { return m_defaultPlotStyle; }
 void AppSettings::setDefaultPlotStyle(const QString &style)
 {
-    const QString normalized = (style == QStringLiteral("breeze")
-                                || style == QStringLiteral("breeze_light")
-                                || style == QStringLiteral("breeze_dark")
-                                || style == QStringLiteral("gnuplot"))
-                                   ? style
-                                   : QStringLiteral("breeze");
+    const QString normalized = normalizePlotStyle(style, QStringLiteral("breeze"));
     const bool newSync = (normalized != QStringLiteral("gnuplot"));
-    if (m_defaultPlotStyle == normalized && m_syncPlotThemeWithBreeze == newSync) {
-        return;
-    }
+    if (m_defaultPlotStyle == normalized && m_syncPlotThemeWithBreeze == newSync) return;
     const bool syncChanged = (m_syncPlotThemeWithBreeze != newSync);
     m_defaultPlotStyle = normalized;
     m_syncPlotThemeWithBreeze = newSync;
     save();
     Q_EMIT defaultPlotStyleChanged();
-    if (syncChanged) {
-        Q_EMIT syncPlotThemeWithBreezeChanged();
-    }
+    if (syncChanged) Q_EMIT syncPlotThemeWithBreezeChanged();
 }
 
-QString AppSettings::defaultExportPlotStyle() const { return m_defaultExportPlotStyle; }
-void AppSettings::setDefaultExportPlotStyle(const QString &style)
-{
-    const QString normalized = (style == QStringLiteral("breeze")
-                                || style == QStringLiteral("breeze_light")
-                                || style == QStringLiteral("breeze_dark")
-                                || style == QStringLiteral("gnuplot"))
-                                   ? style
-                                   : QStringLiteral("gnuplot");
-    if (m_defaultExportPlotStyle == normalized) {
-        return;
-    }
-    m_defaultExportPlotStyle = normalized;
-    save();
-    Q_EMIT defaultExportPlotStyleChanged();
-}
+void AppSettings::setDefaultExportPlotStyle(const QString &style) { setSetting(m_defaultExportPlotStyle, normalizePlotStyle(style, QStringLiteral("gnuplot")), &AppSettings::defaultExportPlotStyleChanged); }
+void AppSettings::setPlotConfigAutoUpdate(bool autoUpdate) { setSetting(m_plotConfigAutoUpdate, autoUpdate, &AppSettings::plotConfigAutoUpdateChanged); }
+void AppSettings::setDefaultOutputView(const QString &view) { setSetting(m_defaultOutputView, normalizeOutputView(view), &AppSettings::defaultOutputViewChanged); }
+void AppSettings::setFormatMaximaSymbols(bool enabled) { setSetting(m_formatMaximaSymbols, enabled, &AppSettings::formatMaximaSymbolsChanged); }
+void AppSettings::setInlineCompletionEnabled(bool enabled) { setSetting(m_inlineCompletionEnabled, enabled, &AppSettings::editorAssistanceChanged); }
+void AppSettings::setParameterHintsEnabled(bool enabled) { setSetting(m_parameterHintsEnabled, enabled, &AppSettings::editorAssistanceChanged); }
+void AppSettings::setCompletionMinPrefixLength(int length) { setClamped(m_completionMinPrefixLength, length, 1, 4, &AppSettings::editorAssistanceChanged); }
+void AppSettings::setCompletionInsertMode(const QString &mode) { setSetting(m_completionInsertMode, normalizeInsertMode(mode), &AppSettings::editorAssistanceChanged); }
 
-bool AppSettings::plotConfigAutoUpdate() const { return m_plotConfigAutoUpdate; }
-void AppSettings::setPlotConfigAutoUpdate(bool autoUpdate)
-{
-    if (m_plotConfigAutoUpdate == autoUpdate) {
-        return;
-    }
-    m_plotConfigAutoUpdate = autoUpdate;
-    save();
-    Q_EMIT plotConfigAutoUpdateChanged();
-}
-
-QString AppSettings::defaultOutputView() const { return m_defaultOutputView; }
-void AppSettings::setDefaultOutputView(const QString &view)
-{
-    const QString normalized = (view == QStringLiteral("math2d")
-                                || view == QStringLiteral("unicode2d")
-                                || view == QStringLiteral("linear")
-                                || view == QStringLiteral("latex")
-                                || view == QStringLiteral("maxima"))
-                                   ? view
-                                   : QStringLiteral("math2d");
-    if (m_defaultOutputView == normalized) {
-        return;
-    }
-    m_defaultOutputView = normalized;
-    save();
-    Q_EMIT defaultOutputViewChanged();
-}
-
-bool AppSettings::formatMaximaSymbols() const { return m_formatMaximaSymbols; }
-void AppSettings::setFormatMaximaSymbols(bool enabled)
-{
-    if (m_formatMaximaSymbols == enabled) {
-        return;
-    }
-    m_formatMaximaSymbols = enabled;
-    save();
-    Q_EMIT formatMaximaSymbolsChanged();
-}
-
-bool AppSettings::inlineCompletionEnabled() const { return m_inlineCompletionEnabled; }
-void AppSettings::setInlineCompletionEnabled(bool enabled)
-{
-    if (m_inlineCompletionEnabled == enabled) {
-        return;
-    }
-    m_inlineCompletionEnabled = enabled;
-    save();
-    Q_EMIT editorAssistanceChanged();
-}
-
-bool AppSettings::parameterHintsEnabled() const { return m_parameterHintsEnabled; }
-void AppSettings::setParameterHintsEnabled(bool enabled)
-{
-    if (m_parameterHintsEnabled == enabled) {
-        return;
-    }
-    m_parameterHintsEnabled = enabled;
-    save();
-    Q_EMIT editorAssistanceChanged();
-}
-
-int AppSettings::completionMinPrefixLength() const { return m_completionMinPrefixLength; }
-void AppSettings::setCompletionMinPrefixLength(int length)
-{
-    length = std::clamp(length, 1, 4);
-    if (m_completionMinPrefixLength == length) {
-        return;
-    }
-    m_completionMinPrefixLength = length;
-    save();
-    Q_EMIT editorAssistanceChanged();
-}
-
-QString AppSettings::completionInsertMode() const { return m_completionInsertMode; }
-void AppSettings::setCompletionInsertMode(const QString &mode)
-{
-    const QString normalized = (mode == QStringLiteral("name") || mode == QStringLiteral("parens") || mode == QStringLiteral("params"))
-                                   ? mode
-                                   : QStringLiteral("parens");
-    if (m_completionInsertMode == normalized) {
-        return;
-    }
-    m_completionInsertMode = normalized;
-    save();
-    Q_EMIT editorAssistanceChanged();
-}
-
-QString AppSettings::luaCellFilesDirectory() const { return m_luaCellFilesDirectory; }
 void AppSettings::setLuaCellFilesDirectory(const QString &path)
 {
     QString normalized = path.trimmed();
-    if (!normalized.isEmpty()) {
-        normalized = QDir::cleanPath(normalized);
-    }
-    if (m_luaCellFilesDirectory == normalized) {
-        return;
-    }
-    m_luaCellFilesDirectory = normalized;
-    save();
-    Q_EMIT cellFilesChanged();
+    if (!normalized.isEmpty()) normalized = QDir::cleanPath(normalized);
+    setSetting(m_luaCellFilesDirectory, normalized, &AppSettings::cellFilesChanged);
 }
 
 QString AppSettings::resolvedLuaCellFilesDirectory() const
 {
-    // Kept in sync with LuaCellFileStore::defaultRootDirectory() so a notebook
-    // and the Settings dialog always agree on the location.
-    if (!m_luaCellFilesDirectory.isEmpty()) {
-        return m_luaCellFilesDirectory;
-    }
+    // Kept in sync with LuaCellFileStore::defaultRootDirectory().
+    if (!m_luaCellFilesDirectory.isEmpty()) return m_luaCellFilesDirectory;
     const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    if (data.isEmpty()) {
-        return {};
-    }
-    return QDir(data).filePath(QStringLiteral("lua-cells"));
+    return data.isEmpty() ? QString() : QDir(data).filePath(QStringLiteral("lua-cells"));
 }
 
 QString AppSettings::localFileUrl(const QString &path) const
 {
-    if (path.trimmed().isEmpty()) {
-        return {};
-    }
-    return QUrl::fromLocalFile(QDir::cleanPath(path.trimmed())).toString(QUrl::FullyEncoded);
+    return path.trimmed().isEmpty() ? QString() : QUrl::fromLocalFile(QDir::cleanPath(path.trimmed())).toString(QUrl::FullyEncoded);
 }
 
 QString AppSettings::localFilePath(const QUrl &url) const
 {
-    if (!url.isLocalFile()) {
-        return {};
-    }
-    return QDir::cleanPath(url.toLocalFile());
+    return url.isLocalFile() ? QDir::cleanPath(url.toLocalFile()) : QString();
 }
 
-QString AppSettings::luaCellExternalEditorCommand() const { return m_luaCellExternalEditorCommand; }
 void AppSettings::setLuaCellExternalEditorCommand(const QString &command)
 {
-    const QString normalized = command.trimmed();
-    if (m_luaCellExternalEditorCommand == normalized) {
-        return;
-    }
-    m_luaCellExternalEditorCommand = normalized;
-    save();
-    Q_EMIT cellFilesChanged();
+    setSetting(m_luaCellExternalEditorCommand, command.trimmed(), &AppSettings::cellFilesChanged);
 }
 
-QStringList AppSettings::leftPanelViews() const { return m_leftPanelViews; }
-QStringList AppSettings::rightPanelViews() const { return m_rightPanelViews; }
-QStringList AppSettings::hiddenViews() const { return m_hiddenViews; }
-
-QStringList AppSettings::visibleLeftPanelViews() const
+QStringList AppSettings::visibleViewsFor(const QStringList &views) const
 {
     QStringList out;
-    for (const QString &v : m_leftPanelViews) {
-        if (!m_hiddenViews.contains(v)) {
-            out.append(v);
-        }
+    for (const QString &v : views) {
+        if (!m_hiddenViews.contains(v)) out.append(v);
     }
     return out;
 }
 
-QStringList AppSettings::visibleRightPanelViews() const
-{
-    QStringList out;
-    for (const QString &v : m_rightPanelViews) {
-        if (!m_hiddenViews.contains(v)) {
-            out.append(v);
-        }
-    }
-    return out;
-}
+QStringList AppSettings::visibleLeftPanelViews() const { return visibleViewsFor(m_leftPanelViews); }
+QStringList AppSettings::visibleRightPanelViews() const { return visibleViewsFor(m_rightPanelViews); }
 
-bool AppSettings::leftPanelVisible() const { return m_leftPanelVisible; }
-void AppSettings::setLeftPanelVisible(bool visible)
+void AppSettings::commitPanelLayoutChange(bool widthChanged)
 {
-    bool unhidAny = false;
-    if (visible && visibleLeftPanelViews().isEmpty() && !m_leftPanelViews.isEmpty()) {
-        // Unhide views docked in left panel when explicitly reopening it
-        for (const QString &v : std::as_const(m_leftPanelViews)) {
-            unhidAny = m_hiddenViews.removeAll(v) > 0 || unhidAny;
-        }
-    }
-    if (m_leftPanelVisible == visible && !unhidAny) {
-        return;
-    }
-    m_leftPanelVisible = visible;
     ensureValidLayout();
     save();
     Q_EMIT panelViewsChanged();
     Q_EMIT panelVisibilityChanged();
+    if (widthChanged) Q_EMIT panelWidthChanged();
     Q_EMIT activeViewChanged();
 }
 
-bool AppSettings::rightPanelVisible() const { return m_rightPanelVisible; }
-void AppSettings::setRightPanelVisible(bool visible)
+void AppSettings::setPanelVisible(bool &member, const QStringList &views, bool visible)
 {
     bool unhidAny = false;
-    if (visible && visibleRightPanelViews().isEmpty() && !m_rightPanelViews.isEmpty()) {
-        for (const QString &v : std::as_const(m_rightPanelViews)) {
-            unhidAny = m_hiddenViews.removeAll(v) > 0 || unhidAny;
+    if (visible && visibleViewsFor(views).isEmpty() && !views.isEmpty()) {
+        for (const QString &v : views) {
+            unhidAny = (m_hiddenViews.removeAll(v) > 0) || unhidAny;
         }
     }
-    if (m_rightPanelVisible == visible && !unhidAny) {
-        return;
-    }
-    m_rightPanelVisible = visible;
-    ensureValidLayout();
-    save();
-    Q_EMIT panelViewsChanged();
-    Q_EMIT panelVisibilityChanged();
-    Q_EMIT activeViewChanged();
+    if (member == visible && !unhidAny) return;
+    member = visible;
+    commitPanelLayoutChange();
 }
 
-int AppSettings::leftPanelWidth() const { return m_leftPanelWidth; }
-void AppSettings::setLeftPanelWidth(int width)
-{
-    width = std::clamp(width, 180, 720);
-    if (m_leftPanelWidth == width) {
-        return;
-    }
-    m_leftPanelWidth = width;
-    save();
-    Q_EMIT panelWidthChanged();
-}
+void AppSettings::setLeftPanelVisible(bool visible) { setPanelVisible(m_leftPanelVisible, m_leftPanelViews, visible); }
+void AppSettings::setRightPanelVisible(bool visible) { setPanelVisible(m_rightPanelVisible, m_rightPanelViews, visible); }
+void AppSettings::setLeftPanelWidth(int width) { setClamped(m_leftPanelWidth, width, 180, 720, &AppSettings::panelWidthChanged); }
+void AppSettings::setRightPanelWidth(int width) { setClamped(m_rightPanelWidth, width, 200, 800, &AppSettings::panelWidthChanged); }
 
-int AppSettings::rightPanelWidth() const { return m_rightPanelWidth; }
-void AppSettings::setRightPanelWidth(int width)
+void AppSettings::setActiveView(QString &member, const QStringList &views, const QString &viewId)
 {
-    width = std::clamp(width, 200, 800);
-    if (m_rightPanelWidth == width) {
-        return;
-    }
-    m_rightPanelWidth = width;
-    save();
-    Q_EMIT panelWidthChanged();
-}
-
-QString AppSettings::activeLeftView() const { return m_activeLeftView; }
-void AppSettings::setActiveLeftView(const QString &viewId)
-{
-    if (m_activeLeftView == viewId || !visibleLeftPanelViews().contains(viewId)) {
-        return;
-    }
-    m_activeLeftView = viewId;
+    if (member == viewId || !visibleViewsFor(views).contains(viewId)) return;
+    member = viewId;
     save();
     Q_EMIT activeViewChanged();
 }
 
-QString AppSettings::activeRightView() const { return m_activeRightView; }
-void AppSettings::setActiveRightView(const QString &viewId)
-{
-    if (m_activeRightView == viewId || !visibleRightPanelViews().contains(viewId)) {
-        return;
-    }
-    m_activeRightView = viewId;
-    save();
-    Q_EMIT activeViewChanged();
-}
+void AppSettings::setActiveLeftView(const QString &viewId) { setActiveView(m_activeLeftView, m_leftPanelViews, viewId); }
+void AppSettings::setActiveRightView(const QString &viewId) { setActiveView(m_activeRightView, m_rightPanelViews, viewId); }
 
 QString AppSettings::panelForView(const QString &viewId) const
 {
@@ -1075,18 +784,12 @@ void AppSettings::toggleView(const QString &viewId)
             m_activeRightView = viewId;
         }
     }
-    ensureValidLayout();
-    save();
-    Q_EMIT panelViewsChanged();
-    Q_EMIT panelVisibilityChanged();
-    Q_EMIT activeViewChanged();
+    commitPanelLayoutChange();
 }
 
 void AppSettings::showAndFocusView(const QString &viewId)
 {
-    if (!allKnownViews().contains(viewId)) {
-        return;
-    }
+    if (!allKnownViews().contains(viewId)) return;
     m_hiddenViews.removeAll(viewId);
     if (panelForView(viewId) == QStringLiteral("left")) {
         m_leftPanelVisible = true;
@@ -1095,21 +798,13 @@ void AppSettings::showAndFocusView(const QString &viewId)
         m_rightPanelVisible = true;
         m_activeRightView = viewId;
     }
-    ensureValidLayout();
-    save();
-    Q_EMIT panelViewsChanged();
-    Q_EMIT panelVisibilityChanged();
-    Q_EMIT activeViewChanged();
+    commitPanelLayoutChange();
 }
 
 void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPanel, int targetIndex)
 {
-    if (!allKnownViews().contains(viewId)) {
-        return;
-    }
-    if (targetPanel != QStringLiteral("left") && targetPanel != QStringLiteral("right")) {
-        return;
-    }
+    if (!allKnownViews().contains(viewId)) return;
+    if (targetPanel != QStringLiteral("left") && targetPanel != QStringLiteral("right")) return;
 
     const bool samePanel = (panelForView(viewId) == targetPanel);
 
@@ -1138,64 +833,23 @@ void AppSettings::moveViewToPanel(const QString &viewId, const QString &targetPa
     if (targetPanel == QStringLiteral("left")) {
         m_leftPanelVisible = true;
         m_activeLeftView = viewId;
-        if (!samePanel && visibleRightPanelViews().isEmpty()) {
-            m_rightPanelVisible = false;
-        }
+        if (!samePanel && visibleRightPanelViews().isEmpty()) m_rightPanelVisible = false;
     } else {
         m_rightPanelVisible = true;
         m_activeRightView = viewId;
-        if (!samePanel && visibleLeftPanelViews().isEmpty()) {
-            m_leftPanelVisible = false;
-        }
+        if (!samePanel && visibleLeftPanelViews().isEmpty()) m_leftPanelVisible = false;
     }
-
-    ensureValidLayout();
-    save();
-    Q_EMIT panelViewsChanged();
-    Q_EMIT panelVisibilityChanged();
-    Q_EMIT activeViewChanged();
+    commitPanelLayoutChange();
 }
 
 void AppSettings::resetPanelLayout()
 {
-    m_leftPanelViews = {QStringLiteral("palette"), QStringLiteral("outline"), QStringLiteral("pages")};
-    m_rightPanelViews = {QStringLiteral("inspector"), QStringLiteral("symbols"), QStringLiteral("reference")};
-    m_hiddenViews = {QStringLiteral("reference")};
-    m_leftPanelVisible = true;
-    m_rightPanelVisible = true;
-    m_leftPanelWidth = 270;
-    m_rightPanelWidth = 360;
-    m_activeLeftView = QStringLiteral("palette");
-    m_activeRightView = QStringLiteral("inspector");
-    ensureValidLayout();
-    save();
-    Q_EMIT panelViewsChanged();
-    Q_EMIT panelVisibilityChanged();
-    Q_EMIT panelWidthChanged();
-    Q_EMIT activeViewChanged();
+    applyDefaultPanelLayout();
+    commitPanelLayoutChange(true);
 }
 
-bool AppSettings::mcpEnabled() const { return m_mcpEnabled; }
-void AppSettings::setMcpEnabled(bool enabled)
-{
-    if (m_mcpEnabled == enabled) {
-        return;
-    }
-    m_mcpEnabled = enabled;
-    save();
-    Q_EMIT mcpSettingsChanged();
-}
-
-bool AppSettings::mcpAllowSettingsChanges() const { return m_mcpAllowSettingsChanges; }
-void AppSettings::setMcpAllowSettingsChanges(bool allow)
-{
-    if (m_mcpAllowSettingsChanges == allow) {
-        return;
-    }
-    m_mcpAllowSettingsChanges = allow;
-    save();
-    Q_EMIT mcpSettingsChanged();
-}
+void AppSettings::setMcpEnabled(bool enabled) { setSetting(m_mcpEnabled, enabled, &AppSettings::mcpSettingsChanged); }
+void AppSettings::setMcpAllowSettingsChanges(bool allow) { setSetting(m_mcpAllowSettingsChanges, allow, &AppSettings::mcpSettingsChanged); }
 
 bool AppSettings::hasQmlModule(const QString &moduleUri, const QStringList &importPaths)
 {
@@ -1224,56 +878,10 @@ bool AppSettings::hasQmlModule(const QString &moduleUri, const QStringList &impo
     return false;
 }
 
-QString AppSettings::uiStyle() const { return m_uiStyle; }
-void AppSettings::setUiStyle(const QString &style)
-{
-    const QString lower = style.trimmed().toLower();
-    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
-    if (m_uiStyle == normalized) {
-        return;
-    }
-    m_uiStyle = normalized;
-    save();
-    Q_EMIT uiStyleChanged();
-}
-
-QString AppSettings::activeUiStyle() const { return m_activeUiStyle; }
-void AppSettings::setActiveUiStyle(const QString &style)
-{
-    const QString lower = style.trimmed().toLower();
-    const QString normalized = (lower == QStringLiteral("fusion")) ? QStringLiteral("fusion") : QStringLiteral("breeze");
-    if (m_activeUiStyle == normalized) {
-        return;
-    }
-    m_activeUiStyle = normalized;
-    Q_EMIT activeUiStyleChanged();
-}
-
-bool AppSettings::breezeStyleAvailable() const { return m_breezeStyleAvailable; }
-void AppSettings::setBreezeStyleAvailable(bool available)
-{
-    if (m_breezeStyleAvailable == available) {
-        return;
-    }
-    m_breezeStyleAvailable = available;
-    Q_EMIT breezeStyleAvailableChanged();
-}
-
-QString AppSettings::colorScheme() const { return m_colorScheme; }
-void AppSettings::setColorScheme(const QString &scheme)
-{
-    const QString lower = scheme.trimmed().toLower();
-    QString normalized = QStringLiteral("system");
-    if (lower == QStringLiteral("light") || lower == QStringLiteral("dark")) {
-        normalized = lower;
-    }
-    if (m_colorScheme == normalized) {
-        return;
-    }
-    m_colorScheme = normalized;
-    save();
-    Q_EMIT colorSchemeChanged();
-}
+void AppSettings::setUiStyle(const QString &style) { setSetting(m_uiStyle, normalizeUiStyle(style), &AppSettings::uiStyleChanged); }
+void AppSettings::setActiveUiStyle(const QString &style) { setSetting(m_activeUiStyle, normalizeUiStyle(style), &AppSettings::activeUiStyleChanged, false); }
+void AppSettings::setBreezeStyleAvailable(bool available) { setSetting(m_breezeStyleAvailable, available, &AppSettings::breezeStyleAvailableChanged, false); }
+void AppSettings::setColorScheme(const QString &scheme) { setSetting(m_colorScheme, normalizeColorScheme(scheme), &AppSettings::colorSchemeChanged); }
 
 QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths,
                                                const QString &preferredStyle,
@@ -1294,90 +902,60 @@ QString AppSettings::resolveQuickControlsStyle(const QStringList &importPaths,
 
 QPalette AppSettings::buildPaletteForColorScheme(const QString &scheme, const QPalette &systemPalette)
 {
+    struct PaletteSpec {
+        const char *window, *windowText, *base, *altBase, *toolTipBase, *placeholder, *button;
+        const char *link, *linkVisited, *highlight, *highlightedText;
+        const char *light, *midlight, *mid, *dark, *shadow;
+        const char *disabledText, *disabledHighlight, *disabledHighlightedText;
+    };
+    static constexpr PaletteSpec kLight{
+        "#eff0f1", "#232629", "#fcfcfc", "#f7f7f7", "#fcfcfc", "#7f8c8d", "#eff0f1",
+        "#2980b9", "#7f8c8d", "#3daee9", "#fcfcfc",
+        "#ffffff", "#f6f7f7", "#bdc3c7", "#888e93", "#474a4c",
+        "#95a5a6", "#bdc3c7", "#7f8c8d",
+    };
+    static constexpr PaletteSpec kDark{
+        "#2a2e32", "#fcfcfc", "#1b1e20", "#232629", "#31363b", "#7f8c8d", "#31363b",
+        "#1d99f3", "#9b59b6", "#3daee9", "#fcfcfc",
+        "#4d5257", "#3b4045", "#232629", "#1b1e20", "#121416",
+        "#7f8c8d", "#4d5257", "#7f8c8d",
+    };
+
     const QString lower = scheme.trimmed().toLower();
-    if (lower == QStringLiteral("light")) {
-        QPalette pal;
-        const QColor window(QStringLiteral("#eff0f1"));
-        const QColor windowText(QStringLiteral("#232629"));
-        const QColor base(QStringLiteral("#fcfcfc"));
-        const QColor altBase(QStringLiteral("#f7f7f7"));
-        const QColor button(QStringLiteral("#eff0f1"));
-        const QColor highlight(QStringLiteral("#3daee9"));
-        const QColor highlightedText(QStringLiteral("#fcfcfc"));
-        const QColor disabledText(QStringLiteral("#95a5a6"));
-        const QColor link(QStringLiteral("#2980b9"));
-
-        pal.setColor(QPalette::Window, window);
-        pal.setColor(QPalette::WindowText, windowText);
-        pal.setColor(QPalette::Base, base);
-        pal.setColor(QPalette::AlternateBase, altBase);
-        pal.setColor(QPalette::ToolTipBase, base);
-        pal.setColor(QPalette::ToolTipText, windowText);
-        pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#7f8c8d")));
-        pal.setColor(QPalette::Text, windowText);
-        pal.setColor(QPalette::Button, button);
-        pal.setColor(QPalette::ButtonText, windowText);
-        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
-        pal.setColor(QPalette::Link, link);
-        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#7f8c8d")));
-        pal.setColor(QPalette::Highlight, highlight);
-        pal.setColor(QPalette::HighlightedText, highlightedText);
-        pal.setColor(QPalette::Light, QColor(QStringLiteral("#ffffff")));
-        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#f6f7f7")));
-        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#bdc3c7")));
-        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#888e93")));
-        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#474a4c")));
-
-        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#bdc3c7")));
-        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(QStringLiteral("#7f8c8d")));
-        return pal;
+    if (lower != QStringLiteral("light") && lower != QStringLiteral("dark")) {
+        return systemPalette;
     }
+    const PaletteSpec &s = (lower == QStringLiteral("light")) ? kLight : kDark;
+    const QColor windowText(QString::fromLatin1(s.windowText));
+    const QColor disabledText(QString::fromLatin1(s.disabledText));
 
-    if (lower == QStringLiteral("dark")) {
-        QPalette pal;
-        const QColor window(QStringLiteral("#2a2e32"));
-        const QColor windowText(QStringLiteral("#fcfcfc"));
-        const QColor base(QStringLiteral("#1b1e20"));
-        const QColor altBase(QStringLiteral("#232629"));
-        const QColor button(QStringLiteral("#31363b"));
-        const QColor highlight(QStringLiteral("#3daee9"));
-        const QColor highlightedText(QStringLiteral("#fcfcfc"));
-        const QColor disabledText(QStringLiteral("#7f8c8d"));
-        const QColor link(QStringLiteral("#1d99f3"));
-
-        pal.setColor(QPalette::Window, window);
-        pal.setColor(QPalette::WindowText, windowText);
-        pal.setColor(QPalette::Base, base);
-        pal.setColor(QPalette::AlternateBase, altBase);
-        pal.setColor(QPalette::ToolTipBase, button);
-        pal.setColor(QPalette::ToolTipText, windowText);
-        pal.setColor(QPalette::PlaceholderText, disabledText);
-        pal.setColor(QPalette::Text, windowText);
-        pal.setColor(QPalette::Button, button);
-        pal.setColor(QPalette::ButtonText, windowText);
-        pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
-        pal.setColor(QPalette::Link, link);
-        pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#9b59b6")));
-        pal.setColor(QPalette::Highlight, highlight);
-        pal.setColor(QPalette::HighlightedText, highlightedText);
-        pal.setColor(QPalette::Light, QColor(QStringLiteral("#4d5257")));
-        pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#3b4045")));
-        pal.setColor(QPalette::Mid, QColor(QStringLiteral("#232629")));
-        pal.setColor(QPalette::Dark, QColor(QStringLiteral("#1b1e20")));
-        pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#121416")));
-
-        pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
-        pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#4d5257")));
-        pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
-        return pal;
-    }
-
-    return systemPalette;
+    QPalette pal;
+    pal.setColor(QPalette::Window, QColor(QString::fromLatin1(s.window)));
+    pal.setColor(QPalette::WindowText, windowText);
+    pal.setColor(QPalette::Base, QColor(QString::fromLatin1(s.base)));
+    pal.setColor(QPalette::AlternateBase, QColor(QString::fromLatin1(s.altBase)));
+    pal.setColor(QPalette::ToolTipBase, QColor(QString::fromLatin1(s.toolTipBase)));
+    pal.setColor(QPalette::ToolTipText, windowText);
+    pal.setColor(QPalette::PlaceholderText, QColor(QString::fromLatin1(s.placeholder)));
+    pal.setColor(QPalette::Text, windowText);
+    pal.setColor(QPalette::Button, QColor(QString::fromLatin1(s.button)));
+    pal.setColor(QPalette::ButtonText, windowText);
+    pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+    pal.setColor(QPalette::Link, QColor(QString::fromLatin1(s.link)));
+    pal.setColor(QPalette::LinkVisited, QColor(QString::fromLatin1(s.linkVisited)));
+    pal.setColor(QPalette::Highlight, QColor(QString::fromLatin1(s.highlight)));
+    pal.setColor(QPalette::HighlightedText, QColor(QString::fromLatin1(s.highlightedText)));
+    pal.setColor(QPalette::Light, QColor(QString::fromLatin1(s.light)));
+    pal.setColor(QPalette::Midlight, QColor(QString::fromLatin1(s.midlight)));
+    pal.setColor(QPalette::Mid, QColor(QString::fromLatin1(s.mid)));
+    pal.setColor(QPalette::Dark, QColor(QString::fromLatin1(s.dark)));
+    pal.setColor(QPalette::Shadow, QColor(QString::fromLatin1(s.shadow)));
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QString::fromLatin1(s.disabledHighlight)));
+    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, QColor(QString::fromLatin1(s.disabledHighlightedText)));
+    return pal;
 }
 
 QString AppSettings::ensureColorSchemeFile(const QString &scheme)
@@ -1411,289 +989,7 @@ QString AppSettings::ensureColorSchemeFile(const QString &scheme)
             ? QStringLiteral("SMaxPlusBreezeLight.colors")
             : QStringLiteral("SMaxPlusBreezeDark.colors"));
 
-    static const char kBreezeLightColors[] = R"([General]
-ColorScheme=BreezeLight
-Name=Breeze Light
-
-[KDE]
-contrast=4
-
-[ColorEffects:Disabled]
-Color=56,56,56
-ColorAmount=0
-ColorEffect=0
-ContrastAmount=0.65
-ContrastEffect=1
-IntensityAmount=0.1
-IntensityEffect=2
-
-[ColorEffects:Inactive]
-ChangeSelectionColor=true
-Color=112,111,110
-ColorAmount=0.025
-ColorEffect=2
-ContrastAmount=0.1
-ContrastEffect=2
-Enable=false
-IntensityAmount=0
-IntensityEffect=0
-
-[Colors:Button]
-BackgroundAlternate=189,195,199
-BackgroundNormal=252,252,252
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Complementary]
-BackgroundAlternate=30,87,116
-BackgroundNormal=42,46,50
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Header]
-BackgroundAlternate=239,240,241
-BackgroundNormal=222,224,226
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Header][Inactive]
-BackgroundAlternate=227,229,231
-BackgroundNormal=239,240,241
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Selection]
-BackgroundAlternate=163,212,250
-BackgroundNormal=61,174,233
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=252,252,252
-ForegroundInactive=112,125,138
-ForegroundLink=253,188,75
-ForegroundNegative=176,55,69
-ForegroundNeutral=198,92,0
-ForegroundNormal=255,255,255
-ForegroundPositive=23,104,57
-ForegroundVisited=155,89,182
-
-[Colors:Tooltip]
-BackgroundAlternate=239,240,241
-BackgroundNormal=247,247,247
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:View]
-BackgroundAlternate=247,247,247
-BackgroundNormal=255,255,255
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Window]
-BackgroundAlternate=227,229,231
-BackgroundNormal=239,240,241
-DecorationFocus=61,174,233
-DecorationHover=147,206,233
-ForegroundActive=61,174,233
-ForegroundInactive=112,125,138
-ForegroundLink=41,128,185
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=35,38,41
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-)";
-
-    static const char kBreezeDarkColors[] = R"([General]
-ColorScheme=BreezeDark
-Name=Breeze Dark
-
-[KDE]
-contrast=4
-
-[ColorEffects:Disabled]
-Color=56,56,56
-ColorAmount=0
-ColorEffect=0
-ContrastAmount=0.65
-ContrastEffect=1
-IntensityAmount=0.1
-IntensityEffect=2
-
-[ColorEffects:Inactive]
-ChangeSelectionColor=true
-Color=112,111,110
-ColorAmount=0.025
-ColorEffect=2
-ContrastAmount=0.1
-ContrastEffect=2
-Enable=false
-IntensityAmount=0
-IntensityEffect=0
-
-[Colors:Button]
-BackgroundAlternate=30,87,116
-BackgroundNormal=49,54,59
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Complementary]
-BackgroundAlternate=30,87,116
-BackgroundNormal=42,46,50
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Header]
-BackgroundAlternate=35,38,41
-BackgroundNormal=49,54,59
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Header][Inactive]
-BackgroundAlternate=49,54,59
-BackgroundNormal=42,46,50
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Selection]
-BackgroundAlternate=29,153,243
-BackgroundNormal=61,174,233
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=252,252,252
-ForegroundInactive=161,169,177
-ForegroundLink=253,188,75
-ForegroundNegative=176,55,69
-ForegroundNeutral=198,92,0
-ForegroundNormal=252,252,252
-ForegroundPositive=23,104,57
-ForegroundVisited=155,89,182
-
-[Colors:Tooltip]
-BackgroundAlternate=49,54,59
-BackgroundNormal=49,54,59
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:View]
-BackgroundAlternate=35,38,41
-BackgroundNormal=27,30,32
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Window]
-BackgroundAlternate=49,54,59
-BackgroundNormal=42,46,50
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-)";
-
-    const QByteArray desired = (lower == QStringLiteral("light"))
-        ? QByteArray(kBreezeLightColors)
-        : QByteArray(kBreezeDarkColors);
+    const QByteArray desired = buildBreezeColorScheme(lower == QStringLiteral("dark"));
 
     QFile f(targetPath);
     if (!f.exists() || f.size() != desired.size()) {

@@ -98,12 +98,7 @@ QHash<int, QByteArray> OutlineModel::roleNames() const
 
 int OutlineModel::rowOfPage(const QString &pageId) const
 {
-    for (int i = 0; i < m_entries.size(); ++i) {
-        if (m_entries.at(i).isPage && m_entries.at(i).pageId == pageId) {
-            return i;
-        }
-    }
-    return -1;
+    return m_pageRowMap.value(pageId, -1);
 }
 
 int OutlineModel::rowOfCell(const QString &cellId) const
@@ -113,12 +108,7 @@ int OutlineModel::rowOfCell(const QString &cellId) const
 
 int OutlineModel::entryRowForCell(const QString &cellId) const
 {
-    for (int i = 0; i < m_entries.size(); ++i) {
-        if (!m_entries.at(i).isPage && m_entries.at(i).cellId == cellId) {
-            return i;
-        }
-    }
-    return -1;
+    return m_cellRowMap.value(cellId, -1);
 }
 
 void OutlineModel::connectCellModels()
@@ -136,20 +126,62 @@ void OutlineModel::connectCellModels()
             continue;
         }
         CellModel *model = page->cells.get();
+        const QString pageId = page->id;
         m_connections.append(connect(model, &QAbstractItemModel::dataChanged, this,
-                                     [this, model](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &) {
-                                         if (!topLeft.isValid()) {
+                                     [this, pageId, pageIndex](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QVector<int> &) {
+                                         if (!topLeft.isValid() || !m_doc) {
+                                             return;
+                                         }
+                                         const int pageOutlineRow = m_pageRowMap.value(pageId, -1);
+                                         const NotebookPage *p = m_doc->pageAt(pageIndex);
+                                         if (pageOutlineRow < 0 || !p || p->outlineCollapsed) {
                                              return;
                                          }
                                          const int lastRow = bottomRight.isValid() ? bottomRight.row() : topLeft.row();
+                                         const int maxOutlineRow = m_entries.size() - 1;
                                          for (int row = topLeft.row(); row <= lastRow; ++row) {
-                                             if (const NotebookCell *cell = model->cellAt(row)) {
-                                                 notifyCellRowChanged(cell->id);
+                                             const int outlineRow = pageOutlineRow + 1 + row;
+                                             if (outlineRow >= 0 && outlineRow <= maxOutlineRow) {
+                                                 const QModelIndex idx = index(outlineRow, 0);
+                                                 Q_EMIT dataChanged(idx, idx);
                                              }
                                          }
                                      }));
         m_connections.append(connect(model, &QAbstractItemModel::rowsInserted, this,
-                                     [this]() { rebuild(); }));
+                                     [this, pageId, pageIndex](const QModelIndex &, int first, int last) {
+                                         if (!m_doc) {
+                                             return;
+                                         }
+                                         const int pageOutlineRow = m_pageRowMap.value(pageId, -1);
+                                         const NotebookPage *p = m_doc->pageAt(pageIndex);
+                                         if (pageOutlineRow < 0 || !p || !p->cells || first > last) {
+                                             rebuild();
+                                             return;
+                                         }
+                                         if (p->outlineCollapsed) {
+                                             Q_EMIT dataChanged(index(pageOutlineRow, 0), index(pageOutlineRow, 0), {PageCellCountRole});
+                                             return;
+                                         }
+                                         if (pageOutlineRow + 1 + first == m_entries.size()
+                                             && last < p->cells->rowCount()) {
+                                             const int insertAt = m_entries.size();
+                                             const int count = last - first + 1;
+                                             beginInsertRows({}, insertAt, insertAt + count - 1);
+                                             for (int row = first; row <= last; ++row) {
+                                                 const NotebookCell *cell = p->cells->cellAt(row);
+                                                 if (!cell) {
+                                                     continue;
+                                                 }
+                                                 m_cellRowMap.insert(cell->id, m_entries.size());
+                                                 m_entries.append(Entry{false, pageId, pageIndex, cell->id, row});
+                                             }
+                                             endInsertRows();
+                                             Q_EMIT dataChanged(index(pageOutlineRow, 0), index(pageOutlineRow, 0), {PageCellCountRole});
+                                             Q_EMIT countChanged();
+                                             return;
+                                         }
+                                         rebuild();
+                                     }));
         m_connections.append(connect(model, &QAbstractItemModel::rowsRemoved, this,
                                      [this]() { rebuild(); }));
         m_connections.append(connect(model, &QAbstractItemModel::rowsMoved, this,
@@ -166,16 +198,36 @@ void OutlineModel::rebuild()
     }
     beginResetModel();
     m_entries.clear();
+    m_pageRowMap.clear();
+    m_cellRowMap.clear();
+    qsizetype totalEntries = 0;
+    qsizetype totalCells = 0;
     for (int pageIndex = 0; pageIndex < m_doc->pageCount(); ++pageIndex) {
         const NotebookPage *page = m_doc->pageAt(pageIndex);
         if (!page) {
             continue;
         }
+        ++totalEntries;
+        if (!page->outlineCollapsed && page->cells) {
+            const qsizetype count = page->cells->rowCount();
+            totalEntries += count;
+            totalCells += count;
+        }
+    }
+    m_entries.reserve(totalEntries);
+    m_pageRowMap.reserve(m_doc->pageCount());
+    m_cellRowMap.reserve(totalCells);
+    for (int pageIndex = 0; pageIndex < m_doc->pageCount(); ++pageIndex) {
+        const NotebookPage *page = m_doc->pageAt(pageIndex);
+        if (!page) {
+            continue;
+        }
+        m_pageRowMap.insert(page->id, m_entries.size());
         Entry header;
         header.isPage = true;
         header.pageId = page->id;
         header.pageIndex = pageIndex;
-        m_entries.append(header);
+        m_entries.append(std::move(header));
         if (page->outlineCollapsed || !page->cells) {
             continue;
         }
@@ -184,13 +236,14 @@ void OutlineModel::rebuild()
             if (!cell) {
                 continue;
             }
+            m_cellRowMap.insert(cell->id, m_entries.size());
             Entry cellEntry;
             cellEntry.isPage = false;
             cellEntry.pageId = page->id;
             cellEntry.pageIndex = pageIndex;
             cellEntry.cellId = cell->id;
             cellEntry.cellRow = row;
-            m_entries.append(cellEntry);
+            m_entries.append(std::move(cellEntry));
         }
     }
     endResetModel();

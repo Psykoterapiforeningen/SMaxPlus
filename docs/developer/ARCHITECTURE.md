@@ -137,10 +137,11 @@ SMaxPlus/
 │   │   ├── LuaLinter.h / .cpp           # luacheck runner: generated config, stdin input, plain-formatter parser
 │   │   ├── LuaLanguageClient.h / .cpp   # Minimal lua-language-server client: framing, didOpen, publishDiagnostics
 │   │   ├── MaximaSession.h / .cpp       # Persistent Maxima QProcess session & protocol framing
-│   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, and Maxima manual lookup
+│   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, disk-cached symbol index, and Maxima manual lookup
 │   │   ├── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
 │   │   ├── PlotTrace.h / .cpp           # Cartesian SVG curve interpolation and markers
-│   │   └── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   ├── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   └── ProcessReaper.h              # Shared async/sync QProcess detach and shutdown helpers
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
@@ -153,6 +154,13 @@ SMaxPlus/
 │   │   ├── McpProtocol.h / .cpp         # JSON-RPC request dispatch and responses
 │   │   └── McpTools.h / .cpp            # Notebook, Maxima, rendering, and settings tools
 │   └── qml/
+│       ├── EditorFocus.js               # Tab/Backtab focus navigation & cursor-preserving text sync
+│       ├── IconToolButton.qml           # Shared icon-only ToolButton with Accessible.name & ToolTip
+│       ├── CodeEditorBox.qml            # Shared syntax-highlighted code editor frame
+│       ├── CellCardFrame.qml            # Shared cell card chrome, accent rail, and header controls
+│       ├── PlotHelpers.js               # Shared plot style & canvas color helpers
+│       ├── PlotSvgCanvas.qml            # Shared debounced SVG plot canvas with trace overlay
+│       ├── ImageFileDialogs.qml         # Lazy Open/Link-Save/Export image FileDialogs
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookConfigDialog.qml     # Notebook title, LaTeX preamble, and report export options
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
@@ -296,12 +304,12 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
   - Measurement and painting use the same geometry for scripts, operator bounds, radical indices, and matrix cells. Aligned equations and piecewise cases use their environment’s column alignment.
   - Bounds recursion independently in both measurement and painting.
-  - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
+  - Builds reusable paint commands with cached measurements, interned fonts, and command bounding boxes. Text-color changes reuse the commands, the parsed AST is released after layout, and `MathFormulaItem` paints only the visible `Flickable` viewport.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
-- File saves write one cell at a time to `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading still parses a complete JSON document.
+- File saves stream indented JSON directly into a byte buffer through `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading streams UTF-8 JSON and base64 image payloads directly into notebook structures while computing SHA-256 incrementally.
 - `WorkspaceManager` owns `NotebookRecovery`. GUI startup scans local recovery files and offers unlocked copies through `RecoveryDialog.qml`. A timer schedules one background write at a time for modified tabs. Only a successful save, a return to the clean state, or an explicit discard retires a copy. See [Persistence](PERSISTENCE.md#56-autosave-and-recovery).
 - Before replacing the original file, the serializer checks its SHA-256 against the version opened or saved by that tab. A conflict keeps the tab dirty and offers guidance to save elsewhere.
 - **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 2`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), the ordered `pages` array (`id`, `title`, `cells`), the `activePageId`, cell order, inputs, optional per-cell `title`, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`). Legacy v1 files with a top-level `cells` array load as a single `"Page 1"`. Streamed saves remain byte-identical to `toJson()`.

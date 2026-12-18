@@ -480,63 +480,45 @@ void setTableFunction(lua_State *L, int tableIndex, const char *name, lua_CFunct
     lua_setfield(L, abs, name);
 }
 
-int l_print(lua_State *L)
+void writeLuaArgs(lua_State *L, LuaWorker *worker, int first, bool stderrStream, bool tabSeparated, bool trailingNewline)
 {
-    LuaWorker *worker = workerFor(L);
-    const int count = lua_gettop(L);
-    for (int i = 1; i <= count; ++i) {
-        size_t len = 0;
-        const char *text = luaL_tolstring(L, i, &len);
-        if (worker && text) {
-            worker->appendStdout(QByteArray(text, static_cast<int>(len)));
-        }
-        lua_pop(L, 1);
-        if (i < count && worker) {
-            worker->appendStdout(QByteArrayLiteral("\t"));
-        }
-    }
-    if (worker) {
-        worker->appendStdout(QByteArrayLiteral("\n"));
-    }
-    return 0;
-}
-
-int l_io_write(lua_State *L)
-{
-    LuaWorker *worker = workerFor(L);
-    const int count = lua_gettop(L);
-    for (int i = 1; i <= count; ++i) {
-        size_t len = 0;
-        const char *text = luaL_tolstring(L, i, &len);
-        if (worker && text) {
-            worker->appendStdout(QByteArray(text, static_cast<int>(len)));
-        }
-        lua_pop(L, 1);
-    }
-    return 0;
-}
-
-int l_io_file_write(lua_State *L)
-{
-    LuaWorker *worker = workerFor(L);
-    const int stream = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
-    // Called as io.stdout:write(...) the stream table is argument 1; as
-    // io.stdout.write(...) it is not. Accept both forms.
-    const bool methodCall = lua_istable(L, 1) || lua_isuserdata(L, 1);
-    const int first = methodCall ? 2 : 1;
     const int count = lua_gettop(L);
     for (int i = first; i <= count; ++i) {
         size_t len = 0;
         const char *text = luaL_tolstring(L, i, &len);
         if (worker && text) {
-            if (stream == 2) {
-                worker->appendStderr(QByteArray(text, static_cast<int>(len)));
-            } else {
-                worker->appendStdout(QByteArray(text, static_cast<int>(len)));
-            }
+            const QByteArray bytes(text, static_cast<int>(len));
+            stderrStream ? worker->appendStderr(bytes) : worker->appendStdout(bytes);
         }
         lua_pop(L, 1);
+        if (tabSeparated && i < count && worker) {
+            worker->appendStdout(QByteArrayLiteral("\t"));
+        }
     }
+    if (trailingNewline && worker) {
+        worker->appendStdout(QByteArrayLiteral("\n"));
+    }
+}
+
+int l_print(lua_State *L)
+{
+    writeLuaArgs(L, workerFor(L), 1, false, true, true);
+    return 0;
+}
+
+int l_io_write(lua_State *L)
+{
+    writeLuaArgs(L, workerFor(L), 1, false, false, false);
+    return 0;
+}
+
+int l_io_file_write(lua_State *L)
+{
+    const int stream = static_cast<int>(lua_tointeger(L, lua_upvalueindex(1)));
+    // Called as io.stdout:write(...) the stream table is argument 1; as
+    // io.stdout.write(...) it is not. Accept both forms.
+    const bool methodCall = lua_istable(L, 1) || lua_isuserdata(L, 1);
+    writeLuaArgs(L, workerFor(L), methodCall ? 2 : 1, stream == 2, false, false);
     if (methodCall) {
         // Match Lua's file:write() contract so writes can be chained.
         lua_pushvalue(L, 1);
