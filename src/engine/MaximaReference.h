@@ -9,6 +9,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+#include <functional>
 
 struct MaximaDocEntry {
     QString name;
@@ -56,18 +57,18 @@ public:
     ~MaximaReference() override;
 
     void setMaximaExecutable(const QString &path);
-    QString maximaExecutable() const;
+    QString maximaExecutable() const { return m_executable; }
 
-    void setProcessTimeoutMs(int timeoutMs);
-    int processTimeoutMs() const;
+    void setProcessTimeoutMs(int timeoutMs) { m_processTimeoutMs = qMax(50, timeoutMs); }
+    int processTimeoutMs() const { return m_processTimeoutMs; }
 
     QStringList categories() const;
-    int indexedSymbolCount() const;
-    bool manualLoading() const;
-    QString currentManualTopic() const;
-    QString currentManualText() const;
-    QVariantList currentManualBlocks() const;
-    QString currentManualError() const;
+    int indexedSymbolCount() const { return m_indexedSymbols.size(); }
+    bool manualLoading() const { return m_manualLoading; }
+    QString currentManualTopic() const { return m_currentManualTopic; }
+    QString currentManualText() const { return m_currentManualText; }
+    QVariantList currentManualBlocks() const { return m_currentManualBlocks; }
+    QString currentManualError() const { return m_currentManualError; }
 
     static MaximaToken extractTokenAtCursor(const QString &text, int cursorPos);
     static MaximaHelpQuery parseHelpQuery(const QString &input);
@@ -131,6 +132,10 @@ private:
     };
 
     void initCatalog();
+    void setManualFailure(const QString &error);
+    template <typename OnFinished>
+    void startSubprocess(QProcess *&slot, const QStringList &args, OnFinished &&onFinished,
+                         std::function<void()> onTimeout = {}, std::function<void()> onStartFailed = {});
     QVector<CompletionCandidate> collectCandidates(const QString &prefix,
                                                    bool allowSubstring,
                                                    const QVariantList &userVariables,
