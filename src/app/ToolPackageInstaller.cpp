@@ -287,17 +287,19 @@ bool parseVerboseDate(const QStringList &tokens, int index)
     static const QRegularExpression timeToken(QStringLiteral("^\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?$"));
     static const QRegularExpression yearToken(QStringLiteral("^\\d{4}$"));
     static const QRegularExpression digit(QStringLiteral("\\d"));
+    static const QRegularExpression cjkMonthToken(QStringLiteral("^(?:[1-9]|1[0-2])[\u6708\uC6D4]$"));
 
     const QString &first = tokens.at(index);
     if (isoDate.match(first).hasMatch()) {
         return index + 1 < tokens.size() && timeToken.match(tokens.at(index + 1)).hasMatch();
     }
     // Traditional month-day-time/year, with the month name in the user's
-    // locale (Windows tar.exe ignores LC_ALL for month names).
+    // locale (Windows tar.exe ignores LC_ALL for month names), including CJK
+    // numeric month tokens such as "1月" or "1월".
     if (index + 2 >= tokens.size()) {
         return false;
     }
-    if (first.isEmpty() || first.contains(digit)) {
+    if (first.isEmpty() || (first.contains(digit) && !cjkMonthToken.match(first).hasMatch())) {
         return false;
     }
     bool dayOk = false;
@@ -320,6 +322,18 @@ bool isDecimalToken(const QString &token)
         }
     }
     return true;
+}
+
+bool isSafePackageKey(const QString &key)
+{
+    if (key.isEmpty() || key == QLatin1String(".") || key == QLatin1String("..")) {
+        return false;
+    }
+    if (key.endsWith(QLatin1Char('.')) || key.endsWith(QLatin1Char(' '))) {
+        return false;
+    }
+    static const QRegularExpression safeKey(QStringLiteral("^[A-Za-z0-9._-]+$"));
+    return safeKey.match(key).hasMatch();
 }
 
 } // namespace
@@ -401,7 +415,7 @@ QString ToolPackageInstaller::managedRoot()
 
 QString ToolPackageInstaller::installDirectory(const QString &key, const QString &root)
 {
-    if (root.isEmpty() || key.isEmpty()) {
+    if (root.isEmpty() || !isSafePackageKey(key)) {
         return {};
     }
     return QDir(root).filePath(key);
@@ -667,6 +681,10 @@ ToolPackageInstaller::Result ToolPackageInstaller::install(const Package &packag
     Result result;
     if (package.url.isEmpty() || package.key.isEmpty()) {
         result.message = i18n("There is no download for this system.");
+        return result;
+    }
+    if (!isSafePackageKey(package.key)) {
+        result.message = i18n("The download names an unsafe package key.");
         return result;
     }
     if (root.isEmpty()) {

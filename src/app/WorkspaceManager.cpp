@@ -98,6 +98,7 @@ void WorkspaceManager::setCurrentIndex(int index)
     }
     m_currentIndex = index;
     m_inspectorCellId.clear();
+    m_lastInspectorRow = -2;
     Q_EMIT currentIndexChanged();
     Q_EMIT inspectorCellChanged();
 }
@@ -116,6 +117,7 @@ void WorkspaceManager::setInspectorCellId(const QString &cellId)
 {
     if (m_inspectorCellId == cellId) return;
     m_inspectorCellId = cellId;
+    m_lastInspectorRow = -2;
     Q_EMIT inspectorCellChanged();
 }
 
@@ -156,21 +158,24 @@ void WorkspaceManager::attachDocument(NotebookDocument *doc)
         showNotification(text, type);
     });
     auto emitInspectorIfActive = [this, doc]() {
-        if (doc == currentDocument() && !m_inspectorCellId.isEmpty()) {
-            Q_EMIT inspectorCellChanged();
+        if (doc == currentDocument()) {
+            m_lastInspectorRow = -2;
+            if (!m_inspectorCellId.isEmpty()) {
+                Q_EMIT inspectorCellChanged();
+            }
         }
     };
     connect(doc, &NotebookDocument::activePageChanged, this, emitInspectorIfActive);
     // Track the inspector target's row across every page. The cell's page may
     // change, so compare the resolved row instead of connecting to one CellModel.
-    connect(doc, &NotebookDocument::contentModified, this, [this, doc, lastRow = -2]() mutable {
+    connect(doc, &NotebookDocument::contentModified, this, [this, doc]() {
         if (doc != currentDocument() || m_inspectorCellId.isEmpty()) {
             return;
         }
         const CellModel *model = doc->cellModel();
         const int row = model ? model->rowOfId(m_inspectorCellId) : -1;
-        if (row != lastRow) {
-            lastRow = row;
+        if (row != m_lastInspectorRow) {
+            m_lastInspectorRow = row;
             Q_EMIT inspectorCellChanged();
         }
     });
@@ -218,7 +223,7 @@ void WorkspaceManager::openReference(const QString &query, bool exact)
 void WorkspaceManager::createWelcomeNotebook()
 {
     auto *doc = new NotebookDocument(m_settings, this);
-    doc->loadTitle(QStringLiteral("Welcome to SMaxPlus"));
+    doc->loadTitle(i18n("Welcome to SMaxPlus"));
     doc->applyTheme(m_currentTheme);
 
     QVector<NotebookCell> cells;
@@ -268,7 +273,7 @@ void WorkspaceManager::createWelcomeNotebook()
     plotIntro.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     plotIntro.type = CellType::Markdown;
     plotIntro.editing = false;
-    plotIntro.input = QStringLiteral(
+    plotIntro.input = i18n(
         "### Plotting & Inspector\n"
         "Run `plot2d(...)` or `plot3d(...)` in a Math cell to render an inline plot, then click **Extract to Plot Cell** to turn it into a linked Gnuplot cell. "
         "Select any Plot or Image cell to configure its options in the **Inspector** panel.");
@@ -284,10 +289,10 @@ void WorkspaceManager::createWelcomeNotebook()
     plotCell.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     plotCell.type = CellType::Plot;
     plotCell.plot.mode = QStringLiteral("plot2d");
-    plotCell.plot.title = QStringLiteral("Damped Harmonic Oscillator");
+    plotCell.plot.title = i18n("Damped Harmonic Oscillator");
     plotCell.plot.expressions = QStringLiteral("exp(-0.2*x)*cos(3*x), exp(-0.2*x), -exp(-0.2*x)");
-    plotCell.plot.xLabel = QStringLiteral("t (s)");
-    plotCell.plot.yLabel = QStringLiteral("Amplitude");
+    plotCell.plot.xLabel = i18n("t (s)");
+    plotCell.plot.yLabel = i18n("Amplitude");
     plotCell.plot.xMin = 0.0;
     plotCell.plot.xMax = 15.0;
     plotCell.plot.autoY = true;
@@ -395,6 +400,7 @@ void WorkspaceManager::closeNotebook(int index)
     }
     if (removedCurrent) {
         m_inspectorCellId.clear();
+        m_lastInspectorRow = -2;
     }
     Q_EMIT documentsChanged();
     if (indexChanged || removedCurrent) {
@@ -457,7 +463,7 @@ QString WorkspaceManager::localPathFromUrl(const QUrl &url) const
     if (url.isLocalFile()) {
         return url.toLocalFile();
     }
-    return url.toString();
+    return url.toString(QUrl::FullyDecoded);
 }
 
 NotebookDocument *WorkspaceManager::openNotebookFile(const QString &path, QString *errorOut)
@@ -678,6 +684,99 @@ WorkspaceManager::ExportSnapshot WorkspaceManager::snapshotForExport(const Noteb
     return snapshot;
 }
 
+NotebookExportAssets WorkspaceManager::preparePdfAssets(const ExportSnapshot &snapshot,
+                                                        const QString &assetDirPath)
+{
+    NotebookExportAssets pdfAssets;
+    if (assetDirPath.isEmpty()) {
+        return pdfAssets;
+    }
+
+    const auto &pages = snapshot.pages;
+    const auto &exportOpts = snapshot.options;
+    GnuplotEngine gnuplot;
+    gnuplot.setGnuplotExecutable(snapshot.gnuplot);
+    auto renderPlot = [&](int row, const QString &output, const QString &outputFormat) {
+        const auto &plot = snapshot.plots.at(row);
+        return plot && plot->render(gnuplot, output, outputFormat, nullptr);
+    };
+
+    QSet<QString> extracted;
+    for (const ExportPage &page : pages) {
+        for (const NotebookCell &c : page.cells) {
+            if (c.type == CellType::Plot && !c.boundMathCellId.isEmpty()) {
+                extracted.insert(c.boundMathCellId);
+            }
+        }
+    }
+
+    const bool usePdflatex = !snapshot.pdflatex.isEmpty() && !snapshot.dvisvgm.isEmpty();
+    LatexEngine pdfLatex;
+    if (usePdflatex) {
+        pdfLatex.setPdflatexExecutable(snapshot.pdflatex);
+        pdfLatex.setDvisvgmExecutable(snapshot.dvisvgm);
+    }
+
+    const QDir assetDir(assetDirPath);
+    int globalIndex = 0;
+    for (const ExportPage &page : pages) {
+        for (const NotebookCell &cell : page.cells) {
+            const int i = globalIndex++;
+            if (cell.type == CellType::Plot) {
+                const QString svgOut = assetDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
+                if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
+                    pdfAssets.plotGraphics.insert(i, {svgOut, 0.0, 0.0});
+                }
+            } else if (cell.type == CellType::Math) {
+                if (!cell.capturedPlotScript.trimmed().isEmpty() && !extracted.contains(cell.id)) {
+                    const QString svgOut = assetDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
+                    if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
+                        pdfAssets.capturedPlotGraphics.insert(i, {svgOut, 0.0, 0.0});
+                    }
+                }
+                const bool wantsLatexRender = !NotebookExporter::isCapturedPlotArtifactOutput(cell)
+                                              && (cell.outputViewMode == QStringLiteral("math2d") || cell.outputViewMode.isEmpty())
+                                              && exportOpts.math2dAsLatex;
+                if (usePdflatex && wantsLatexRender && !cell.outputLatex.trimmed().isEmpty()) {
+                    const QString svgOut = assetDir.filePath(QStringLiteral("pdf_math_latex_%1.svg").arg(i));
+                    const QString body = LatexParser::preprocessMaximaLatex(cell.outputLatex).trimmed();
+                    const QString texDoc = LatexEngine::buildDocument(
+                        QStringLiteral("\\[\n%1\n\\]").arg(body),
+                        snapshot.latexPreamble,
+                        QColor(QStringLiteral("#232629")),
+                        false);
+                    if (pdfLatex.renderSync(texDoc, assetDirPath, svgOut)) {
+                        pdfAssets.mathGraphics.insert(i, {svgOut, 0.0, 0.0});
+                    }
+                }
+            } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty() && usePdflatex) {
+                const QString svgOut = assetDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
+                const QString texDoc = LatexEngine::buildDocument(
+                    cell.input, snapshot.latexPreamble, QColor(QStringLiteral("#232629")));
+                if (pdfLatex.renderSync(texDoc, assetDirPath, svgOut)) {
+                    pdfAssets.latexGraphics.insert(i, {svgOut, 0.0, 0.0});
+                }
+            }
+        }
+    }
+    return pdfAssets;
+}
+
+WorkspaceManager::ExportResult WorkspaceManager::finalizeExportResult(const ExportSnapshot &snapshot,
+                                                                      const QString &format,
+                                                                      bool ok,
+                                                                      const QString &error)
+{
+    if (!ok) {
+        return {error.isEmpty() ? i18n("Export failed.") : error};
+    }
+    const bool isReportFormat = format == QStringLiteral("pdf") || format == QStringLiteral("tex")
+        || format == QStringLiteral("md");
+    return {{},
+            isReportFormat ? NotebookExporter::countUnevaluatedMathCells(snapshot.pages) : 0,
+            isReportFormat ? NotebookExporter::countUnevaluatedLuaCells(snapshot.pages) : 0};
+}
+
 WorkspaceManager::ExportResult WorkspaceManager::writeNotebookExport(const ExportSnapshot &snapshot,
                                                                        const QString &path, const QString &format)
 {
@@ -769,72 +868,16 @@ WorkspaceManager::ExportResult WorkspaceManager::writeNotebookExport(const Expor
     } else if (format == QStringLiteral("mac")) {
         ok = NotebookExporter::exportMaximaScript(path, snapshot.title, pages, &err);
     } else if (format == QStringLiteral("pdf")) {
-        NotebookExportAssets pdfAssets;
-        const QSet<QString> extracted = extractedMathIds();
         QTemporaryDir pdfAssetDir;
-        const bool usePdflatex = !snapshot.pdflatex.isEmpty() && !snapshot.dvisvgm.isEmpty();
-        LatexEngine pdfLatex;
-        if (usePdflatex) {
-            pdfLatex.setPdflatexExecutable(snapshot.pdflatex);
-            pdfLatex.setDvisvgmExecutable(snapshot.dvisvgm);
-        }
-
-        if (pdfAssetDir.isValid()) {
-            int globalIndex = 0;
-            for (const ExportPage &page : pages) {
-                for (const NotebookCell &cell : page.cells) {
-                    const int i = globalIndex++;
-                    if (cell.type == CellType::Plot) {
-                        const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_plot_%1.svg").arg(i));
-                        if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
-                            pdfAssets.plotGraphics.insert(i, {svgOut, 0.0, 0.0});
-                        }
-                    } else if (cell.type == CellType::Math) {
-                        if (!cell.capturedPlotScript.trimmed().isEmpty() && !extracted.contains(cell.id)) {
-                            const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_cap_%1.svg").arg(i));
-                            if (renderPlot(i, svgOut, QStringLiteral("svg"))) {
-                                pdfAssets.capturedPlotGraphics.insert(i, {svgOut, 0.0, 0.0});
-                            }
-                        }
-                        const bool wantsLatexRender = !NotebookExporter::isCapturedPlotArtifactOutput(cell)
-                                                      && (cell.outputViewMode == QStringLiteral("math2d") || cell.outputViewMode.isEmpty())
-                                                      && exportOpts.math2dAsLatex;
-                        if (usePdflatex && wantsLatexRender && !cell.outputLatex.trimmed().isEmpty()) {
-                            const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_math_latex_%1.svg").arg(i));
-                            const QString body = LatexParser::preprocessMaximaLatex(cell.outputLatex).trimmed();
-                            const QString texDoc = LatexEngine::buildDocument(
-                                QStringLiteral("\\[\n%1\n\\]").arg(body),
-                                snapshot.latexPreamble,
-                                QColor(QStringLiteral("#232629")),
-                                false);
-                            if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
-                                pdfAssets.mathGraphics.insert(i, {svgOut, 0.0, 0.0});
-                            }
-                        }
-                    } else if (cell.type == CellType::Latex && !cell.input.trimmed().isEmpty() && usePdflatex) {
-                        const QString svgOut = pdfAssetDir.filePath(QStringLiteral("pdf_latex_%1.svg").arg(i));
-                        const QString texDoc = LatexEngine::buildDocument(
-                            cell.input, snapshot.latexPreamble, QColor(QStringLiteral("#232629")));
-                        if (pdfLatex.renderSync(texDoc, pdfAssetDir.path(), svgOut)) {
-                            pdfAssets.latexGraphics.insert(i, {svgOut, 0.0, 0.0});
-                        }
-                    }
-                }
-            }
-        }
+        const NotebookExportAssets pdfAssets = pdfAssetDir.isValid()
+            ? preparePdfAssets(snapshot, pdfAssetDir.path())
+            : NotebookExportAssets{};
         ok = NotebookExporter::exportPdf(path, snapshot.title, pages, &err, exportOpts, &pdfAssets);
     } else {
         err = i18n("Unsupported export format: %1", format);
     }
 
-    if (!ok) {
-        return {err.isEmpty() ? i18n("Export failed.") : err};
-    }
-    const bool isReportFormat = format == QStringLiteral("pdf") || format == QStringLiteral("tex")
-        || format == QStringLiteral("md");
-    return {{},
-            isReportFormat ? NotebookExporter::countUnevaluatedMathCells(pages) : 0,
-            isReportFormat ? NotebookExporter::countUnevaluatedLuaCells(pages) : 0};
+    return finalizeExportResult(snapshot, format, ok, err);
 }
 
 void WorkspaceManager::showExportResult(const QString &path, const ExportResult &result)
@@ -901,7 +944,10 @@ QStringList WorkspaceManager::reserveNotebookExportPaths(const QString &path, co
     }
 
     const QFileInfo target(path);
-    const QString assetDirectory = target.dir().filePath(target.completeBaseName() + QStringLiteral("_assets"));
+    const QString assetDirName = (format == QStringLiteral("tex"))
+        ? NotebookExporter::latexAssetDirName(path)
+        : (target.completeBaseName() + QStringLiteral("_assets"));
+    const QString assetDirectory = target.dir().filePath(assetDirName);
     const QString assetKey = reserveExportPath(assetDirectory);
     if (assetKey.isEmpty()) {
         m_pendingExportPaths.remove(key);
@@ -960,6 +1006,36 @@ bool WorkspaceManager::exportNotebookAsync(NotebookDocument *doc, const QString 
         return false;
     }
 
+    const auto snapshot = snapshotForExport(*doc, format, currentPageOnly);
+    showNotification(i18n("Exporting %1…", QFileInfo(path).fileName()));
+    if (format == QStringLiteral("pdf")) {
+        // Render external plot/LaTeX SVGs off the GUI thread, then finalize PDF
+        // output (QTextDocument / QPdfWriter / MathFormulaRenderer) on the GUI thread.
+        auto pdfAssetDir = std::make_shared<QTemporaryDir>();
+        const QString assetDirPath = pdfAssetDir->isValid() ? pdfAssetDir->path() : QString();
+        auto *watcher = new QFutureWatcher<NotebookExportAssets>(this);
+        connect(watcher, &QFutureWatcher<NotebookExportAssets>::finished, this,
+                [this, watcher, snapshot, pdfAssetDir, path, format, keys, done] {
+                    const NotebookExportAssets pdfAssets = watcher->result();
+                    watcher->deleteLater();
+                    QString err;
+                    const bool ok = NotebookExporter::exportPdf(
+                        path, snapshot.title, snapshot.pages, &err, snapshot.options, &pdfAssets);
+                    const ExportResult result = finalizeExportResult(snapshot, format, ok, err);
+                    for (const auto &key : keys) {
+                        m_pendingExportPaths.remove(key);
+                    }
+                    showExportResult(path, result);
+                    if (done) {
+                        done(result.error);
+                    }
+                });
+        watcher->setFuture(QtConcurrent::run([snapshot, assetDirPath] {
+            return preparePdfAssets(snapshot, assetDirPath);
+        }));
+        return true;
+    }
+
     auto *watcher = new QFutureWatcher<ExportResult>(this);
     connect(watcher, &QFutureWatcher<ExportResult>::finished, this, [this, watcher, path, keys, done] {
         const auto result = watcher->result();
@@ -972,8 +1048,6 @@ bool WorkspaceManager::exportNotebookAsync(NotebookDocument *doc, const QString 
             done(result.error);
         }
     });
-    const auto snapshot = snapshotForExport(*doc, format, currentPageOnly);
-    showNotification(i18n("Exporting %1…", QFileInfo(path).fileName()));
     watcher->setFuture(QtConcurrent::run([snapshot, path, format] {
         return writeNotebookExport(snapshot, path, format);
     }));
