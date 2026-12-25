@@ -1,9 +1,11 @@
 #include "MaximaReference.h"
 #include "MaximaSession.h"
 
+#include <QDir>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <algorithm>
 #include <utility>
@@ -103,6 +105,16 @@ void MaximaReference::setMaximaExecutable(const QString &path)
     }
     m_executable = path;
     m_manualCache.clear();
+
+    if (m_manualProcess) {
+        QProcess *prev = m_manualProcess;
+        m_manualProcess = nullptr;
+        reapProcessAsync(prev);
+        if (m_manualLoading) {
+            m_manualLoading = false;
+            Q_EMIT manualStateChanged();
+        }
+    }
 
     if (m_indexProcess) {
         QProcess *prev = m_indexProcess;
@@ -315,7 +327,8 @@ QString MaximaReference::cleanDescribeOutput(const QString &rawStdout, const QSt
     auto stripLeadingNoise = [&lines]() {
         while (!lines.isEmpty()) {
             const QString t = lines.first().trimmed();
-            if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe(")) || t.startsWith(QStringLiteral(":lisp"))) {
+            if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe("))
+                || t.startsWith(QStringLiteral(":lisp")) || t.startsWith(QStringLiteral("batch(\""))) {
                 lines.removeFirst();
             } else {
                 break;
@@ -1309,6 +1322,19 @@ QVariantMap MaximaReference::lookupEntry(const QString &name,
     return out;
 }
 
+QString MaximaReference::buildManualLookupScript(const QString &topic)
+{
+    const QString escaped = MaximaSession::escapeForMaximaString(topic.trimmed());
+    // Bind *standard-input* and *query-io* to in-memory string streams containing "all\n"
+    // so multi-entry describe() prompts work reliably across all Lisp backends (including ECL,
+    // where clear-input flushes buffered OS pipe stdin and would otherwise cause EOF).
+    return QStringLiteral(
+               ":lisp (let ((*standard-input* (make-string-input-stream (format nil \"all~%\"))) "
+               "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
+               "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))\n")
+        .arg(escaped);
+}
+
 void MaximaReference::fetchManualEntry(const QString &topic)
 {
     const QString trimmed = topic.trimmed();
@@ -1359,6 +1385,21 @@ void MaximaReference::fetchManualEntry(const QString &topic)
     auto *proc = new QProcess(this);
     auto *timer = new QTimer(proc);
     timer->setSingleShot(true);
+    auto *scriptFile = new QTemporaryFile(QDir::tempPath() + QStringLiteral("/smaxplus-manual-XXXXXX.mac"), proc);
+    const QString scriptContent = buildManualLookupScript(trimmed);
+    const QByteArray scriptBytes = scriptContent.toUtf8();
+    if (!scriptFile->open() || scriptFile->write(scriptBytes) != scriptBytes.size() || !scriptFile->flush()) {
+        delete proc;
+        m_manualLoading = false;
+        m_currentManualText.clear();
+        m_currentManualBlocks.clear();
+        m_currentManualError = QStringLiteral("Failed to prepare Maxima manual lookup.");
+        Q_EMIT manualStateChanged();
+        return;
+    }
+    const QString scriptPath = scriptFile->fileName();
+    scriptFile->close();
+
     m_manualProcess = proc;
     proc->setProcessChannelMode(QProcess::SeparateChannels);
 
@@ -1377,14 +1418,29 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         }
     });
 
-    connect(proc, &QProcess::finished, this, [this, proc, timer, trimmed, cacheKey](int exitCode, QProcess::ExitStatus exitStatus) {
+    connect(proc, &QProcess::finished, this, [this, proc, timer, trimmed, cacheKey, scriptPath](int exitCode, QProcess::ExitStatus exitStatus) {
         timer->stop();
         if (m_manualProcess != proc) {
             proc->deleteLater();
             return;
         }
-        const QString stdoutText = QString::fromUtf8(proc->readAllStandardOutput());
+        QString stdoutText = QString::fromUtf8(proc->readAllStandardOutput());
         const bool ok = (exitStatus == QProcess::NormalExit && exitCode == 0);
+        if (ok) {
+            // Strip the trailing echoed batch file path printed by Maxima's --batch=<path>.
+            stdoutText.replace(QLatin1Char('\r'), QString());
+            QStringList outLines = stdoutText.split(QLatin1Char('\n'));
+            const QString nativeScriptPath = QDir::toNativeSeparators(scriptPath);
+            while (!outLines.isEmpty()) {
+                const QString tail = outLines.last().trimmed();
+                if (tail.isEmpty() || tail == scriptPath || tail == nativeScriptPath) {
+                    outLines.removeLast();
+                } else {
+                    break;
+                }
+            }
+            stdoutText = outLines.join(QLatin1Char('\n'));
+        }
         const QString cleaned = ok ? cleanDescribeOutput(stdoutText, trimmed) : QString();
         if (ok) {
             const qsizetype cost = (cacheKey.size() + cleaned.size()) * sizeof(QChar) + sizeof(QString) * 2;
@@ -1429,17 +1485,8 @@ void MaximaReference::fetchManualEntry(const QString &topic)
         }
     });
 
-    const QString escaped = MaximaSession::escapeForMaximaString(trimmed);
-    // Bind *standard-input* and *query-io* to in-memory string streams containing "all\n"
-    // so multi-entry describe() prompts work reliably across all Lisp backends (including ECL,
-    // where clear-input flushes buffered OS pipe stdin and would otherwise cause EOF).
-    const QString batchExpr = QStringLiteral(
-        ":lisp (let ((*standard-input* (make-string-input-stream (format nil \"all~%\"))) "
-        "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
-        "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))")
-                                  .arg(escaped);
     timer->start(m_processTimeoutMs);
-    proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch-string=%1").arg(batchExpr)});
+    proc->start(m_executable, {QStringLiteral("--very-quiet"), QStringLiteral("--batch=%1").arg(scriptPath)});
 }
 
 void MaximaReference::refreshSymbolIndex()

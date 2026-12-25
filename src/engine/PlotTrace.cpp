@@ -21,6 +21,7 @@ PlotTrace PlotTrace::fromSvg(const QByteArray &svg, const QRectF &bounds, const 
     trace.m_bounds = bounds;
     QXmlStreamReader xml(svg);
     QSizeF size;
+    bool foundSvg = false;
     int groupDepth = 0;
     int plotDepth = 0;
     static const QRegularExpression vertex(QStringLiteral("([ML])\\s*([0-9.]+),([0-9.]+)"));
@@ -34,14 +35,19 @@ PlotTrace PlotTrace::fromSvg(const QByteArray &svg, const QRectF &bounds, const 
         if (xml.name() == u"svg") {
             const auto view = xml.attributes().value(u"viewBox").toString().simplified().split(u' ');
             if (view.size() != 4) return {};
-            size = QSizeF(view[2].toDouble(), view[3].toDouble());
-            if (size.isEmpty()) return {};
+            bool okW = false;
+            bool okH = false;
+            const double w = view[2].toDouble(&okW);
+            const double h = view[3].toDouble(&okH);
+            if (!okW || !okH || !std::isfinite(w) || !std::isfinite(h) || w <= 0.0 || h <= 0.0) return {};
+            size = QSizeF(w, h);
+            foundSvg = true;
             trace.m_area = QRectF(terminal.left() / size.width(), 1 - terminal.bottom() / size.height(),
                                   terminal.width() / size.width(), terminal.height() / size.height());
         } else if (xml.name() == u"g") {
             ++groupDepth;
             if (xml.attributes().value(u"id").startsWith(u"gnuplot_plot_")) plotDepth = groupDepth;
-        } else if (plotDepth && xml.name() == u"path" && !size.isEmpty()) {
+        } else if (plotDepth && xml.name() == u"path" && foundSvg) {
             Curve curve;
             auto flush = [&]() {
                 // A legend sample is a single horizontal line.
@@ -63,7 +69,7 @@ PlotTrace PlotTrace::fromSvg(const QByteArray &svg, const QRectF &bounds, const 
             flush();
         }
     }
-    if (xml.hasError()) return {};
+    if (xml.hasError() || !foundSvg) return {};
     // Gnuplot reports terminal and path coordinates rounded to 0.01 SVG units.
     trace.detect(0.01 / size.height());
     return trace;

@@ -1,4 +1,5 @@
 #include "MaximaSession.h"
+#include "ProcessReaper.h"
 
 #include <KLocalizedString>
 
@@ -267,9 +268,11 @@ void MaximaSession::retireProcess()
         }
     });
     if (process->state() == QProcess::Starting) {
-        connect(process, &QProcess::started, process, &QProcess::kill);
+        connect(process, &QProcess::started, process, [process]() {
+            ProcessReaper::terminateProcessTree(process);
+        });
     } else {
-        process->kill();
+        ProcessReaper::terminateProcessTree(process);
     }
 }
 
@@ -1196,22 +1199,11 @@ void MaximaSession::handleReadyReadStdout()
         return;
     }
     if (m_stdoutRawBuffer.size() + chunk.size() > kMaxStdoutBytes) {
-        m_timeoutTimer.stop();
-        MaximaEvalResult res;
-        res.cellId = m_current.cellId;
-        res.executionCount = m_current.execCount;
-        res.success = false;
-        res.errorMessage = QStringLiteral("Maxima output exceeded the maximum size limit (%1 MB) and was stopped.")
-                               .arg(kMaxStdoutBytes / (1024 * 1024));
-        m_hasCurrent = false;
-        m_queue.clear();
-        m_stdoutRawBuffer.clear();
-        m_stderrRawBuffer.clear();
-        m_stdoutScanOffset = 0;
-        Q_EMIT evaluationFinished(res);
-        Q_EMIT busyChanged();
-        restart();
-        setStatusText(QStringLiteral("Output limit exceeded; restarted"));
+        const QString limitErr = QStringLiteral("Maxima output exceeded the maximum size limit (%1 MB) and was stopped.")
+                                     .arg(kMaxStdoutBytes / (1024 * 1024));
+        abortAndRestart(limitErr,
+                        QStringLiteral("Evaluation cancelled (previous evaluation exceeded the output size limit)."),
+                        QStringLiteral("Output limit exceeded; restarted"));
         return;
     }
 
