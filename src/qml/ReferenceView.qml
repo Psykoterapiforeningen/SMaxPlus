@@ -102,6 +102,20 @@ Item {
         return i18n("Symbol")
     }
 
+    function categoryLabel(cat) {
+        if (cat === "All") return i18n("All")
+        if (cat === "Session") return i18n("Session")
+        if (cat === "Calculus") return i18n("Calculus")
+        if (cat === "Algebra") return i18n("Algebra")
+        if (cat === "Simplification") return i18n("Simplification")
+        if (cat === "Matrices") return i18n("Matrices")
+        if (cat === "Functions") return i18n("Functions")
+        if (cat === "Plotting") return i18n("Plotting")
+        if (cat === "Programming") return i18n("Programming")
+        if (cat === "Constants") return i18n("Constants")
+        return cat
+    }
+
     Component.onCompleted: {
         completed = true
         refreshDocument()
@@ -199,7 +213,7 @@ Item {
                     model: MaximaRef.categories
                     delegate: Controls.ToolButton {
                         required property string modelData
-                        text: modelData
+                        text: root.categoryLabel(modelData)
                         checkable: true
                         Controls.ButtonGroup.group: categoryButtons
                         checked: root.selectedCategory === modelData
@@ -306,7 +320,7 @@ Item {
                                 }
 
                                 Controls.Label {
-                                    text: resItem.modelData.category || ""
+                                    text: resItem.modelData.category ? root.categoryLabel(resItem.modelData.category) : ""
                                     font.pointSize: Math.max(8, Kirigami.Theme.smallFont.pointSize - 1)
                                     color: Kirigami.Theme.disabledTextColor
                                     elide: Text.ElideRight
@@ -401,7 +415,7 @@ Item {
                 Controls.Label {
                     Layout.fillWidth: true
                     text: root.detailEntry
-                          ? (root.kindLabel(root.detailEntry.kind) + " · " + (root.detailEntry.category || "Maxima"))
+                          ? (root.kindLabel(root.detailEntry.kind) + " · " + (root.detailEntry.category ? root.categoryLabel(root.detailEntry.category) : i18n("Maxima")))
                           : ""
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor

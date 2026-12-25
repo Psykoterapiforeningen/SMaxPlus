@@ -37,6 +37,8 @@ Kirigami.ApplicationWindow {
                                                    && !recoveryDialog.visible
                                                    && !settingsDialog.opened
                                                    && !notebookConfigDialog.opened
+                                                   && !trustLatexDialog.opened
+                                                   && !unsavedChangesDialog.opened
                                                    && !openDialog.visible
                                                    && !saveDialog.visible
                                                    && !exportDialog.visible
@@ -797,7 +799,7 @@ Kirigami.ApplicationWindow {
                             text: i18n("&Configure SMaxPlus…")
                             icon.name: "configure"
                             shortcut: "Ctrl+,"
-                            enabled: !settingsDialog.opened && !notebookConfigDialog.opened
+                            enabled: root.windowShortcutsEnabled
                             onTriggered: settingsDialog.open()
                         }
                         Controls.Action {
@@ -870,6 +872,7 @@ Kirigami.ApplicationWindow {
                                 Controls.Label {
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignVCenter
+                                    textFormat: Text.PlainText
                                     text: tabBtn.tabTitle
                                     elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignLeft
@@ -973,50 +976,52 @@ Kirigami.ApplicationWindow {
                         Controls.ToolTip.text: i18n("%1 (open settings)", text)
                     }
 
-                    Item {
+                    Controls.ToolButton {
                         id: maximaStatusIndicator
                         visible: Workspace.currentDocument !== null
-                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                        implicitWidth: newNotebookBtn.implicitWidth
                         implicitHeight: newNotebookBtn.implicitHeight
                         Layout.alignment: Qt.AlignVCenter
-                        Accessible.name: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+                        text: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+                        Accessible.name: text
+                        display: Controls.AbstractButton.IconOnly
+                        focusPolicy: Qt.StrongFocus
+                        flat: true
+                        onClicked: settingsDialog.open()
 
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Kirigami.Units.iconSizes.smallMedium
-                            height: Kirigami.Units.iconSizes.smallMedium
-                            radius: width / 2
-                            color: {
-                                if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
-                                if (!Workspace.currentDocument) return Kirigami.Theme.disabledTextColor
-                                const st = Workspace.currentDocument.sessionStatus
-                                if (st === "Maxima crashed" || st === "Failed to start Maxima" || st === "Maxima not found") {
-                                    return Kirigami.Theme.negativeTextColor
-                                }
-                                if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
-                                if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
-                                return Kirigami.Theme.disabledTextColor
-                            }
-
-                            Kirigami.Icon {
+                        contentItem: Item {
+                            Rectangle {
                                 anchors.centerIn: parent
-                                width: Math.round(parent.width * 0.65)
-                                height: width
-                                source: "black_sum-symbolic"
-                                isMask: true
-                                color: Kirigami.Theme.backgroundColor
+                                width: Kirigami.Units.iconSizes.smallMedium
+                                height: Kirigami.Units.iconSizes.smallMedium
+                                radius: width / 2
+                                color: {
+                                    if (!AppSettings.maximaAvailable) return Kirigami.Theme.negativeTextColor
+                                    if (!Workspace.currentDocument) return Kirigami.Theme.disabledTextColor
+                                    const st = Workspace.currentDocument.sessionStatus
+                                    if (st === "Maxima crashed" || st === i18n("Maxima crashed")
+                                            || st === "Failed to start Maxima" || st === i18n("Failed to start Maxima")
+                                            || st === "Maxima not found" || st === i18n("Maxima not found")) {
+                                        return Kirigami.Theme.negativeTextColor
+                                    }
+                                    if (Workspace.currentDocument.maximaBusy) return Kirigami.Theme.neutralTextColor
+                                    if (Workspace.currentDocument.maximaRunning) return Kirigami.Theme.positiveTextColor
+                                    return Kirigami.Theme.disabledTextColor
+                                }
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: Math.round(parent.width * 0.65)
+                                    height: width
+                                    source: "black_sum-symbolic"
+                                    isMask: true
+                                    color: Kirigami.Theme.backgroundColor
+                                }
                             }
                         }
 
-                        MouseArea {
-                            id: maximaStatusHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
-                        }
-
-                        Controls.ToolTip.visible: maximaStatusHover.containsMouse
-                        Controls.ToolTip.text: Workspace.currentDocument ? i18n("Maxima: %1", Workspace.currentDocument.sessionStatus) : ""
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.text: i18n("%1 (open settings)", text)
                     }
                 }
             }
@@ -1109,13 +1114,10 @@ Kirigami.ApplicationWindow {
                 Controls.SplitView.minimumWidth: Kirigami.Units.gridUnit * 20
 
                 document: Workspace.currentDocument
-                onRequestSave: root.triggerSave()
-                onRequestOpen: openDialog.open()
                 onRequestExport: (fmt, currentPageOnly) => root.triggerExport(fmt, currentPageOnly)
                 onRequestExportPlot: (row, fmt) => root.triggerExportPlot(row, fmt)
                 onRequestOpenSettings: settingsDialog.open()
                 onRequestOpenNotebookConfig: notebookConfigDialog.open()
-                onRequestToggleInspector: AppSettings.toggleView("inspector")
             }
 
             // Right Dock Panel (identical dockable/resizable/hideable panel to Left)
@@ -1242,6 +1244,7 @@ Kirigami.ApplicationWindow {
     // Settings Dialog (KDE HIG FormLayout)
     Controls.Dialog {
         id: trustLatexDialog
+        parent: Controls.Overlay.overlay
         property NotebookDocument document
         modal: true
         anchors.centerIn: parent
@@ -1278,8 +1281,18 @@ Kirigami.ApplicationWindow {
     Component {
         id: guidePageComponent
         GuidePage {
-            onTryExample: (expr) => root.runExampleInNotebook(expr)
-            onTryPlotExample: (mode, title, expr) => root.runPlotExampleInNotebook(mode, title, expr)
+            onTryExample: (expr) => {
+                root.runExampleInNotebook(expr)
+                if (root.pageStack.layers.depth > 1) {
+                    root.pageStack.layers.pop()
+                }
+            }
+            onTryPlotExample: (mode, title, expr) => {
+                root.runPlotExampleInNotebook(mode, title, expr)
+                if (root.pageStack.layers.depth > 1) {
+                    root.pageStack.layers.pop()
+                }
+            }
         }
     }
 

@@ -78,6 +78,7 @@ RowLayout {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             text: editor.hasCustomTitle
                   ? editor.displayTitle

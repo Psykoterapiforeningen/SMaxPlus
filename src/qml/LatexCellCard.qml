@@ -13,7 +13,6 @@ Kirigami.AbstractCard {
     required property string cellId
     required property int cellRow
     required property string cellInput
-    required property bool cellEditing
     required property bool cellCollapsed
     required property string cellSummary
     required property string cellTitle
@@ -259,13 +258,15 @@ Kirigami.AbstractCard {
 
             // pdflatex SVG output
             Flickable {
+                id: latexFlickable
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
                 Layout.leftMargin: Kirigami.Units.mediumSpacing
                 Layout.rightMargin: Kirigami.Units.mediumSpacing
                 visible: !card.latexFallback && card.latexSvgPath.length > 0
-                implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.5, latexImg.implicitHeight + Kirigami.Units.largeSpacing * 2)
+                implicitHeight: Math.max(Kirigami.Units.gridUnit * 2.5,
+                                         (latexImg.status === Image.Error ? latexErrLabel.implicitHeight : latexImg.implicitHeight) + Kirigami.Units.largeSpacing * 2)
                 contentWidth: Math.max(width, latexImg.implicitWidth + Kirigami.Units.largeSpacing * 2)
                 contentHeight: Math.max(height, latexImg.implicitHeight + Kirigami.Units.largeSpacing * 2)
                 clip: true
@@ -277,20 +278,29 @@ Kirigami.AbstractCard {
                 Image {
                     id: latexImg
                     anchors.verticalCenter: parent.verticalCenter
-                    x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
+                    x: latexFlickable.contentWidth <= latexFlickable.width ? Math.max(Kirigami.Units.largeSpacing, (latexFlickable.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
                     cache: true
                     asynchronous: true
                     smooth: true
                     mipmap: true
                     fillMode: Image.Pad
                     source: visible && card.latexSvgPath.length > 0
-                            ? ((card.latexSvgPath.startsWith("/") ? "file://" : "file:///") + card.latexSvgPath + "?v=" + card.latexRevision)
+                            ? (AppSettings.localFileUrl(card.latexSvgPath) + "?v=" + card.latexRevision)
                             : ""
+                }
+
+                Controls.Label {
+                    id: latexErrLabel
+                    anchors.centerIn: parent
+                    visible: latexImg.status === Image.Error
+                    color: Kirigami.Theme.negativeTextColor
+                    text: i18n("Failed to load rendered LaTeX image.")
                 }
             }
 
             // Native built-in math renderer fallback
             Flickable {
+                id: fallbackFlickable
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
@@ -309,7 +319,7 @@ Kirigami.AbstractCard {
                 MathFormulaItem {
                     id: fallbackFormula
                     anchors.verticalCenter: parent.verticalCenter
-                    x: contentWidth <= parent.width ? Math.max(Kirigami.Units.largeSpacing, (parent.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
+                    x: fallbackFlickable.contentWidth <= fallbackFlickable.width ? Math.max(Kirigami.Units.largeSpacing, (fallbackFlickable.width - implicitWidth) / 2) : Kirigami.Units.largeSpacing
                     latex: visible ? (card.document ? card.document.latexFallbackText(card.cellInput) : card.cellInput) : ""
                     textColor: Kirigami.Theme.textColor
                     fontSize: AppSettings.editorFontSize + 5

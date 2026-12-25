@@ -29,8 +29,6 @@ Kirigami.AbstractCard {
     required property real stableCardWidth
     property bool isActive: false
 
-    property bool pendingLinkMode: false
-
     signal activated()
     signal requestOpenImage(int cellRow, bool linkOnly)
     signal requestLinkSave(int cellRow, string defaultSuffix)
@@ -444,9 +442,18 @@ Kirigami.AbstractCard {
                                            ? Qt.size(2048, 2048)
                                            : Qt.size(0, 0))
                             source: visible && card.imagePreviewPath.length > 0
-                                    ? ((card.imagePreviewPath.startsWith("/") ? "file://" : "file:///")
-                                       + card.imagePreviewPath + "?v=" + card.imageRevision)
+                                    ? (AppSettings.localFileUrl(card.imagePreviewPath) + "?v=" + card.imageRevision)
                                     : ""
+                        }
+
+                        Controls.Label {
+                            anchors.centerIn: parent
+                            visible: renderedImage.status === Image.Error
+                            width: Math.max(0, parent.width - Kirigami.Units.largeSpacing)
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            color: Kirigami.Theme.negativeTextColor
+                            text: i18n("Failed to load image preview.")
                         }
 
                         MouseArea {
@@ -463,6 +470,7 @@ Kirigami.AbstractCard {
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: card.imagePreviewPath.length > 0 && card.imageCaption.trim().length > 0
+                    textFormat: Text.PlainText
                     text: card.imageCaption
                     wrapMode: Text.WordWrap
                     color: Kirigami.Theme.disabledTextColor

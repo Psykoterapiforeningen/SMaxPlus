@@ -79,8 +79,11 @@ Controls.ScrollView {
         if (!document || cellId.length === 0) return -1
         return Workspace.inspectorCellRow
     }
-    readonly property var directCell: (document && directRow >= 0)
-                                        ? document.cells.getCellMap(directRow) : null
+    readonly property var directCell: {
+        void(refreshTick)
+        if (!document || directRow < 0) return null
+        return document.cells.getCellMap(directRow)
+    }
     readonly property var ownedSymbols: {
         void(refreshTick)
         void(symbolsTick)
@@ -236,17 +239,20 @@ Controls.ScrollView {
     }
 
     function commitRangeField(exprFieldName, numFieldName, textVal, currentExpr, currentNum) {
-        if (!root.document || root.targetRow < 0) return
+        if (!root.document || root.targetRow < 0) return false
         const trimmed = textVal.trim()
-        if (!trimmed || trimmed === formatRangeDisplay(currentExpr, currentNum)) return
+        if (!trimmed || trimmed === formatRangeDisplay(currentExpr, currentNum)) return false
         if (isPlainNumber(trimmed)) {
             const parsed = Number(trimmed)
             if (isFinite(parsed) && (currentExpr || parsed !== Number(currentNum))) {
                 root.document.cells.updatePlotField(root.targetRow, numFieldName, parsed)
+                return true
             }
         } else if (!root.isBoundToMaxima && !root.isCapturedMaximaPlot) {
             root.document.cells.updatePlotField(root.targetRow, exprFieldName, trimmed)
+            return true
         }
+        return false
     }
 
     function applyAndRender(automatic = false) {
@@ -310,6 +316,7 @@ Controls.ScrollView {
     }
 
     onTargetRowChanged: autoRenderTimer.stop()
+    onCellIdChanged: autoRenderTimer.stop()
     onDocumentChanged: autoRenderTimer.stop()
     onTargetCellChanged: syncFieldsFromModel(false)
     Component.onCompleted: syncFieldsFromModel(true)
@@ -319,6 +326,10 @@ Controls.ScrollView {
         function onUndoRedoPerformed() {
             autoRenderTimer.stop()
             root.syncFieldsFromModel(true)
+        }
+        function onActivePageChanged() {
+            autoRenderTimer.stop()
+            root.refreshTick++
         }
         function onPlotUpdated() { root.refreshTick++ }
         function onDirtyChanged() { root.refreshTick++ }
@@ -331,14 +342,25 @@ Controls.ScrollView {
             if (roles && roles.length > 0 && !root.hasInspectorRelevantRole(roles)) {
                 return
             }
+            const matchesTarget = root.targetRow >= 0 && topLeft && bottomRight
+                                  && topLeft.row <= root.targetRow && bottomRight.row >= root.targetRow
+            const matchesDirect = root.directRow >= 0 && topLeft && bottomRight
+                                  && topLeft.row <= root.directRow && bottomRight.row >= root.directRow
             if (roles && roles.length > 0 && !root.hasTargetSelectionRole(roles)
-                    && (root.targetRow < 0 || (topLeft && bottomRight
-                        && (bottomRight.row < root.targetRow || topLeft.row > root.targetRow)))) {
+                    && !matchesTarget && !matchesDirect) {
                 return
             }
             root.refreshTick++
         }
         function onCountChanged() { root.refreshTick++ }
+        function onRowsMoved() {
+            autoRenderTimer.stop()
+            root.refreshTick++
+        }
+        function onModelReset() {
+            autoRenderTimer.stop()
+            root.refreshTick++
+        }
     }
 
     FileDialog {
@@ -445,8 +467,11 @@ Controls.ScrollView {
                     required property var modelData
                     Layout.fillWidth: true
                     onClicked: {
-                        if (root.ownedSymbolsCell) {
-                            Workspace.setInspectorCellId(root.ownedSymbolsCell.cellId)
+                        if (root.document && root.ownedSymbolsCell) {
+                            const row = root.document.cells.rowOfId(root.ownedSymbolsCell.cellId)
+                            if (row >= 0) {
+                                root.selectCell(row)
+                            }
                         }
                     }
                     contentItem: RowLayout {
@@ -1117,8 +1142,18 @@ Controls.ScrollView {
 
                     sourceSize.width: debouncedSourceWidth
                     source: parent.svgPath.length > 0
-                            ? ((parent.svgPath.startsWith("/") ? "file://" : "file:///") + parent.svgPath + "?v=" + parent.svgRev)
+                            ? (AppSettings.localFileUrl(parent.svgPath) + "?v=" + parent.svgRev)
                             : ""
+                }
+
+                Controls.Label {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.largeSpacing * 2
+                    visible: parent.svgPath.length > 0 && inspectorPlotImage.status === Image.Error
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: Kirigami.Theme.negativeTextColor
+                    text: i18n("Failed to load plot image.")
                 }
 
                 Controls.Label {
@@ -1541,8 +1576,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("tMinExpr", "tMin", text, root.targetCell.plotTMinExpr, root.targetCell.plotTMin)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("tMinExpr", "tMin", text, root.targetCell.plotTMinExpr, root.targetCell.plotTMin)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1553,8 +1588,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("tMaxExpr", "tMax", text, root.targetCell.plotTMaxExpr, root.targetCell.plotTMax)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("tMaxExpr", "tMax", text, root.targetCell.plotTMaxExpr, root.targetCell.plotTMax)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1577,8 +1612,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("xMinExpr", "xMin", text, root.targetCell.plotXMinExpr, root.targetCell.plotXMin)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("xMinExpr", "xMin", text, root.targetCell.plotXMinExpr, root.targetCell.plotXMin)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1589,8 +1624,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("xMaxExpr", "xMax", text, root.targetCell.plotXMaxExpr, root.targetCell.plotXMax)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("xMaxExpr", "xMax", text, root.targetCell.plotXMaxExpr, root.targetCell.plotXMax)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1624,8 +1659,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("yMinExpr", "yMin", text, root.targetCell.plotYMinExpr, root.targetCell.plotYMin)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("yMinExpr", "yMin", text, root.targetCell.plotYMinExpr, root.targetCell.plotYMin)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1636,8 +1671,8 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             onTextEdited: root.scheduleAutoRender()
-                            onEditingFinished: if (root.targetCell) {
-                                root.commitRangeField("yMaxExpr", "yMax", text, root.targetCell.plotYMaxExpr, root.targetCell.plotYMax)
+                            onEditingFinished: if (root.targetCell
+                                && root.commitRangeField("yMaxExpr", "yMax", text, root.targetCell.plotYMaxExpr, root.targetCell.plotYMax)) {
                                 root.triggerAutoRenderNow()
                             }
                             onAccepted: root.applyAndRender()
@@ -1709,7 +1744,8 @@ Controls.ScrollView {
                         to: 180
                         stepSize: 5
                         editable: true
-                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotX || 60) : 60
+                        value: (root.targetCell && root.targetCell.plotViewRotX !== undefined && root.targetCell.plotViewRotX !== null)
+                               ? Math.round(root.targetCell.plotViewRotX) : 60
                         Controls.ToolTip.visible: hovered
                         Controls.ToolTip.text: i18n("Elevation angle (X rotation)")
                         onValueModified: if (root.document && root.targetRow >= 0) {
@@ -1732,7 +1768,8 @@ Controls.ScrollView {
                         to: 360
                         stepSize: 10
                         editable: true
-                        value: root.targetCell ? Math.round(root.targetCell.plotViewRotZ || 30) : 30
+                        value: (root.targetCell && root.targetCell.plotViewRotZ !== undefined && root.targetCell.plotViewRotZ !== null)
+                               ? Math.round(root.targetCell.plotViewRotZ) : 30
                         Controls.ToolTip.visible: hovered
                         Controls.ToolTip.text: i18n("Azimuth angle (Z rotation)")
                         onValueModified: if (root.document && root.targetRow >= 0) {

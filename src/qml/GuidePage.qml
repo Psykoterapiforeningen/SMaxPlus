@@ -210,7 +210,6 @@ Kirigami.ScrollablePage {
                             icon.name: "media-playback-start"
                             onClicked: {
                                 guidePage.tryExample(modelData.code)
-                                guidePage.applicationWindow().pageStack.layers.pop()
                             }
                         }
                     }
@@ -300,7 +299,6 @@ Kirigami.ScrollablePage {
                             icon.name: "office-chart-line"
                             onClicked: {
                                 guidePage.tryPlotExample(modelData.mode, modelData.title, modelData.expr)
-                                guidePage.applicationWindow().pageStack.layers.pop()
                             }
                         }
                     }
