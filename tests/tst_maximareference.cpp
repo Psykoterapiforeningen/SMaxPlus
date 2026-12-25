@@ -360,7 +360,18 @@ private Q_SLOTS:
         const QString scriptContent = QStringLiteral(
             "#!/bin/sh\n"
             "args=\"$*\"\n"
-            "case \"$args\" in\n"
+            "payload=\"$args\"\n"
+            "for arg in \"$@\"; do\n"
+            "  case \"$arg\" in\n"
+            "    --batch=*)\n"
+            "      batch_file=\"${arg#--batch=}\"\n"
+            "      if [ -f \"$batch_file\" ]; then\n"
+            "        payload=\"$(cat \"$batch_file\")\"\n"
+            "      fi\n"
+            "      ;;\n"
+            "  esac\n"
+            "done\n"
+            "case \"$payload\" in\n"
             "  *'apropos'*) echo '[li, LI]'; exit 0 ;;\n"
             "  *'\"LI\"'*) echo 'No exact match found for topic \"LI\".'; exit 0 ;;\n"
             "  *'\"li\"'*)\n"
@@ -531,7 +542,45 @@ private Q_SLOTS:
             ref.setMaximaExecutable(QString());
             QCOMPARE(ref.indexedSymbolCount(), 0);
         }
+
+        // 3. setMaximaExecutable cancels in-flight manual lookup and clears loading state
+        {
+            MaximaReference ref;
+            ref.setProcessTimeoutMs(10000);
+            ref.setMaximaExecutable(hangScript);
+
+            QSignalSpy manualSpy(&ref, &MaximaReference::manualStateChanged);
+            ref.fetchManualEntry(QStringLiteral("integrate"));
+            QVERIFY(ref.manualLoading());
+
+            QElapsedTimer elapsed;
+            elapsed.start();
+            ref.setMaximaExecutable(idxScript1);
+            QVERIFY(!ref.manualLoading());
+            QVERIFY(manualSpy.count() >= 2);
+            QVERIFY(elapsed.elapsed() < 3000);
+        }
 #endif
+    }
+
+    void testBuildManualLookupScriptAndBatchNoiseCleaning()
+    {
+        const QString script = MaximaReference::buildManualLookupScript(QStringLiteral("diff\" & | ^ \\x"));
+        QVERIFY(script.contains(QStringLiteral(":lisp")));
+        QVERIFY(script.contains(QStringLiteral("*standard-input*")));
+        QVERIFY(script.contains(QStringLiteral("*query-io*")));
+        QVERIFY(script.contains(QStringLiteral("($describe)")));
+        QVERIFY(script.contains(QStringLiteral("\"diff\\\" & | ^ \\\\x\"")));
+
+        const QString noisy = QStringLiteral(
+            "batch(\"/tmp/smaxplus-manual-abc123.mac\")\n"
+            "\n"
+            " -- Function: diff\n"
+            "     Computes derivative.\n"
+            "true\n");
+        const QString cleaned = MaximaReference::cleanDescribeOutput(noisy, QStringLiteral("diff"));
+        QVERIFY(!cleaned.contains(QStringLiteral("batch(")));
+        QVERIFY(cleaned.contains(QStringLiteral("-- Function: diff")));
     }
 
     void testAproposUserFuncCategoriesAndSearchLookup()

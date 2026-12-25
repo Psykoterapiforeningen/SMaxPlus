@@ -1693,11 +1693,15 @@ QString GnuplotEngine::restyleMaximaPlotScript(const QString &rawMaximaGp,
                     out += QStringLiteral("unset key\n");
                 }
                 if (!overrideSpec->autoX && overrideSpec->xMin < overrideSpec->xMax) {
-                    out += QStringLiteral("set xrange [%1:%2]\n").arg(overrideSpec->xMin).arg(overrideSpec->xMax);
+                    out += QStringLiteral("set xrange [%1:%2]\n")
+                               .arg(QString::number(overrideSpec->xMin, 'g', 15),
+                                    QString::number(overrideSpec->xMax, 'g', 15));
                     line = stripInlineRangesFromPlotCmd(line);
                 }
                 if (!overrideSpec->autoY && overrideSpec->yMin < overrideSpec->yMax) {
-                    out += QStringLiteral("set yrange [%1:%2]\n").arg(overrideSpec->yMin).arg(overrideSpec->yMax);
+                    out += QStringLiteral("set yrange [%1:%2]\n")
+                               .arg(QString::number(overrideSpec->yMin, 'g', 15),
+                                    QString::number(overrideSpec->yMax, 'g', 15));
                     line = stripInlineRangesFromPlotCmd(line);
                 } else if (!is3DLine) {
                     out += QStringLiteral("set autoscale y\n");
@@ -1944,6 +1948,12 @@ bool GnuplotEngine::renderScriptSync(const QString &script,
         }
         return false;
     }
+    if (QFileInfo::exists(outputPath) && !QFile::remove(outputPath)) {
+        if (errorOut) {
+            *errorOut = i18n("Could not remove the previous Gnuplot output.");
+        }
+        return false;
+    }
     QProcess proc;
     proc.start(m_executable, {QStringLiteral("-d")});
     if (!proc.waitForStarted(3000)) {
@@ -1963,7 +1973,8 @@ bool GnuplotEngine::renderScriptSync(const QString &script,
         return false;
     }
     const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
-    if (proc.exitCode() != 0 || !QFileInfo::exists(outputPath)) {
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0
+        || !QFileInfo::exists(outputPath) || QFileInfo(outputPath).size() == 0) {
         if (errorOut) {
             *errorOut = err.isEmpty() ? QStringLiteral("Gnuplot failed.") : err;
         }

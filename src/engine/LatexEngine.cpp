@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QSet>
@@ -199,6 +200,7 @@ LatexEngine::~LatexEngine()
         if (job->process) {
             reapProcessSync(job->process);
         }
+        cleanupIntermediateFiles(job->workDir, job->jobName);
         delete job;
     }
     const auto children = findChildren<QProcess *>();
@@ -461,12 +463,19 @@ void LatexEngine::cleanupIntermediateFiles(const QString &workDir, const QString
     }
 }
 
+QString LatexEngine::makeUniqueJobName(const QString &requestId)
+{
+    const quint64 nonce = QRandomGenerator::global()->generate64();
+    return QStringLiteral("%1_%2").arg(sanitizeJobName(requestId),
+                                       QStringLiteral("%1").arg(nonce, 12, 16, QLatin1Char('0')));
+}
+
 void LatexEngine::cancelRender(const QString &requestId)
 {
     m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
         return pending.requestId == requestId;
     });
-    cancelJob(requestId);
+    cancelActiveJob(requestId);
     startPendingJobs();
 }
 
@@ -475,11 +484,16 @@ void LatexEngine::cancelAll()
     m_pendingJobs.clear();
     const QStringList keys = m_activeJobs.keys();
     for (const QString &key : keys) {
-        cancelJob(key);
+        cancelActiveJob(key);
     }
 }
 
 void LatexEngine::cancelJob(const QString &requestId)
+{
+    cancelRender(requestId);
+}
+
+void LatexEngine::cancelActiveJob(const QString &requestId)
 {
     auto it = m_activeJobs.find(requestId);
     if (it == m_activeJobs.end()) {
@@ -531,7 +545,7 @@ void LatexEngine::renderAsync(const QString &requestId,
                               const QString &workDir,
                               const QString &outputSvgPath)
 {
-    cancelJob(requestId);
+    cancelActiveJob(requestId);
     m_pendingJobs.removeIf([&requestId](const PendingJob &pending) {
         return pending.requestId == requestId;
     });
@@ -569,7 +583,7 @@ void LatexEngine::startRenderJob(const PendingJob &pending)
         return;
     }
 
-    const QString jobName = sanitizeJobName(requestId);
+    const QString jobName = makeUniqueJobName(requestId);
     const QString texFileName = jobName + QStringLiteral(".tex");
     const QString dviFileName = jobName + QStringLiteral(".dvi");
     const QString tempSvgFileName = jobName + QStringLiteral("_tmp.svg");
@@ -750,7 +764,7 @@ bool LatexEngine::renderSync(const QString &texDocument,
         return false;
     }
 
-    const QString jobName = QStringLiteral("latex_sync");
+    const QString jobName = makeUniqueJobName(QStringLiteral("sync"));
     const QString texFileName = jobName + QStringLiteral(".tex");
     const QString dviFileName = jobName + QStringLiteral(".dvi");
     const QString tempSvgFileName = jobName + QStringLiteral("_tmp.svg");
@@ -788,6 +802,12 @@ bool LatexEngine::renderSync(const QString &texDocument,
     pdfProc.setWorkingDirectory(workDir);
     pdfProc.start(m_pdflatexExecutable, pdflatexArguments(jobName));
     if (!pdfProc.waitForFinished(m_pdflatexTimeoutMs)) {
+        if (pdfProc.error() == QProcess::FailedToStart) {
+            if (errorOut) {
+                *errorOut = QStringLiteral("Failed to run pdflatex: %1").arg(pdfProc.errorString());
+            }
+            return false;
+        }
         pdfProc.kill();
         pdfProc.waitForFinished(1000);
         if (errorOut) {
@@ -817,6 +837,12 @@ bool LatexEngine::renderSync(const QString &texDocument,
         dviFileName,
     });
     if (!svgProc.waitForFinished(m_dvisvgmTimeoutMs)) {
+        if (svgProc.error() == QProcess::FailedToStart) {
+            if (errorOut) {
+                *errorOut = QStringLiteral("Failed to run dvisvgm: %1").arg(svgProc.errorString());
+            }
+            return false;
+        }
         svgProc.kill();
         svgProc.waitForFinished(1000);
         if (errorOut) {

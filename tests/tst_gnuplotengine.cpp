@@ -962,6 +962,78 @@ private Q_SLOTS:
         engine.cancelRender(QStringLiteral("does-not-exist"));
         QCOMPARE(spy.count(), 0);
     }
+
+    void testRestyleOverrideRangePrecision()
+    {
+        const QString maximaGp = QStringLiteral(
+            "reset\n"
+            "plot [-3:3] '-' notitle with lines lt rgb \"#0000ff\"\n"
+            "0 0\n"
+            "e\n");
+
+        PlotSpec spec;
+        spec.autoX = false;
+        spec.autoY = false;
+        spec.xMin = 1.234567890123;
+        spec.xMax = 2.345678901234;
+        spec.yMin = -0.123456789012;
+        spec.yMax = 9.876543210987;
+
+        const QString restyled = GnuplotEngine::restyleMaximaPlotScript(
+            maximaGp, GnuplotTheme{}, QStringLiteral("/tmp/prec.svg"), QStringLiteral("svg"), 700, 420, &spec);
+        QVERIFY2(restyled.contains(QStringLiteral("set xrange [1.234567890123:2.345678901234]")), qPrintable(restyled));
+        QVERIFY2(restyled.contains(QStringLiteral("set yrange [-0.123456789012:9.876543210987]")), qPrintable(restyled));
+    }
+
+    void testRenderScriptSyncRemovesStaleOutputAndRejectsEmpty()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString outPath = dir.filePath(QStringLiteral("out.svg"));
+        const QString noopScript = dir.filePath(QStringLiteral("noop.sh"));
+        {
+            QFile f(noopScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\ncat >/dev/null\nexit 0\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        // Seed a stale output file; noop gnuplot exits 0 without writing anything.
+        {
+            QFile stale(outPath);
+            QVERIFY(stale.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            stale.write("<svg/>");
+        }
+
+        GnuplotEngine engine;
+        engine.setGnuplotExecutable(noopScript);
+        const QString script = GnuplotEngine::buildScript(
+            PlotSpec{}, GnuplotTheme{}, outPath, QStringLiteral("svg"), 640, 480);
+        QString err;
+        QVERIFY(!engine.renderScriptSync(script, outPath, &err));
+        QVERIFY(!QFileInfo::exists(outPath));
+#endif
+    }
+
+    void testPlotTraceRejectsInvalidViewBoxAndMissingSvg()
+    {
+        const QRectF bounds(-1, -1, 2, 2);
+        const QRectF terminal(10, 10, 80, 80);
+
+        const QByteArray noSvg = QByteArrayLiteral("<g id=\"gnuplot_plot_1\"><path d=\"M10,10 L50,50 L90,10\"/></g>");
+        QVERIFY(PlotTrace::fromSvg(noSvg, bounds, terminal).at(0.5, 0.5).isEmpty());
+
+        const QByteArray nanViewBox = QByteArrayLiteral(
+            "<svg viewBox=\"0 0 NaN 100\"><g id=\"gnuplot_plot_1\"><path d=\"M10,10 L50,50 L90,10\"/></g></svg>");
+        QVERIFY(PlotTrace::fromSvg(nanViewBox, bounds, terminal).at(0.5, 0.5).isEmpty());
+
+        const QByteArray infViewBox = QByteArrayLiteral(
+            "<svg viewBox=\"0 0 100 inf\"><g id=\"gnuplot_plot_1\"><path d=\"M10,10 L50,50 L90,10\"/></g></svg>");
+        QVERIFY(PlotTrace::fromSvg(infViewBox, bounds, terminal).at(0.5, 0.5).isEmpty());
+    }
 };
 
 QTEST_MAIN(TestGnuplotEngine)

@@ -3,6 +3,7 @@
 #include "CellModel.h"
 
 #include <QHash>
+#include <QImage>
 #include <QString>
 #include <QVector>
 
@@ -34,7 +35,10 @@ public:
     static int countUnevaluatedLuaCells(const QVector<NotebookCell> &cells);
     static int countUnevaluatedLuaCells(const QVector<ExportPage> &pages);
     static QString latexAssetDirName(const QString &filePath);
+    static QString escapeLatexUrl(const QString &url);
     static QString markdownToLatex(const QString &markdown, bool numberedHeadings = true);
+    static QImage rasterizeSvgBounded(const QByteArray &svgBytes, const QSizeF &targetSize, qreal scale = 1.0);
+    static bool isOnGuiThread();
 
     static QString toMarkdown(const QString &title,
                               const QVector<NotebookCell> &cells,
@@ -46,6 +50,9 @@ public:
                            const NotebookExportOptions &options = {},
                            const NotebookExportAssets &assets = {});
     static QString toMaximaScript(const QString &title, const QVector<NotebookCell> &cells);
+    // Threading contract: buildPdfHtml() uses QTextDocument and exportPdf() uses
+    // QPdfWriter, QTextDocument, QPainter::drawText, and QFontDatabase. Both
+    // must be called on the GUI thread.
     static QString buildPdfHtml(const QString &title,
                                 const QVector<NotebookCell> &cells,
                                 const NotebookExportOptions &options = {},
@@ -71,6 +78,7 @@ public:
                                    const QVector<NotebookCell> &cells,
                                    QString *errorOut = nullptr);
 
+    // GUI-thread only (uses QPdfWriter, QTextDocument, QPainter::drawText, QFontDatabase).
     static bool exportPdf(const QString &filePath,
                           const QString &title,
                           const QVector<NotebookCell> &cells,
@@ -89,6 +97,7 @@ public:
                            const NotebookExportOptions &options = {},
                            const NotebookExportAssets &assets = {});
     static QString toMaximaScript(const QString &title, const QVector<ExportPage> &pages);
+    // GUI-thread only (uses QTextDocument).
     static QString buildPdfHtml(const QString &title,
                                 const QVector<ExportPage> &pages,
                                 const NotebookExportOptions &options = {},
@@ -110,6 +119,7 @@ public:
                                    const QString &title,
                                    const QVector<ExportPage> &pages,
                                    QString *errorOut = nullptr);
+    // GUI-thread only (uses QPdfWriter, QTextDocument, QPainter::drawText, QFontDatabase).
     static bool exportPdf(const QString &filePath,
                           const QString &title,
                           const QVector<ExportPage> &pages,

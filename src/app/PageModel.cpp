@@ -96,14 +96,14 @@ void PageModel::endRemovePage()
     Q_EMIT countChanged();
 }
 
-void PageModel::beginMovePage(int fromIndex, int toIndex)
+bool PageModel::beginMovePage(int fromIndex, int toIndex)
 {
     if (!m_doc || fromIndex == toIndex || fromIndex < 0 || toIndex < 0
         || fromIndex >= m_doc->pageCount() || toIndex >= m_doc->pageCount()) {
-        return;
+        return false;
     }
     const int destination = toIndex > fromIndex ? toIndex + 1 : toIndex;
-    beginMoveRows(QModelIndex(), fromIndex, fromIndex, QModelIndex(), destination);
+    return beginMoveRows(QModelIndex(), fromIndex, fromIndex, QModelIndex(), destination);
 }
 
 void PageModel::endMovePage()

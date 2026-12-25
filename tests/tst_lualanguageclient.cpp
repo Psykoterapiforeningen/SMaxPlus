@@ -91,6 +91,7 @@ int runFakeServer(const QString &mode)
     const bool nullVersion = (mode == QLatin1String("null-version"));
     const bool pendingRequest = (mode == QLatin1String("pending-request"));
     const bool exitAfterInitialized = (mode == QLatin1String("exit-after-initialized"));
+    const bool floodNotifications = (mode == QLatin1String("flood"));
     bool requestSent = false;
     bool requestAcknowledged = false;
 
@@ -130,6 +131,25 @@ int runFakeServer(const QString &mode)
         if (method == QLatin1String("initialize")) {
             if (silentInitialize) {
                 continue; // never answer, so the client has to time out
+            }
+            if (floodNotifications) {
+                // Continuously flood notifications without answering initialize.
+                const QJsonObject note{
+                    {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                    {QStringLiteral("method"), QStringLiteral("window/logMessage")},
+                    {QStringLiteral("params"), QJsonObject{{QStringLiteral("type"), 3},
+                                                           {QStringLiteral("message"), QStringLiteral("spam")}}},
+                };
+                const QByteArray frame = LuaLanguageClient::encode(note);
+                for (int i = 0; i < 2000; ++i) {
+                    if (fwrite(frame.constData(), 1, static_cast<size_t>(frame.size()), stdout)
+                        != static_cast<size_t>(frame.size())) {
+                        return 0;
+                    }
+                    fflush(stdout);
+                    QThread::msleep(1);
+                }
+                continue;
             }
             writeFrame(QJsonObject{
                 {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -559,6 +579,18 @@ private Q_SLOTS:
             client.diagnose(QStringLiteral("file:///tmp/a.lua"), QStringLiteral("x = 1"), false, 400);
         QVERIFY2(!result.ran, "A silent server must not look like a clean cell.");
         QVERIFY(result.diagnostics.isEmpty());
+        qputenv("SMAX_FAKE_LSP_MODE", "normal");
+    }
+
+    void testFloodingNotificationsStillRespectsTimeout()
+    {
+        qputenv("SMAX_FAKE_LSP_MODE", "flood");
+        LuaLanguageClient client;
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(!client.open(applicationFilePath(), QString(), 300));
+        QVERIFY(!client.isOpen());
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
         qputenv("SMAX_FAKE_LSP_MODE", "normal");
     }
 

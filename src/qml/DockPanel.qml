@@ -162,6 +162,10 @@ Rectangle {
                                             dragProxy.destroy()
                                             dragProxy = null
                                         }
+                                        if (dragging) {
+                                            dragging = false
+                                            panel.tabDragEnded()
+                                        }
                                     }
 
                                     onPressed: (mouse) => {

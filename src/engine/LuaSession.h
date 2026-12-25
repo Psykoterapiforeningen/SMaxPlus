@@ -67,8 +67,6 @@ Q_SIGNALS:
     void evaluationFinished(const LuaEvalResult &result);
 
 private:
-    friend class LuaWorker;
-
     struct PendingEval {
         QString cellId;
         QString source;

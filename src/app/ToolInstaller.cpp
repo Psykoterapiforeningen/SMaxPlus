@@ -564,6 +564,13 @@ void ToolInstaller::startNext()
                 setRowState(row, RowState::Installed, resolvedPath(row.tool));
             }
         }
+        if (m_cancelRequested) {
+            m_cancelRequested = false;
+            m_queue.clear();
+            failRunningRows(i18n("Installation was canceled."));
+            finish(i18n("Installation was canceled."));
+            return;
+        }
         const bool failed = status != QProcess::NormalExit || code != 0;
         if (failed) {
             QString detail;
@@ -573,11 +580,6 @@ void ToolInstaller::startNext()
             }
             failRunningRows(detail);
             m_queue.clear();
-            if (m_cancelRequested) {
-                m_cancelRequested = false;
-                finish(i18n("Installation was canceled."));
-                return;
-            }
             // A package-manager failure must not hide a download offer for a
             // tool the manager does not carry.
             if (hasDownloadOffer()) {

@@ -201,6 +201,7 @@ public:
     void movePageDirect(int fromIndex, int toIndex);
     bool moveCellToPageDirect(const QString &cellId, const QString &targetPageId, int targetRow);
     void removeCellDirect(const QString &pageId, int row);
+    void invalidateSliderDependencies() { m_sliderDependencies.clear(); }
     void loadPages(QVector<SerializedPage> pages, const QString &activePageId);
     QVector<SerializedPage> snapshotPages() const;
 
@@ -464,7 +465,6 @@ private:
     void scheduleLuaSyntaxChecksForAllLuaCells();
     void startLuaSyntaxChecks();
     void applyLuaSyntaxChecks(const QVector<LuaCheckRequest> &results);
-    void abortPendingCells(const QString &reason);
     void removeTempFileIfOwned(const QString &path) const;
 
     SliderSettings m_sliders;

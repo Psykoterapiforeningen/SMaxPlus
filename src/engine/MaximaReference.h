@@ -72,6 +72,7 @@ public:
     static MaximaToken extractTokenAtCursor(const QString &text, int cursorPos);
     static MaximaHelpQuery parseHelpQuery(const QString &input);
     static QString cleanDescribeOutput(const QString &rawStdout, const QString &topic);
+    static QString buildManualLookupScript(const QString &topic);
     static QVariantList parseManualBlocks(const QString &cleanedText);
     static QStringList parseAproposOutput(const QString &rawStdout);
     static void parseUserFunctionSpec(const QString &rawName, QString *outBaseName, QStringList *outParams);

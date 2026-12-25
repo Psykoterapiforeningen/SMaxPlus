@@ -3,13 +3,24 @@
 #include "app/AppSettings.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QLockFile>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTimer>
 
+#include <cerrno>
 #include <memory>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -29,11 +40,69 @@ QString currentUserToken()
     return user.left(48);
 }
 
+#ifdef Q_OS_UNIX
+QString ensurePrivateDir(const QString &path)
+{
+    if (path.isEmpty()) {
+        return {};
+    }
+    const QString clean = QDir::cleanPath(path);
+    const QByteArray encoded = QFile::encodeName(clean);
+    struct stat st{};
+    if (::lstat(encoded.constData(), &st) != 0) {
+        if (errno != ENOENT) {
+            return {};
+        }
+        const QString parent = QFileInfo(clean).path();
+        if (!QDir().mkpath(parent)) {
+            return {};
+        }
+        if (::mkdir(encoded.constData(), 0700) != 0 && errno != EEXIST) {
+            return {};
+        }
+        if (::lstat(encoded.constData(), &st) != 0) {
+            return {};
+        }
+    }
+    if (!S_ISDIR(st.st_mode) || st.st_uid != ::getuid()) {
+        return {};
+    }
+    if ((st.st_mode & 0777) != 0700) {
+        if (::chmod(encoded.constData(), 0700) != 0) {
+            return {};
+        }
+    }
+    return clean;
+}
+#endif
+
 } // namespace
 
 QString McpServer::defaultSocketName()
 {
-    return QStringLiteral("dk.insanitysmp.smaxplus.mcp-%1").arg(currentUserToken());
+    const QString baseName = QStringLiteral("dk.insanitysmp.smaxplus.mcp-%1").arg(currentUserToken());
+#ifdef Q_OS_UNIX
+    QString socketDir;
+    const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!runtimeDir.isEmpty()) {
+        socketDir = ensurePrivateDir(QDir(runtimeDir).filePath(QStringLiteral("smaxplus")));
+    }
+    if (socketDir.isEmpty()) {
+        const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if (!dataDir.isEmpty()) {
+            socketDir = ensurePrivateDir(QDir(dataDir).filePath(QStringLiteral("mcp")));
+        }
+    }
+    if (!socketDir.isEmpty()) {
+        const QString candidate = QDir(socketDir).filePath(baseName);
+        // Unix domain socket sun_path limit is 104 bytes on macOS / 108 on Linux (including NUL).
+        if (QFile::encodeName(candidate).size() <= 103) {
+            return candidate;
+        }
+        return QDir(socketDir).filePath(QStringLiteral("mcp.sock"));
+    }
+#endif
+    return baseName;
 }
 
 McpServer::McpServer(WorkspaceManager *workspace,
@@ -120,6 +189,17 @@ bool McpServer::start()
         return true;
     }
 
+    // Serialize probe, stale-socket cleanup, and bind across concurrent instances.
+    const QString lockPath = QDir::isAbsolutePath(m_socketName)
+        ? m_socketName + QStringLiteral(".lock")
+        : QDir::temp().filePath(m_socketName + QStringLiteral(".lock"));
+    QLockFile lockFile(lockPath);
+    lockFile.setStaleLockTime(5000);
+    if (!lockFile.tryLock(500)) {
+        setStatusText(QStringLiteral("MCP server already active in another window"));
+        return false;
+    }
+
     // Check whether another SMaxPlus window is already serving MCP on this socket.
     QLocalSocket probe;
     probe.connectToServer(m_socketName);
@@ -129,7 +209,15 @@ bool McpServer::start()
         return false;
     }
 
-    // Clean up any stale socket left behind by a crashed instance.
+    const QLocalSocket::LocalSocketError probeErr = probe.error();
+    probe.abort();
+    if (probeErr != QLocalSocket::ConnectionRefusedError
+        && probeErr != QLocalSocket::ServerNotFoundError) {
+        setStatusText(QStringLiteral("MCP server already active in another window"));
+        return false;
+    }
+
+    // Clean up confirmed stale socket left behind by a crashed instance.
     QLocalServer::removeServer(m_socketName);
     m_server.setSocketOptions(QLocalServer::UserAccessOption);
 
@@ -243,38 +331,61 @@ void McpServer::rejectExtraClient(QLocalSocket *extra)
     }
 }
 
+void McpServer::rejectOversizedClient()
+{
+    m_readBuffer.clear();
+    if (!m_client) {
+        return;
+    }
+    disconnect(m_client, &QLocalSocket::readyRead, this, &McpServer::handleClientReadyRead);
+    sendToClient(McpProtocol::makeErrorFrame(
+        QJsonValue::Null,
+        McpProtocol::ErrorInvalidRequest,
+        QStringLiteral("Incoming message exceeded maximum size.")));
+    if (m_client) {
+        m_client->disconnectFromServer();
+    }
+}
+
 void McpServer::handleClientReadyRead()
 {
     if (!m_client) {
         return;
     }
-    // A previous readyRead already checked the partial line for a delimiter.
-    qsizetype scanFrom = m_readBuffer.size();
-    m_readBuffer.append(m_client->read(MaxBufferBytes + 1 - m_readBuffer.size()));
-    if (m_readBuffer.size() > MaxBufferBytes) {
-        m_readBuffer.clear();
-        disconnect(m_client, &QLocalSocket::readyRead, this, &McpServer::handleClientReadyRead);
-        sendToClient(McpProtocol::makeErrorFrame(
-            QJsonValue::Null,
-            McpProtocol::ErrorInvalidRequest,
-            QStringLiteral("Incoming message exceeded maximum size.")));
-        m_client->disconnectFromServer();
-        return;
-    }
+    while (m_client && m_client->bytesAvailable() > 0) {
+        // A previous iteration or readyRead already checked the partial line for a delimiter.
+        qsizetype scanFrom = m_readBuffer.size();
+        const qsizetype space = MaxBufferBytes + 1 - m_readBuffer.size();
+        if (space > 0) {
+            m_readBuffer.append(m_client->read(space));
+        }
 
-    while (true) {
-        const qsizetype nl = m_readBuffer.indexOf('\n', scanFrom);
-        if (nl < 0) {
-            break;
+        while (true) {
+            const qsizetype nl = m_readBuffer.indexOf('\n', scanFrom);
+            if (nl < 0) {
+                break;
+            }
+            QByteArray line = m_readBuffer.left(nl);
+            m_readBuffer.remove(0, nl + 1);
+            scanFrom = 0;
+            if (line.endsWith('\r')) {
+                line.chop(1);
+            }
+            if (line.size() > MaxBufferBytes) {
+                rejectOversizedClient();
+                return;
+            }
+            if (!QByteArrayView(line).trimmed().isEmpty()) {
+                m_protocol.handleMessage(line);
+                if (!m_client) {
+                    return;
+                }
+            }
         }
-        QByteArray line = m_readBuffer.left(nl);
-        m_readBuffer.remove(0, nl + 1);
-        scanFrom = 0;
-        if (line.endsWith('\r')) {
-            line.chop(1);
-        }
-        if (!QByteArrayView(line).trimmed().isEmpty()) {
-            m_protocol.handleMessage(line);
+
+        if (m_readBuffer.size() > MaxBufferBytes) {
+            rejectOversizedClient();
+            return;
         }
     }
 }

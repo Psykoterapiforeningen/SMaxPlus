@@ -214,6 +214,80 @@ bool isValidOutputView(const QString &mode)
         || mode == QStringLiteral("maxima");
 }
 
+bool validateSettingValue(const QString &key, const QJsonValue &value, QString *error)
+{
+    auto requireInt = [&](const QString &k) {
+        if (!value.isDouble() || value.toInt() != value.toDouble()) {
+            if (error) *error = QStringLiteral("Setting '%1' must be an integer.").arg(k);
+            return false;
+        }
+        return true;
+    };
+    auto requireBool = [&](const QString &k) {
+        if (!value.isBool()) {
+            if (error) *error = QStringLiteral("Setting '%1' must be a boolean.").arg(k);
+            return false;
+        }
+        return true;
+    };
+    auto requireEnum = [&](const QString &k, const QStringList &allowed) {
+        if (!value.isString()) {
+            if (error) *error = QStringLiteral("Setting '%1' must be a string.").arg(k);
+            return false;
+        }
+        const QString s = value.toString();
+        if (!allowed.contains(s)) {
+            if (error) *error = QStringLiteral("Invalid %1: %2").arg(k, s);
+            return false;
+        }
+        return true;
+    };
+
+    if (key == QStringLiteral("numeric_precision")
+        || key == QStringLiteral("editor_font_size")
+        || key == QStringLiteral("plot_width")
+        || key == QStringLiteral("plot_height")
+        || key == QStringLiteral("completion_min_prefix_length")) {
+        return requireInt(key);
+    }
+    if (key == QStringLiteral("prefer_float_output")
+        || key == QStringLiteral("sync_plot_theme_with_breeze")
+        || key == QStringLiteral("plot_config_auto_update")
+        || key == QStringLiteral("format_maxima_symbols")
+        || key == QStringLiteral("inline_completion_enabled")
+        || key == QStringLiteral("parameter_hints_enabled")
+        || key == QStringLiteral("use_pdflatex")) {
+        return requireBool(key);
+    }
+    if (key == QStringLiteral("default_plot_style")
+        || key == QStringLiteral("default_export_plot_style")) {
+        return requireEnum(key, {
+            QStringLiteral("breeze"),
+            QStringLiteral("breeze_light"),
+            QStringLiteral("breeze_dark"),
+            QStringLiteral("gnuplot"),
+        });
+    }
+    if (key == QStringLiteral("default_output_view")) {
+        return requireEnum(key, {
+            QStringLiteral("math2d"),
+            QStringLiteral("unicode2d"),
+            QStringLiteral("linear"),
+            QStringLiteral("latex"),
+            QStringLiteral("maxima"),
+        });
+    }
+    if (key == QStringLiteral("completion_insert_mode")) {
+        return requireEnum(key, {
+            QStringLiteral("name"),
+            QStringLiteral("parens"),
+            QStringLiteral("params"),
+        });
+    }
+    if (error) *error = QStringLiteral("Unknown or unsupported setting: %1").arg(key);
+    return false;
+}
+
 QString cellTypeString(CellType type)
 {
     switch (type) {
@@ -733,12 +807,12 @@ QJsonObject McpTools::plotResult(NotebookDocument *doc, const QString &cellId, b
     if (!doc) {
         return errorResult(QStringLiteral("Notebook was closed while rendering plot."));
     }
-    const int row = doc->cellModel()->indexOfId(cellId);
-    if (row < 0) {
+    const CellLocation loc = doc->findCellById(cellId);
+    if (!loc || !loc.cell) {
         return errorResult(QStringLiteral("Cell was deleted while rendering plot."));
     }
-    const NotebookCell *c = doc->cellModel()->cellAt(row);
-    QJsonObject meta = cellToJson(doc, row, true);
+    const NotebookCell *c = loc.cell;
+    QJsonObject meta = cellToJson(doc, loc.pageIndex, loc.row, true);
     meta.insert(QStringLiteral("notebook_id"), doc->id());
     meta.insert(QStringLiteral("timed_out"), timedOut);
     if (timedOut) {
@@ -784,7 +858,7 @@ void McpTools::waitForPlot(NotebookDocument *doc,
     auto state = std::make_shared<WaitState>();
     QPointer<NotebookDocument> safeDoc(doc);
 
-    auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
+    auto finish = [this, state, safeDoc, cellId, done](bool timedOut, bool removed = false) {
         if (state->finished) return;
         state->finished = true;
         QObject::disconnect(state->plotConn);
@@ -794,6 +868,10 @@ void McpTools::waitForPlot(NotebookDocument *doc,
             state->timer->stop();
             state->timer->deleteLater();
             state->timer = nullptr;
+        }
+        if (removed) {
+            done(errorResult(QStringLiteral("Cell was deleted while rendering plot.")));
+            return;
         }
         done(plotResult(safeDoc.data(), cellId, timedOut));
     };
@@ -807,7 +885,7 @@ void McpTools::waitForPlot(NotebookDocument *doc,
     state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
                                  [cellId, finish](const QString &removedId) {
                                      if (removedId == cellId) {
-                                         finish(false);
+                                         finish(false, true);
                                      }
                                  });
     state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
@@ -1978,7 +2056,7 @@ void McpTools::registerEvaluationTools()
                 auto state = std::make_shared<LatexWait>();
                 QPointer<NotebookDocument> safeDoc(doc);
 
-                auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
+                auto finish = [this, state, safeDoc, cellId, done](bool timedOut, bool removed = false) {
                     if (state->finished) return;
                     state->finished = true;
                     QObject::disconnect(state->latexConn);
@@ -1993,12 +2071,16 @@ void McpTools::registerEvaluationTools()
                         done(errorResult(QStringLiteral("Notebook was closed during LaTeX rendering.")));
                         return;
                     }
-                    const int curRow = safeDoc->cellModel()->indexOfId(cellId);
-                    if (curRow < 0) {
+                    if (removed) {
                         done(errorResult(QStringLiteral("Cell was deleted during LaTeX rendering.")));
                         return;
                     }
-                    QJsonObject out = cellToJson(safeDoc.data(), curRow, true);
+                    const CellLocation curLoc = safeDoc->findCellById(cellId);
+                    if (!curLoc) {
+                        done(errorResult(QStringLiteral("Cell was deleted during LaTeX rendering.")));
+                        return;
+                    }
+                    QJsonObject out = cellToJson(safeDoc.data(), curLoc.pageIndex, curLoc.row, true);
                     out.insert(QStringLiteral("notebook_id"), safeDoc->id());
                     out.insert(QStringLiteral("timed_out"), timedOut);
                     done(jsonResult(out));
@@ -2013,7 +2095,7 @@ void McpTools::registerEvaluationTools()
                 state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
                                              [cellId, finish](const QString &removedId) {
                                                  if (removedId == cellId) {
-                                                     finish(false);
+                                                     finish(false, true);
                                                  }
                                              });
                 state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
@@ -2045,7 +2127,7 @@ void McpTools::registerEvaluationTools()
             auto state = std::make_shared<EvalWait>();
             QPointer<NotebookDocument> safeDoc(doc);
 
-            auto finish = [this, state, safeDoc, cellId, done](bool timedOut) {
+            auto finish = [this, state, safeDoc, cellId, done](bool timedOut, bool removed = false) {
                 if (state->finished) return;
                 state->finished = true;
                 QObject::disconnect(state->evalConn);
@@ -2058,6 +2140,10 @@ void McpTools::registerEvaluationTools()
                 }
                 if (!safeDoc) {
                     done(errorResult(QStringLiteral("Notebook was closed during evaluation.")));
+                    return;
+                }
+                if (removed) {
+                    done(errorResult(QStringLiteral("Cell was deleted during evaluation.")));
                     return;
                 }
                 const CellLocation curLoc = safeDoc->findCellById(cellId);
@@ -2083,7 +2169,7 @@ void McpTools::registerEvaluationTools()
             state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
                                          [cellId, finish](const QString &removedId) {
                                              if (removedId == cellId) {
-                                                 finish(false);
+                                                 finish(false, true);
                                              }
                                          });
             state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
@@ -2138,6 +2224,7 @@ void McpTools::registerEvaluationTools()
                 QSet<QString> pendingMath;
                 QSet<QString> pendingPlot;
                 QSet<QString> pendingLatex;
+                QSet<QString> removedCellIds;
                 QMetaObject::Connection evalConn;
                 QMetaObject::Connection plotConn;
                 QMetaObject::Connection latexConn;
@@ -2174,7 +2261,7 @@ void McpTools::registerEvaluationTools()
                 }
             }
 
-            auto collectCells = [this](NotebookDocument *document, const QString &pageId) {
+            auto collectCells = [this, state](NotebookDocument *document, const QString &pageId) {
                 QJsonArray cells;
                 if (!pageId.isEmpty()) {
                     const int pageIndex = document->pageIndexOfId(pageId);
@@ -2183,6 +2270,10 @@ void McpTools::registerEvaluationTools()
                     }
                     const CellModel *model = document->cellModelForPage(pageIndex);
                     for (int i = 0; model && i < model->rowCount(); ++i) {
+                        const NotebookCell *c = model->cellAt(i);
+                        if (c && state->removedCellIds.contains(c->id)) {
+                            continue;
+                        }
                         cells.append(cellToJson(document, pageIndex, i, true));
                     }
                     return cells;
@@ -2190,6 +2281,10 @@ void McpTools::registerEvaluationTools()
                 for (int p = 0; p < document->pageCount(); ++p) {
                     const CellModel *model = document->cellModelForPage(p);
                     for (int i = 0; model && i < model->rowCount(); ++i) {
+                        const NotebookCell *c = model->cellAt(i);
+                        if (c && state->removedCellIds.contains(c->id)) {
+                            continue;
+                        }
                         cells.append(cellToJson(document, p, i, true));
                     }
                 }
@@ -2275,26 +2370,41 @@ void McpTools::registerEvaluationTools()
                                            finishWhenReady();
                                        });
             state->removedConn = connect(doc, &NotebookDocument::cellRemoved, this,
-                                         [state, finishWhenReady, doc, targetPageId](const QString &cellId) {
-                                             if (!targetPageId.isEmpty()) {
-                                                 // Page removal emits cellRemoved before the page is
-                                                 // erased, so a cell that is still present in the
-                                                 // target page means the whole page is going away.
-                                                 const int pageIndex = doc->pageIndexOfId(targetPageId);
-                                                 const CellModel *model = pageIndex >= 0
-                                                     ? doc->cellModelForPage(pageIndex) : nullptr;
-                                                 for (int i = 0; model && i < model->rowCount(); ++i) {
-                                                     const NotebookCell *cell = model->cellAt(i);
-                                                     if (cell && cell->id == cellId) {
-                                                         state->targetPageRemoving = true;
-                                                         break;
+                                         [this, state, finishWhenReady, safeDoc, targetPageId](const QString &cellId) {
+                                             state->removedCellIds.insert(cellId);
+                                             // Page removal emits cellRemoved before the page is
+                                             // erased, so a cell that is still present means the
+                                             // whole page is going away.
+                                             bool stillPresent = false;
+                                             if (safeDoc) {
+                                                 if (!targetPageId.isEmpty()) {
+                                                     const int pageIndex = safeDoc->pageIndexOfId(targetPageId);
+                                                     const CellModel *model = pageIndex >= 0
+                                                         ? safeDoc->cellModelForPage(pageIndex) : nullptr;
+                                                     for (int i = 0; model && i < model->rowCount(); ++i) {
+                                                         const NotebookCell *cell = model->cellAt(i);
+                                                         if (cell && cell->id == cellId) {
+                                                             state->targetPageRemoving = true;
+                                                             stillPresent = true;
+                                                             break;
+                                                         }
                                                      }
+                                                 } else if (safeDoc->findCellById(cellId)) {
+                                                     stillPresent = true;
                                                  }
                                              }
                                              state->pendingMath.remove(cellId);
                                              state->pendingPlot.remove(cellId);
                                              state->pendingLatex.remove(cellId);
-                                             finishWhenReady();
+                                             if (stillPresent) {
+                                                 // Defer completion until removePageDirect finishes
+                                                 // erasing the page so collectCells sees final state.
+                                                 QTimer::singleShot(0, this, [finishWhenReady]() {
+                                                     finishWhenReady();
+                                                 });
+                                             } else {
+                                                 finishWhenReady();
+                                             }
                                          });
             state->destroyConn = connect(doc, &QObject::destroyed, this, [finish]() {
                 finish(false);
@@ -2991,42 +3101,10 @@ void McpTools::registerSettingsTools()
                     return;
                 }
             }
-            if (args.contains(QStringLiteral("default_output_view"))) {
-                const QString ov = args.value(QStringLiteral("default_output_view")).toString();
-                if (!isValidOutputView(ov)) {
-                    done(errorResult(QStringLiteral("Invalid default_output_view: %1").arg(ov)));
-                    return;
-                }
-            }
-            if (args.contains(QStringLiteral("completion_insert_mode"))) {
-                const QString mode = args.value(QStringLiteral("completion_insert_mode")).toString();
-                if (mode != QStringLiteral("name") && mode != QStringLiteral("parens") && mode != QStringLiteral("params")) {
-                    done(errorResult(QStringLiteral("Invalid completion_insert_mode: %1").arg(mode)));
-                    return;
-                }
-            }
-
-            static const QStringList allowed = {
-                QStringLiteral("numeric_precision"),
-                QStringLiteral("prefer_float_output"),
-                QStringLiteral("editor_font_size"),
-                QStringLiteral("plot_width"),
-                QStringLiteral("plot_height"),
-                QStringLiteral("sync_plot_theme_with_breeze"),
-                QStringLiteral("default_plot_style"),
-                QStringLiteral("default_export_plot_style"),
-                QStringLiteral("plot_config_auto_update"),
-                QStringLiteral("default_output_view"),
-                QStringLiteral("format_maxima_symbols"),
-                QStringLiteral("inline_completion_enabled"),
-                QStringLiteral("parameter_hints_enabled"),
-                QStringLiteral("completion_min_prefix_length"),
-                QStringLiteral("completion_insert_mode"),
-                QStringLiteral("use_pdflatex"),
-            };
             for (auto it = args.begin(); it != args.end(); ++it) {
-                if (!allowed.contains(it.key())) {
-                    done(errorResult(QStringLiteral("Unknown or unsupported setting: %1").arg(it.key())));
+                QString validationErr;
+                if (!validateSettingValue(it.key(), it.value(), &validationErr)) {
+                    done(errorResult(validationErr));
                     return;
                 }
             }

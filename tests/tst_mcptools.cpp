@@ -1439,6 +1439,153 @@ private Q_SLOTS:
         QCOMPARE(evaluatedLua.value(QStringLiteral("output")).toString(),
                  QStringLiteral("updated\n"));
     }
+
+    void testUpdateSettingsStrictValidation()
+    {
+        AppSettings settings;
+        settings.setMcpAllowSettingsChanges(true);
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        const int origPrecision = settings.numericPrecision();
+        const bool origFloat = settings.preferFloatOutput();
+        const QString origPlotStyle = settings.defaultPlotStyle();
+        const QString origExportStyle = settings.defaultExportPlotStyle();
+        const QString origOutputView = settings.defaultOutputView();
+        const QString origInsertMode = settings.completionInsertMode();
+
+        const QVector<QJsonObject> invalidCases = {
+            {{QStringLiteral("numeric_precision"), QStringLiteral("16")}},
+            {{QStringLiteral("numeric_precision"), true}},
+            {{QStringLiteral("numeric_precision"), 12.5}},
+            {{QStringLiteral("editor_font_size"), QStringLiteral("14")}},
+            {{QStringLiteral("plot_width"), false}},
+            {{QStringLiteral("plot_height"), 600.5}},
+            {{QStringLiteral("completion_min_prefix_length"), QStringLiteral("2")}},
+            {{QStringLiteral("prefer_float_output"), QStringLiteral("true")}},
+            {{QStringLiteral("prefer_float_output"), 1}},
+            {{QStringLiteral("sync_plot_theme_with_breeze"), 1}},
+            {{QStringLiteral("plot_config_auto_update"), QStringLiteral("yes")}},
+            {{QStringLiteral("format_maxima_symbols"), 0}},
+            {{QStringLiteral("inline_completion_enabled"), QStringLiteral("false")}},
+            {{QStringLiteral("parameter_hints_enabled"), 1}},
+            {{QStringLiteral("use_pdflatex"), QStringLiteral("no")}},
+            {{QStringLiteral("default_plot_style"), QStringLiteral("neon")}},
+            {{QStringLiteral("default_plot_style"), 42}},
+            {{QStringLiteral("default_export_plot_style"), QStringLiteral("invalid")}},
+            {{QStringLiteral("default_export_plot_style"), true}},
+            {{QStringLiteral("default_output_view"), 123}},
+            {{QStringLiteral("default_output_view"), QStringLiteral("unknown")}},
+            {{QStringLiteral("completion_insert_mode"), false}},
+            {{QStringLiteral("completion_insert_mode"), QStringLiteral("bad")}},
+            // Mixed valid + invalid must reject atomically without partial mutation.
+            {{QStringLiteral("numeric_precision"), 40}, {QStringLiteral("default_plot_style"), QStringLiteral("bogus")}},
+        };
+
+        for (const QJsonObject &args : invalidCases) {
+            const QJsonObject res = callSync(tools, QStringLiteral("update_settings"), args);
+            QVERIFY2(res.value(QStringLiteral("isError")).toBool(),
+                     qPrintable(QStringLiteral("Expected error for %1").arg(QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)))));
+            QCOMPARE(settings.numericPrecision(), origPrecision);
+            QCOMPARE(settings.preferFloatOutput(), origFloat);
+            QCOMPARE(settings.defaultPlotStyle(), origPlotStyle);
+            QCOMPARE(settings.defaultExportPlotStyle(), origExportStyle);
+            QCOMPARE(settings.defaultOutputView(), origOutputView);
+            QCOMPARE(settings.completionInsertMode(), origInsertMode);
+        }
+
+        // Valid updates still succeed.
+        const QJsonObject ok = callSync(tools, QStringLiteral("update_settings"), QJsonObject{
+            {QStringLiteral("default_plot_style"), QStringLiteral("gnuplot")},
+            {QStringLiteral("default_export_plot_style"), QStringLiteral("breeze_dark")},
+            {QStringLiteral("numeric_precision"), 32},
+            {QStringLiteral("prefer_float_output"), !origFloat},
+        });
+        QVERIFY(!ok.value(QStringLiteral("isError")).toBool());
+        QCOMPARE(settings.defaultPlotStyle(), QStringLiteral("gnuplot"));
+        QCOMPARE(settings.defaultExportPlotStyle(), QStringLiteral("breeze_dark"));
+        QCOMPARE(settings.numericPrecision(), 32);
+        QCOMPARE(settings.preferFloatOutput(), !origFloat);
+
+        // Restore defaults for subsequent tests.
+        settings.setNumericPrecision(origPrecision);
+        settings.setPreferFloatOutput(origFloat);
+        settings.setDefaultPlotStyle(origPlotStyle);
+        settings.setDefaultExportPlotStyle(origExportStyle);
+    }
+
+    void testAsyncPlotAndLatexCrossPageAndPageDeletion()
+    {
+        AppSettings settings;
+        WorkspaceManager workspace(&settings);
+        McpTools tools(&workspace, &settings);
+
+        NotebookDocument *doc = workspace.createNotebook();
+        QVERIFY(doc);
+        const QString page1Id = doc->activePageId();
+        const QString page2Id = doc->addPage(QStringLiteral("Page 2"), -1, false, true);
+        const QString plotCellId = doc->addPlotCell(-1);
+        const QString latexCellId = doc->addLatexCell(-1);
+
+        // H-19: plotUpdated after switching away from page 2 still resolves plot cell on page 2.
+        {
+            QJsonObject result;
+            bool done = false;
+            tools.callTool(QStringLiteral("render_plot"), QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("cell_id"), plotCellId},
+                {QStringLiteral("timeout_ms"), 5000},
+            }, [&](const QJsonObject &r) {
+                result = r;
+                done = true;
+            });
+            doc->setActivePageById(page1Id);
+            Q_EMIT doc->plotUpdated(plotCellId);
+            QTRY_VERIFY(done);
+            QVERIFY2(!result.value(QStringLiteral("isError")).toBool(), qPrintable(QJsonDocument(result).toJson()));
+            const QJsonObject payload = payloadOf(result);
+            QCOMPARE(payload.value(QStringLiteral("cell_id")).toString(), plotCellId);
+            QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        }
+
+        // H-19: latexUpdated after switching away from page 2 still resolves LaTeX cell on page 2.
+        {
+            QJsonObject result;
+            bool done = false;
+            tools.callTool(QStringLiteral("evaluate_cell"), QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("cell_id"), latexCellId},
+                {QStringLiteral("timeout_ms"), 5000},
+            }, [&](const QJsonObject &r) {
+                result = r;
+                done = true;
+            });
+            doc->setActivePageById(page1Id);
+            Q_EMIT doc->latexUpdated(latexCellId, true);
+            QTRY_VERIFY(done);
+            QVERIFY2(!result.value(QStringLiteral("isError")).toBool(), qPrintable(QJsonDocument(result).toJson()));
+            const QJsonObject payload = payloadOf(result);
+            QCOMPARE(payload.value(QStringLiteral("cell_id")).toString(), latexCellId);
+            QCOMPARE(payload.value(QStringLiteral("page_id")).toString(), page2Id);
+        }
+
+        // M-26: deleting the page while render_plot is pending returns an error immediately.
+        {
+            QJsonObject result;
+            bool done = false;
+            tools.callTool(QStringLiteral("render_plot"), QJsonObject{
+                {QStringLiteral("notebook_id"), doc->id()},
+                {QStringLiteral("cell_id"), plotCellId},
+                {QStringLiteral("timeout_ms"), 5000},
+            }, [&](const QJsonObject &r) {
+                result = r;
+                done = true;
+            });
+            QVERIFY(doc->removePageById(page2Id));
+            QTRY_VERIFY(done);
+            QVERIFY2(result.value(QStringLiteral("isError")).toBool(), qPrintable(QJsonDocument(result).toJson()));
+        }
+    }
 };
 
 QTEST_MAIN(TestMcpTools)

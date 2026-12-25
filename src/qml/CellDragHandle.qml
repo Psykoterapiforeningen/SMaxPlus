@@ -11,8 +11,12 @@ Item {
 
     property var _list: null
     property int _targetRow: -1
-    property real _mouseY: 0
     readonly property bool dragging: area.pressed
+
+    Component.onDestruction: {
+        handle._targetRow = -1
+        handle._list = null
+    }
 
     implicitWidth: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing
     implicitHeight: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing
@@ -42,7 +46,7 @@ Item {
             row = list.indexAt(list.width / 2, pos.y + list.spacing + 1)
         }
         if (row < 0) {
-            row = pos.y < 0 ? 0 : list.count - 1
+            row = pos.y < list.originY ? 0 : list.count - 1
         }
         handle._targetRow = row
         const item = list.itemAtIndex(row)

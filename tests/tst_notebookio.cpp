@@ -1329,6 +1329,7 @@ private Q_SLOTS:
 
     void testQuickControlsStyleFallback()
     {
+        QStandardPaths::setTestModeEnabled(true);
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
 
@@ -2522,6 +2523,7 @@ private Q_SLOTS:
 
     void testWorkspaceHelpersNotificationsAndImageActions()
     {
+        QStandardPaths::setTestModeEnabled(true);
         for (const QString &format : {QStringLiteral("smax"), QStringLiteral("pdf"), QStringLiteral("tex"),
                                       QStringLiteral("md"), QStringLiteral("mac"), QStringLiteral("svg"),
                                       QStringLiteral("png")}) {
@@ -2599,6 +2601,188 @@ private Q_SLOTS:
         const QString exportPath = dir.filePath(QStringLiteral("exported"));
         QVERIFY(workspace.exportCellImageUrl(imageRow, QUrl::fromLocalFile(exportPath)));
         QVERIFY(QFileInfo::exists(exportPath + QStringLiteral(".png")));
+    }
+
+    void testLuaCellFileStoreDestructorAndLocking()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dirPath = root.filePath(QStringLiteral("nb-12345678"));
+        {
+            LuaCellFileStore store;
+            QString err;
+            QVERIFY2(store.acquireNotebookDirectory(dirPath, &err), qPrintable(err));
+            QVERIFY(QDir(dirPath).exists());
+            QVERIFY(QFileInfo::exists(QDir(dirPath).filePath(LuaCellFileStore::ownershipMarkerFileName())));
+            // While held, sweepStale must NOT remove it.
+            QCOMPARE(LuaCellFileStore::sweepStale(root.path()), 0);
+        }
+        // After destructor unlocks, sweepStale MUST remove it (C-04, L-05).
+        QCOMPARE(LuaCellFileStore::sweepStale(root.path()), 1);
+        QVERIFY(!QDir(dirPath).exists());
+    }
+
+    void testSerializerSanitizesCellIdsAndValidatesHeader()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+
+        // H-03: invalid/traversal and duplicate cell IDs are sanitized and deduplicated,
+        // and boundMathCellId is remapped to the sanitized target ID.
+        const QByteArray raw = R"({
+            "format": "dk.insanitysmp.smaxplus.notebook",
+            "version": 2,
+            "pages": [
+                {
+                    "id": "p1",
+                    "title": "Page 1",
+                    "cells": [
+                        {"id": "../../escape", "type": "math", "input": "x: 1"},
+                        {"id": "dup-id", "type": "math", "input": "y: 2"},
+                        {"id": "dup-id", "type": "plot", "boundMathCellId": "../../escape", "plot": {"samples": -5, "width": 99999, "height": -1}}
+                    ]
+                }
+            ]
+        })";
+        SerializedNotebook nb;
+        QString err;
+        QVERIFY2(NotebookSerializer::fromJson(raw, &nb, &err), qPrintable(err));
+        const QVector<NotebookCell> cells = nb.allCells();
+        QCOMPARE(cells.size(), 3);
+        QVERIFY(LuaCellFileStore::isValidCellId(cells.at(0).id));
+        QVERIFY(cells.at(0).id != QStringLiteral("../../escape"));
+        QCOMPARE(cells.at(1).id, QStringLiteral("dup-id"));
+        QVERIFY(LuaCellFileStore::isValidCellId(cells.at(2).id));
+        QVERIFY(cells.at(2).id != QStringLiteral("dup-id"));
+        QCOMPARE(cells.at(2).boundMathCellId, cells.at(0).id);
+        // Plot spec bounds clamped (M-13/M-14).
+        QCOMPARE(cells.at(2).plot.samples, 30);
+        QCOMPARE(cells.at(2).plot.width, 3000);
+        QCOMPARE(cells.at(2).plot.height, 0);
+
+        // M-14: wrong format or future version must be rejected.
+        QVERIFY(!NotebookSerializer::fromJson(
+            R"({"format":"other.format","version":2,"pages":[]})", &nb, &err));
+        QVERIFY(!NotebookSerializer::fromJson(
+            R"({"format":"dk.insanitysmp.smaxplus.notebook","version":99,"pages":[]})", &nb, &err));
+        QVERIFY(!NotebookSerializer::fromJson(
+            R"({"format":"dk.insanitysmp.smaxplus.notebook","version":0,"pages":[]})", &nb, &err));
+
+        // M-14: dataBase64 is ignored when embedded is false.
+        const QByteArray linkedImg = R"({
+            "format": "dk.insanitysmp.smaxplus.notebook",
+            "version": 2,
+            "pages": [
+                {
+                    "id": "p1",
+                    "title": "Page 1",
+                    "cells": [
+                        {"id": "img1", "type": "image", "image": {"embedded": false, "dataBase64": "AQIDBA=="}}
+                    ]
+                }
+            ]
+        })";
+        QVERIFY2(NotebookSerializer::fromJson(linkedImg, &nb, &err), qPrintable(err));
+        QVERIFY(!nb.allCells().at(0).image.embedded);
+        QVERIFY(nb.allCells().at(0).image.data.isEmpty());
+    }
+
+    void testPageModelBeginMovePageReturnsBool()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        doc.addPage(QStringLiteral("Page 2"));
+        QVERIFY(!doc.pageModel()->beginMovePage(0, 0));
+        QVERIFY(!doc.pageModel()->beginMovePage(-1, 1));
+        QVERIFY(!doc.pageModel()->beginMovePage(0, 5));
+        QVERIFY(doc.pageModel()->beginMovePage(0, 1));
+        doc.pageModel()->endMovePage();
+    }
+
+    void testEmptyMathCellPreservesMaximaSymbols()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString mathId = doc.addMathCell();
+        const int row = doc.cellModel()->indexOfId(mathId);
+        // Simulate an existing Maxima symbol in the session.
+        QVERIFY(doc.symbolRegistry().entries().isEmpty());
+        SymbolEntry existing;
+        existing.name = QStringLiteral("keptVar");
+        existing.value = QStringLiteral("42");
+        existing.origin = SymbolOrigin::Maxima;
+        existing.ownerCellId = QStringLiteral("other-cell");
+        doc.restoreSymbolsForCell(existing.ownerCellId, {existing});
+        QCOMPARE(doc.symbolRegistry().entries().size(), 1);
+
+        // H-14: evaluating a comment-only Math cell must NOT wipe keptVar.
+        doc.cellModel()->updateInput(row, QStringLiteral("/* just a comment */"));
+        QSignalSpy finishedSpy(&doc, &NotebookDocument::cellEvaluationFinished);
+        doc.evaluateCell(row);
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(2).toBool(), true);
+        QVERIFY(!doc.cellModel()->cellAt(row)->busy);
+        QVERIFY(doc.symbolRegistry().lookup(QStringLiteral("keptVar")).has_value());
+    }
+
+    void testDuplicatePageDoesNotDeleteOriginalPreviewFiles()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage image(4, 4, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        const QString pngPath = dir.filePath(QStringLiteral("orig.png"));
+        QVERIFY(image.save(pngPath, "PNG"));
+
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        const QString imgId = doc.addImageCell();
+        const int imgRow = doc.cellModel()->indexOfId(imgId);
+        QVERIFY(doc.setImageFromFile(imgRow, pngPath, true));
+        const QString originalPreview = doc.cellModel()->cellAt(imgRow)->imagePreviewPath;
+        QVERIFY(!originalPreview.isEmpty());
+        QVERIFY(QFileInfo::exists(originalPreview));
+
+        // H-15: duplicating the page must keep original preview file intact.
+        const QString dupPageId = doc.duplicatePage(0);
+        QVERIFY(!dupPageId.isEmpty());
+        QVERIFY(QFileInfo::exists(originalPreview));
+        const CellModel *dupModel = doc.cellModelForPageId(dupPageId);
+        QVERIFY(dupModel);
+        QString dupPreview;
+        for (int r = 0; r < dupModel->rowCount(); ++r) {
+            if (dupModel->cellAt(r)->type == CellType::Image) {
+                dupPreview = dupModel->cellAt(r)->imagePreviewPath;
+            }
+        }
+        QVERIFY(!dupPreview.isEmpty());
+        QVERIFY(dupPreview != originalPreview);
+    }
+
+    void testNotebookRecoveryAdoptBoundsAndDestroyedCleanup()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings;
+        NotebookRecovery recovery;
+        recovery.start(dir.path(), &settings);
+
+        // I-05: out-of-range adopt() and nullptr doc must be safe no-ops.
+        recovery.adopt(-1, nullptr);
+        recovery.adopt(0, nullptr);
+        {
+            NotebookDocument transient(&settings);
+            recovery.track(&transient);
+            recovery.adopt(0, &transient);
+            recovery.adopt(-1, &transient);
+        }
+        // After transient is destroyed, recovery must not crash on finish/autosave.
+        recovery.autosave();
+        recovery.finish();
     }
 };
 

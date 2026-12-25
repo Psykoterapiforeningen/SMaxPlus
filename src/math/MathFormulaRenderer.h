@@ -10,6 +10,13 @@
 
 class QPainter;
 
+/**
+ * Renders parsed LaTeX math ASTs to QPainter/QImage.
+ *
+ * Threading contract: functions that touch QFontDatabase, QFontMetricsF, or
+ * QPainter::drawText (makeFont, measure, layoutSize, prepareLayout, paint,
+ * renderToImage, renderToPngFile) must be called on the GUI thread.
+ */
 class MathFormulaRenderer
 {
     struct LayoutData;

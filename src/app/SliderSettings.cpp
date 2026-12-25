@@ -30,7 +30,7 @@ double VariableSlider::snapped(double position) const
     if (position >= maximum) return maximum;
     const double tick = std::round((position - minimum) / step);
     // Keep decimal steps such as 0.1 from accumulating floating-point noise.
-    if (minimum < 0 && qFuzzyCompare(-minimum, tick * step)) return 0;
+    if (minimum < 0 && maximum >= 0 && qFuzzyCompare(-minimum, tick * step)) return 0;
     const double result = QString::number(minimum + tick * step, 'g', 15).toDouble();
     return qBound(minimum, result, maximum);
 }
