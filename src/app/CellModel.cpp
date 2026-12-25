@@ -441,14 +441,14 @@ NotebookCell CellModel::createDefaultCell(CellType type, const QString &defaultO
     cell.outputViewMode = defaultOutputView;
     if (type == CellType::Markdown) {
         cell.editing = true;
-        cell.input = QStringLiteral("### Section Notes\nWrite your derivations or commentary here.");
+        cell.input = i18n("### Section Notes\nWrite your derivations or commentary here.");
     } else if (type == CellType::Latex) {
         cell.editing = true;
         cell.input = QStringLiteral("\\int_0^{\\infty} e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}");
     } else if (type == CellType::Plot) {
         cell.plot.mode = QStringLiteral("plot2d");
         cell.plot.expressions = QStringLiteral("sin(x), cos(x)");
-        cell.plot.title = QStringLiteral("Trigonometric Waves");
+        cell.plot.title = i18n("Trigonometric Waves");
         cell.plot.rawScript = QStringLiteral("set title \"Custom Gnuplot\"\nset grid\nplot [-10:10] sin(x)/x with lines lw 2 title \"sinc(x)\"");
     }
     return cell;

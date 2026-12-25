@@ -14,7 +14,6 @@
 
 namespace {
 
-constexpr int kStaleLockTimeMs = 30000;
 constexpr int kMaxStemLength = 40;
 constexpr qsizetype kMaxCellIdLength = 128;
 
@@ -71,10 +70,12 @@ LuaCellFileStore::LuaCellFileStore(QObject *parent)
 
 LuaCellFileStore::~LuaCellFileStore()
 {
-    const QStringList directories = m_locks.keys();
-    for (const QString &directory : directories) {
-        releaseNotebookDirectory(directory);
+    for (auto &lock : m_locks) {
+        if (lock) {
+            lock->unlock();
+        }
     }
+    m_locks.clear();
 }
 
 void LuaCellFileStore::setUrlOpener(UrlOpener opener)
@@ -400,7 +401,17 @@ int LuaCellFileStore::pruneToLiveCells(const QString &directory, const QSet<QStr
 
 bool LuaCellFileStore::acquireNotebookDirectory(const QString &directory, QString *error)
 {
-    if (!ensureDirectory(directory, error)) {
+    if (directory.isEmpty()) {
+        if (error) {
+            *error = i18n("The Lua cell file directory is not set.");
+        }
+        return false;
+    }
+    const QString parent = QFileInfo(QDir::cleanPath(QFileInfo(directory).absoluteFilePath())).absolutePath();
+    if (!parent.isEmpty() && !QDir().mkpath(parent)) {
+        if (error) {
+            *error = i18n("Could not create the Lua cell file directory %1.", directory);
+        }
         return false;
     }
     const QString path = lockPath(directory);
@@ -412,15 +423,19 @@ bool LuaCellFileStore::acquireNotebookDirectory(const QString &directory, QStrin
     }
     const auto existing = m_locks.find(path);
     if (existing != m_locks.end() && existing.value()->isLocked()) {
-        return true;
+        return ensureDirectory(directory, error);
     }
 
     auto lock = std::make_shared<QLockFile>(path);
-    lock->setStaleLockTime(kStaleLockTimeMs);
+    lock->setStaleLockTime(0);
     if (!lock->tryLock(0)) {
         if (error) {
             *error = i18n("Another SMaxPlus window is using the Lua cell files in %1.", directory);
         }
+        return false;
+    }
+    if (!ensureDirectory(directory, error)) {
+        lock->unlock();
         return false;
     }
     m_locks.insert(path, std::move(lock));
@@ -550,7 +565,7 @@ int LuaCellFileStore::sweepStale(const QString &rootDirectoryPath)
             continue;
         }
         QLockFile lock(lockFile);
-        lock.setStaleLockTime(kStaleLockTimeMs);
+        lock.setStaleLockTime(0);
         if (!lock.tryLock(0)) {
             continue;
         }

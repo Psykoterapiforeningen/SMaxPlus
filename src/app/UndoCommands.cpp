@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QSet>
 #include <QtMath>
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -496,6 +497,7 @@ void UnbindPlotCellCommand::undo()
         CellModel::PlotRawScriptRole,
         CellModel::SummaryRole,
     });
+    m_doc->invalidateSliderDependencies();
     const CellLocation mathLoc = m_doc->findCellById(m_beforeBoundMathCellId);
     if (mathLoc) {
         mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
@@ -526,6 +528,7 @@ void UnbindPlotCellCommand::redo()
         CellModel::PlotRawScriptRole,
         CellModel::SummaryRole,
     });
+    m_doc->invalidateSliderDependencies();
 
     const CellLocation mathLoc = m_doc->findCellById(m_beforeBoundMathCellId);
     if (mathLoc) {

@@ -17,6 +17,7 @@
 #include <QImageReader>
 #include <QMimeData>
 #include <QPainter>
+#include <QSaveFile>
 #include <QSvgRenderer>
 #include <QStandardPaths>
 #include <QUuid>
@@ -25,6 +26,80 @@
 #include <cmath>
 
 namespace {
+
+QString safeFileTokenForCellId(const QString &cellId)
+{
+    if (LuaCellFileStore::isValidCellId(cellId)) {
+        return cellId;
+    }
+    return QString::fromLatin1(
+        QCryptographicHash::hash(cellId.toUtf8(), QCryptographicHash::Sha256).toHex().left(32));
+}
+
+QStringList extractAllAssignedVariableNames(const QString &input)
+{
+    // Include assignments inside nested constructs like block(x: 42) or (x: 1, y: 2).
+    QStringList names = MaximaSession::extractAssignedVariableNames(input);
+    QSet<QString> seen(names.cbegin(), names.cend());
+    int commentDepth = 0;
+    bool inString = false;
+    for (int i = 0; i < input.size(); ++i) {
+        const QChar ch = input.at(i);
+        const QChar next = (i + 1 < input.size()) ? input.at(i + 1) : QChar();
+        if (commentDepth > 0) {
+            if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+                ++i;
+                ++commentDepth;
+            } else if (ch == QLatin1Char('*') && next == QLatin1Char('/')) {
+                ++i;
+                --commentDepth;
+            }
+            continue;
+        }
+        if (inString) {
+            if (ch == QLatin1Char('\\') && i + 1 < input.size()) {
+                ++i;
+            } else if (ch == QLatin1Char('"')) {
+                inString = false;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('/') && next == QLatin1Char('*')) {
+            ++i;
+            commentDepth = 1;
+            continue;
+        }
+        if (ch == QLatin1Char('"')) {
+            inString = true;
+            continue;
+        }
+        if (ch != QLatin1Char(':')) {
+            continue;
+        }
+        if (next == QLatin1Char('=')) {
+            ++i;
+            continue;
+        }
+        int end = i - 1;
+        while (end >= 0 && input.at(end).isSpace()) {
+            --end;
+        }
+        int start = end;
+        while (start >= 0 && (input.at(start).isLetterOrNumber() || input.at(start) == QLatin1Char('_'))) {
+            --start;
+        }
+        if (end <= start) {
+            continue;
+        }
+        const QString name = input.mid(start + 1, end - start);
+        const QChar first = name.at(0);
+        if ((first.isLetter() || first == QLatin1Char('_')) && !seen.contains(name)) {
+            seen.insert(name);
+            names.append(name);
+        }
+    }
+    return names;
+}
 
 QString normalizedPathForComparison(const QString &path)
 {
@@ -233,8 +308,16 @@ void NotebookDocument::configurePage(NotebookPage &page)
     });
     connect(model, &CellModel::rowsAboutToBeRemoved, this, [this, model](const QModelIndex &, int first, int last) {
         for (int row = first; row <= last; ++row) {
-            if (const NotebookCell *cell = model->cellAt(row); cell && cell->type == CellType::Latex) {
-                cancelLatexRender(cell->id);
+            if (NotebookCell *cell = model->mutableCellAt(row); cell && cell->type == CellType::Latex) {
+                const QString cellId = cell->id;
+                const bool wasBusy = cell->latexBusy;
+                if (wasBusy) {
+                    cell->latexBusy = false;
+                }
+                cancelLatexRender(cellId);
+                if (wasBusy && m_activeQueuedCellId == cellId) {
+                    onQueuedCellFinished(cellId, QString());
+                }
             }
         }
     });
@@ -945,9 +1028,16 @@ int NotebookDocument::clearLuaCellFiles()
     if (m_settings) {
         m_luaFiles.setRootDirectory(m_settings->luaCellFilesDirectory());
     }
-    // Release this document's own directory first so the sweep may remove it.
-    resetLuaCellFileState(true);
+    const QString oldDir = m_luaFileDir;
+    // Release this document's own lock first so sweepStale() both deletes and counts it.
+    resetLuaCellFileState(false);
+    if (!oldDir.isEmpty()) {
+        m_luaFiles.releaseNotebookDirectory(oldDir);
+    }
     const int removed = m_luaFiles.sweepStale(m_luaFiles.rootDirectory());
+    if (!oldDir.isEmpty() && QDir(oldDir).exists()) {
+        QDir(oldDir).removeRecursively();
+    }
     Q_EMIT cellFilesChanged();
     return removed;
 }
@@ -1345,6 +1435,23 @@ QString NotebookDocument::duplicatePage(int index)
         NotebookCell copy = *cell;
         const QString oldId = copy.id;
         copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        copy.busy = false;
+        copy.plotBusy = false;
+        copy.latexBusy = false;
+        copy.imagePreviewPath.clear();
+        copy.imageError.clear();
+        copy.imageRevision = 0;
+        copy.latexSvgPath.clear();
+        copy.latexError.clear();
+        copy.latexRevision = 0;
+        copy.plotSvgPath.clear();
+        copy.plotGeneratedScript.clear();
+        copy.plotError.clear();
+        copy.plotRevision = 0;
+        copy.capturedPlotSvgPath.clear();
+        copy.capturedPlotGeneratedScript.clear();
+        copy.capturedPlotError.clear();
+        copy.capturedPlotRevision = 0;
         remap.insert(oldId, copy.id);
         clones.append(copy);
     }
@@ -1519,7 +1626,6 @@ void NotebookDocument::cancelPendingJobsForCell(const QString &cellId)
     m_lua.cancelQueued(cellId);
     m_gnuplot.cancelRender(QStringLiteral("plot:%1").arg(cellId));
     m_gnuplot.cancelRender(QStringLiteral("cap:%1").arg(cellId));
-    m_latex.cancelJob(cellId);
     cancelLatexRender(cellId);
 
     if (!m_evalQueue.isEmpty()) {
@@ -1636,7 +1742,9 @@ void NotebookDocument::movePageDirect(int fromIndex, int toIndex)
         return;
     }
     const QString activeId = activePageId();
-    m_pageModel.beginMovePage(fromIndex, toIndex);
+    if (!m_pageModel.beginMovePage(fromIndex, toIndex)) {
+        return;
+    }
     NotebookPage moved = std::move(m_pages.at(fromIndex));
     m_pages.erase(m_pages.begin() + fromIndex);
     m_pages.insert(m_pages.begin() + toIndex, std::move(moved));
@@ -2280,6 +2388,44 @@ void NotebookDocument::startMathEvaluationInPage(int pageIndex, int row,
         return;
     }
     const QString cellId = cell->id;
+    const QString boundExpression = m_sliders.bind(expression);
+    if (MaximaSession::normalizeExpression(boundExpression).isEmpty()) {
+        cell->busy = false;
+        cell->errorMessage.clear();
+        cell->outputLatex.clear();
+        cell->outputLinear.clear();
+        cell->output2D.clear();
+        cell->capturedPlotScript.clear();
+        cell->capturedPlotGeneratedScript.clear();
+        cell->capturedPlotSvgPath.clear();
+        cell->capturedPlotError.clear();
+        m_plotTraces.remove(cellId);
+        m_evaluatedSources.insert(cellId, {input});
+        m_pendingUpdates.remove(cellId);
+        QVector<int> roles = {
+            CellModel::BusyRole,
+            CellModel::ErrorMessageRole,
+            CellModel::OutputLatexRole,
+            CellModel::OutputLinearRole,
+            CellModel::Output2DRole,
+            CellModel::CapturedPlotScriptRole,
+            CellModel::CapturedPlotGeneratedScriptRole,
+            CellModel::CapturedPlotSvgPathRole,
+            CellModel::CapturedPlotErrorRole,
+        };
+        if (cell->outdated) {
+            cell->outdated = false;
+            roles << CellModel::OutdatedRole;
+        }
+        model->notifyCellChanged(row, roles);
+        if (m_symbolRegistry.removeSymbolsForCell(cellId)) {
+            Q_EMIT symbolsChanged();
+        }
+        Q_EMIT cellEvaluationFinished(cellId, requestId, true);
+        onQueuedCellFinished(cellId, requestId);
+        return;
+    }
+
     syncToolPaths();
     clearLastError();
     m_evaluatedSources.insert(cellId, {input});
@@ -2293,7 +2439,7 @@ void NotebookDocument::startMathEvaluationInPage(int pageIndex, int row,
     const int precision = m_settings ? m_settings->numericPrecision() : 16;
     m_maxima.setFormatSymbols(m_settings ? m_settings->formatMaximaSymbols() : true);
     if (m_pendingCellEvaluations.value(cellId).contains(requestId)) {
-        m_maxima.evaluate(cellId, m_sliders.bind(expression), preferFloat, precision, requestId);
+        m_maxima.evaluate(cellId, boundExpression, preferFloat, precision, requestId);
     }
 }
 
@@ -2724,7 +2870,7 @@ static QString previewFileName(const NotebookCell &cell)
 {
     const bool captured = cell.type == CellType::Math;
     return QStringLiteral("%1_%2_%3.svg")
-        .arg(captured ? QStringLiteral("cap") : QStringLiteral("plot"), cell.id)
+        .arg(captured ? QStringLiteral("cap") : QStringLiteral("plot"), safeFileTokenForCellId(cell.id))
         .arg((captured ? cell.capturedPlotRevision : cell.plotRevision) % 2);
 }
 
@@ -3334,6 +3480,7 @@ bool NotebookDocument::exportPlotImage(int row, const QString &filePath, const Q
 
 void NotebookDocument::interruptMaxima()
 {
+    cancelEvalQueue();
     m_sliderTimer.stop();
     m_maxima.interrupt();
 }
@@ -3355,13 +3502,14 @@ void NotebookDocument::restartMaxima()
     syncToolPaths();
     // MaximaSession reports cancellation for each pending evaluation. Leave
     // unrelated Gnuplot jobs and the last successful export snapshots intact.
+    cancelEvalQueue();
     m_sliderTimer.stop();
     m_evaluatedSources.clear();
-    m_maxima.restart();
     m_variables.clear();
     m_functions.clear();
     m_sessionSymbols.clear();
     m_symbolRegistry.clearOrigin(SymbolOrigin::Maxima);
+    m_maxima.restart();
     Q_EMIT symbolsChanged();
 }
 
@@ -3445,34 +3593,6 @@ void NotebookDocument::clearOutputs()
     m_undoStack.push(new ClearOutputsCommand(this, std::move(snapshots), i18n("Clear Outputs")));
 }
 
-void NotebookDocument::abortPendingCells(const QString &reason)
-{
-    Q_UNUSED(reason);
-    for (int pageIndex = 0; pageIndex < pageCount(); ++pageIndex) {
-        CellModel *model = cellModelForPage(pageIndex);
-        if (!model) continue;
-        for (int row = 0; row < model->rowCount(); ++row) {
-            NotebookCell *cell = model->mutableCellAt(row);
-            if (!cell) continue;
-            cancelPendingJobsForCell(cell->id);
-            if (cell->busy || cell->plotBusy || cell->latexBusy) {
-                cell->busy = false;
-                cell->plotBusy = false;
-                cell->latexBusy = false;
-                model->notifyCellChanged(row, {CellModel::BusyRole, CellModel::PlotBusyRole, CellModel::LatexBusyRole});
-            }
-        }
-    }
-    m_pendingCellEvaluations.clear();
-    m_pendingPlotPlaceholders.clear();
-    m_pendingLatexRenders.clear();
-    m_pendingLuaEvaluations.clear();
-    m_pendingLuaPlaceholderCalls.clear();
-    m_pendingLuaPlaceholderGroups.clear();
-    cancelEvalQueue();
-    m_lua.interrupt();
-}
-
 void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
 {
     static const QString plotPhPrefix = QStringLiteral("plotph:");
@@ -3554,7 +3674,9 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                 cell->errorMessage = result.errorMessage;
             }
 
-            if (result.success && cell->type == CellType::Math) {
+            bool sessionListsChanged = false;
+            bool symbolsChangedNow = false;
+            if (result.success) {
                 QHash<QString, QString> previousVariables;
                 for (const QVariant &value : std::as_const(m_variables)) {
                     const QVariantMap map = value.toMap();
@@ -3567,27 +3689,37 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
                     currentVariables.insert(map.value(QStringLiteral("name")).toString(),
                                             map.value(QStringLiteral("value")).toString());
                 }
-                const QStringList assigned =
-                    MaximaSession::extractAssignedVariableNames(cell->input);
-                QVector<SymbolStagedWrite> staged;
-                for (auto it = currentVariables.cbegin(); it != currentVariables.cend(); ++it) {
-                    const auto previous = previousVariables.constFind(it.key());
-                    const bool explicitlyAssigned = assigned.contains(it.key());
-                    const bool changed = previous == previousVariables.cend()
-                        || previous.value() != it.value();
-                    if (explicitlyAssigned || changed) {
-                        staged.append({it.key(), it.value(), false});
+                if (m_variables != result.variables || m_functions != result.functions
+                    || (result.symbolsRefreshed && m_sessionSymbols != result.discoveredSymbols)) {
+                    m_variables = result.variables;
+                    m_functions = result.functions;
+                    if (result.symbolsRefreshed) {
+                        m_sessionSymbols = result.discoveredSymbols;
+                    }
+                    sessionListsChanged = true;
+                }
+                if (cell->type == CellType::Math) {
+                    const QStringList assigned = extractAllAssignedVariableNames(cell->input);
+                    QVector<SymbolStagedWrite> staged;
+                    for (auto it = currentVariables.cbegin(); it != currentVariables.cend(); ++it) {
+                        const auto previous = previousVariables.constFind(it.key());
+                        const bool explicitlyAssigned = assigned.contains(it.key());
+                        const bool changed = previous == previousVariables.cend()
+                            || previous.value() != it.value();
+                        if (explicitlyAssigned || changed) {
+                            staged.append({it.key(), it.value(), false});
+                        }
+                    }
+                    symbolsChangedNow =
+                        m_symbolRegistry.replaceSymbolsForCell(cell->id, SymbolOrigin::Maxima, staged);
+                    for (auto it = previousVariables.cbegin(); it != previousVariables.cend(); ++it) {
+                        if (!currentVariables.contains(it.key())) {
+                            symbolsChangedNow = m_symbolRegistry.removeSymbol(it.key(), SymbolOrigin::Maxima)
+                                || symbolsChangedNow;
+                        }
                     }
                 }
-                bool symbolsChangedNow =
-                    m_symbolRegistry.replaceSymbolsForCell(cell->id, SymbolOrigin::Maxima, staged);
-                for (auto it = previousVariables.cbegin(); it != previousVariables.cend(); ++it) {
-                    if (!currentVariables.contains(it.key())) {
-                        symbolsChangedNow = m_symbolRegistry.removeSymbol(it.key(), SymbolOrigin::Maxima)
-                            || symbolsChangedNow;
-                    }
-                }
-                if (symbolsChangedNow) {
+                if (symbolsChangedNow || sessionListsChanged) {
                     Q_EMIT symbolsChanged();
                 }
             }
@@ -3618,6 +3750,7 @@ void NotebookDocument::handleMaximaFinished(const MaximaEvalResult &result)
             Q_EMIT cellEvaluationFinished(result.cellId, result.requestId, result.success);
             onQueuedCellFinished(result.cellId, result.requestId);
         }
+        return;
     }
 
     if (result.success && (m_variables != result.variables || m_functions != result.functions
@@ -3741,7 +3874,9 @@ void NotebookDocument::handleGnuplotFinished(const QString &requestId,
         });
     }
     Q_EMIT plotUpdated(cellId);
-    onQueuedCellFinished(cellId, QString());
+    if (!isCaptured) {
+        onQueuedCellFinished(cellId, QString());
+    }
 }
 
 QString NotebookDocument::latexFallbackText(const QString &source) const
@@ -3757,7 +3892,7 @@ void NotebookDocument::cancelLatexRender(const QString &cellId)
     }
     const QString reqId = it.value().requestId;
     m_pendingLatexRenders.erase(it);
-    m_latex.cancelJob(reqId);
+    m_latex.cancelRender(reqId);
 }
 
 void NotebookDocument::renderLatexCell(int row, bool closeEditorOnSuccess)
@@ -3842,7 +3977,7 @@ void NotebookDocument::renderLatexInPage(int pageIndex, int row, bool closeEdito
 
     const QString texDoc = LatexEngine::buildDocument(cell->input, m_latexPreamble, m_theme.foreground);
     const QString svgPath = m_plotTempDir->filePath(
-        QStringLiteral("latex_%1_%2.svg").arg(cell->id).arg(token));
+        QStringLiteral("latex_%1_%2.svg").arg(safeFileTokenForCellId(cell->id)).arg(token));
     m_latex.renderAsync(requestId, texDoc, m_plotTempDir->path(), svgPath);
 }
 
@@ -4281,16 +4416,19 @@ bool NotebookDocument::convertImageToLinked(int row, const QString &filePath)
     QString targetAbs;
     if (!filePath.trimmed().isEmpty()) {
         targetAbs = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
-        QFile out(targetAbs);
+        QSaveFile out(targetAbs);
         if (!out.open(QIODevice::WriteOnly)) {
             setLastError(i18n("Could not write image file: %1", targetAbs));
             return false;
         }
-        if (out.write(cell->image.data) != cell->image.data.size()) {
+        if (out.write(cell->image.data) != cell->image.data.size()
+            || !out.flush()
+            || out.error() != QFileDevice::NoError
+            || !out.commit()) {
+            out.cancelWriting();
             setLastError(i18n("Failed to write image file: %1", targetAbs));
             return false;
         }
-        out.close();
     } else if (!cell->image.filePath.trimmed().isEmpty()) {
         const QString existingAbs = resolveImagePath(cell->image.filePath, m_filePath);
         if (QFileInfo::exists(existingAbs)) {
@@ -4346,12 +4484,16 @@ bool NotebookDocument::exportImageCell(int row, const QString &filePath)
         setLastError(i18n("No image data available to export."));
         return false;
     }
-    QFile dst(filePath);
+    QSaveFile dst(filePath);
     if (!dst.open(QIODevice::WriteOnly)) {
         setLastError(i18n("Could not write image file: %1", filePath));
         return false;
     }
-    if (dst.write(bytes) != bytes.size()) {
+    if (dst.write(bytes) != bytes.size()
+        || !dst.flush()
+        || dst.error() != QFileDevice::NoError
+        || !dst.commit()) {
+        dst.cancelWriting();
         setLastError(i18n("Failed to write image file: %1", filePath));
         return false;
     }
@@ -4474,7 +4616,10 @@ void NotebookDocument::refreshImageInPage(int pageIndex, int row)
                 cell->imageRevision++;
                 const QString ext = extensionForMimeType(cell->image.mimeType);
                 const QString tempPath = m_plotTempDir->filePath(
-                    QStringLiteral("img_%1_%2.%3").arg(cell->id).arg(cell->imageRevision).arg(ext));
+                    QStringLiteral("img_%1_%2.%3")
+                        .arg(safeFileTokenForCellId(cell->id))
+                        .arg(cell->imageRevision)
+                        .arg(ext));
                 QFile out(tempPath);
                 if (out.open(QIODevice::WriteOnly) && out.write(cell->image.data) == cell->image.data.size()) {
                     cell->imagePreviewPath = tempPath;
