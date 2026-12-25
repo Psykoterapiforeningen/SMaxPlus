@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - CMakeLists.txt
+      - cmake/**
       - src/**
+      - third_party/**
       - tests/**
       - icons/**
       - dk.insanitysmp.smaxplus.desktop
@@ -36,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -94,7 +96,7 @@ jobs:
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
           DESTDIR="$STAGE_DIR" cmake --install build
-          cp README.md "$STAGE_DIR/"
+          cp README.md LICENSE.txt THIRD_PARTY_LICENSES.md "$STAGE_DIR/"
 
           mkdir -p artifacts
           ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
@@ -103,7 +105,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Linux build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smaxplus-linux-x86_64
           path: artifacts/*
@@ -122,7 +124,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -151,7 +153,7 @@ jobs:
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
           mkdir -p "$STAGE_DIR"
           cp build/smaxplus.exe "$STAGE_DIR/"
-          cp README.md "$STAGE_DIR/"
+          cp README.md LICENSE.txt THIRD_PARTY_LICENSES.md "$STAGE_DIR/"
 
           windeployqt6 --qmldir src/qml --no-translations "$STAGE_DIR/smaxplus.exe"
 
@@ -186,7 +188,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smaxplus-windows-x86_64
           path: artifacts/*

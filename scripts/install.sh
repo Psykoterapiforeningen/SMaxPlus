@@ -12,6 +12,7 @@ PREFIX="${SMAXPLUS_PREFIX:-}"
 SYSTEM_INSTALL=0
 UNINSTALL=0
 PRERELEASE=0
+SKIP_CHECKSUM=0
 
 case "${SMAXPLUS_PRERELEASE:-0}" in
     1|true|TRUE|True|yes|YES|Yes) PRERELEASE=1 ;;
@@ -39,6 +40,7 @@ Options:
   --commit <sha>    Install the build for a specific commit SHA
   --token <token>   GitHub token for downloading build artifacts (or use gh auth login)
   --repo <o/r>      GitHub repository (default: Psykoterapiforeningen/SMaxPlus)
+  --skip-checksum   Skip SHA-256 checksum verification (not recommended)
   --uninstall       Remove SMaxPlus from the target prefix
   -h, --help        Show this help message
 
@@ -93,6 +95,10 @@ while [[ $# -gt 0 ]]; do
             REPO="$2"
             shift 2
             ;;
+        --skip-checksum)
+            SKIP_CHECKSUM=1
+            shift
+            ;;
         --uninstall)
             UNINSTALL=1
             shift
@@ -108,6 +114,27 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+validate_repo() {
+    local repo="$1"
+    if [[ ! "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || "$repo" == *".."* ]]; then
+        echo "Error: Invalid repository '${repo}' (expected owner/repo)." >&2
+        exit 1
+    fi
+}
+
+validate_version() {
+    local ver="$1"
+    if [[ ! "$ver" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || "$ver" == *".."* ]]; then
+        echo "Error: Invalid version tag '${ver}'." >&2
+        exit 1
+    fi
+}
+
+validate_repo "$REPO"
+if [[ "$VERSION" != "latest" && "$VERSION" != "main" ]]; then
+    validate_version "$VERSION"
+fi
 
 if [[ "$VERSION" == "main" ]]; then
     INSTALL_MAIN=1
@@ -211,20 +238,35 @@ if [[ "$ARCH" != "x86_64" ]]; then
 fi
 
 resolve_github_token() {
+    local candidate=""
     if [[ -n "$GITHUB_TOKEN_VALUE" ]]; then
-        printf '%s' "$GITHUB_TOKEN_VALUE"
-        return 0
-    fi
-    if command -v gh >/dev/null 2>&1; then
+        candidate="$GITHUB_TOKEN_VALUE"
+    elif command -v gh >/dev/null 2>&1; then
         local gh_token=""
         gh_token="$(gh auth token 2>/dev/null || true)"
         if [[ -n "$gh_token" ]]; then
             GITHUB_TOKEN_VALUE="$gh_token"
-            printf '%s' "$GITHUB_TOKEN_VALUE"
-            return 0
+            candidate="$GITHUB_TOKEN_VALUE"
         fi
     fi
+    if [[ -n "$candidate" ]]; then
+        if [[ "$candidate" == *$'\n'* || "$candidate" == *$'\r'* ]]; then
+            echo "Error: GitHub token must not contain newline characters." >&2
+            return 1
+        fi
+        printf '%s' "$candidate"
+        return 0
+    fi
     return 1
+}
+
+write_wget_auth_config() {
+    local token="$1"
+    local cfg_file=""
+    cfg_file="$(mktemp "${WORK_DIR}/wget-auth.XXXXXX")"
+    chmod 600 "$cfg_file"
+    printf 'header = Authorization: Bearer %s\n' "$token" > "$cfg_file"
+    printf '%s\n' "$cfg_file"
 }
 
 download_file() {
@@ -249,7 +291,13 @@ fetch_url() {
     if command -v curl >/dev/null 2>&1; then
         if [[ "$url" == https://api.github.com/* ]]; then
             if [[ -n "$token" ]]; then
-                curl -fsSL -H "User-Agent: smaxplus-installer" -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${token}" "$url"
+                local escaped_token="${token//\\/\\\\}"
+                escaped_token="${escaped_token//\"/\\\"}"
+                printf 'header = "Authorization: Bearer %s"\n' "$escaped_token" | \
+                    curl -fsSL -K - \
+                        -H "User-Agent: smaxplus-installer" \
+                        -H "Accept: application/vnd.github+json" \
+                        "$url"
             else
                 curl -fsSL -H "User-Agent: smaxplus-installer" -H "Accept: application/vnd.github+json" "$url"
             fi
@@ -259,7 +307,15 @@ fetch_url() {
     elif command -v wget >/dev/null 2>&1; then
         if [[ "$url" == https://api.github.com/* ]]; then
             if [[ -n "$token" ]]; then
-                wget -qO- --header="User-Agent: smaxplus-installer" --header="Accept: application/vnd.github+json" --header="Authorization: Bearer ${token}" "$url"
+                local wget_cfg=""
+                wget_cfg="$(write_wget_auth_config "$token")"
+                local rc=0
+                wget -qO- --config="$wget_cfg" \
+                    --header="User-Agent: smaxplus-installer" \
+                    --header="Accept: application/vnd.github+json" \
+                    "$url" || rc=$?
+                rm -f "$wget_cfg"
+                return "$rc"
             else
                 wget -qO- --header="User-Agent: smaxplus-installer" --header="Accept: application/vnd.github+json" "$url"
             fi
@@ -284,19 +340,24 @@ download_github_artifact() {
     local api_url="https://api.github.com/repos/${REPO}/actions/artifacts/${artifact_id}/zip"
     if command -v curl >/dev/null 2>&1; then
         # curl strips Authorization on cross-host redirects by default
-        curl -fsSL \
-            -H "User-Agent: smaxplus-installer" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${token}" \
-            "$api_url" -o "$dest"
+        local escaped_token="${token//\\/\\\\}"
+        escaped_token="${escaped_token//\"/\\\"}"
+        printf 'header = "Authorization: Bearer %s"\n' "$escaped_token" | \
+            curl -fsSL -K - \
+                -H "User-Agent: smaxplus-installer" \
+                -H "Accept: application/vnd.github+json" \
+                "$api_url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
         # Resolve redirect first so Authorization is not forwarded to Azure Blob Storage
+        local wget_cfg=""
+        wget_cfg="$(write_wget_auth_config "$token")"
         local redirect_url=""
         redirect_url="$(wget --max-redirect=0 -S --spider \
+            --config="$wget_cfg" \
             --header="User-Agent: smaxplus-installer" \
             --header="Accept: application/vnd.github+json" \
-            --header="Authorization: Bearer ${token}" \
             "$api_url" 2>&1 | awk 'tolower($1) == "location:" { print $2; exit }' | tr -d '\r' || true)"
+        rm -f "$wget_cfg"
         if [[ -z "$redirect_url" ]]; then
             echo "Error: Could not resolve download URL for artifact ${artifact_id}." >&2
             exit 1
@@ -644,6 +705,8 @@ else
         fi
     fi
 
+    validate_version "$VERSION"
+
     ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
     BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
     ARCHIVE_URL="${BASE_URL}/${ARCHIVE}"
@@ -658,17 +721,35 @@ else
     fi
 fi
 
-if [[ -n "$SHA_PATH" ]]; then
-    echo "Verifying SHA-256 checksum..."
-    if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$(dirname "$ARCHIVE_PATH")" && sha256sum -c "$(basename "$SHA_PATH")")
-    elif command -v shasum >/dev/null 2>&1; then
-        (cd "$(dirname "$ARCHIVE_PATH")" && shasum -a 256 -c "$(basename "$SHA_PATH")")
-    else
-        echo "Warning: Neither sha256sum nor shasum found; skipping checksum verification." >&2
-    fi
+if [[ "$SKIP_CHECKSUM" -eq 1 ]]; then
+    echo "Warning: Skipping SHA-256 checksum verification (--skip-checksum specified)." >&2
+elif [[ -z "$SHA_PATH" ]]; then
+    echo "Error: Checksum file not found for ${ARCHIVE}." >&2
+    echo "Refusing to install without SHA-256 verification (pass --skip-checksum to override)." >&2
+    exit 1
 else
-    echo "Warning: Checksum file not found for ${ARCHIVE}; skipping verification." >&2
+    echo "Verifying SHA-256 checksum..."
+    expected_hash="$(awk 'NR==1 { print tolower($1) }' "$SHA_PATH")"
+    if [[ ! "$expected_hash" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Error: Invalid SHA-256 checksum format in $(basename "$SHA_PATH")." >&2
+        exit 1
+    fi
+    actual_hash=""
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual_hash="$(sha256sum "$ARCHIVE_PATH" | awk '{ print tolower($1) }')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual_hash="$(shasum -a 256 "$ARCHIVE_PATH" | awk '{ print tolower($1) }')"
+    else
+        echo "Error: Neither sha256sum nor shasum found; cannot verify checksum." >&2
+        echo "Install coreutils/sha256sum or pass --skip-checksum to override." >&2
+        exit 1
+    fi
+    if [[ "$actual_hash" != "$expected_hash" ]]; then
+        echo "Error: SHA-256 checksum mismatch for ${ARCHIVE}!" >&2
+        echo "  Expected: ${expected_hash}" >&2
+        echo "  Actual:   ${actual_hash}" >&2
+        exit 1
+    fi
 fi
 
 echo "Extracting ${ARCHIVE}..."

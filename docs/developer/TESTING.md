@@ -1033,7 +1033,7 @@ documents listed below.
 | Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 29 suites. | — |
 | Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML and Lua suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
-| `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) refers to `TESTING.md` as planned/not present in its header related-documents note, §3.5, §4.4, §7, and §8. It now exists. | `[NEEDS REVIEW: update CODE_STANDARDS.md links now that TESTING.md exists.]` |
+| `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) links to `TESTING.md` and `smax_attach_qml_resources()`. | — |
 | `CI.md` | [`CI.md`](CI.md) exists and is registered above. | — |
 | CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 29. | — |
 

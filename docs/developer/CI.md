@@ -56,14 +56,16 @@ CI has three jobs-to-be-done, one per workflow, plus a shared setup layer:
 | --- | --- | --- | --- | --- |
 | Pull Request Tests | [`pr-test.yml`](../../.github/workflows/pr-test.yml) `on` | `pull_request` (no `types`, `paths`, or `branches` filters, so GitHub's default PR activity types apply) and `workflow_dispatch` | `contents: read` | `group: pr-test-${{ github.ref }}`, `cancel-in-progress: true` |
 | Main Branch Build & Artifacts | [`main-build.yml`](../../.github/workflows/main-build.yml) `on` | `push` to `branches: [main]` restricted by the `paths` list below, plus `workflow_dispatch` | `contents: read` | none |
-| Release Test & Build | [`release.yml`](../../.github/workflows/release.yml) `on` | `release` with `types: [published]`, plus `workflow_dispatch` | `contents: write` | none |
+| Release Test & Build | [`release.yml`](../../.github/workflows/release.yml) `on` | `release` with `types: [published]`, plus `workflow_dispatch` | `contents: read` (workflow); `contents: write` (`publish-release` job only) | none |
 
 `main-build.yml` `on.push.paths` (a push that changes none of these does **not**
 start the workflow):
 
 ```text
 CMakeLists.txt
+cmake/**
 src/**
+third_party/**
 tests/**
 icons/**
 dk.insanitysmp.smaxplus.desktop
@@ -73,8 +75,10 @@ dk.insanitysmp.smaxplus.xml
 .github/actions/**
 ```
 
-`release.yml` needs `contents: write` because `publish-release` creates release
-assets; PR and `main` builds are read-only.
+`release.yml` keeps workflow-level permissions at `contents: read` and grants
+`contents: write` solely to the `publish-release` job that attaches release
+assets; PR and `main` builds are read-only. All third-party GitHub Actions in
+the workflows and composite actions are pinned to immutable commit SHAs.
 
 ### 2.2 `workflow_dispatch` inputs
 
@@ -735,8 +739,8 @@ Expected results:
 
 | Step | Expected |
 | --- | --- |
-| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 12 test targets. |
-| CTest | All 12 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
+| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 29 test targets. |
+| CTest | All 29 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
 | ELF check | No output and exit 0. Any `R_*_COPY` line is a hard failure. |
 | Smoke test | `timeout` returns `124`; the log may show warnings but no fatal QML error. |
 | Packaging | `artifacts/` contains `smaxplus-main-<7>-linux-x86_64.tar.gz` and its `.sha256`. |
@@ -786,7 +790,7 @@ architecture summary.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says the PR workflow runs “all 9 CTest suites”, and §8 says “all eleven”. [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **12** (`tst_plottoolbar` is the twelfth). Every workflow simply runs `ctest`, so all 12 run on both platforms. | `[NEEDS REVIEW: update ARCHITECTURE.md to 12 or remove the hard-coded count.]` |
+| Suite count | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **29** test targets. Every workflow runs `ctest`, so all 29 run on both platforms. | None. |
 | Artifact uploads in PR CI | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says all three workflows use `actions/upload-artifact@v7`. `pr-test.yml` has no upload or download step. | `[NEEDS REVIEW: qualify the ARCHITECTURE.md sentence to the two packaging workflows.]` |
 | Release download action | `release.yml` uses `actions/download-artifact@v8`, which §9 does not list. | `[NEEDS REVIEW: add `download-artifact@v8` to the ARCHITECTURE.md §9 action list.]` |
 | Smoke-test coverage | The offscreen startup smoke test exists only in the three Linux jobs. Windows jobs never run it. | Documented here; ARCHITECTURE.md's “Linux offscreen QML startup smoke test” wording is accurate. |
@@ -803,9 +807,9 @@ architecture summary.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — subsystem layout, build system notes, and the §9 CI summary.
 - [BUILDING.md](BUILDING.md) — dependencies, local build/test commands, and the complete installer option tables.
-- [TESTING.md](TESTING.md) — the 12 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
+- [TESTING.md](TESTING.md) — the 29 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
 - [Glossary](../GLOSSARY.md) — canonical terminology used in workflow names, archive names, and artifact names.
-- [`.github/workflows/`](../../.github/workflows) — `pr-test.yml`, `main-build.yml`, `release.yml`.
+- [`.github/workflows/`](../../.github/workflows) — `pr-test.yml`, `main-build.yml`, `release.yml`, `openwiki-update.yml`.
 - [`.github/actions/`](../../.github/actions) — `setup-linux/action.yml`, `setup-windows/action.yml`.
 - [`scripts/install.sh`](../../scripts/install.sh) and [`scripts/install.ps1`](../../scripts/install.ps1) — artifact consumers.
 - [`CMakeLists.txt`](../../CMakeLists.txt) and [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) — install rules, relocation-safety flags, and the registered suite list.

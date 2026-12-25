@@ -11,7 +11,7 @@ on:
         default: "dev"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GIT_DEFAULT_HASH: sha256
@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -89,7 +89,7 @@ jobs:
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-linux-x86_64"
           mkdir -p "$STAGE_DIR"
           DESTDIR="$STAGE_DIR" cmake --install build
-          cp README.md "$STAGE_DIR/"
+          cp README.md LICENSE.txt THIRD_PARTY_LICENSES.md "$STAGE_DIR/"
 
           mkdir -p artifacts
           ARCHIVE="smaxplus-${VERSION}-linux-x86_64.tar.gz"
@@ -98,7 +98,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Linux release artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smaxplus-${{ env.VERSION }}-linux-x86_64
           path: artifacts/*
@@ -116,7 +116,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -144,7 +144,7 @@ jobs:
           STAGE_DIR="$PWD/dist/smaxplus-${VERSION}-windows-x86_64"
           mkdir -p "$STAGE_DIR"
           cp build/smaxplus.exe "$STAGE_DIR/"
-          cp README.md "$STAGE_DIR/"
+          cp README.md LICENSE.txt THIRD_PARTY_LICENSES.md "$STAGE_DIR/"
 
           windeployqt6 --qmldir src/qml --no-translations "$STAGE_DIR/smaxplus.exe"
 
@@ -179,7 +179,7 @@ jobs:
           ls -lh artifacts/
 
       - name: Upload Windows release artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: smaxplus-${{ env.VERSION }}-windows-x86_64
           path: artifacts/*
@@ -189,15 +189,17 @@ jobs:
     needs: [build-linux, build-windows]
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           merge-multiple: true
 
       - name: Attach assets to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: artifacts/*

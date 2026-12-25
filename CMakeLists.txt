@@ -243,6 +243,10 @@ install(FILES icons/dk.insanitysmp.smaxplus.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
 )
 
+install(FILES LICENSE.txt THIRD_PARTY_LICENSES.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+)
+
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(tests)

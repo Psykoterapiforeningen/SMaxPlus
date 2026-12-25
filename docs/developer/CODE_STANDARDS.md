@@ -431,31 +431,18 @@ Do not copy detailed content from [ARCHITECTURE.md](ARCHITECTURE.md),
 | New `main.cpp`-only behavior | `src/main.cpp` only; still run the QML smoke test. |
 | New QML or JS file | Add to `SMAX_QML_FILES` in `CMakeLists.txt`; do not edit `qt_add_qml_module(QML_FILES ...)` directly. |
 | New QML-exposed C++ type | Register in `src/main.cpp` with `qmlRegisterType` / `qmlRegisterUncreatableType`, following the existing `MathFormulaItem` / `CellModel` / `NotebookDocument` pattern. |
-| New test suite | Add `smax_add_test(<target> <source>)` to `tests/CMakeLists.txt`; add `SMAXPLUS_QML_DIR` only if it is a QML test. |
+| New test suite | Add `smax_add_test(<target> <source>)` to `tests/CMakeLists.txt`; call `smax_attach_qml_resources(<target>)` only if it is a QML test. |
 | New or renamed dock view | Complete the checklist in §4.3. |
 | New user-facing feature/setting/shortcut | Update `README.md`, `docs/developer/ARCHITECTURE.md`, `docs/developer/BUILDING.md`, and `src/qml/GuidePage.qml` per [`AGENTS.md`](../../AGENTS.md). |
 | New term | Add it to `docs/GLOSSARY.md` before using it in code, tests, or UI. |
 
-### 3.5 Verified documentation inconsistencies
+### 3.5 Verified documentation notes
 
-These are observations from the current tree, not instructions to change files in
-this task:
-
-- `ARCHITECTURE.md` §8 says “eleven QtTest suites” and its table lists 11, but
-  [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **12** targets:
-  the 11 listed plus `tst_plottoolbar`. `ARCHITECTURE.md` §9 also says “9 CTest
-  suites” in the CI description.
-  `[NEEDS REVIEW: update the suite count/table in ARCHITECTURE.md; this document
-  treats tests/CMakeLists.txt as authoritative.]`
-- `ARCHITECTURE.md` §3’s repository tree lists only `ARCHITECTURE.md` and
-  `BUILDING.md` under `docs/developer/`, while the directory now also contains
-  `DATA_MODEL.md`, `EXPORT.md`, `GNUPLOT_ENGINE.md`, `LATEX_ENGINE.md`,
-  `MATH_RENDERING.md`, `MAXIMA_ENGINE.md`, `MCP.md`, `PERSISTENCE.md`,
-  `QML_UI.md`, `SETTINGS.md`, `WORKSPACE.md`, and this file.
-  `[NEEDS REVIEW: the file map is stale.]`
-- `TESTING.md` is referenced here as planned because it does not exist yet;
-  current test command documentation lives in [BUILDING.md](BUILDING.md) and the
-  suite table lives in [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+- [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) currently registers **29**
+  test targets. The authoritative suite list and matrix live in
+  [TESTING.md](TESTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md) §8.
+- QML suites attach resources with `smax_attach_qml_resources(<target>)`, which
+  defines `SMAXPLUS_QML_URL`.
 
 ---
 
@@ -547,8 +534,8 @@ placement.
 - [ ] End with `QTEST_MAIN(Test<Module>)` and `#include "tst_<module>.moc"`.
 - [ ] Add exactly one `smax_add_test(<target> <source>)` line in
       `tests/CMakeLists.txt`.
-- [ ] If the test loads QML, add `SMAXPLUS_QML_DIR` via
-      `target_compile_definitions(...)` after `smax_add_test()`.
+- [ ] If the test loads QML, call `smax_attach_qml_resources(<target>)` after
+      `smax_add_test()` (which defines `SMAXPLUS_QML_URL`).
 - [ ] Call `QStandardPaths::setTestModeEnabled(true)` before the first
       `AppSettings` construction.
 - [ ] Guard every external-tool test with
@@ -557,9 +544,8 @@ placement.
 - [ ] Use `QTemporaryDir` for file outputs.
 - [ ] Run the suite with `QT_QPA_PLATFORM=offscreen ctest --test-dir build
       --output-on-failure` (optionally `-R <suite>`).
-- [ ] Add the suite to developer documentation when `TESTING.md` exists; until
-      then, the suite table in [ARCHITECTURE.md](ARCHITECTURE.md) §8 is the
-      reference (see §3.5 for its current count inconsistency).
+- [ ] Add the suite to [TESTING.md](TESTING.md) and the summary table in
+      [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 
 ### 4.5 Documentation-update checklist
 
