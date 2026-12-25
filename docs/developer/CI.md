@@ -739,8 +739,8 @@ Expected results:
 
 | Step | Expected |
 | --- | --- |
-| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 29 test targets. |
-| CTest | All 29 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
+| Configure | Ends with `Configuring done` / `Generating done`; `BUILD_TESTING=ON` creates 30 test targets. |
+| CTest | All 30 suites pass; live-tool slots may report **Skipped** when `maxima`/`gnuplot`/LaTeX tooling is absent. |
 | ELF check | No output and exit 0. Any `R_*_COPY` line is a hard failure. |
 | Smoke test | `timeout` returns `124`; the log may show warnings but no fatal QML error. |
 | Packaging | `artifacts/` contains `smaxplus-main-<7>-linux-x86_64.tar.gz` and its `.sha256`. |
@@ -790,7 +790,7 @@ architecture summary.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **29** test targets. Every workflow runs `ctest`, so all 29 run on both platforms. | None. |
+| Suite count | [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) registers **30** test targets. Every workflow runs `ctest`, so all 30 run on both platforms. | None. |
 | Artifact uploads in PR CI | [`ARCHITECTURE.md`](ARCHITECTURE.md) §9 says all three workflows use `actions/upload-artifact@v7`. `pr-test.yml` has no upload or download step. | `[NEEDS REVIEW: qualify the ARCHITECTURE.md sentence to the two packaging workflows.]` |
 | Release download action | `release.yml` uses `actions/download-artifact@v8`, which §9 does not list. | `[NEEDS REVIEW: add `download-artifact@v8` to the ARCHITECTURE.md §9 action list.]` |
 | Smoke-test coverage | The offscreen startup smoke test exists only in the three Linux jobs. Windows jobs never run it. | Documented here; ARCHITECTURE.md's “Linux offscreen QML startup smoke test” wording is accurate. |
@@ -807,7 +807,7 @@ architecture summary.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — subsystem layout, build system notes, and the §9 CI summary.
 - [BUILDING.md](BUILDING.md) — dependencies, local build/test commands, and the complete installer option tables.
-- [TESTING.md](TESTING.md) — the 29 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
+- [TESTING.md](TESTING.md) — the 30 CTest suites, `smax_add_test()`, tool-skip matrix, and smoke-test semantics.
 - [Glossary](../GLOSSARY.md) — canonical terminology used in workflow names, archive names, and artifact names.
 - [`.github/workflows/`](../../.github/workflows) — `pr-test.yml`, `main-build.yml`, `release.yml`, `openwiki-update.yml`.
 - [`.github/actions/`](../../.github/actions) — `setup-linux/action.yml`, `setup-windows/action.yml`.

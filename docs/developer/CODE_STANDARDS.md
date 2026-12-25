@@ -438,7 +438,7 @@ Do not copy detailed content from [ARCHITECTURE.md](ARCHITECTURE.md),
 
 ### 3.5 Verified documentation notes
 
-- [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) currently registers **29**
+- [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt) currently registers **30**
   test targets. The authoritative suite list and matrix live in
   [TESTING.md](TESTING.md) and [ARCHITECTURE.md](ARCHITECTURE.md) §8.
 - QML suites attach resources with `smax_attach_qml_resources(<target>)`, which
