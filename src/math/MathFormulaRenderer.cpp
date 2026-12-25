@@ -8,12 +8,15 @@
 #include <QPainterPath>
 #include <QtMath>
 #include <algorithm>
+#include <cmath>
 #include <variant>
 
 namespace {
 constexpr qreal kMinScriptPx = 10.0;
 constexpr qreal kScriptScale = 0.72;
 constexpr qreal kFracScale = 0.88;
+constexpr int kMaxRenderDimensionPx = 8192;
+constexpr qint64 kMaxRenderPixels = 16LL * 1024 * 1024; // 16 MP (~64 MiB ARGB32)
 
 qreal delimiterStrokeWidth(qreal pxSize)
 {
@@ -68,7 +71,6 @@ QSizeF paddedSize(const BoxMetrics &metrics, qreal fontSize)
         qCeil(metrics.width + MathFormulaRenderer::kPaddingX * 2.0),
         qCeil(qMax(fontSize * 1.4, metrics.height()) + MathFormulaRenderer::kPaddingY * 2.0));
 }
-using BoxMetrics = MathFormulaRenderer::BoxMetrics;
 
 struct ScriptPositions {
     qreal lowerBaseline;
@@ -798,14 +800,38 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
     const Layout layout = prepareLayout(parsed, clampedFont);
     const QSizeF logicalSize = layout.size();
 
-    const int imgW = qMax(1, qCeil(logicalSize.width() * clampedScale));
-    const int imgH = qMax(1, qCeil(logicalSize.height() * clampedScale));
+    if (!std::isfinite(logicalSize.width()) || !std::isfinite(logicalSize.height())
+        || logicalSize.width() <= 0.0 || logicalSize.height() <= 0.0) {
+        return {};
+    }
+
+    const qreal scaledW = logicalSize.width() * clampedScale;
+    const qreal scaledH = logicalSize.height() * clampedScale;
+    if (!std::isfinite(scaledW) || !std::isfinite(scaledH)
+        || scaledW > kMaxRenderDimensionPx || scaledH > kMaxRenderDimensionPx
+        || scaledW * scaledH > static_cast<qreal>(kMaxRenderPixels)) {
+        return {};
+    }
+
+    const int imgW = qMax(1, static_cast<int>(std::ceil(scaledW)));
+    const int imgH = qMax(1, static_cast<int>(std::ceil(scaledH)));
+    if (imgW <= 0 || imgH <= 0
+        || imgW > kMaxRenderDimensionPx || imgH > kMaxRenderDimensionPx
+        || static_cast<qint64>(imgW) * static_cast<qint64>(imgH) > kMaxRenderPixels) {
+        return {};
+    }
 
     QImage raw(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
+    if (raw.isNull()) {
+        return {};
+    }
     raw.fill(Qt::transparent);
     raw.setDevicePixelRatio(clampedScale);
 
     QPainter painter(&raw);
+    if (!painter.isActive()) {
+        return {};
+    }
     paint(&painter, layout, textColor);
     painter.end();
     raw.setDevicePixelRatio(1.0);
@@ -829,18 +855,35 @@ QImage MathFormulaRenderer::renderToImage(const QString &latex,
 
     QImage cropped;
     if (maxX >= minX && maxY >= minY) {
-        const int pad = qMax(2, qRound(6.0 * clampedScale));
-        const int cropW = (maxX - minX + 1) + pad * 2;
-        const int cropH = (maxY - minY + 1) + pad * 2;
-        cropped = QImage(cropW, cropH, QImage::Format_ARGB32_Premultiplied);
+        const qint64 pad = qMax(2, qRound(6.0 * clampedScale));
+        const qint64 cropW = (static_cast<qint64>(maxX) - minX + 1) + pad * 2;
+        const qint64 cropH = (static_cast<qint64>(maxY) - minY + 1) + pad * 2;
+        if (cropW <= 0 || cropH <= 0
+            || cropW > kMaxRenderDimensionPx || cropH > kMaxRenderDimensionPx
+            || cropW * cropH > kMaxRenderPixels) {
+            return {};
+        }
+        cropped = QImage(static_cast<int>(cropW), static_cast<int>(cropH), QImage::Format_ARGB32_Premultiplied);
+        if (cropped.isNull()) {
+            return {};
+        }
         cropped.fill(backgroundColor.isValid() ? backgroundColor : Qt::transparent);
         QPainter cp(&cropped);
-        cp.drawImage(QPoint(pad, pad), raw, QRect(minX, minY, maxX - minX + 1, maxY - minY + 1));
+        if (!cp.isActive()) {
+            return {};
+        }
+        cp.drawImage(QPoint(static_cast<int>(pad), static_cast<int>(pad)), raw, QRect(minX, minY, maxX - minX + 1, maxY - minY + 1));
         cp.end();
     } else {
         cropped = QImage(raw.size(), QImage::Format_ARGB32_Premultiplied);
+        if (cropped.isNull()) {
+            return {};
+        }
         cropped.fill(backgroundColor.isValid() ? backgroundColor : Qt::transparent);
         QPainter cp(&cropped);
+        if (!cp.isActive()) {
+            return {};
+        }
         cp.drawImage(cropped.rect(), raw);
         cp.end();
     }

@@ -24,6 +24,7 @@ function(smax_attach_qml_resources target)
 endfunction()
 
 smax_add_test(tst_latexparser tst_latexparser.cpp)
+smax_add_test(tst_notebookexporter tst_notebookexporter.cpp)
 smax_add_test(tst_maximasymbolformatter tst_maximasymbolformatter.cpp)
 smax_add_test(tst_latexengine tst_latexengine.cpp)
 smax_add_test(tst_gnuplotengine tst_gnuplotengine.cpp)
