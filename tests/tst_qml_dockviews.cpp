@@ -283,8 +283,7 @@ private Q_SLOTS:
         }
         QVERIFY(thirdClickable);
         QVERIFY(QMetaObject::invokeMethod(thirdClickable, "click"));
-        QCOMPARE(selectSpy.count(), 1);
-        QCOMPARE(selectSpy.first().at(0).toInt(), 2);
+        QCOMPARE(selectSpy.count(), 0);
         QCOMPARE(pageSelectSpy.count(), 1);
         QCOMPARE(pageSelectSpy.first().at(0).toString(), doc.activePageId());
         QCOMPARE(pageSelectSpy.first().at(1).toInt(), 2);
@@ -316,7 +315,7 @@ private Q_SLOTS:
         }
         QVERIFY(secondClickable);
         QVERIFY(QMetaObject::invokeMethod(secondClickable, "click"));
-        QCOMPARE(selectSpy.count(), 1);
+        QCOMPARE(selectSpy.count(), 0);
         QCOMPARE(pageSelectSpy.count(), 2);
         QCOMPARE(pageSelectSpy.last().at(0).toString(), secondPageId);
         QCOMPARE(pageSelectSpy.last().at(1).toInt(), 0);

@@ -5,6 +5,8 @@
 #include "math/MathFormulaRenderer.h"
 
 #include <QAbstractTextDocumentLayout>
+#include <QBuffer>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -23,6 +25,7 @@
 #include <QTextDocument>
 #include <QTextFormat>
 #include <QTextObjectInterface>
+#include <QThread>
 #include <QUrl>
 #include <QtMath>
 
@@ -34,6 +37,7 @@
 #include <KSyntaxHighlighting/Theme>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -42,6 +46,10 @@ constexpr qreal kMathExportFontSize = 18.0;
 constexpr qreal kMathExportScale = 5.0;
 constexpr qreal kPdfMaxImageWidthPx = 560.0;
 constexpr qreal kTexMaxFormulaWidthPt = 430.0;
+constexpr int kMaxMarkdownRecursionDepth = 32;
+constexpr qint64 kMaxExportImageBytes = 25LL * 1024 * 1024;
+constexpr int kMaxRasterDimensionPx = 8192;
+constexpr qint64 kMaxRasterPixels = 16LL * 1024 * 1024; // 16 MP (~64 MiB ARGB32)
 
 bool writeUtf8File(const QString &path, const QString &text, QString *errorOut)
 {
@@ -103,9 +111,30 @@ QString escapeLatexProse(const QString &s)
 
 QString escapeLatexUrl(const QString &url)
 {
-    QString out = url.trimmed();
-    out.replace(QLatin1Char('%'), QStringLiteral("\\%"));
-    out.replace(QLatin1Char('#'), QStringLiteral("\\#"));
+    const QString trimmed = url.trimmed();
+    QString out;
+    out.reserve(trimmed.size() + trimmed.size() / 4);
+    for (const QChar ch : trimmed) {
+        switch (ch.unicode()) {
+        case '%':  out += QStringLiteral("\\%"); break;
+        case '#':  out += QStringLiteral("\\#"); break;
+        case '{':  out += QStringLiteral("\\%7B"); break;
+        case '}':  out += QStringLiteral("\\%7D"); break;
+        case '\\': out += QStringLiteral("\\%5C"); break;
+        case '~':  out += QStringLiteral("\\%7E"); break;
+        case '^':  out += QStringLiteral("\\%5E"); break;
+        default:
+            if (ch.isSpace()) {
+                const QByteArray utf8 = QString(ch).toUtf8();
+                for (unsigned char byte : utf8) {
+                    out += QStringLiteral("\\%%1").arg(byte, 2, 16, QLatin1Char('0')).toUpper();
+                }
+            } else {
+                out += ch;
+            }
+            break;
+        }
+    }
     return out;
 }
 
@@ -138,8 +167,11 @@ bool isWordChar(QChar ch)
     return ch.isLetterOrNumber();
 }
 
-QString convertMarkdownInlineToLatex(const QString &text)
+QString convertMarkdownInlineToLatex(const QString &text, int depth = 0)
 {
+    if (depth >= kMaxMarkdownRecursionDepth) {
+        return escapeLatexProse(text);
+    }
     QString out;
     out.reserve(text.size() + text.size() / 4);
     const int n = text.size();
@@ -213,17 +245,17 @@ QString convertMarkdownInlineToLatex(const QString &text)
         // Markdown link: [label](url)
         if (ch == QLatin1Char('[')) {
             int closeBracket = -1;
-            int depth = 0;
+            int bracketDepth = 0;
             for (int j = i; j < n; ++j) {
                 if (text.at(j) == QLatin1Char('\\') && j + 1 < n) {
                     ++j;
                     continue;
                 }
                 if (text.at(j) == QLatin1Char('[')) {
-                    ++depth;
+                    ++bracketDepth;
                 } else if (text.at(j) == QLatin1Char(']')) {
-                    --depth;
-                    if (depth == 0) {
+                    --bracketDepth;
+                    if (bracketDepth == 0) {
                         closeBracket = j;
                         break;
                     }
@@ -235,7 +267,7 @@ QString convertMarkdownInlineToLatex(const QString &text)
                     const QString label = text.mid(i + 1, closeBracket - (i + 1));
                     const QString url = text.mid(closeBracket + 2, closeParen - (closeBracket + 2)).trimmed();
                     out += QStringLiteral("\\href{%1}{%2}")
-                               .arg(escapeLatexUrl(url), convertMarkdownInlineToLatex(label));
+                               .arg(escapeLatexUrl(url), convertMarkdownInlineToLatex(label, depth + 1));
                     i = closeParen + 1;
                     continue;
                 }
@@ -247,7 +279,7 @@ QString convertMarkdownInlineToLatex(const QString &text)
             const int end = text.indexOf(QStringLiteral("***"), i + 3);
             if (end != -1 && end > i + 3) {
                 out += QStringLiteral("\\textbf{\\textit{%1}}")
-                           .arg(convertMarkdownInlineToLatex(text.mid(i + 3, end - (i + 3))));
+                           .arg(convertMarkdownInlineToLatex(text.mid(i + 3, end - (i + 3)), depth + 1));
                 i = end + 3;
                 continue;
             }
@@ -273,7 +305,7 @@ QString convertMarkdownInlineToLatex(const QString &text)
                 }
                 if (end != -1) {
                     out += QStringLiteral("\\textbf{%1}")
-                               .arg(convertMarkdownInlineToLatex(text.mid(i + 2, end - (i + 2))));
+                               .arg(convertMarkdownInlineToLatex(text.mid(i + 2, end - (i + 2)), depth + 1));
                     i = end + 2;
                     continue;
                 }
@@ -301,7 +333,7 @@ QString convertMarkdownInlineToLatex(const QString &text)
                 }
                 if (end != -1) {
                     out += QStringLiteral("\\textit{%1}")
-                               .arg(convertMarkdownInlineToLatex(text.mid(i + 1, end - (i + 1))));
+                               .arg(convertMarkdownInlineToLatex(text.mid(i + 1, end - (i + 1)), depth + 1));
                     i = end + 1;
                     continue;
                 }
@@ -530,8 +562,12 @@ QVector<ExportPage> singlePage(const QVector<NotebookCell> &cells)
 
 bool writeBinaryFile(const QString &path, const QByteArray &bytes)
 {
-    QFile f(path);
-    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
+        f.cancelWriting();
+        return false;
+    }
+    return true;
 }
 
 QImage rasterizeSvg(QSvgRenderer &renderer, const QSizeF &size, qreal scale)
@@ -787,14 +823,138 @@ QString trimBlankLinesPreserveIndent(const QString &text)
     return lines.join(QLatin1Char('\n'));
 }
 
+bool computeBoundedRasterSize(qreal rawW, qreal rawH, qreal scale, int *outW, int *outH)
+{
+    if (!outW || !outH) {
+        return false;
+    }
+    if (!std::isfinite(rawW) || !std::isfinite(rawH) || !std::isfinite(scale)
+        || rawW <= 0.0 || rawH <= 0.0 || scale <= 0.0) {
+        return false;
+    }
+    qreal w = rawW * scale;
+    qreal h = rawH * scale;
+    if (!std::isfinite(w) || !std::isfinite(h) || w <= 0.0 || h <= 0.0) {
+        return false;
+    }
+    // Downscale proportionally if either dimension or total pixel count exceeds limits.
+    const qreal maxDim = static_cast<qreal>(kMaxRasterDimensionPx);
+    if (w > maxDim) {
+        const qreal ratio = maxDim / w;
+        w = maxDim;
+        h *= ratio;
+    }
+    if (h > maxDim) {
+        const qreal ratio = maxDim / h;
+        h = maxDim;
+        w *= ratio;
+    }
+    const qreal maxPx = static_cast<qreal>(kMaxRasterPixels);
+    if (w * h > maxPx) {
+        const qreal ratio = std::sqrt(maxPx / (w * h));
+        w *= ratio;
+        h *= ratio;
+    }
+    const int iw = qMax(1, static_cast<int>(std::ceil(w)));
+    const int ih = qMax(1, static_cast<int>(std::ceil(h)));
+    if (iw <= 0 || ih <= 0
+        || iw > kMaxRasterDimensionPx || ih > kMaxRasterDimensionPx
+        || static_cast<qint64>(iw) * static_cast<qint64>(ih) > kMaxRasterPixels) {
+        return false;
+    }
+    *outW = iw;
+    *outH = ih;
+    return true;
+}
+
+QImage rasterizeSvgRenderer(QSvgRenderer &renderer, const QSizeF &targetSize, qreal scale)
+{
+    int imgW = 0;
+    int imgH = 0;
+    if (!computeBoundedRasterSize(targetSize.width(), targetSize.height(), scale, &imgW, &imgH)) {
+        return {};
+    }
+    QImage img(imgW, imgH, QImage::Format_ARGB32_Premultiplied);
+    if (img.isNull()) {
+        return {};
+    }
+    img.fill(Qt::transparent);
+    QPainter imgPainter(&img);
+    if (!imgPainter.isActive()) {
+        return {};
+    }
+    imgPainter.setRenderHint(QPainter::Antialiasing, true);
+    imgPainter.setRenderHint(QPainter::TextAntialiasing, true);
+    imgPainter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    renderer.render(&imgPainter, QRectF(0.0, 0.0, imgW, imgH));
+    imgPainter.end();
+    return img;
+}
+
+bool validateImagePayload(const QByteArray &bytes, const QString &mimeType)
+{
+    if (bytes.isEmpty() || bytes.size() > kMaxExportImageBytes) {
+        return false;
+    }
+    if (!NotebookDocument::isSupportedImageMimeType(mimeType)) {
+        return false;
+    }
+    if (mimeType == QStringLiteral("image/svg+xml")) {
+        QSvgRenderer svg(bytes);
+        return svg.isValid();
+    }
+    QBuffer buf;
+    buf.setData(bytes);
+    if (!buf.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QImageReader reader(&buf);
+    if (!reader.canRead()) {
+        return false;
+    }
+    const QSize sz = reader.size();
+    if (sz.isValid() && (sz.width() <= 0 || sz.height() <= 0
+                         || static_cast<qint64>(sz.width()) * static_cast<qint64>(sz.height()) > kMaxRasterPixels * 4)) {
+        return false;
+    }
+    return true;
+}
+
+QSet<QString> collectAllowedPdfAssetPaths(const NotebookExportAssets &assets)
+{
+    QSet<QString> allowed;
+    auto insertRefMap = [&allowed](const QHash<int, ExportAssetRef> &map) {
+        for (const ExportAssetRef &ref : map) {
+            const QString local = resolveLocalImagePath(ref.path);
+            if (local.isEmpty()) {
+                continue;
+            }
+            const QFileInfo fi(local);
+            if (fi.exists() && fi.isFile() && !fi.isSymLink()) {
+                const QString canon = fi.canonicalFilePath();
+                if (!canon.isEmpty()) {
+                    allowed.insert(canon);
+                }
+            }
+        }
+    };
+    insertRefMap(assets.mathGraphics);
+    insertRefMap(assets.latexGraphics);
+    insertRefMap(assets.plotGraphics);
+    insertRefMap(assets.capturedPlotGraphics);
+    insertRefMap(assets.imageGraphics);
+    return allowed;
+}
+
 class PdfVectorImageHandler : public QObject, public QTextObjectInterface
 {
     Q_OBJECT
     Q_INTERFACES(QTextObjectInterface)
 
 public:
-    explicit PdfVectorImageHandler(QObject *parent = nullptr)
+    explicit PdfVectorImageHandler(QSet<QString> allowedCanonicalPaths, QObject *parent = nullptr)
         : QObject(parent)
+        , m_allowedCanonicalPaths(std::move(allowedCanonicalPaths))
     {
     }
 
@@ -806,7 +966,11 @@ public:
         if (w > 0.0 && h > 0.0) {
             return QSizeF(w, h);
         }
-        const QSizeF nativeSz = intrinsicImageSize(resolveLocalImagePath(imgFmt.name()));
+        const QString allowedPath = resolveAllowedPath(imgFmt.name());
+        if (allowedPath.isEmpty()) {
+            return QSizeF(qMax(1.0, w), qMax(1.0, h));
+        }
+        const QSizeF nativeSz = intrinsicImageSize(allowedPath);
         if (nativeSz.width() > 0.0 && nativeSz.height() > 0.0) {
             if (w > 0.0) {
                 return QSizeF(w, w * (nativeSz.height() / nativeSz.width()));
@@ -829,8 +993,8 @@ public:
             return;
         }
         const QTextImageFormat imgFmt = format.toImageFormat();
-        const QString localPath = resolveLocalImagePath(imgFmt.name());
-        if (localPath.isEmpty() || !QFileInfo::exists(localPath)) {
+        const QString localPath = resolveAllowedPath(imgFmt.name());
+        if (localPath.isEmpty()) {
             return;
         }
 
@@ -842,18 +1006,25 @@ public:
         if (localPath.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
             QFile svgFile(localPath);
             QByteArray svgBytes;
-            if (svgFile.open(QIODevice::ReadOnly)) {
-                svgBytes = svgFile.readAll();
+            if (svgFile.open(QIODevice::ReadOnly) && svgFile.size() <= kMaxExportImageBytes) {
+                svgBytes = svgFile.read(kMaxExportImageBytes + 1);
+                if (svgBytes.size() > kMaxExportImageBytes) {
+                    svgBytes.clear();
+                }
             }
             QSvgRenderer renderer;
-            const bool loaded = !svgBytes.isEmpty() ? renderer.load(svgBytes) : renderer.load(localPath);
+            const bool loaded = !svgBytes.isEmpty() && renderer.load(svgBytes);
             if (loaded) {
                 // dvisvgm emits filled glyph <use> paths without stroke attributes; Qt's PDF paint engine
                 // inflates default strokes on those paths at high printer DPI, making math glyphs look bold.
                 // Rasterize dvisvgm SVGs at 6x (576 DPI) for razor-thin authentic Computer Modern glyphs,
                 // while keeping other SVGs (such as Gnuplot plots) as direct vector paths.
                 if (svgBytes.contains("dvisvgm")) {
-                    painter->drawImage(rect, rasterizeSvg(renderer, rect.size(), 6.0));
+                    constexpr qreal kSvgRasterScale = 6.0;
+                    const QImage img = rasterizeSvgRenderer(renderer, rect.size(), kSvgRasterScale);
+                    if (!img.isNull()) {
+                        painter->drawImage(rect, img);
+                    }
                 } else {
                     painter->setPen(Qt::NoPen);
                     painter->setBrush(Qt::NoBrush);
@@ -870,6 +1041,26 @@ public:
         }
         painter->restore();
     }
+
+private:
+    QString resolveAllowedPath(const QString &name) const
+    {
+        const QString localPath = resolveLocalImagePath(name);
+        if (localPath.isEmpty()) {
+            return {};
+        }
+        const QFileInfo fi(localPath);
+        if (!fi.exists() || !fi.isFile() || fi.isSymLink()) {
+            return {};
+        }
+        const QString canon = fi.canonicalFilePath();
+        if (canon.isEmpty() || !m_allowedCanonicalPaths.contains(canon)) {
+            return {};
+        }
+        return canon;
+    }
+
+    QSet<QString> m_allowedCanonicalPaths;
 };
 
 bool readImageCellBytes(const NotebookCell &c, QByteArray *bytesOut, QString *mimeOut)
@@ -878,33 +1069,54 @@ bool readImageCellBytes(const NotebookCell &c, QByteArray *bytesOut, QString *mi
         return false;
     }
     if (c.image.embedded) {
-        if (c.image.data.isEmpty()) {
+        if (c.image.data.isEmpty() || c.image.data.size() > kMaxExportImageBytes) {
+            return false;
+        }
+        const QString detectedMime = NotebookDocument::detectImageMimeType(QString(), c.image.data);
+        if (!validateImagePayload(c.image.data, detectedMime)) {
             return false;
         }
         *bytesOut = c.image.data;
-        *mimeOut = !c.image.mimeType.isEmpty()
-                       ? c.image.mimeType
-                       : NotebookDocument::detectImageMimeType(c.image.filePath, c.image.data);
+        *mimeOut = detectedMime;
         return true;
     }
-    QString srcPath = c.imagePreviewPath;
-    if (srcPath.isEmpty() || !QFileInfo::exists(srcPath)) {
-        srcPath = c.image.filePath;
-    }
-    if (srcPath.isEmpty() || !QFileInfo::exists(srcPath)) {
+    // Security (H-01): Never fall back to unvalidated c.image.filePath. Only read
+    // the resolved/cached c.imagePreviewPath after verifying it is a regular
+    // non-symlink file within bounds containing a valid supported image payload.
+    const QString srcPath = c.imagePreviewPath;
+    if (srcPath.isEmpty()) {
         return false;
     }
-    QFile f(srcPath);
+    const QFileInfo fi(srcPath);
+    if (!fi.exists() || !fi.isFile() || fi.isSymLink()) {
+        return false;
+    }
+    const QString canonPath = fi.canonicalFilePath();
+    const QString canonDir = fi.dir().canonicalPath();
+    if (canonPath.isEmpty() || canonDir.isEmpty()) {
+        return false;
+    }
+    const QString dirPrefix = canonDir.endsWith(QLatin1Char('/')) ? canonDir : (canonDir + QLatin1Char('/'));
+    if (!canonPath.startsWith(dirPrefix)) {
+        return false;
+    }
+    if (fi.size() <= 0 || fi.size() > kMaxExportImageBytes) {
+        return false;
+    }
+    QFile f(canonPath);
     if (!f.open(QIODevice::ReadOnly)) {
         return false;
     }
-    *bytesOut = f.readAll();
-    if (bytesOut->isEmpty()) {
+    const QByteArray data = f.read(kMaxExportImageBytes + 1);
+    if (data.isEmpty() || data.size() > kMaxExportImageBytes) {
         return false;
     }
-    *mimeOut = !c.image.mimeType.isEmpty()
-                   ? c.image.mimeType
-                   : NotebookDocument::detectImageMimeType(srcPath, *bytesOut);
+    const QString detectedMime = NotebookDocument::detectImageMimeType(QString(), data);
+    if (!validateImagePayload(data, detectedMime)) {
+        return false;
+    }
+    *bytesOut = data;
+    *mimeOut = detectedMime;
     return true;
 }
 
@@ -918,8 +1130,13 @@ bool writeLatexCompatibleImageFile(const QByteArray &bytes,
         return false;
     }
     if (mimeType == QStringLiteral("image/png") || mimeType == QStringLiteral("image/jpeg")) {
-        const QString fileName = baseName + QLatin1Char('.') + NotebookDocument::extensionForMimeType(mimeType);
-        if (!writeBinaryFile(QDir(dirAbs).filePath(fileName), bytes)) return false;
+        const QString ext = NotebookDocument::extensionForMimeType(mimeType);
+        const QString fileName = baseName + QLatin1Char('.') + ext;
+        QSaveFile f(QDir(dirAbs).filePath(fileName));
+        if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit()) {
+            f.cancelWriting();
+            return false;
+        }
         *writtenFileNameOut = fileName;
         return true;
     }
@@ -931,14 +1148,20 @@ bool writeLatexCompatibleImageFile(const QByteArray &bytes,
         QSvgRenderer svg(bytes);
         if (!svg.isValid()) return false;
         QSize sz = svg.defaultSize();
-        if (!sz.isValid() || sz.isEmpty()) sz = QSize(800, 600);
-        if (!rasterizeSvg(svg, sz, 3.0).save(absPath, "PNG")) return false;
+        if (!sz.isValid() || sz.isEmpty()) {
+            sz = QSize(800, 600);
+        }
+        constexpr qreal kSvgScale = 3.0;
+        const QImage img = rasterizeSvgRenderer(svg, QSizeF(sz), kSvgScale);
+        if (img.isNull() || !img.save(absPath, "PNG")) {
+            return false;
+        }
         *writtenFileNameOut = fileName;
         return true;
     }
 
     QImage img;
-    if (!img.loadFromData(bytes) || !img.save(absPath, "PNG")) {
+    if (!img.loadFromData(bytes) || img.isNull() || !img.save(absPath, "PNG")) {
         return false;
     }
     *writtenFileNameOut = fileName;
@@ -1051,8 +1274,41 @@ QString NotebookExporter::latexAssetDirName(const QString &filePath)
     return safe + QStringLiteral("_assets");
 }
 
-QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
+QString NotebookExporter::escapeLatexUrl(const QString &url)
 {
+    return ::escapeLatexUrl(url);
+}
+
+QImage NotebookExporter::rasterizeSvgBounded(const QByteArray &svgBytes, const QSizeF &targetSize, qreal scale)
+{
+    if (svgBytes.isEmpty() || svgBytes.size() > kMaxExportImageBytes) {
+        return {};
+    }
+    QSvgRenderer renderer(svgBytes);
+    if (!renderer.isValid()) {
+        return {};
+    }
+    QSizeF effectiveSize = targetSize;
+    if (!effectiveSize.isValid() || effectiveSize.isEmpty()) {
+        const QSize def = renderer.defaultSize();
+        effectiveSize = (def.isValid() && !def.isEmpty()) ? QSizeF(def) : QSizeF(800.0, 600.0);
+    }
+    return rasterizeSvgRenderer(renderer, effectiveSize, scale);
+}
+
+bool NotebookExporter::isOnGuiThread()
+{
+    const QCoreApplication *app = QCoreApplication::instance();
+    return !app || QThread::currentThread() == app->thread();
+}
+
+namespace {
+QString markdownToLatexImpl(const QString &markdown, bool numberedHeadings, int depth)
+{
+    if (depth >= kMaxMarkdownRecursionDepth) {
+        const QString trimmed = markdown.trimmed();
+        return trimmed.isEmpty() ? QString() : escapeLatexProse(trimmed) + QStringLiteral("\n\n");
+    }
     const QStringList lines = markdown.split(QLatin1Char('\n'));
     QString out;
     const QString star = numberedHeadings ? QString() : QStringLiteral("*");
@@ -1193,7 +1449,7 @@ QString NotebookExporter::markdownToLatex(const QString &markdown, bool numbered
                 quoteLines.append(q);
                 ++i;
             }
-            const QString innerTex = markdownToLatex(quoteLines.join(QLatin1Char('\n')), numberedHeadings).trimmed();
+            const QString innerTex = markdownToLatexImpl(quoteLines.join(QLatin1Char('\n')), numberedHeadings, depth + 1).trimmed();
             out += QStringLiteral("\\begin{quote}\n%1\n\\end{quote}\n\n").arg(innerTex);
             continue;
         }
@@ -1221,6 +1477,12 @@ QString NotebookExporter::markdownToLatex(const QString &markdown, bool numbered
 
     flushParagraph();
     return out;
+}
+} // namespace
+
+QString NotebookExporter::markdownToLatex(const QString &markdown, bool numberedHeadings)
+{
+    return markdownToLatexImpl(markdown, numberedHeadings, 0);
 }
 
 QString NotebookExporter::toMarkdown(const QString &title,
@@ -1978,9 +2240,23 @@ bool NotebookExporter::exportPdf(const QString &filePath,
         populateExportAssets(pages, assets, nativeAssetDir.path(), {}, true, false, false, true);
     }
 
-    const QString html = buildPdfHtml(title, pages, options, assets);
+    if (!isOnGuiThread()) {
+        qWarning("NotebookExporter::exportPdf() called from a non-GUI thread; "
+                 "QPdfWriter/QTextDocument/QFontDatabase require the GUI thread.");
+    }
 
-    QPdfWriter pdfWriter(filePath);
+    const QString html = buildPdfHtml(title, pages, options, assets);
+    const QSet<QString> allowedImagePaths = collectAllowedPdfAssetPaths(assets);
+
+    QSaveFile saveFile(filePath);
+    if (!saveFile.open(QIODevice::WriteOnly)) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Could not write to %1: %2").arg(filePath, saveFile.errorString());
+        }
+        return false;
+    }
+
+    QPdfWriter pdfWriter(&saveFile);
     pdfWriter.setPageSize(QPageSize(QPageSize::A4));
     pdfWriter.setPageMargins(QMarginsF(14.0, 14.0, 14.0, 14.0), QPageLayout::Millimeter);
     pdfWriter.setResolution(600);
@@ -1988,6 +2264,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
 
     QPainter painter(&pdfWriter);
     if (!painter.isActive()) {
+        saveFile.cancelWriting();
         if (errorOut) {
             *errorOut = QStringLiteral("Failed to initialize PDF writer for %1.").arg(filePath);
         }
@@ -1998,7 +2275,7 @@ bool NotebookExporter::exportPdf(const QString &filePath,
     const QRectF paintRectPx = pdfWriter.pageLayout().paintRectPixels(pdfWriter.resolution());
     const QSizeF logicalPageSize(paintRectPx.width() / scale, paintRectPx.height() / scale);
 
-    PdfVectorImageHandler imageHandler;
+    PdfVectorImageHandler imageHandler(allowedImagePaths);
     QTextDocument doc;
     doc.documentLayout()->registerHandler(QTextFormat::ImageObject, &imageHandler);
     doc.setPageSize(logicalPageSize);
@@ -2006,9 +2283,11 @@ bool NotebookExporter::exportPdf(const QString &filePath,
 
     painter.scale(scale, scale);
     const int pageCount = qMax(1, doc.pageCount());
+    bool pageOk = true;
     for (int page = 0; page < pageCount; ++page) {
-        if (page > 0) {
-            pdfWriter.newPage();
+        if (page > 0 && !pdfWriter.newPage()) {
+            pageOk = false;
+            break;
         }
         painter.save();
         const qreal yOffset = page * logicalPageSize.height();
@@ -2017,12 +2296,19 @@ bool NotebookExporter::exportPdf(const QString &filePath,
         doc.drawContents(&painter, clip);
         painter.restore();
     }
-    painter.end();
+    const bool painterEnded = painter.end();
     doc.documentLayout()->unregisterHandler(QTextFormat::ImageObject, &imageHandler);
 
-    if (!QFile::exists(filePath)) {
+    if (!pageOk || !painterEnded) {
+        saveFile.cancelWriting();
         if (errorOut) {
-            *errorOut = QStringLiteral("Failed to write PDF file %1.").arg(filePath);
+            *errorOut = QStringLiteral("Failed rendering PDF pages for %1.").arg(filePath);
+        }
+        return false;
+    }
+    if (!saveFile.commit()) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Failed saving PDF file %1: %2").arg(filePath, saveFile.errorString());
         }
         return false;
     }

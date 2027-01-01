@@ -392,7 +392,14 @@ bool LuaLanguageClient::readResponse(int id, QJsonObject *response, int timeoutM
     QElapsedTimer timer;
     timer.start();
     QJsonObject message;
-    while (takeMessage(&message, timeoutMs - static_cast<int>(timer.elapsed()))) {
+    while (true) {
+        const int remaining = timeoutMs - static_cast<int>(timer.elapsed());
+        if (remaining <= 0) {
+            return false;
+        }
+        if (!takeMessage(&message, remaining)) {
+            return false;
+        }
         const bool hasMethod = message.contains(QStringLiteral("method"));
         const bool hasId = message.contains(QStringLiteral("id"));
         if (hasMethod && hasId) {
@@ -499,7 +506,14 @@ LuaLanguageClient::Result LuaLanguageClient::diagnose(const QString &uri, const 
     QElapsedTimer timer;
     timer.start();
     QJsonObject message;
-    while (takeMessage(&message, timeoutMs - static_cast<int>(timer.elapsed()))) {
+    while (true) {
+        const int remaining = timeoutMs - static_cast<int>(timer.elapsed());
+        if (remaining <= 0) {
+            break;
+        }
+        if (!takeMessage(&message, remaining)) {
+            break;
+        }
         const QString method = message.value(QStringLiteral("method")).toString();
         if (message.contains(QStringLiteral("id"))) {
             if (!method.isEmpty()) {

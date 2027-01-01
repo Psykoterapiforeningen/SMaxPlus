@@ -445,6 +445,8 @@ private Q_SLOTS:
         QVERIFY(!engine.renderSync(QStringLiteral("\\documentclass{article}\\begin{document}x\\end{document}"),
                                    dir.path(), dir.filePath(QStringLiteral("out.svg")), &error));
         QVERIFY(!error.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("Failed to run pdflatex")), qPrintable(error));
+        QVERIFY2(!error.contains(QStringLiteral("timed out"), Qt::CaseInsensitive), qPrintable(error));
 
         QSignalSpy finished(&engine, &LatexEngine::renderFinished);
         engine.renderAsync(QStringLiteral("missing-tool"),
@@ -461,6 +463,59 @@ private Q_SLOTS:
             QString(), QStringLiteral("some stderr detail\nsecond line"));
         QVERIFY(stderrOnly.contains(QStringLiteral("some stderr detail")));
         QVERIFY(LatexEngine::extractLatexError(QString(), QString()).contains(QStringLiteral("failed")));
+    }
+
+    void testCancelJobDequeuesAndStartsPendingAndDestructorCleansUp()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX shell helper script test is Unix-only");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString hangScript = dir.filePath(QStringLiteral("hang.sh"));
+        {
+            QFile f(hangScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\nsleep 10\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        const QString failFastScript = dir.filePath(QStringLiteral("fail_fast.sh"));
+        {
+            QFile f(failFastScript);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("#!/bin/sh\necho '! fail fast'\nexit 1\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+
+        // cancelJob() on an active job must promote a queued job; cancelJob() on a queued job removes it.
+        {
+            LatexEngine engine;
+            engine.setPdflatexExecutable(hangScript);
+            engine.setDvisvgmExecutable(hangScript);
+            engine.setTimeouts(10000, 10000);
+
+            QSignalSpy finished(&engine, &LatexEngine::renderFinished);
+            engine.renderAsync(QStringLiteral("j1"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("j1.svg")));
+            engine.renderAsync(QStringLiteral("j2"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("j2.svg")));
+            // j3 and j4 are queued (kMaxActiveJobs == 2).
+            engine.renderAsync(QStringLiteral("j3"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("j3.svg")));
+            engine.setPdflatexExecutable(failFastScript);
+            engine.renderAsync(QStringLiteral("j4"), QStringLiteral("x"), dir.path(), dir.filePath(QStringLiteral("j4.svg")));
+
+            // Cancel queued j3 and active j1; j4 should now start and finish quickly.
+            engine.cancelJob(QStringLiteral("j3"));
+            engine.cancelJob(QStringLiteral("j1"));
+
+            QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
+            QCOMPARE(finished.at(0).at(0).toString(), QStringLiteral("j4"));
+        }
+
+        // Destructor must clean up intermediate .tex files for active jobs.
+        QVERIFY2(QDir(dir.path(), QStringLiteral("*.tex")).entryList(QDir::Files).isEmpty(),
+                 "Expected ~LatexEngine() to clean up all intermediate .tex files");
+#endif
     }
 };
 

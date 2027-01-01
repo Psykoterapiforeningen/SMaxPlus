@@ -133,7 +133,7 @@ ColumnLayout {
                 }
 
                 Rectangle {
-                    width: 3
+                    implicitWidth: 3
                     Layout.fillHeight: true
                     radius: 1.5
                     visible: pageDelegate.isActive

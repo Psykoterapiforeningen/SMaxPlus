@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QSet>
 #include <QtMath>
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -49,6 +50,7 @@ void applyPlotBinding(NotebookDocument *doc,
     if (const CellLocation mathLoc = doc->findCellById(notifyMathCellId)) {
         mathLoc.model->notifyCellChanged(mathLoc.row, {CellModel::LinkedPlotCellIdRole});
     }
+    doc->invalidateSliderDependencies();
 }
 
 QVector<RemoveCellCommand::DetachedPlotState> collectDetachedPlots(

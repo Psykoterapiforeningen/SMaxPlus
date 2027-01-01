@@ -39,7 +39,7 @@ public:
     void endInsertPage();
     void beginRemovePage(int index);
     void endRemovePage();
-    void beginMovePage(int fromIndex, int toIndex);
+    bool beginMovePage(int fromIndex, int toIndex);
     void endMovePage();
     void notifyPageChanged(int index, const QVector<int> &roles = {});
     void notifyAllChanged();

@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QSaveFile>
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
@@ -991,13 +992,16 @@ QString AppSettings::ensureColorSchemeFile(const QString &scheme)
 
     const QByteArray desired = buildBreezeColorScheme(lower == QStringLiteral("dark"));
 
-    QFile f(targetPath);
-    if (!f.exists() || f.size() != desired.size()) {
+    QFile existing(targetPath);
+    if (!existing.exists() || existing.size() != desired.size()) {
+        QSaveFile f(targetPath);
         if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             return QString();
         }
-        f.write(desired);
-        f.close();
+        if (f.write(desired) != desired.size() || !f.flush() || !f.commit()) {
+            f.cancelWriting();
+            return QString();
+        }
     }
     return targetPath;
 }

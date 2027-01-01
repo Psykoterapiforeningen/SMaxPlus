@@ -383,15 +383,22 @@ never persisted; loaded Markdown/LaTeX cells are explicitly set to `editing = fa
 ```json
 {
     "format": "dk.insanitysmp.smaxplus.notebook",
-    "version": 1,
+    "version": 2,
     "title": "",
-    "cells": []
+    "pages": [
+        {
+            "id": "<uuid>",
+            "title": "Page 1",
+            "cells": []
+        }
+    ]
 }
 ```
 
-`format`/`version` are optional to the loader; an object root with a `pages` array (v2) or a
-`cells` array (legacy v1) is required (§6). `testFromJsonValidationAndExportWriteErrors`
-accepts `{"title":"Empty","cells":[]}` and loads it as one `"Page 1"`.
+Current saves always write `version: 2` with a `pages` array. `format`/`version` are optional
+to the loader; an object root with a `pages` array (v2) or a `cells` array (legacy v1) is
+required (§6). `testFromJsonValidationAndExportWriteErrors` accepts `{"title":"Empty","cells":[]}`
+and loads it as one `"Page 1"`.
 
 ---
 

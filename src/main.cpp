@@ -214,7 +214,7 @@ int main(int argc, char *argv[])
     const QStringList args = parser.positionalArguments();
     bool openedAny = false;
     for (const QString &arg : args) {
-        if (workspace.openNotebookUrl(QUrl::fromLocalFile(arg))) {
+        if (workspace.openNotebookFile(arg)) {
             openedAny = true;
         }
     }

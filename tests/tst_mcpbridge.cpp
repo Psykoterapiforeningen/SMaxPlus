@@ -3,6 +3,9 @@
 #include "mcp/McpBridge.h"
 #include "mcp/McpServer.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
@@ -15,8 +18,14 @@
 #include <condition_variable>
 #include <istream>
 #include <mutex>
+#include <sstream>
 #include <streambuf>
 #include <string>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 class TestMcpBridge : public QObject
 {
@@ -268,7 +277,20 @@ private Q_SLOTS:
 
     void testServerLifecycleConfigAndConflictDetection()
     {
-        QVERIFY(McpServer::defaultSocketName().startsWith(QStringLiteral("dk.insanitysmp.smaxplus.mcp-")));
+        const QString defaultSock = McpServer::defaultSocketName();
+#ifdef Q_OS_UNIX
+        QVERIFY(QDir::isAbsolutePath(defaultSock));
+        QVERIFY(QFile::encodeName(defaultSock).size() <= 103);
+        const QString parentDir = QFileInfo(defaultSock).absolutePath();
+        QVERIFY(parentDir != QStringLiteral("/tmp"));
+        struct stat st{};
+        QCOMPARE(::lstat(QFile::encodeName(parentDir).constData(), &st), 0);
+        QVERIFY(S_ISDIR(st.st_mode));
+        QCOMPARE(st.st_uid, ::getuid());
+        QCOMPARE(st.st_mode & 0777, mode_t(0700));
+#else
+        QVERIFY(defaultSock.startsWith(QStringLiteral("dk.insanitysmp.smaxplus.mcp-")));
+#endif
 
         const QString sockName = uniqueSocketName();
         AppSettings settings;
@@ -312,13 +334,118 @@ private Q_SLOTS:
         client.disconnectFromServer();
         QTRY_VERIFY(!server.isClientConnected());
 
-        // A second server on the same socket reports the conflict.
+        // A second server on the same socket reports the conflict without unlinking the live socket.
         McpServer second(&workspace, &settings, nullptr, sockName);
         QVERIFY(!second.isListening());
         QVERIFY2(second.statusText().contains(QStringLiteral("already active in another window")),
                  qPrintable(second.statusText()));
 
+        // Primary server still accepts new connections after the rejected second start().
+        QLocalSocket verifyLive;
+        verifyLive.connectToServer(sockName);
+        QVERIFY(verifyLive.waitForConnected(1000));
+        verifyLive.disconnectFromServer();
+        QTRY_VERIFY(!server.isClientConnected());
+
         client.disconnectFromServer();
+        settings.setMcpEnabled(false);
+    }
+
+    void testCleanClientEofJoinsAndReturnsZero()
+    {
+        const QString sockName = uniqueSocketName();
+        AppSettings settings;
+        settings.setMcpEnabled(true);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpServer server(&workspace, &settings, nullptr, sockName);
+        QVERIFY(server.isListening());
+
+        std::istringstream input("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
+        const int rc = McpBridge::runWithInput(input, sockName, QString(), 0);
+        QCOMPARE(rc, 0);
+        settings.setMcpEnabled(false);
+    }
+
+    void testOversizedFrameAndBackToBackLargeFrames()
+    {
+        constexpr qsizetype MaxFrame = 16 * 1024 * 1024;
+        const QString sockName = uniqueSocketName();
+        AppSettings settings;
+        settings.setMcpEnabled(true);
+        WorkspaceManager workspace(&settings);
+        workspace.newNotebook();
+        McpServer server(&workspace, &settings, nullptr, sockName);
+        QVERIFY(server.isListening());
+
+        // 1. Two valid back-to-back frames totaling >16 MiB must both succeed (M-29).
+        {
+            QLocalSocket client;
+            QString err;
+            QVERIFY2(McpBridge::connectToServer(&client, sockName, QString(), 0, &err), qPrintable(err));
+            QTRY_VERIFY(server.isClientConnected());
+
+            const QByteArray pad(9 * 1024 * 1024, ' ');
+            const QByteArray frame1 = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}" + pad + "\n";
+            const QByteArray frame2 = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}" + pad + "\n";
+            QVERIFY(frame1.size() + frame2.size() > MaxFrame);
+            QVERIFY(frame1.size() <= MaxFrame);
+            QVERIFY(frame2.size() <= MaxFrame);
+
+            client.write(frame1);
+            client.write(frame2);
+            client.flush();
+
+            QByteArray buf;
+            QElapsedTimer t;
+            t.start();
+            QList<int> ids;
+            while (t.elapsed() < 10000 && ids.size() < 2) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                if (client.bytesAvailable() > 0) {
+                    buf.append(client.readAll());
+                    while (true) {
+                        const qsizetype nl = buf.indexOf('\n');
+                        if (nl < 0) break;
+                        const QJsonObject obj = QJsonDocument::fromJson(buf.left(nl)).object();
+                        buf.remove(0, nl + 1);
+                        ids.append(obj.value(QStringLiteral("id")).toInt());
+                    }
+                }
+            }
+            QCOMPARE(ids, (QList<int>{1, 2}));
+            client.disconnectFromServer();
+            QTRY_VERIFY(!server.isClientConnected());
+        }
+
+        // 2. Single oversized frame (>16 MiB without newline) sends error and disconnects safely (H-10).
+        {
+            QLocalSocket client;
+            QString err;
+            QVERIFY2(McpBridge::connectToServer(&client, sockName, QString(), 0, &err), qPrintable(err));
+            QTRY_VERIFY(server.isClientConnected());
+
+            const QByteArray oversized(MaxFrame + 1024, 'a');
+            client.write(oversized);
+            client.flush();
+
+            QByteArray buf;
+            QElapsedTimer t;
+            t.start();
+            while (t.elapsed() < 10000 && !buf.contains('\n')) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                if (client.bytesAvailable() > 0) {
+                    buf.append(client.readAll());
+                }
+            }
+            const qsizetype nl = buf.indexOf('\n');
+            QVERIFY(nl >= 0);
+            const QJsonObject errResp = QJsonDocument::fromJson(buf.left(nl)).object();
+            QCOMPARE(errResp.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+                     McpProtocol::ErrorInvalidRequest);
+            QTRY_VERIFY(!server.isClientConnected());
+        }
+
         settings.setMcpEnabled(false);
     }
 };

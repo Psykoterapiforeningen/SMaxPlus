@@ -502,6 +502,41 @@ private Q_SLOTS:
         QVERIFY(!ToolPackageInstaller::parseVerboseListing(tooMany));
     }
 
+    void cjkMonthTokensInVerboseListingAreAccepted()
+    {
+        const QByteArray listing = QByteArrayLiteral(
+            "-rw-r--r-- 1 user group 123 1\xE6\x9C\x88 5 12:34 bin/a\n"
+            "-rw-r--r-- 1 user group 456 12\xEC\x9B\x94 19 2026 bin/b\n");
+        qint64 totalBytes = 0;
+        int count = 0;
+        QString error;
+        QVERIFY2(ToolPackageInstaller::parseVerboseListing(listing, &totalBytes, &count, &error),
+                 qPrintable(error));
+        QCOMPARE(count, 2);
+        QCOMPARE(totalBytes, qint64(579));
+    }
+
+    void unsafePackageKeyIsRejected()
+    {
+        const QStringList badKeys = {
+            QString(),
+            QStringLiteral("."),
+            QStringLiteral(".."),
+            QStringLiteral("../escape"),
+            QStringLiteral("a/b"),
+            QStringLiteral("a\\b"),
+            QStringLiteral("pkg."),
+            QStringLiteral("pkg "),
+        };
+        for (const QString &key : badKeys) {
+            QVERIFY2(ToolPackageInstaller::installDirectory(key, root()).isEmpty(), qPrintable(key));
+            auto package = filePackage(payload("x"));
+            package.key = key;
+            const auto result = installerReturning(payload("x")).install(package, root());
+            QVERIFY2(!result.installed, qPrintable(key));
+        }
+    }
+
     void archiveWithASymlinkIsRefused()
     {
         if (tarProgram().isEmpty()) {

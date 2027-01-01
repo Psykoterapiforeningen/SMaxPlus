@@ -72,7 +72,7 @@ void NotebookRecovery::start(const QString &directory, AppSettings *settings)
 
 void NotebookRecovery::track(NotebookDocument *doc)
 {
-    if (m_directory.isEmpty()) return;
+    if (m_directory.isEmpty() || !doc) return;
     auto changed = [this, doc]() { m_changed.insert(doc); };
     connect(doc, &NotebookDocument::contentModified, this, changed);
     connect(doc, &NotebookDocument::titleChanged, this, changed);
@@ -82,6 +82,9 @@ void NotebookRecovery::track(NotebookDocument *doc)
     connect(doc, &NotebookDocument::dirtyChanged, this, [this, doc]() {
         if (doc->isDirty()) m_changed.insert(doc);
         else clearSnapshot(doc);
+    });
+    connect(doc, &QObject::destroyed, this, [this, doc]() {
+        clearSnapshot(doc);
     });
     if (doc->isDirty()) changed();
 }
@@ -128,7 +131,11 @@ QString NotebookRecovery::pathAt(int index) const
 
 void NotebookRecovery::adopt(int index, NotebookDocument *doc)
 {
+    if (!doc || index < 0 || index >= m_available.size()) {
+        return;
+    }
     // Reuse the last known good file, even if the app exits before the next tick.
+    clearSnapshot(doc);
     m_active.insert(doc, m_available.takeAt(index));
     Q_EMIT entriesChanged();
 }
@@ -209,12 +216,18 @@ void NotebookRecovery::writeFinished()
 {
     const QString message = m_worker.result();
     const auto file = std::move(m_writing);
+    if (!file) {
+        writeNext();
+        return;
+    }
     if (file->retired) {
         if (QFile::exists(file->path) && !QFile::remove(file->path)) {
             Q_EMIT error(i18n("Could not remove the recovery copy at %1.", file->path));
         }
     } else if (!message.isEmpty()) {
-        m_changed.insert(m_active.key(file));
+        if (NotebookDocument *doc = m_active.key(file, nullptr)) {
+            m_changed.insert(doc);
+        }
         Q_EMIT error(message);
     }
     writeNext();

@@ -24,10 +24,28 @@ bool isBatchShim(const QString &program)
     return suffix == QLatin1String("bat") || suffix == QLatin1String("cmd");
 }
 
-QString quoteCmdArgument(QString argument)
+QString quoteCmdArgument(const QString &argument)
 {
-    argument.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-    return QLatin1Char('"') + argument + QLatin1Char('"');
+    QString out;
+    out.reserve(argument.size() + 2);
+    out += QLatin1Char('"');
+    for (const QChar ch : argument) {
+        if (ch == QLatin1Char('\r') || ch == QLatin1Char('\n') || ch == QLatin1Char('\0')) {
+            continue;
+        }
+        if (ch == QLatin1Char('"')) {
+            // In cmd.exe, a literal quote closes the quoted span; emit it
+            // caret-escaped outside quotes and reopen so metacharacters stay quoted.
+            out += QStringLiteral("\"^\"\"");
+        } else if (ch == QLatin1Char('%')) {
+            // Prevent %VAR% expansion in cmd.exe (which happens even inside quotes).
+            out += QStringLiteral("\"^%\"");
+        } else {
+            out += ch;
+        }
+    }
+    out += QLatin1Char('"');
+    return out;
 }
 
 void startLinterProcess(QProcess &process, const QString &program, const QStringList &arguments)

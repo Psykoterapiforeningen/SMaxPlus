@@ -85,7 +85,7 @@ Kirigami.AbstractCard {
         for (let i = 0; i < params.length; ++i) {
             const p = escapeHtml(params[i])
             if (i === activeIdx || (activeIdx >= params.length && i === params.length - 1)) {
-                parts.push("<b><span style='color:" + hl + "; text-decoration: underline;'>" + p + "</span></b>")
+                parts.push("<b><u><font color='" + hl + "'>" + p + "</font></u></b>")
             } else {
                 parts.push(p)
             }
@@ -782,7 +782,7 @@ Kirigami.AbstractCard {
 
                     Controls.Label {
                         Layout.fillWidth: true
-                        textFormat: Text.RichText
+                        textFormat: Text.StyledText
                         text: card.formatCalltipSignature(card.calltipData)
                         font.family: Kirigami.Theme.fixedWidthFont.family
                         font.pointSize: Math.max(9, AppSettings.editorFontSize - 1)

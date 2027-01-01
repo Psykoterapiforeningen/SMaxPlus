@@ -1,9 +1,11 @@
 #include "NotebookSerializer.h"
+#include "LuaCellFileStore.h"
 
 #include <KLocalizedString>
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -15,6 +17,37 @@
 #include <cstring>
 
 namespace {
+
+constexpr qint64 kMaxNotebookFileBytes = 256LL * 1024 * 1024; // 256 MiB
+constexpr qsizetype kMaxPages = 1000;
+constexpr qsizetype kMaxCellsPerPage = 50000;
+constexpr qsizetype kMaxBase64Length = 64LL * 1024 * 1024; // 64 MiB base64 (~48 MiB binary)
+constexpr int kMinSupportedVersion = 1;
+constexpr int kMaxSupportedVersion = 2;
+const QString kExpectedFormat = QStringLiteral("dk.insanitysmp.smaxplus.notebook");
+
+QString sanitizeOrGenerateCellId(const QString &rawId,
+                                 QSet<QString> *seenCellIds,
+                                 QHash<QString, QString> *idRemap)
+{
+    const bool valid = LuaCellFileStore::isValidCellId(rawId);
+    QString finalId = rawId;
+    if (!valid || (seenCellIds && seenCellIds->contains(rawId))) {
+        finalId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        while (seenCellIds && seenCellIds->contains(finalId)) {
+            finalId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        }
+        // Only record remap for the first occurrence of an invalid ID so
+        // boundMathCellId references still point to the original target cell.
+        if (idRemap && !rawId.isEmpty() && !idRemap->contains(rawId) && !valid) {
+            idRemap->insert(rawId, finalId);
+        }
+    }
+    if (seenCellIds) {
+        seenCellIds->insert(finalId);
+    }
+    return finalId;
+}
 
 QString typeToJsonString(CellType t)
 {
@@ -56,6 +89,23 @@ QJsonObject exportOptionsToJson(const NotebookExportOptions &exportOptions)
         {QStringLiteral("pdfCellFrames"), exportOptions.pdfCellFrames},
         {QStringLiteral("texNumberedHeadings"), exportOptions.texNumberedHeadings},
     };
+}
+
+void remapBoundMathCellIds(QVector<SerializedPage> *pages, const QHash<QString, QString> &idRemap)
+{
+    if (!pages || idRemap.isEmpty()) {
+        return;
+    }
+    for (SerializedPage &page : *pages) {
+        for (NotebookCell &cell : page.cells) {
+            if (cell.type == CellType::Plot && !cell.boundMathCellId.isEmpty()) {
+                const auto it = idRemap.constFind(cell.boundMathCellId);
+                if (it != idRemap.constEnd()) {
+                    cell.boundMathCellId = it.value();
+                }
+            }
+        }
+    }
 }
 
 bool writeBytes(QIODevice &file, const QByteArray &bytes, QCryptographicHash *hash)
@@ -517,6 +567,7 @@ public:
         if (out) out->clear();
         QByteArray chunk;
         chunk.reserve(4096);
+        qsizetype totalChars = 0;
         auto flushChunk = [&](bool finalChunk) {
             if (!out || chunk.isEmpty()) return;
             if (finalChunk) {
@@ -550,6 +601,9 @@ public:
                 return setError(QStringLiteral("Control character in base64 string"));
             } else {
                 chunk.append(static_cast<char>(c));
+            }
+            if (++totalChars > kMaxBase64Length) {
+                return setError(QStringLiteral("Base64 image data is too large."));
             }
             if (chunk.size() >= 4096) flushChunk(false);
         }
@@ -771,11 +825,26 @@ bool readPlotSpecStream(JsonStreamReader &r, PlotSpec *out)
             if (key == "autoY") return r.readBool(true, &plot.autoY);
             if (key == "showGrid") return r.readBool(true, &plot.showGrid);
             if (key == "showLegend") return r.readBool(true, &plot.showLegend);
-            if (key == "samples") return r.readInt(1000, &plot.samples);
+            if (key == "samples") {
+                int samples = 1000;
+                if (!r.readInt(1000, &samples)) return false;
+                plot.samples = std::clamp(samples, 30, 20000);
+                return true;
+            }
             if (key == "viewRotX") return r.readDouble(60.0, &plot.viewRotX);
             if (key == "viewRotZ") return r.readDouble(30.0, &plot.viewRotZ);
-            if (key == "width") return r.readInt(0, &plot.width);
-            if (key == "height") return r.readInt(0, &plot.height);
+            if (key == "width") {
+                int width = 0;
+                if (!r.readInt(0, &width)) return false;
+                plot.width = (width <= 0) ? 0 : std::clamp(width, 200, 3000);
+                return true;
+            }
+            if (key == "height") {
+                int height = 0;
+                if (!r.readInt(0, &height)) return false;
+                plot.height = (height <= 0) ? 0 : std::clamp(height, 160, 2400);
+                return true;
+            }
             if (key == "style" || key == "exportStyle") {
                 QString style;
                 if (!r.readOptionalString(QStringLiteral("auto"), &style)) return false;
@@ -865,12 +934,19 @@ bool readSlidersStream(JsonStreamReader &r, SliderSettings *out)
     });
 }
 
-bool readCellsArrayStream(JsonStreamReader &r, QVector<NotebookCell> *out)
+bool readCellsArrayStream(JsonStreamReader &r,
+                          QVector<NotebookCell> *out,
+                          QSet<QString> *seenCellIds = nullptr,
+                          QHash<QString, QString> *idRemap = nullptr)
 {
     r.skipWs();
     if (r.peek() != '[') return false;
     if (out) out->clear();
     return r.readArray([&]() {
+        if (out && out->size() >= kMaxCellsPerPage) {
+            return r.setError(i18n("Invalid notebook file: too many cells in a page (maximum %1).",
+                                   kMaxCellsPerPage));
+        }
         r.skipWs();
         if (r.peek() != '{') return r.skipValue(1);
         NotebookCell c;
@@ -942,7 +1018,7 @@ bool readCellsArrayStream(JsonStreamReader &r, QVector<NotebookCell> *out)
             return false;
         }
 
-        if (c.id.isEmpty()) c.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        c.id = sanitizeOrGenerateCellId(c.id, seenCellIds, idRemap);
         if (c.type == CellType::Math) {
             c.executionCount = executionCount;
             c.outputLatex = std::move(outputLatex);
@@ -999,10 +1075,30 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
     NotebookExportOptions exportOptions;
     bool hasPagesKey = false, pagesIsArray = false, pagesValid = true;
     bool hasCellsKey = false, cellsIsArray = false;
+    bool hasFormatKey = false, formatOk = true;
+    bool hasVersionKey = false, versionOk = true;
+    bool tooManyPages = false;
+    QSet<QString> seenCellIds;
+    QHash<QString, QString> cellIdRemap;
     QVector<SerializedPage> pages;
     QVector<NotebookCell> legacyCells;
 
     const bool ok = r.readObject([&](QByteArrayView key) {
+        if (key == "format") {
+            hasFormatKey = true;
+            QString formatId;
+            if (!r.readOptionalString({}, &formatId)) return false;
+            formatOk = (formatId == kExpectedFormat);
+            return true;
+        }
+        if (key == "version") {
+            hasVersionKey = true;
+            double versionNum = qQNaN();
+            if (!r.readDouble(qQNaN(), &versionNum)) return false;
+            versionOk = std::isfinite(versionNum) && std::floor(versionNum) == versionNum
+                        && versionNum >= kMinSupportedVersion && versionNum <= kMaxSupportedVersion;
+            return true;
+        }
         if (key == "title") return r.readOptionalString(i18n("Untitled Notebook"), &title);
         if (key == "latexPreamble") return r.readOptionalString({}, &latexPreamble);
         if (key == "sliderAutoRecalculate") return r.readBool(true, &sliders.autoRecalculate);
@@ -1030,7 +1126,7 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
                             r.skipWs();
                             if (r.peek() != '[') return r.skipValue(2);
                             pageHasCellsArray = true;
-                            return readCellsArrayStream(r, &page.cells);
+                            return readCellsArrayStream(r, &page.cells, &seenCellIds, &cellIdRemap);
                         }
                         return r.skipValue(2);
                     })) {
@@ -1043,6 +1139,10 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
                 seenIds.insert(page.id);
                 if (page.title.isEmpty()) page.title = i18n("Page %1", pages.size() + 1);
                 pages.append(std::move(page));
+                if (pages.size() > kMaxPages) {
+                    tooManyPages = true;
+                    return false;
+                }
                 return true;
             });
         }
@@ -1054,11 +1154,26 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
                 return r.skipValue(1);
             }
             cellsIsArray = true;
-            return readCellsArrayStream(r, &legacyCells);
+            return readCellsArrayStream(r, &legacyCells, &seenCellIds, &cellIdRemap);
         }
         return r.skipValue(1);
     });
-    if (!ok || !r.ensureEof()) return failParse();
+    if (!ok || !r.ensureEof()) {
+        if (tooManyPages) {
+            if (errorOut) *errorOut = i18n("Invalid notebook file: too many pages (maximum %1).", kMaxPages);
+            return false;
+        }
+        return failParse();
+    }
+    if (hasFormatKey && !formatOk) {
+        if (errorOut) *errorOut = i18n("Invalid notebook file: unrecognized format identifier.");
+        return false;
+    }
+    if (hasVersionKey && !versionOk) {
+        if (errorOut) *errorOut = i18n("Unsupported notebook format version (supported: %1–%2).",
+                                       kMinSupportedVersion, kMaxSupportedVersion);
+        return false;
+    }
 
     out->title = std::move(title);
     out->latexPreamble = std::move(latexPreamble);
@@ -1077,6 +1192,7 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
             return false;
         }
         out->pages = std::move(pages);
+        remapBoundMathCellIds(&out->pages, cellIdRemap);
         if (out->pages.isEmpty()) {
             out->pages.append(SerializedPage{QUuid::createUuid().toString(QUuid::WithoutBraces), i18n("Page 1"), {}});
         }
@@ -1096,6 +1212,7 @@ bool readNotebookStream(JsonStreamReader &r, SerializedNotebook *out, QString *e
         SerializedPage page{QUuid::createUuid().toString(QUuid::WithoutBraces), i18n("Page 1"), std::move(legacyCells)};
         out->activePageId = page.id;
         out->pages.append(std::move(page));
+        remapBoundMathCellIds(&out->pages, cellIdRemap);
         return true;
     }
 
@@ -1336,6 +1453,13 @@ bool NotebookSerializer::loadFromFile(const QString &filePath,
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly)) {
         if (errorOut) *errorOut = QStringLiteral("Could not open %1: %2").arg(filePath, file.errorString());
+        return false;
+    }
+    if (file.size() > kMaxNotebookFileBytes) {
+        if (errorOut) {
+            *errorOut = i18n("Notebook file is too large to open (maximum %1 MiB).",
+                             kMaxNotebookFileBytes / (1024 * 1024));
+        }
         return false;
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);

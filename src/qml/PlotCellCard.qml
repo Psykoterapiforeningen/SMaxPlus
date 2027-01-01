@@ -62,7 +62,9 @@ Kirigami.AbstractCard {
 
     readonly property bool isBoundToMaxima: card.boundMathCellId.length > 0
     readonly property var placeholderChips: {
-        const deps = [card.plotExpressions, card.plotRawScript,
+        const deps = [card.plotMode, card.plotTitle, card.plotXLabel, card.plotYLabel,
+                      card.plotZLabel, card.plotAutoY,
+                      card.plotExpressions, card.plotRawScript,
                       card.plotXMinExpr, card.plotXMaxExpr,
                       card.plotYMinExpr, card.plotYMaxExpr,
                       card.plotTMinExpr, card.plotTMaxExpr,
@@ -140,7 +142,7 @@ Kirigami.AbstractCard {
         fieldControl.text = trimmed
     }
 
-    function syncRangeFields() {
+    function syncRangeFields(force = false) {
         const isParam = (card.plotMode === "parametric" || card.plotMode === "polar")
         const minText = isParam
                         ? rangeDisplayText(card.plotTMinExpr, card.plotTMin)
@@ -148,12 +150,12 @@ Kirigami.AbstractCard {
         const maxText = isParam
                         ? rangeDisplayText(card.plotTMaxExpr, card.plotTMax)
                         : rangeDisplayText(card.plotXMaxExpr, card.plotXMax)
-        if (!xOrTMinField.activeFocus && xOrTMinField.text !== minText) xOrTMinField.text = minText
-        if (!xOrTMaxField.activeFocus && xOrTMaxField.text !== maxText) xOrTMaxField.text = maxText
+        if ((force || !xOrTMinField.activeFocus) && xOrTMinField.text !== minText) xOrTMinField.text = minText
+        if ((force || !xOrTMaxField.activeFocus) && xOrTMaxField.text !== maxText) xOrTMaxField.text = maxText
         const yMinText = rangeDisplayText(card.plotYMinExpr, card.plotYMin)
         const yMaxText = rangeDisplayText(card.plotYMaxExpr, card.plotYMax)
-        if (!yMinField.activeFocus && yMinField.text !== yMinText) yMinField.text = yMinText
-        if (!yMaxField.activeFocus && yMaxField.text !== yMaxText) yMaxField.text = yMaxText
+        if ((force || !yMinField.activeFocus) && yMinField.text !== yMinText) yMinField.text = yMinText
+        if ((force || !yMaxField.activeFocus) && yMaxField.text !== yMaxText) yMaxField.text = yMaxText
     }
 
     function commitXOrTMin() {
@@ -211,7 +213,7 @@ Kirigami.AbstractCard {
     Connections {
         target: card.document
         function onUndoRedoPerformed() {
-            card.syncRangeFields()
+            card.syncRangeFields(true)
         }
         function onSymbolsChanged() {
             card.symbolsTick++

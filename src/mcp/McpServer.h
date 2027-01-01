@@ -62,6 +62,7 @@ private:
     void rejectExtraClient(QLocalSocket *extra);
     void handleClientReadyRead();
     void handleClientDisconnected();
+    void rejectOversizedClient();
     void sendToClient(const QByteArray &jsonBytes);
     void setStatusText(const QString &text);
 

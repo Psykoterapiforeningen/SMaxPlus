@@ -48,6 +48,10 @@ static int simulateInstall(const QStringList &args)
     const QString mode = args.at(3);
     if (mode == QStringLiteral("cancel")) return 126;
     if (mode == QStringLiteral("noop")) return 0;
+    if (mode == QStringLiteral("slow-ok")) {
+        QTest::qSleep(150);
+        return 0;
+    }
     if (args.contains(QStringLiteral("maxima")) || args.contains(QStringLiteral("MaximaTeam.Maxima"))) {
         if (!makeExecutable(dir.filePath(QStringLiteral("maxima.exe")))) return 3;
     }
@@ -597,6 +601,24 @@ private Q_SLOTS:
         QCOMPARE(luaRows.at(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("manual"));
         QCOMPARE(luaRows.at(1).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("approval"));
         luaInstaller.cancel();
+    }
+
+    void cancelStopsQueuedInstallsEvenOnZeroExit()
+    {
+        AppSettings settings;
+        auto backend = fake(QStringLiteral("slow-ok"), true); // winget runs one package per invocation
+        ToolInstaller installer(settings, backend);
+        installer.installMissing();
+        QVERIFY(installer.busy());
+        // Request cancellation once the first process has started; even if it
+        // finishes with exit code 0, the second queued tool must not start.
+        QTRY_VERIFY(!calls().isEmpty());
+        installer.cancel();
+        QTRY_VERIFY(!installer.busy());
+        const QStringList lines = QString::fromUtf8(calls()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QCOMPARE(lines.size(), 1);
+        QVERIFY2(installer.error().contains(QStringLiteral("cancel"), Qt::CaseInsensitive),
+                 qPrintable(installer.error()));
     }
 };
 

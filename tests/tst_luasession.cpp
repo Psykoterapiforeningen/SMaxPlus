@@ -727,6 +727,156 @@ private Q_SLOTS:
         QCOMPARE(reused.output, QStringLiteral("2"));
         QVERIFY(session.isRunning());
     }
+
+    void testSandboxAllowlistAndEscapes()
+    {
+        LuaSession session;
+
+        // Disallowed globals/libraries must be nil.
+        const LuaEvalResult omitted = evaluateSync(
+            session,
+            QStringLiteral("return package == nil, require == nil, dofile == nil, "
+                           "loadfile == nil, debug == nil"));
+        QVERIFY2(omitted.success, qPrintable(omitted.errorMessage));
+        QCOMPARE(omitted.output, QStringLiteral("true\ttrue\ttrue\ttrue\ttrue"));
+
+        // os exposes only the safe pure subset (plus exit stub).
+        const LuaEvalResult osCheck = evaluateSync(
+            session,
+            QStringLiteral("return os.execute == nil, os.getenv == nil, os.remove == nil, "
+                           "os.rename == nil, os.setlocale == nil, os.tmpname == nil, "
+                           "type(os.clock), type(os.time), type(os.date), type(os.difftime)"));
+        QVERIFY2(osCheck.success, qPrintable(osCheck.errorMessage));
+        QCOMPARE(osCheck.output,
+                 QStringLiteral("true\ttrue\ttrue\ttrue\ttrue\ttrue\tfunction\tfunction\tfunction\tfunction"));
+
+        // io exposes only captured stdout/stderr streams; no file I/O.
+        const LuaEvalResult ioCheck = evaluateSync(
+            session,
+            QStringLiteral("return io.open == nil, io.popen == nil, io.tmpfile == nil, "
+                           "io.input == nil, io.output == nil, io.close == nil, io.type == nil"));
+        QVERIFY2(ioCheck.success, qPrintable(ioCheck.errorMessage));
+        QCOMPARE(ioCheck.output, QStringLiteral("true\ttrue\ttrue\ttrue\ttrue\ttrue\ttrue"));
+
+        const LuaEvalResult ioLinesPath =
+            evaluateSync(session, QStringLiteral("io.lines(\"/etc/passwd\")"));
+        QVERIFY(!ioLinesPath.success);
+        QVERIFY2(ioLinesPath.errorMessage.contains(QStringLiteral("not supported")),
+                 qPrintable(ioLinesPath.errorMessage));
+
+        // _ENV and _G point to the proxy with a protected metatable.
+        const LuaEvalResult envCheck = evaluateSync(
+            session,
+            QStringLiteral("return _G == _ENV, getmetatable(_ENV), getmetatable(_G)"));
+        QVERIFY2(envCheck.success, qPrintable(envCheck.errorMessage));
+        QCOMPARE(envCheck.output, QStringLiteral("true\tprotected\tprotected"));
+
+        const LuaEvalResult mutateMt =
+            evaluateSync(session, QStringLiteral("setmetatable(_ENV, {})"));
+        QVERIFY(!mutateMt.success);
+        QVERIFY2(mutateMt.errorMessage.contains(QStringLiteral("protected")),
+                 qPrintable(mutateMt.errorMessage));
+
+        // Writing through _G still stages the global through the proxy.
+        const LuaEvalResult viaG = evaluateSync(session, QStringLiteral("_G.viaGVal = 99"));
+        QVERIFY2(viaG.success, qPrintable(viaG.errorMessage));
+        const SymbolStagedWrite *staged = findStaged(viaG.stagedSymbols, QStringLiteral("viaGVal"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("99"));
+    }
+
+    void testBytecodeRejected()
+    {
+        LuaSession session;
+
+        // Direct bytecode prefix passed as cell source must be rejected.
+        const QString rawBytecode = QString::fromLatin1("\x1bLua\x54\x00");
+        const LuaEvalResult direct = evaluateSync(session, rawBytecode);
+        QVERIFY(!direct.success);
+
+        // load() must reject binary mode and binary chunks.
+        const LuaEvalResult modeB =
+            evaluateSync(session, QStringLiteral("local f, err = load('return 1', 'x', 'b'); return f == nil, err ~= nil"));
+        QVERIFY2(modeB.success, qPrintable(modeB.errorMessage));
+        QCOMPARE(modeB.output, QStringLiteral("true\ttrue"));
+
+        const LuaEvalResult modeBT =
+            evaluateSync(session, QStringLiteral("local f, err = load('return 1', 'x', 'bt'); return f == nil, err ~= nil"));
+        QVERIFY2(modeBT.success, qPrintable(modeBT.errorMessage));
+        QCOMPARE(modeBT.output, QStringLiteral("true\ttrue"));
+
+        const LuaEvalResult dumpLoad = evaluateSync(
+            session,
+            QStringLiteral("local f, err = load(string.dump(function() return 1 end)); return f == nil, err ~= nil"));
+        QVERIFY2(dumpLoad.success, qPrintable(dumpLoad.errorMessage));
+        QCOMPARE(dumpLoad.output, QStringLiteral("true\ttrue"));
+
+        // Text mode still works and defaults its environment to the cell proxy.
+        const LuaEvalResult textLoad = evaluateSync(
+            session,
+            QStringLiteral("local f = assert(load('loadedGlobal = 7; return loadedGlobal', 't', 't')); return f()"));
+        QVERIFY2(textLoad.success, qPrintable(textLoad.errorMessage));
+        QCOMPARE(textLoad.output, QStringLiteral("7"));
+        const SymbolStagedWrite *staged = findStaged(textLoad.stagedSymbols, QStringLiteral("loadedGlobal"));
+        QVERIFY(staged);
+        QCOMPARE(staged->value, QStringLiteral("7"));
+    }
+
+    void testToStringMetamethodNotInvokedWhenFormatting()
+    {
+        LuaSession session;
+
+        // Throwing __tostring must not crash or fail the evaluation.
+        const LuaEvalResult throwing = evaluateSync(
+            session,
+            QStringLiteral("return setmetatable({a = 1}, {__tostring = function() error('boom') end})"));
+        QVERIFY2(throwing.success, qPrintable(throwing.errorMessage));
+        QCOMPARE(throwing.output, QStringLiteral("{a = 1}"));
+
+        // Infinite-looping __tostring must not hang formatting.
+        const LuaEvalResult looping = evaluateSync(
+            session,
+            QStringLiteral("return setmetatable({b = 2}, {__tostring = function() while true do end end})"));
+        QVERIFY2(looping.success, qPrintable(looping.errorMessage));
+        QCOMPARE(looping.output, QStringLiteral("{b = 2}"));
+
+        // Table key with throwing __tostring must also format safely.
+        const LuaEvalResult badKey = evaluateSync(
+            session,
+            QStringLiteral("local k = setmetatable({}, {__tostring = function() error('key boom') end}); return {[k] = 5}"));
+        QVERIFY2(badKey.success, qPrintable(badKey.errorMessage));
+        QVERIFY2(badKey.output.contains(QStringLiteral("table:")), qPrintable(badKey.output));
+        QVERIFY(badKey.output.contains(QStringLiteral("= 5")));
+    }
+
+    void testReturnValuesAreCapped()
+    {
+        LuaSession session;
+        const LuaEvalResult result = evaluateSync(
+            session,
+            QStringLiteral("local t = {}; for i = 1, 250 do t[i] = i end; return table.unpack(t)"));
+        QVERIFY2(result.success, qPrintable(result.errorMessage));
+        QVERIFY2(result.output.endsWith(QStringLiteral("\t...")), qPrintable(result.output.right(30)));
+        QVERIFY(result.output.startsWith(QStringLiteral("1\t2\t3\t")));
+    }
+
+    void testInterruptBreaksOutOfPcallLoop()
+    {
+        LuaSession session;
+        QSignalSpy spy(&session, &LuaSession::evaluationFinished);
+        session.evaluate(QStringLiteral("cell-pcall"),
+                         QStringLiteral("while true do pcall(function() while true do end end) end"),
+                         {}, QStringLiteral("pcall-int"));
+        QTRY_VERIFY_WITH_TIMEOUT(session.isBusy(), 5000);
+        session.interrupt();
+        if (spy.isEmpty()) {
+            spy.wait(5000);
+        }
+        QCOMPARE(spy.count(), 1);
+        const LuaEvalResult result = spy.last().at(0).value<LuaEvalResult>();
+        QVERIFY(!result.success);
+        QVERIFY(result.interrupted);
+    }
 };
 
 QTEST_MAIN(TestLuaSession)

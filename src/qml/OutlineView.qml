@@ -66,9 +66,6 @@ ColumnLayout {
                     }
                 } else {
                     root.selectPageCell(outlineDelegate.pageId, outlineDelegate.cellRow)
-                    if (root.document && outlineDelegate.pageId === root.document.activePageId) {
-                        root.selectCell(outlineDelegate.cellRow)
-                    }
                 }
             }
 
@@ -179,17 +176,6 @@ ColumnLayout {
                         pageMenu.popup()
                     } else if (root.document && root.document.pageCount > 1) {
                         cellMenu.popup()
-                    }
-                }
-            }
-
-            DropArea {
-                anchors.fill: parent
-                keys: ["smax-outline-cell"]
-                onDropped: (drop) => {
-                    if (drop.source && drop.source.cellId && root.document) {
-                        root.document.moveCellToPage(drop.source.cellId, outlineDelegate.pageId, -1)
-                        drop.accept()
                     }
                 }
             }

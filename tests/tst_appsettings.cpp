@@ -625,6 +625,20 @@ private Q_SLOTS:
 
         settings.resetPanelLayout();
     }
+
+    void ensureColorSchemeFileWritesCompleteFile()
+    {
+        for (const QString &scheme : {QStringLiteral("light"), QStringLiteral("dark")}) {
+            const QString path = AppSettings::ensureColorSchemeFile(scheme);
+            QVERIFY2(!path.isEmpty(), qPrintable(scheme));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray bytes = f.readAll();
+            QVERIFY(bytes.contains("[General]"));
+            QVERIFY(bytes.contains("[Colors:Window]"));
+        }
+        QVERIFY(AppSettings::ensureColorSchemeFile(QStringLiteral("system")).isEmpty());
+    }
 };
 
 QTEST_MAIN(TestAppSettings)

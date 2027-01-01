@@ -156,6 +156,13 @@ CellCardFrame {
                         ? ((card.latexSvgPath.startsWith("/") ? "file://" : "file:///") + card.latexSvgPath + "?v=" + card.latexRevision)
                         : ""
             }
+
+            Controls.Label {
+                anchors.centerIn: parent
+                visible: latexImg.status === Image.Error
+                color: Kirigami.Theme.negativeTextColor
+                text: i18n("Failed to load rendered LaTeX image.")
+            }
         }
 
         // Native built-in math renderer fallback

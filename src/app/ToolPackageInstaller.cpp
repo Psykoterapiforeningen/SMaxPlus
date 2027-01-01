@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -278,6 +279,19 @@ bool pathStaysInside(const QString &root, const QString &path)
 #endif
 }
 
+QString decodeTarOutput(const QByteArray &data)
+{
+    // Tar output is UTF-8 on Unix and in MSYS2/UCRT64, but Windows tar.exe can
+    // emit localized month names in the active code page. Prefer UTF-8 when the
+    // bytes are valid UTF-8 and fall back to the local 8-bit encoding otherwise.
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString decoded = decoder.decode(data);
+    if (decoder.hasError()) {
+        return QString::fromLocal8Bit(data);
+    }
+    return decoded;
+}
+
 bool parseVerboseDate(const QStringList &tokens, int index)
 {
     if (index < 0 || index >= tokens.size()) {
@@ -287,17 +301,19 @@ bool parseVerboseDate(const QStringList &tokens, int index)
     static const QRegularExpression timeToken(QStringLiteral("^\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?$"));
     static const QRegularExpression yearToken(QStringLiteral("^\\d{4}$"));
     static const QRegularExpression digit(QStringLiteral("\\d"));
+    static const QRegularExpression cjkMonthToken(QStringLiteral("^(?:[1-9]|1[0-2])[\u6708\uC6D4]$"));
 
     const QString &first = tokens.at(index);
     if (isoDate.match(first).hasMatch()) {
         return index + 1 < tokens.size() && timeToken.match(tokens.at(index + 1)).hasMatch();
     }
     // Traditional month-day-time/year, with the month name in the user's
-    // locale (Windows tar.exe ignores LC_ALL for month names).
+    // locale (Windows tar.exe ignores LC_ALL for month names), including CJK
+    // numeric month tokens such as "1月" or "1월".
     if (index + 2 >= tokens.size()) {
         return false;
     }
-    if (first.isEmpty() || first.contains(digit)) {
+    if (first.isEmpty() || (first.contains(digit) && !cjkMonthToken.match(first).hasMatch())) {
         return false;
     }
     bool dayOk = false;
@@ -320,6 +336,18 @@ bool isDecimalToken(const QString &token)
         }
     }
     return true;
+}
+
+bool isSafePackageKey(const QString &key)
+{
+    if (key.isEmpty() || key == QLatin1String(".") || key == QLatin1String("..")) {
+        return false;
+    }
+    if (key.endsWith(QLatin1Char('.')) || key.endsWith(QLatin1Char(' '))) {
+        return false;
+    }
+    static const QRegularExpression safeKey(QStringLiteral("^[A-Za-z0-9._-]+$"));
+    return safeKey.match(key).hasMatch();
 }
 
 } // namespace
@@ -401,7 +429,7 @@ QString ToolPackageInstaller::managedRoot()
 
 QString ToolPackageInstaller::installDirectory(const QString &key, const QString &root)
 {
-    if (root.isEmpty() || key.isEmpty()) {
+    if (root.isEmpty() || !isSafePackageKey(key)) {
         return {};
     }
     return QDir(root).filePath(key);
@@ -481,7 +509,7 @@ bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64
 {
     qint64 total = 0;
     int count = 0;
-    const QStringList lines = QString::fromLocal8Bit(listing).split(QLatin1Char('\n'));
+    const QStringList lines = decodeTarOutput(listing).split(QLatin1Char('\n'));
     static const QRegularExpression whitespace(QStringLiteral("\\s+"));
 
     auto fail = [error](const QString &message) {
@@ -611,7 +639,7 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
                 i18n("The download could not be read as an archive."), &namesOutput)) {
         return false;
     }
-    QStringList entries = QString::fromLocal8Bit(namesOutput).split(QLatin1Char('\n'));
+    QStringList entries = decodeTarOutput(namesOutput).split(QLatin1Char('\n'));
     for (QString &entry : entries) {
         if (entry.endsWith(QLatin1Char('\r'))) entry.chop(1);
     }
@@ -637,6 +665,10 @@ ToolPackageInstaller::Result ToolPackageInstaller::install(const Package &packag
     Result result;
     if (package.url.isEmpty() || package.key.isEmpty()) {
         result.message = i18n("There is no download for this system.");
+        return result;
+    }
+    if (!isSafePackageKey(package.key)) {
+        result.message = i18n("The download names an unsafe package key.");
         return result;
     }
     if (root.isEmpty()) {

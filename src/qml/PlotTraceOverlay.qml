@@ -11,14 +11,9 @@ Item {
     required property string cellId
     required property int revision
     anchors.centerIn: parent
-    width: parent.paintedWidth
-    height: parent.paintedHeight
-    visible: parent.status === Image.Ready
-
-    Component.onCompleted: {
-        // Available since Qt 6.8. Keep the last preview during asynchronous loads.
-        if ("retainWhileLoading" in parent) parent.retainWhileLoading = true
-    }
+    width: parent ? parent.paintedWidth : 0
+    height: parent ? parent.paintedHeight : 0
+    visible: parent ? parent.status === Image.Ready : false
 
     readonly property var markers: {
         const version = revision

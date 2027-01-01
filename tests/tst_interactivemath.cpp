@@ -45,6 +45,17 @@ private Q_SLOTS:
         QVERIFY(doc.configureSlider(a, -0.3, 0.3, 0.1, 0.0, 10));
         QCOMPARE(doc.sliderSettings().items.first().value, 0.0);
         QVERIFY(!doc.configureSlider(a, 0, 5, 1, 10, 5));
+        // M-01: when maximum < 0, snapped() must never return 0 (> maximum).
+        VariableSlider negative;
+        negative.name = QStringLiteral("neg");
+        negative.minimum = -1.0;
+        negative.maximum = -1e-13;
+        negative.step = 0.5 - 1e-13;
+        negative.value = -0.5;
+        negative.speed = 10;
+        QVERIFY(negative.valid());
+        const double snappedNeg = negative.snapped(-2e-13);
+        QVERIFY(snappedNeg >= negative.minimum && snappedNeg <= negative.maximum);
         doc.removeSlider(a);
         QVERIFY(doc.sliders().isEmpty());
     }

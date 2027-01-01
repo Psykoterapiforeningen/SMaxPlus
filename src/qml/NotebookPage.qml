@@ -62,13 +62,10 @@ Kirigami.ScrollablePage {
         }
     }
 
-    signal requestSave()
-    signal requestOpen()
     signal requestExport(string format, bool currentPageOnly)
     signal requestExportPlot(int row, string format)
     signal requestOpenSettings()
     signal requestOpenNotebookConfig()
-    signal requestToggleInspector()
 
     title: document
            ? (document.pageCount > 1
@@ -349,6 +346,7 @@ Kirigami.ScrollablePage {
     ]
 
     function addSlider() {
+        if (!page.document) return
         page.sliderPanelRequested = true
         sliderPanelLoader.active = true
         if (sliderPanelLoader.item) {
@@ -380,7 +378,7 @@ Kirigami.ScrollablePage {
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: Workspace.notificationText.length > 0
+            Binding on visible { value: Workspace.notificationText.length > 0 }
             showCloseButton: true
             type: {
                 if (Workspace.notificationType === 1) return Kirigami.MessageType.Positive
@@ -395,7 +393,7 @@ Kirigami.ScrollablePage {
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: page.document !== null && page.document.lastError.length > 0
+            Binding on visible { value: page.document !== null && page.document.lastError.length > 0 }
             showCloseButton: true
             type: Kirigami.MessageType.Error
             text: page.document ? page.document.lastError : ""
@@ -664,7 +662,6 @@ Kirigami.ScrollablePage {
                     cellId: cellWrapper.cellId
                     cellRow: cellWrapper.index
                     cellInput: cellWrapper.cellInput
-                    cellEditing: cellWrapper.cellEditing
                     cellCollapsed: cellWrapper.cellCollapsed
                     cellSummary: cellWrapper.cellSummary
                     cellTitle: cellWrapper.cellTitle
@@ -814,6 +811,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Math Cell")
                     icon.name: "accessories-calculator"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Math cell (Ctrl+Shift+M)")
                     onClicked: page.insertMathCell(true)
@@ -822,6 +820,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Gnuplot Cell")
                     icon.name: "office-chart-line"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Gnuplot cell (Ctrl+Shift+G)")
                     onClicked: page.insertPlotCell(true)
@@ -830,6 +829,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Markdown Note")
                     icon.name: "document-edit"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Markdown note (Ctrl+Shift+N)")
                     onClicked: page.insertMarkdownCell(true)
@@ -838,6 +838,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add LaTeX Cell")
                     icon.name: "dblatex-symbolic"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add LaTeX cell (Ctrl+Shift+L)")
                     onClicked: page.insertLatexCell(true)
@@ -846,6 +847,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Lua Cell")
                     icon.name: "code-context"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Lua cell (Ctrl+Shift+U)")
                     onClicked: page.insertLuaCell(true)
@@ -854,6 +856,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Image Cell")
                     icon.name: "insert-image"
+                    enabled: page.document !== null
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Add Image cell (Ctrl+Shift+I)")
                     onClicked: page.insertImageCell(true)
@@ -862,6 +865,7 @@ Kirigami.ScrollablePage {
                     width: Math.min(implicitWidth, footerRow.width)
                     text: i18n("Add Slider")
                     icon.name: "configure"
+                    enabled: page.document !== null
                     onClicked: page.addSlider()
                 }
             }

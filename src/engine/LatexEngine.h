@@ -83,8 +83,10 @@ private:
 
     void startPendingJobs();
     void startRenderJob(const PendingJob &pending);
+    void cancelActiveJob(const QString &requestId);
     void finishJob(const QString &requestId, const QString &outputSvgPath, const QString &errorMessage);
     void startDvisvgmStage(const QString &requestId);
+    static QString makeUniqueJobName(const QString &requestId);
     static void cleanupIntermediateFiles(const QString &workDir, const QString &jobName);
 
     QString m_pdflatexExecutable;

@@ -265,6 +265,16 @@ void MaximaReference::setMaximaExecutable(const QString &path)
     m_executable = path;
     m_manualCache.clear();
 
+    if (m_manualProcess) {
+        QProcess *prev = m_manualProcess;
+        m_manualProcess = nullptr;
+        reapProcessAsync(prev);
+        if (m_manualLoading) {
+            m_manualLoading = false;
+            Q_EMIT manualStateChanged();
+        }
+    }
+
     if (m_indexProcess) {
         QProcess *prev = m_indexProcess;
         m_indexProcess = nullptr;
@@ -425,7 +435,8 @@ QString MaximaReference::cleanDescribeOutput(const QString &rawStdout, const QSt
     auto stripLeadingNoise = [&lines]() {
         while (!lines.isEmpty()) {
             const QString t = lines.first().trimmed();
-            if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe(")) || t.startsWith(QStringLiteral(":lisp"))) {
+            if (t.isEmpty() || t.startsWith(QStringLiteral(";;;")) || t.startsWith(QStringLiteral("describe("))
+                || t.startsWith(QStringLiteral(":lisp")) || t.startsWith(QStringLiteral("batch(\""))) {
                 lines.removeFirst();
             } else {
                 break;
@@ -1420,6 +1431,19 @@ void MaximaReference::startSubprocess(QProcess *&slot, const QStringList &args, 
 
     timer->start(m_processTimeoutMs);
     proc->start(m_executable, args);
+}
+
+QString MaximaReference::buildManualLookupScript(const QString &topic)
+{
+    const QString escaped = MaximaSession::escapeForMaximaString(topic.trimmed());
+    // Bind *standard-input* and *query-io* to in-memory string streams containing "all\n"
+    // so multi-entry describe() prompts work reliably across all Lisp backends (including ECL,
+    // where clear-input flushes buffered OS pipe stdin and would otherwise cause EOF).
+    return QStringLiteral(
+               ":lisp (let ((*standard-input* (make-string-input-stream (format nil \"all~%\"))) "
+               "(*query-io* (make-two-way-stream (make-string-input-stream (format nil \"all~%\")) *standard-output*))) "
+               "(meval (list (quote ($describe)) \"%1\" (quote $exact))) (values))\n")
+        .arg(escaped);
 }
 
 void MaximaReference::fetchManualEntry(const QString &topic)

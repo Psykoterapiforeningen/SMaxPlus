@@ -37,6 +37,9 @@
 .PARAMETER DesktopShortcut
     Also create a Desktop shortcut.
 
+.PARAMETER SkipChecksum
+    Skip SHA-256 checksum verification (not recommended).
+
 .PARAMETER Uninstall
     Uninstall SMaxPlus from InstallDir, remove shortcuts, and clean up the user PATH.
 
@@ -67,11 +70,85 @@ param(
     [switch]$NoPath,
     [switch]$NoShortcut,
     [switch]$DesktopShortcut,
+    [switch]$SkipChecksum,
     [switch]$Uninstall
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+function Assert-ValidRepo {
+    param([string]$Repository)
+    if ($Repository -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' -or $Repository.Contains('..')) {
+        throw "Invalid repository '$Repository' (expected owner/repo)."
+    }
+}
+
+function Assert-ValidVersion {
+    param([string]$Tag)
+    if ($Tag -notmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' -or $Tag.Contains('..')) {
+        throw "Invalid version tag '$Tag'."
+    }
+}
+
+function Assert-SafeInstallDir {
+    param([string]$Dir)
+    if ([string]::IsNullOrWhiteSpace($Dir)) {
+        throw "Install directory cannot be empty."
+    }
+    $fullPath = [System.IO.Path]::GetFullPath($Dir)
+    $pathRoot = [System.IO.Path]::GetPathRoot($fullPath)
+    $normalized = $fullPath.TrimEnd('\', '/')
+    $normalizedRoot = $pathRoot.TrimEnd('\', '/')
+    if ([string]::IsNullOrWhiteSpace($normalized) -or ($normalized -ieq $normalizedRoot)) {
+        throw "Refusing to modify drive or filesystem root: '$fullPath'."
+    }
+
+    $protectedDirs = @(
+        $env:USERPROFILE,
+        $env:LOCALAPPDATA,
+        $env:APPDATA,
+        $env:TEMP,
+        $env:TMP,
+        [System.IO.Path]::GetTempPath(),
+        $env:ProgramFiles,
+        ${env:ProgramFiles(x86)},
+        $env:ProgramData,
+        $env:SystemRoot,
+        $env:WINDIR,
+        [Environment]::GetFolderPath("Desktop"),
+        [Environment]::GetFolderPath("MyDocuments"),
+        [Environment]::GetFolderPath("Programs"),
+        [Environment]::GetFolderPath("StartMenu"),
+        [Environment]::GetFolderPath("UserProfile"),
+        [Environment]::GetFolderPath("ApplicationData"),
+        [Environment]::GetFolderPath("LocalApplicationData")
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object {
+        [System.IO.Path]::GetFullPath($_).TrimEnd('\', '/')
+    } | Select-Object -Unique
+
+    foreach ($protected in $protectedDirs) {
+        if ($normalized -ieq $protected) {
+            throw "Refusing to modify protected directory: '$fullPath'."
+        }
+    }
+
+    if (Test-Path -LiteralPath $fullPath) {
+        $items = @(Get-ChildItem -LiteralPath $fullPath -Force -ErrorAction Stop)
+        if ($items.Count -gt 0) {
+            $hasExe = Test-Path -LiteralPath (Join-Path $fullPath "smaxplus.exe")
+            $hasMarker = Test-Path -LiteralPath (Join-Path $fullPath ".smaxplus-install")
+            if (-not ($hasExe -or $hasMarker)) {
+                throw "Refusing to remove '$fullPath': directory is not empty and does not appear to be an SMaxPlus installation (missing smaxplus.exe)."
+            }
+        }
+    }
+}
+
+Assert-ValidRepo -Repository $Repo
+if (($Version -ne "latest") -and ($Version -ne "main")) {
+    Assert-ValidVersion -Tag $Version
+}
 
 $InstallMain = $Main.IsPresent
 if ($Version -eq "main") {
@@ -156,12 +233,13 @@ function New-AppShortcut {
 }
 
 if ($Uninstall) {
+    Assert-SafeInstallDir -Dir $InstallDir
     Write-Host "Uninstalling SMaxPlus from $InstallDir..."
     Get-Process -Name "smaxplus" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if (Test-Path $StartMenuShortcut) { Remove-Item -Force $StartMenuShortcut }
     if (Test-Path $DesktopShortcutPath) { Remove-Item -Force $DesktopShortcutPath }
     Remove-FromUserPath -Dir $InstallDir
-    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
     Write-Host "SMaxPlus uninstalled."
     exit 0
 }
@@ -479,6 +557,8 @@ try {
             $Version = Resolve-LatestTag -Repository $Repo -AllowPrerelease:$IncludePrerelease
         }
 
+        Assert-ValidVersion -Tag $Version
+
         $ArchiveName = "smaxplus-$Version-windows-x86_64.zip"
         $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
         $ArchiveUrl = "$BaseUrl/$ArchiveName"
@@ -494,19 +574,24 @@ try {
             Invoke-WebRequest -Uri $ShaUrl -OutFile $candidateShaPath -Headers $headers -UseBasicParsing
             $ShaPath = $candidateShaPath
         } catch {
-            Write-Warning "Checksum file not found for $ArchiveName; skipping verification."
+            $ShaPath = $null
         }
     }
 
-    if ($ShaPath) {
+    if ($SkipChecksum) {
+        Write-Warning "Skipping SHA-256 checksum verification (-SkipChecksum specified)."
+    } elseif (-not $ShaPath) {
+        throw "Checksum file not found for $ArchiveName. Refusing to install without SHA-256 verification (pass -SkipChecksum to override)."
+    } else {
         Write-Host "Verifying SHA-256 checksum..."
         $expectedHash = ((Get-Content -Path $ShaPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+        if ($expectedHash -notmatch '^[0-9a-f]{64}$') {
+            throw "Invalid SHA-256 checksum format in $(Split-Path -Leaf $ShaPath)."
+        }
         $actualHash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actualHash -ne $expectedHash) {
             throw "SHA-256 checksum mismatch! Expected $expectedHash, got $actualHash."
         }
-    } elseif ($InstallMain -or (-not [string]::IsNullOrWhiteSpace($Commit))) {
-        Write-Warning "Checksum file not found for $ArchiveName; skipping verification."
     }
 
     Write-Host "Extracting $ArchiveName..."
@@ -527,11 +612,13 @@ try {
     }
 
     Write-Host "Installing SMaxPlus $Version to $InstallDir..."
-    if (Test-Path $InstallDir) {
-        Remove-Item -Recurse -Force $InstallDir
+    Assert-SafeInstallDir -Dir $InstallDir
+    if (Test-Path -LiteralPath $InstallDir) {
+        Remove-Item -LiteralPath $InstallDir -Recurse -Force
     }
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     Copy-Item -Path (Join-Path $StageDir "*") -Destination $InstallDir -Recurse -Force
+    Set-Content -LiteralPath (Join-Path $InstallDir ".smaxplus-install") -Value $Version -Encoding ASCII
 
     $InstalledExe = Join-Path $InstallDir "smaxplus.exe"
 

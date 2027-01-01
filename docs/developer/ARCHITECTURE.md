@@ -194,6 +194,7 @@ SMaxPlus/
     ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
     ├── tst_recovery.cpp                 # Interrupted writes, recovery and conflicting saves
     ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
+    ├── tst_notebookexporter.cpp         # Export escaping, image/symlink validation, bounded SVG rasterization, atomic PDF
     ├── tst_interactivemath.cpp          # Slider persistence, dependencies, live updates and trace geometry
     ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
     ├── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
@@ -400,6 +401,7 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion, expression splitting, Breeze (System/Light/Dark) vs Classic Gnuplot styling, Maxima `plot2d`/`plot3d`/parametric/discrete parsing, override injection, and live Gnuplot SVG rendering |
 | `tst_recovery` | `tests/tst_recovery.cpp` | Forced exit, recovery copies, failed calculations, conflicts, retries and cleanup |
 | `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, collapse, and Lua cell state), title-based save filename and local-file URL suggestions, exporters, Lua/Maxima export behavior, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
+| `tst_notebookexporter` | `tests/tst_notebookexporter.cpp` | LaTeX URL escaping and Markdown link sanitization, Markdown/LaTeX recursion bounds, image path validation (symlinks, spoofed embedded images, unlisted HTML images), bounded SVG rasterization, and atomic PDF export |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 | `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, Lua symbol snapshot restore on cell/page delete, clear outputs, macros, and clean/dirty state sync |
@@ -429,17 +431,19 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 
 ## 9. CI/CD & Release Automation (`.github/`)
 
-All three workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub repository), use `actions/checkout@v5` (`persist-credentials: false`), `actions/cache@v6`, and `actions/upload-artifact@v7`, and build with `-DCMAKE_BUILD_TYPE=Release` into `build/` so PR, `main`, and release jobs share unified ccache and package caches via two local composite actions:
+All three build workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 GitHub repository), pin all third-party GitHub Actions to commit SHAs (with `actions/checkout` using `persist-credentials: false`), and build with `-DCMAKE_BUILD_TYPE=Release` into `build/` so PR, `main`, and release jobs share unified ccache and package caches via two local composite actions. `main-build.yml` and `release.yml` upload build artifacts via `actions/upload-artifact` (`v7`), and `release.yml` downloads them via `actions/download-artifact` (`v8`):
 
 - **Shared Setup Actions (`.github/actions/`)**:
   - **`setup-linux/action.yml`** (`ubuntu:26.04` container): Switches APT to `azure.archive.ubuntu.com`, disables APT translations and `dpkg` fsyncs (`force-unsafe-io`), shares one unified `/var/cache/apt/archives` cache keyed by the action file across all workflows, installs the minimal Qt6/KF6/Maxima/Gnuplot/ccache toolchain, and restores/saves a unified Release `ccache` (`CCACHE_NOHASHDIR=true`, falling back to `main`'s cache on PRs and tags).
-  - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2@v2` `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
+  - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2` `v2`, `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
 - **Pull Request Testing (`.github/workflows/pr-test.yml`)**:
   - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the offscreen QML startup smoke test on both platforms.
 - **Main Branch Builds (`.github/workflows/main-build.yml`)**:
-  - Triggered on `push` to `main` (plus manual `workflow_dispatch`).
-  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packages Linux `.tar.gz` and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`), verifies the staged Windows bundle contains every required KDE QML module and passes a smoke test with MSYS2's KDE QML path hidden, and uploads `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
+  - Triggered on `push` to `main` touching build/source/packaging paths including `cmake/**` and `third_party/**` (plus manual `workflow_dispatch`).
+  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packages Linux `.tar.gz` (with `README.md`, `LICENSE.txt`, and `THIRD_PARTY_LICENSES.md`) and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`), verifies the staged Windows bundle contains every required KDE QML module and passes a smoke test with MSYS2's KDE QML path hidden, and uploads `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
 - **Release Testing & Packaging (`.github/workflows/release.yml`)**:
-  - Triggered on `release: [published]` (plus manual `workflow_dispatch`).
-  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` + `.sha256` checksums (with the packaged-bundle Windows smoke test), and attaches all assets to the GitHub Release in **`publish-release`**.
+  - Triggered on `release: [published]` (plus manual `workflow_dispatch`). Workflow-level permissions are `contents: read`; `contents: write` is scoped solely to the `publish-release` job.
+  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` (including `LICENSE.txt` and `THIRD_PARTY_LICENSES.md`) + `.sha256` checksums (with the packaged-bundle Windows smoke test), and attaches all assets to the GitHub Release in **`publish-release`**.
+- **OpenWiki Updates (`.github/workflows/openwiki-update.yml`)**:
+  - Scheduled daily (plus `workflow_dispatch`) workflow using SHA-pinned actions to run `openwiki code --update` and open/update a pull request with refreshed `openwiki/` documentation.
 - **macOS Note**: Not currently included in CI because Homebrew does not provide prebuilt bottles for the full KF6/Kirigami stack; adding macOS packaging cleanly would require a KDE Craft build pipeline.

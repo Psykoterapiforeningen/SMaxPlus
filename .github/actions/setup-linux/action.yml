@@ -11,7 +11,7 @@ runs:
   using: composite
   steps:
     - name: Cache APT package archives
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: /var/cache/apt/archives
         key: apt-ubuntu-26.04-v2-${{ hashFiles('.github/actions/setup-linux/action.yml') }}
@@ -20,7 +20,7 @@ runs:
 
     - name: Cache ccache build objects
       if: inputs.save-ccache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: /tmp/smax-ccache
         key: ccache-ubuntu2604-release-v2-${{ github.ref_name }}-${{ github.sha }}
@@ -31,7 +31,7 @@ runs:
 
     - name: Restore ccache build objects
       if: inputs.save-ccache != 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: /tmp/smax-ccache
         key: ccache-ubuntu2604-release-v2-${{ github.ref_name }}-${{ github.sha }}

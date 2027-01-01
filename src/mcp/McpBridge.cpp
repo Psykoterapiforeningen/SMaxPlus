@@ -101,6 +101,9 @@ int McpBridge::runWithInput(std::istream &input,
     struct BridgeState {
         std::mutex mutex;
         bool alive = true;
+        bool clientEof = false;
+        bool serverClosed = false;
+        bool inputDone = false;
         QCoreApplication *app = nullptr;
         QLocalSocket *socket = nullptr;
     };
@@ -116,22 +119,34 @@ int McpBridge::runWithInput(std::istream &input,
         }
     });
 
-    bool serverClosed = false;
-    QObject::connect(&socket, &QLocalSocket::disconnected, app, [app, &serverClosed]() {
-        serverClosed = true;
+    QObject::connect(&socket, &QLocalSocket::disconnected, app, [app, state]() {
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (!state->clientEof) {
+                state->serverClosed = true;
+            }
+        }
         std::fflush(stdout);
         app->quit();
     });
 
     auto postToApp = [state](auto getTarget, auto fn) {
-        std::lock_guard<std::mutex> lock(state->mutex);
-        QObject *target = state->alive ? getTarget() : nullptr;
+        QObject *target = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            target = state->alive ? getTarget() : nullptr;
+        }
         if (!target) return;
         QMetaObject::invokeMethod(
             target,
             [state, getTarget, fn = std::move(fn)]() {
-                std::lock_guard<std::mutex> innerLock(state->mutex);
-                if (!state->alive || !getTarget()) return;
+                {
+                    std::lock_guard<std::mutex> innerLock(state->mutex);
+                    if (!state->alive || !getTarget()) return;
+                }
+                // Run the action outside the lock: socket signals (for example
+                // disconnected emitted by disconnectFromServer) re-enter the handlers
+                // that take state->mutex on this thread.
                 fn();
             },
             Qt::QueuedConnection);
@@ -151,24 +166,33 @@ int McpBridge::runWithInput(std::istream &input,
                 }
             });
         }
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->inputDone = true;
+        }
         postToApp([state]() -> QObject * { return state->app; }, [state]() {
+            state->clientEof = true;
             if (state->socket && state->socket->state() == QLocalSocket::ConnectedState) {
                 state->socket->disconnectFromServer();
             }
-            state->app->quit();
+            if (state->app) {
+                state->app->quit();
+            }
         });
     });
 
     app->exec();
 
+    bool shouldJoin = true;
     {
         std::lock_guard<std::mutex> lock(state->mutex);
         state->alive = false;
         state->socket = nullptr;
         state->app = nullptr;
+        shouldJoin = state->inputDone || !state->serverClosed;
     }
 
-    if (serverClosed) {
+    if (!shouldJoin) {
         // Input may still be blocked in std::getline; detach so process exits promptly.
         // BridgeState ensures the detached thread never touches destroyed stack objects.
         reader.detach();

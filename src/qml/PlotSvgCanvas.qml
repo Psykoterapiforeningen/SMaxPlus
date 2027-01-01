@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import dk.insanitysmp.smaxplus 1.0
@@ -52,5 +53,12 @@ Rectangle {
         source: visible && canvas.svgPath.length > 0
                 ? ((canvas.svgPath.startsWith("/") ? "file://" : "file:///") + canvas.svgPath + "?v=" + canvas.revision)
                 : ""
+    }
+
+    Controls.Label {
+        anchors.centerIn: parent
+        visible: svgImage.status === Image.Error
+        color: Kirigami.Theme.negativeTextColor
+        text: i18n("Failed to load plot image.")
     }
 }

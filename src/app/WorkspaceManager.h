@@ -14,6 +14,7 @@
 
 #include <functional>
 
+struct NotebookExportAssets;
 struct SerializedNotebook;
 
 class WorkspaceManager : public QObject
@@ -131,6 +132,9 @@ private:
     ExportSnapshot snapshotForExport(const NotebookDocument &doc, const QString &format,
                                      bool currentPageOnly = false) const;
     static ExportResult writeNotebookExport(const ExportSnapshot &snapshot, const QString &path, const QString &format);
+    static NotebookExportAssets preparePdfAssets(const ExportSnapshot &snapshot, const QString &assetDirPath);
+    static ExportResult finalizeExportResult(const ExportSnapshot &snapshot, const QString &format,
+                                             bool ok, const QString &error);
     void showExportResult(const QString &path, const ExportResult &result);
     QStringList reserveNotebookExportPaths(const QString &path, const QString &format);
     QString reserveExportPath(const QString &path);
@@ -148,6 +152,7 @@ private:
     QVector<NotebookDocument *> m_documents;
     int m_currentIndex = -1;
     QString m_inspectorCellId;
+    int m_lastInspectorRow = -2;
     GnuplotTheme m_currentTheme;
     QString m_notificationText;
     int m_notificationType = 0;
