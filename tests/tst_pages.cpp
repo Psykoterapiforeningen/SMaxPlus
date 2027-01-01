@@ -861,6 +861,58 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(doc.cellModel()->cellAt(0)->outputLinear.trimmed(), QStringLiteral("21"), 30000);
         QCOMPARE(doc.cellModelForPageId(secondPageId)->cellAt(0)->outputLinear.trimmed(), QStringLiteral("21"));
     }
+
+    void testOutlineModelIncrementalUpdates()
+    {
+        AppSettings settings;
+        NotebookDocument doc(&settings);
+        OutlineModel *outline = doc.outlineModel();
+        QSignalSpy resetSpy(outline, &QAbstractItemModel::modelReset);
+        QSignalSpy insertSpy(outline, &QAbstractItemModel::rowsInserted);
+        QSignalSpy dataSpy(outline, &QAbstractItemModel::dataChanged);
+
+        // Tail append uses incremental rowsInserted (no full modelReset)
+        const QString p1Id = doc.pageAt(0)->id;
+        const QString c1 = doc.addMathCell();
+        const QString c2 = doc.addMathCell();
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(insertSpy.count(), 2);
+        QCOMPARE(outline->rowOfPage(p1Id), 0);
+        QCOMPARE(outline->rowOfCell(c1), 1);
+        QCOMPARE(outline->rowOfCell(c2), 2);
+        QCOMPARE(outline->data(outline->index(0), OutlineModel::PageCellCountRole).toInt(), 2);
+
+        // Non-summary output changes (clearOutputs) emit per-row OutlineModel dataChanged in O(1)
+        dataSpy.clear();
+        doc.cellModel()->mutableCellAt(0)->outputLinear = QStringLiteral("42");
+        doc.clearOutputs();
+        QCOMPARE(dataSpy.count(), 1);
+        dataSpy.clear();
+
+        // Summary update emits OutlineModel dataChanged
+        doc.cellModel()->updateTitle(0, QStringLiteral("Renamed Cell"));
+        QCOMPARE(dataSpy.count(), 1);
+        QCOMPARE(outline->data(outline->index(1), OutlineModel::CellSummaryRole).toString(), QStringLiteral("Renamed Cell"));
+
+        // Mid-page insert rebuilds indices cleanly
+        const QString cMid = doc.addMathCell(1);
+        QCOMPARE(resetSpy.count(), 1);
+        QCOMPARE(outline->rowOfCell(c1), 1);
+        QCOMPARE(outline->rowOfCell(cMid), 2);
+        QCOMPARE(outline->rowOfCell(c2), 3);
+
+        // Collapsed-page append updates PageCellCountRole without resetting or inserting cell rows
+        doc.setPageOutlineCollapsed(p1Id, true);
+        resetSpy.clear();
+        insertSpy.clear();
+        dataSpy.clear();
+        const QString cHidden = doc.addMathCell();
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(insertSpy.count(), 0);
+        QCOMPARE(outline->rowOfCell(cHidden), -1);
+        QCOMPARE(outline->data(outline->index(0), OutlineModel::PageCellCountRole).toInt(), 4);
+        QCOMPARE(dataSpy.count(), 1);
+    }
 };
 
 QTEST_MAIN(TestPages)

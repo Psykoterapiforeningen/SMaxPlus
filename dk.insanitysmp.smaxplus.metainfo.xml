@@ -16,7 +16,8 @@
     </p>
   </description>
   <launchable type="desktop-id">dk.insanitysmp.smaxplus.desktop</launchable>
-  <url type="homepage">https://github.com/Psykoterapiforeningen/SMaxPlus</url>
+  <url type="homepage">https://smp.insanitysmp.dk</url>
+  <url type="vcs-browser">https://github.com/Psykoterapiforeningen/SMaxPlus</url>
   <url type="bugtracker">https://github.com/Psykoterapiforeningen/SMaxPlus/issues</url>
   <provides>
     <binary>smaxplus</binary>

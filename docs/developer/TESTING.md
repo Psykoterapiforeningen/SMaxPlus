@@ -1,7 +1,7 @@
 # SMaxPlus Automated Testing
 
 **Scope:** the automated test system under [`tests/`](../../tests): its CMake
-registration helper, the 29 CTest suites, the shared QML test harness, runtime
+registration helper, the 31 CTest suites, the shared QML test harness, runtime
 requirements, tool-skip behavior, the offscreen startup smoke test, and how to add
 a suite.
 
@@ -11,11 +11,11 @@ a suite.
 CI workflow files under [`.github/`](../../.github). When this document and those
 files disagree, the files win.
 
-**Count note:** the registered count is **29** suites: the original 12 backend and
+**Count note:** the registered count is **31** suites: the original 12 backend and
 QML suites plus `tst_recovery`, `tst_cellmodel`, `tst_appsettings`, `tst_toolinstaller`,
 `tst_toolpackageinstaller`, `tst_notebookdocument`, `tst_pages`, `tst_qml_cells`,
 `tst_qml_dockviews`, `tst_qml_app`, `tst_plottoolbar`, `tst_luasyntaxchecker`,
-`tst_luacellfiles`, `tst_luacelllint`, and `tst_lualanguageclient`.
+`tst_luacellfiles`, `tst_luacelllint`, `tst_lualanguageclient`, `tst_notebookexporter`, and `tst_startuplog`.
 See [§10](#10-documentation-consistency-notes).
 ---
 
@@ -179,7 +179,7 @@ The baseline comes from [`CMakeLists.txt`](../../CMakeLists.txt):
 
 ---
 
-## 3. Registered Suites (29)
+## 3. Registered Suites (31)
 
 The suites are registered in [`tests/CMakeLists.txt`](../../tests/CMakeLists.txt). Each
 row is one executable and one CTest test with the same name. “Slots” counts test
@@ -218,6 +218,8 @@ functions under `private Q_SLOTS:`, excluding `initTestCase`.
 | 27 | `tst_luacelllint` | [`tests/tst_luacelllint.cpp`](../../tests/tst_luacelllint.cpp) | `TestLuaCellLint` | 20 | Live `luacheck` slot skips when the binary is absent; the fake-linter slots `QSKIP` on Windows | `engine/LuaLinter.h` config generation/isolation, command line, plain-formatter parsing, expression columns, stdin/exit-code contract |
 | 28 | `tst_lualanguageclient` | [`tests/tst_lualanguageclient.cpp`](../../tests/tst_lualanguageclient.cpp) | `TestLuaLanguageClient` | 22 | Live slot uses the installed `lua-language-server` and skips without it; the other slots fake the server by re-running the test binary under `SMAX_FAKE_LSP_MODE` | `engine/LuaLanguageClient.h` bounded framing, URI normalisation, expression wrapping, workspace `.luarc.json`, diagnostics mapping, null-version and queued-request handling, crash recovery, handshake/timeout degradation |
 | 29 | `tst_toolpackageinstaller` | [`tests/tst_toolpackageinstaller.cpp`](../../tests/tst_toolpackageinstaller.cpp) | `TestToolPackageInstaller` | 17 | Needs `tar` for the archive slots (`QSKIP` otherwise); the symlink archive fixture `QSKIP`s on Windows; the one network slot runs only with `SMAX_LIVE_DOWNLOAD=1` | `app/ToolPackageInstaller.h` pinned table, mandatory digest, localized/CRC listing safety, staging swap, placement, progress |
+| 30 | `tst_startuplog` | [`tests/tst_startuplog.cpp`](../../tests/tst_startuplog.cpp) | `TestStartupLog` | 5 | — | `app/StartupLog.h` startup log path resolution, private permissions, rotation, line formatting |
+| 31 | `tst_notebookexporter` | [`tests/tst_notebookexporter.cpp`](../../tests/tst_notebookexporter.cpp) | `TestNotebookExporter` | 10 | — | `app/NotebookExporter.h` export escaping/sanitization, image path and symlink validation, bounded SVG rasterization, atomic PDF writing, `math/MathFormulaRenderer.h` render bounds |
 
 ### 3.2 Slot-level inventory
 
@@ -537,6 +539,16 @@ and expression column shifts, fake-server round trips and coalesced-close clears
 publications, queued server-request answers, crash recovery, handshake and diagnostic timeouts,
 missing binaries, and the live `lua-language-server` slot.
 
+#### 3.2.28 `tst_startuplog` — `TestStartupLog`
+
+Covers startup-log formatting and storage ([`tests/tst_startuplog.cpp`](../../tests/tst_startuplog.cpp)):
+
+- `testMessageLevel` — maps every `QtMsgType` to its level label.
+- `testFormatLine` — formats UTC timestamp, PID, level, and UTF-8 message as one line.
+- `testInitializeCreatesPrivateLogFile` — `initialize(base)` creates `logs/smaxplus.log` with owner-only permissions on POSIX.
+- `testInitializeRejectsUnusableBase` — empty or non-directory bases return an empty path instead of falling back to a predictable temp file.
+- `testRotateIfNeeded` — rotates an oversized log to `smaxplus.log.1` and leaves smaller logs untouched.
+
 ## 4. Key Data Flows & Dependencies
 
 ### 4.1 Configure → compile → CTest
@@ -665,7 +677,7 @@ cmake --build build -j$(nproc)
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-All 29 registered tests should pass. Optional-tool slots may report **Skipped**
+All 31 registered tests should pass. Optional-tool slots may report **Skipped**
 rather than failing.
 
 ### 5.3 Run one suite
@@ -813,7 +825,7 @@ Interpretation:
 | Anything else | The application exited or crashed before the timeout; the `test` command fails. |
 
 The script uses the built binary at `./build/smaxplus`, so build first. It is a
-startup smoke test, not a unit test, and it is separate from the 29 CTest suites.
+startup smoke test, not a unit test, and it is separate from the 31 CTest suites.
 
 ### 7.4 CI execution
 
@@ -824,8 +836,12 @@ The workflows under [`.github/workflows/`](../../.github/workflows) set
 ctest --test-dir build --output-on-failure
 ```
 
-Linux jobs also set `XDG_RUNTIME_DIR=/tmp/xdg-runtime`; Linux jobs run the
-offscreen QML startup smoke test after CTest. Windows jobs run CTest with
+Linux jobs also set `XDG_RUNTIME_DIR=/tmp/xdg-runtime`; both Linux and Windows
+jobs run the offscreen QML startup smoke test after CTest (Windows launches
+`./build/smaxplus.exe`). The Windows packaging jobs in `main-build.yml` and
+`release.yml` also smoke-test `$STAGE_DIR/smaxplus.exe` with MSYS2's KDE QML
+modules hidden, after asserting every required `qml/org/kde/<module>` directory
+is present in the staged bundle. Windows jobs run CTest with
 `QT_QPA_PLATFORM=offscreen` and do not have `maxima` installed.
 
 ---
@@ -1030,12 +1046,12 @@ documents listed below.
 
 | Observation | Verified detail | Follow-up |
 | --- | --- | --- |
-| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 29 suites. | — |
+| Suite count in architecture | [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 and this document both list 31 suites. | — |
 | Test file map | [`ARCHITECTURE.md`](ARCHITECTURE.md) §3 lists the test files, including the QML and Lua suites. | — |
 | QML suite mention | [`BUILDING.md`](BUILDING.md) names the QML suites and their `smax_attach_qml_resources` build step. | — |
 | `TESTING.md` status | [`CODE_STANDARDS.md`](CODE_STANDARDS.md) links to `TESTING.md` and `smax_attach_qml_resources()`. | — |
 | `CI.md` | [`CI.md`](CI.md) exists and is registered above. | — |
-| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 29. | — |
+| CI suite counts | The workflows run `ctest` over whatever `tests/CMakeLists.txt` registers, currently 31. | — |
 
 ---
 

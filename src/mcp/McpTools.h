@@ -77,11 +77,23 @@ private:
     void registerReferenceTools();
     void registerSettingsTools();
     void addTool(Tool tool);
+    void addSyncTool(const QString &name, const QString &title, const QString &description,
+                     const QJsonObject &schema, const std::function<QJsonObject(const QJsonObject &)> &fn,
+                     bool readOnly = false, bool destructive = false);
+    void addDocTool(const QString &name, const QString &title, const QString &description,
+                    const QJsonObject &schema,
+                    const std::function<QJsonObject(NotebookDocument *, const QJsonObject &)> &fn,
+                    bool readOnly = false, bool destructive = false);
+    void addPlotActionTool(const QString &name, const QString &title, const QString &description,
+                           const QJsonObject &extraProps, const QStringList &required,
+                           const std::function<std::function<void()>(NotebookDocument *, int, const QJsonObject &, QString *)> &prepare);
     const Tool *findTool(const QString &name) const;
 
     // Argument resolution
     NotebookDocument *resolveDocument(const QJsonObject &args, QString *error) const;
     int resolveCellRow(NotebookDocument *doc, const QJsonObject &args, QString *error) const;
+    bool resolvePageIndex(NotebookDocument *doc, const QJsonObject &args, int *pageIndexOut, QString *error) const;
+    QJsonArray pageCellsToJson(NotebookDocument *doc, int pageIndex, bool includeOutputs = true) const;
 
     // Serialization
     QJsonObject notebookSummary(NotebookDocument *doc) const;

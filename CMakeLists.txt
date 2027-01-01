@@ -91,6 +91,8 @@ add_library(smaxplus_core STATIC
     src/app/NotebookRecovery.cpp
     src/app/WorkspaceManager.h
     src/app/WorkspaceManager.cpp
+    src/app/StartupLog.h
+    src/app/StartupLog.cpp
     src/engine/MaximaSession.h
     src/engine/MaximaSession.cpp
     src/engine/LuaSession.h
@@ -109,6 +111,7 @@ add_library(smaxplus_core STATIC
     src/engine/PlotTrace.cpp
     src/engine/LatexEngine.h
     src/engine/LatexEngine.cpp
+    src/engine/ProcessReaper.h
     src/math/MathAst.h
     src/math/LatexParser.h
     src/math/LatexParser.cpp
@@ -173,6 +176,9 @@ qt_add_executable(smaxplus
 
 set(SMAX_QML_FILES
     src/qml/EditorFocus.js
+    src/qml/IconToolButton.qml
+    src/qml/CodeEditorBox.qml
+    src/qml/CellCardFrame.qml
     src/qml/Main.qml
     src/qml/NotebookPage.qml
     src/qml/MathCellCard.qml
@@ -180,10 +186,13 @@ set(SMAX_QML_FILES
     src/qml/PlotCellCard.qml
     src/qml/PlotToolbar.qml
     src/qml/PlotTraceOverlay.qml
+    src/qml/PlotHelpers.js
+    src/qml/PlotSvgCanvas.qml
     src/qml/SliderPanel.qml
     src/qml/MarkdownCellCard.qml
     src/qml/LatexCellCard.qml
     src/qml/ImageCellCard.qml
+    src/qml/ImageFileDialogs.qml
     src/qml/CellDragHandle.qml
     src/qml/CellTitleEditor.qml
     src/qml/CellPageMoveButton.qml

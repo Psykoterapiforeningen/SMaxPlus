@@ -125,6 +125,7 @@ SMaxPlus/
 │   │   ├── NotebookDocument.h / .cpp    # Per-notebook controller (pages + QUndoStack + Maxima + Lua + Gnuplot)
 │   │   ├── NotebookSliders.cpp          # Slider changes and pending updates for each notebook
 │   │   ├── SliderSettings.h / .cpp      # Slider validation, Maxima bindings and dependency detection
+│   │   ├── StartupLog.h / .cpp          # Private startup log path resolution, rotation, and line formatting
 │   │   ├── UndoCommands.h / .cpp        # QUndoCommand subclasses for cell, text, plot, binding, and output undo/redo
 │   │   ├── NotebookRecovery.h / .cpp    # Autosave, recovery locks and cleanup
 │   │   ├── NotebookSerializer.h / .cpp  # Native .smax JSON v2 (pages) read/write + legacy v1 loading
@@ -136,10 +137,11 @@ SMaxPlus/
 │   │   ├── LuaLinter.h / .cpp           # luacheck runner: generated config, stdin input, plain-formatter parser
 │   │   ├── LuaLanguageClient.h / .cpp   # Minimal lua-language-server client: framing, didOpen, publishDiagnostics
 │   │   ├── MaximaSession.h / .cpp       # Persistent Maxima QProcess session & protocol framing
-│   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, and Maxima manual lookup
+│   │   ├── MaximaReference.h / .cpp     # Inline completion, calltips, disk-cached symbol index, and Maxima manual lookup
 │   │   ├── GnuplotEngine.h / .cpp       # Gnuplot script builder, style resolver, Maxima .gp parser/restyler, runner
 │   │   ├── PlotTrace.h / .cpp           # Cartesian SVG curve interpolation and markers
-│   │   └── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   ├── LatexEngine.h / .cpp         # Asynchronous LaTeX-to-SVG rendering with pdflatex and dvisvgm
+│   │   └── ProcessReaper.h              # Shared async/sync QProcess detach and shutdown helpers
 │   ├── math/
 │   │   ├── MathAst.h                    # Math AST node definitions
 │   │   ├── LatexParser.h / .cpp         # Recursive-descent parser for Maxima tex1() LaTeX
@@ -152,6 +154,13 @@ SMaxPlus/
 │   │   ├── McpProtocol.h / .cpp         # JSON-RPC request dispatch and responses
 │   │   └── McpTools.h / .cpp            # Notebook, Maxima, rendering, and settings tools
 │   └── qml/
+│       ├── EditorFocus.js               # Tab/Backtab focus navigation & cursor-preserving text sync
+│       ├── IconToolButton.qml           # Shared icon-only ToolButton with Accessible.name & ToolTip
+│       ├── CodeEditorBox.qml            # Shared syntax-highlighted code editor frame
+│       ├── CellCardFrame.qml            # Shared cell card chrome, accent rail, and header controls
+│       ├── PlotHelpers.js               # Shared plot style & canvas color helpers
+│       ├── PlotSvgCanvas.qml            # Shared debounced SVG plot canvas with trace overlay
+│       ├── ImageFileDialogs.qml         # Lazy Open/Link-Save/Export image FileDialogs
 │       ├── Main.qml                     # ApplicationWindow, unified header/MenuBar, SplitView
 │       ├── NotebookConfigDialog.qml     # Notebook title, LaTeX preamble, and report export options
 │       ├── NotebookPage.qml             # Scrollable cell list, action toolbar, status banners
@@ -185,6 +194,7 @@ SMaxPlus/
     ├── tst_gnuplotengine.cpp            # Gnuplot scripts, Breeze/Classic styling, Maxima .gp parsing & override tests
     ├── tst_recovery.cpp                 # Interrupted writes, recovery and conflicting saves
     ├── tst_notebookio.cpp               # .smax JSON round-trip, exporters, Maxima plot binding, & AppSettings tests
+    ├── tst_notebookexporter.cpp         # Export escaping, image/symlink validation, bounded SVG rasterization, atomic PDF
     ├── tst_interactivemath.cpp          # Slider persistence, dependencies, live updates and trace geometry
     ├── tst_maximasession.cpp            # Live Maxima evaluation, symbols, error recovery & plot2d tests
     ├── tst_maximareference.cpp          # Completion, calltips, and Maxima manual describe() tests
@@ -192,6 +202,7 @@ SMaxPlus/
     ├── tst_mcpprotocol.cpp              # JSON-RPC protocol and tool guards
     ├── tst_mcptools.cpp                 # Workspace, cell, Maxima, plotting, and settings tools
     ├── tst_mcpbridge.cpp                # Local socket round-trip and client lifecycle
+    ├── tst_startuplog.cpp               # Startup log formatting, permissions, rotation
     ├── tst_plottoolbar.cpp              # Responsive plot controls and math output visibility tests
     ├── tst_cellmodel.cpp                # CellModel roles, CRUD, plot fields, summaries
     ├── tst_appsettings.cpp              # AppSettings defaults, validation, KConfig, panels
@@ -294,12 +305,12 @@ Automatic replay requires the same Math input or Plot placeholder list already s
   - Two-pass box-metrics measurement (`width`, `ascent`, `descent`) and antialiased `QPainter` rendering using serif math fonts (`STIX Two Math` / `DejaVu Serif` / `Liberation Serif` / `Noto Serif`), vector-drawn stretching delimiters (`( ) [ ] { } | ‖`), vector radical signs, and fraction bars colored from `Kirigami.Theme.textColor`.
   - Measurement and painting use the same geometry for scripts, operator bounds, radical indices, and matrix cells. Aligned equations and piecewise cases use their environment’s column alignment.
   - Bounds recursion independently in both measurement and painting.
-  - Builds reusable paint commands with cached measurements and fonts. Text-color changes reuse the commands and font-size changes rebuild layout from the existing parsed expression.
+  - Builds reusable paint commands with cached measurements, interned fonts, and command bounding boxes. Text-color changes reuse the commands, the parsed AST is released after layout, and `MathFormulaItem` paints only the visible `Flickable` viewport.
   - Shared between interactive QML display (`MathFormulaItem`) and offscreen high-DPI PNG generation (`MathFormulaRenderer::renderToImage` / `renderToPngFile`) for PDF and TeX report exports.
   - Automatically exposes `implicitWidth` / `implicitHeight` for horizontal flicking in wide formulas.
 
 ### 4.7 Persistence & Export (`NotebookSerializer`, `NotebookExporter`)
-- File saves write one cell at a time to `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading still parses a complete JSON document.
+- File saves stream indented JSON directly into a byte buffer through `QSaveFile` and encode embedded images in 48 KiB blocks. The in-memory `toJson()` helper produces the same bytes. Loading streams UTF-8 JSON and base64 image payloads directly into notebook structures while computing SHA-256 incrementally.
 - `WorkspaceManager` owns `NotebookRecovery`. GUI startup scans local recovery files and offers unlocked copies through `RecoveryDialog.qml`. A timer schedules one background write at a time for modified tabs. Only a successful save, a return to the clean state, or an explicit discard retires a copy. See [Persistence](PERSISTENCE.md#56-autosave-and-recovery).
 - Before replacing the original file, the serializer checks its SHA-256 against the version opened or saved by that tab. A conflict keeps the tab dirty and offers guidance to save elsewhere.
 - **`.smax` Native Format (`NotebookSerializer`)**: Indented JSON (`format: "dk.insanitysmp.smaxplus.notebook"`, `version: 2`) preserving document title, custom `latexPreamble`, per-notebook `exportOptions` (`math2dAsLatex`, `pdfCellFrames`, `texNumberedHeadings`), the ordered `pages` array (`id`, `title`, `cells`), the `activePageId`, cell order, inputs, optional per-cell `title`, cached math outputs, view modes (`math2d`, `unicode2d`, `linear`, `latex`, `maxima`), captured Maxima plot scripts and overrides, Maxima-to-Plot binding state (`boundMathCellId`, `boundAutoUpdate`, `boundPlotScript`, `plotCustomFields`), collapse states (`collapsed`, `plotCollapsed`), `ImageSpec` data and display settings, and full `PlotSpec` configurations (including per-plot `width`, `height`, `style`, and `exportStyle`). Legacy v1 files with a top-level `cells` array load as a single `"Page 1"`. Streamed saves remain byte-identical to `toJson()`.
@@ -390,12 +401,14 @@ The [performance audit](PERFORMANCE.md) describes the separate Linux benchmarks 
 | `tst_gnuplotengine` | `tests/tst_gnuplotengine.cpp` | `^`/`%pi`/`%e` conversion, expression splitting, Breeze (System/Light/Dark) vs Classic Gnuplot styling, Maxima `plot2d`/`plot3d`/parametric/discrete parsing, override injection, and live Gnuplot SVG rendering |
 | `tst_recovery` | `tests/tst_recovery.cpp` | Forced exit, recovery copies, failed calculations, conflicts, retries and cleanup |
 | `tst_notebookio` | `tests/tst_notebookio.cpp` | `.smax` JSON round-trip (including plot config, binding, collapse, and Lua cell state), title-based save filename and local-file URL suggestions, exporters, Lua/Maxima export behavior, Maxima plot extraction/unbind/delete lifecycle, export-style SVG rendering, and `AppSettings` panel layout & plotting defaults |
+| `tst_notebookexporter` | `tests/tst_notebookexporter.cpp` | LaTeX URL escaping and Markdown link sanitization, Markdown/LaTeX recursion bounds, image path validation (symlinks, spoofed embedded images, unlisted HTML images), bounded SVG rasterization, and atomic PDF export |
 | `tst_maximasession` | `tests/tst_maximasession.cpp` | Expression normalization, live Maxima symbolic integration, variable/function symbol inspection, `1/0` error recovery, and inline `plot2d` Gnuplot script capture (auto-skips live part when `maxima` is absent) |
 | `tst_maximareference` | `tests/tst_maximareference.cpp` | Prefix/calltip parsing, completion ranking/insertion modes, and non-interactive Maxima `describe()` manual lookups |
 | `tst_undo` | `tests/tst_undo.cpp` | Per-notebook undo/redo for add/remove/move cells, coalesced text edits, plot config/view changes, Maxima plot extract/unbind/delete binding restoration, Lua symbol snapshot restore on cell/page delete, clear outputs, macros, and clean/dirty state sync |
 | `tst_mcpprotocol` | `tests/tst_mcpprotocol.cpp` | MCP `initialize`/`ping`/`tools/list`, `tools/list_changed` notification on toggle, JSON-RPC error codes, and guard rails (dirty close, overwrite, read-only executable paths) |
 | `tst_mcptools` | `tests/tst_mcptools.cpp` | Stable-ID workspace and cell CRUD, save/open round-trip, reference lookup, settings updates, live Maxima evaluation + ad-hoc `evaluate_expression`, Lua `add_cell`/`evaluate_cell`/`evaluate_all` and shared symbol payloads, page-scoped `evaluate_all` stability across reorders/removals, and live Gnuplot PNG image rendering |
 | `tst_mcpbridge` | `tests/tst_mcpbridge.cpp` | `QLocalServer` ↔ `QLocalSocket` round-trip, disabled-server error, single-client slot rejection, and large multi-line NDJSON payloads |
+| `tst_startuplog` | `tests/tst_startuplog.cpp` | Startup-log level mapping, UTC/PID line format, private file permissions, unusable-location rejection, and 1 MiB rotation |
 | `tst_plottoolbar` | `tests/tst_plottoolbar.cpp` | Responsive plot controls and math output visibility when switching views and collapsing cells |
 | `tst_cellmodel` | `tests/tst_cellmodel.cpp` | Cell model roles, insert/remove/move, plot-field application and clamping, summaries, Lua type/roles/summary, undo delegation |
 | `tst_symbolregistry` | `tests/tst_symbolregistry.cpp` | Identifier validation, per-cell staging/fallback, last-writer-wins, snapshot/restore, origin clearing, formatting, and `${...}` substitution |
@@ -424,13 +437,13 @@ All three build workflows set `GIT_DEFAULT_HASH: sha256` (matching the SHA-256 G
   - **`setup-linux/action.yml`** (`ubuntu:26.04` container): Switches APT to `azure.archive.ubuntu.com`, disables APT translations and `dpkg` fsyncs (`force-unsafe-io`), shares one unified `/var/cache/apt/archives` cache keyed by the action file across all workflows, installs the minimal Qt6/KF6/Maxima/Gnuplot/ccache toolchain, and restores/saves a unified Release `ccache` (`CCACHE_NOHASHDIR=true`, falling back to `main`'s cache on PRs and tags).
   - **`setup-windows/action.yml`** (`windows-latest` + `msys2/setup-msys2` `v2`, `UCRT64`): Adds Windows Defender path/process exclusions for MSYS2, temp, and workspace directories, restores/saves a unified Release `ccache`, and installs an identical UCRT64 package set across all workflows so MSYS2's pacman package cache is shared everywhere.
 - **Pull Request Testing (`.github/workflows/pr-test.yml`)**:
-  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the Linux offscreen QML startup smoke test.
+  - **`test-linux`** & **`test-windows`**: Run full Release builds (warming from `main`'s ccache), execute all CTest suites under `QT_QPA_PLATFORM=offscreen`, and run the offscreen QML startup smoke test on both platforms.
 - **Main Branch Builds (`.github/workflows/main-build.yml`)**:
   - Triggered on `push` to `main` touching build/source/packaging paths including `cmake/**` and `third_party/**` (plus manual `workflow_dispatch`).
-  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packaging Linux `.tar.gz` (with `README.md`, `LICENSE.txt`, and `THIRD_PARTY_LICENSES.md`) and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`) and uploading `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
+  - Runs the full Linux (`ubuntu:26.04`) and Windows (`UCRT64`) Release builds, CTest suites, ELF COPY relocation check, and offscreen QML startup smoke test, packages Linux `.tar.gz` (with `README.md`, `LICENSE.txt`, and `THIRD_PARTY_LICENSES.md`) and Windows `.zip` (via batched `cp -t` + multi-threaded `7z`), verifies the staged Windows bundle contains every required KDE QML module and passes a smoke test with MSYS2's KDE QML path hidden, and uploads `smaxplus-linux-x86_64` and `smaxplus-windows-x86_64` build artifacts (retained for 90 days) for `scripts/install.sh` / `scripts/install.ps1` (`--main` / `--commit` and `-Main` / `-Commit`).
 - **Release Testing & Packaging (`.github/workflows/release.yml`)**:
   - Triggered on `release: [published]` (plus manual `workflow_dispatch`). Workflow-level permissions are `contents: read`; `contents: write` is scoped solely to the `publish-release` job.
-  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` (including `LICENSE.txt` and `THIRD_PARTY_LICENSES.md`) + `.sha256` checksums, and attaches all assets to the GitHub Release in **`publish-release`**.
+  - Restores `main`'s ccache read-only (`save-ccache: 'false'`), builds and tests both **`build-linux`** and **`build-windows`**, packages `.tar.gz` / `.zip` (including `LICENSE.txt` and `THIRD_PARTY_LICENSES.md`) + `.sha256` checksums (with the packaged-bundle Windows smoke test), and attaches all assets to the GitHub Release in **`publish-release`**.
 - **OpenWiki Updates (`.github/workflows/openwiki-update.yml`)**:
   - Scheduled daily (plus `workflow_dispatch`) workflow using SHA-pinned actions to run `openwiki code --update` and open/update a pull request with refreshed `openwiki/` documentation.
 - **macOS Note**: Not currently included in CI because Homebrew does not provide prebuilt bottles for the full KF6/Kirigami stack; adding macOS packaging cleanly would require a KDE Craft build pipeline.

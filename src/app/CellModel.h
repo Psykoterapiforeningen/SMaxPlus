@@ -257,6 +257,7 @@ public:
     bool removeCell(int row);
     // Removes a cell without detaching any cross-page boundMathCellId references.
     std::optional<NotebookCell> takeCell(int row);
+    std::optional<NotebookCell> takeCellCore(int row, bool emitModified);
     bool moveCell(int fromRow, int toRow);
     void notifyCellChanged(int row, const QVector<int> &roles = {});
     void notifyOutputsChanged(int firstRow, int lastRow);

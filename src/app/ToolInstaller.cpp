@@ -122,66 +122,25 @@ QString ToolInstaller::stateName(RowState state)
 
 QString ToolInstaller::Backend::packageFor(Tool tool) const
 {
-    if (program.trimmed().isEmpty()) {
-        return {};
-    }
-    if (winget) {
-        switch (tool) {
-        case Tool::Maxima:
-            return QStringLiteral("MaximaTeam.Maxima");
-        case Tool::Gnuplot:
-            return QStringLiteral("gnuplot.gnuplot");
-        case Tool::LuaLanguageServer:
-            return QStringLiteral("LuaLS.lua-language-server");
-        case Tool::Luacheck:
-            // No verified winget identifier for luacheck.
-            return {};
-        }
-        return {};
-    }
+    if (program.trimmed().isEmpty()) return {};
+    struct PkgRow { const char *manager; const char *maxima, *gnuplot, *luacheck, *luaLs; };
+    static constexpr PkgRow kWinget{nullptr, "MaximaTeam.Maxima", "gnuplot.gnuplot", nullptr, "LuaLS.lua-language-server"};
+    static constexpr PkgRow kPacman{"pacman", "maxima", "gnuplot", "luacheck", "lua-language-server"};
+    static constexpr PkgRow kApt{"apt-get", "maxima", "gnuplot", "lua-check", nullptr};
+    static constexpr PkgRow kDefault{nullptr, "maxima", "gnuplot", nullptr, nullptr};
 
-    if (manager == QLatin1String("pacman")) {
-        switch (tool) {
-        case Tool::Maxima:
-            return QStringLiteral("maxima");
-        case Tool::Gnuplot:
-            return QStringLiteral("gnuplot");
-        case Tool::Luacheck:
-            return QStringLiteral("luacheck");
-        case Tool::LuaLanguageServer:
-            return QStringLiteral("lua-language-server");
-        }
-        return {};
-    }
-
-    if (manager == QLatin1String("apt-get")) {
-        switch (tool) {
-        case Tool::Maxima:
-            return QStringLiteral("maxima");
-        case Tool::Gnuplot:
-            return QStringLiteral("gnuplot");
-        case Tool::Luacheck:
-            // Debian and Ubuntu ship luacheck under this name.
-            return QStringLiteral("lua-check");
-        case Tool::LuaLanguageServer:
-            return {};
-        }
-        return {};
-    }
-
-    // dnf, zypper and every unrecognized manager: the official repositories carry
-    // Maxima and Gnuplot only. luacheck is on LuaRocks, lua-language-server on
-    // COPR, and both would need unofficial sources.
+    const PkgRow &row = winget ? kWinget
+                      : (manager == QLatin1String("pacman")) ? kPacman
+                      : (manager == QLatin1String("apt-get")) ? kApt
+                      : kDefault;
+    const char *pkg = nullptr;
     switch (tool) {
-    case Tool::Maxima:
-        return QStringLiteral("maxima");
-    case Tool::Gnuplot:
-        return QStringLiteral("gnuplot");
-    case Tool::Luacheck:
-    case Tool::LuaLanguageServer:
-        return {};
+    case Tool::Maxima: pkg = row.maxima; break;
+    case Tool::Gnuplot: pkg = row.gnuplot; break;
+    case Tool::Luacheck: pkg = row.luacheck; break;
+    case Tool::LuaLanguageServer: pkg = row.luaLs; break;
     }
-    return {};
+    return pkg ? QString::fromLatin1(pkg) : QString{};
 }
 
 QList<ToolInstaller::Tool> ToolInstaller::Backend::installable(const QList<Tool> &tools) const

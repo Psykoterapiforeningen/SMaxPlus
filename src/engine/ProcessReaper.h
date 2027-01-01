@@ -2,11 +2,21 @@
 
 #include <QProcess>
 #include <QString>
+#include <QTimer>
 
 namespace ProcessReaper {
 
 constexpr int kDefaultTaskkillTimeoutMs = 2000;
 constexpr int kDefaultKillTimeoutMs = 500;
+
+inline void detach(QProcess *proc)
+{
+    proc->disconnect();
+    for (QTimer *t : proc->findChildren<QTimer *>()) {
+        t->stop();
+        t->disconnect();
+    }
+}
 
 inline void terminateProcessTree(QProcess *process, int taskkillTimeoutMs = kDefaultTaskkillTimeoutMs)
 {
@@ -41,6 +51,34 @@ inline void killAndWait(QProcess *process,
     if (process->state() != QProcess::NotRunning) {
         terminateProcessTree(process, taskkillTimeoutMs);
         process->waitForFinished(killTimeoutMs);
+    }
+}
+
+inline void reapAsync(QProcess *proc)
+{
+    if (!proc) return;
+    detach(proc);
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+        return;
+    }
+    QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+    QObject::connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+            proc->deleteLater();
+        }
+    });
+    terminateProcessTree(proc);
+    if (proc->state() == QProcess::NotRunning) proc->deleteLater();
+}
+
+inline void reapSync(QProcess *proc, int timeoutMs = kDefaultKillTimeoutMs)
+{
+    if (!proc) return;
+    detach(proc);
+    if (proc->state() != QProcess::NotRunning) {
+        terminateProcessTree(proc);
+        proc->waitForFinished(timeoutMs);
     }
 }
 

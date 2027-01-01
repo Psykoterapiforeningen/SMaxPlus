@@ -8,7 +8,6 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
 #include <QLockFile>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -75,6 +74,13 @@ QString ensurePrivateDir(const QString &path)
     return clean;
 }
 #endif
+
+void writeFrame(QLocalSocket *socket, const QByteArray &jsonBytes)
+{
+    socket->write(jsonBytes);
+    socket->write("\n");
+    socket->flush();
+}
 
 } // namespace
 
@@ -161,26 +167,15 @@ McpProtocol *McpServer::protocol() { return &m_protocol; }
 
 void McpServer::setStatusText(const QString &text)
 {
-    if (m_statusText == text) {
-        Q_EMIT statusChanged();
-        return;
-    }
     m_statusText = text;
     Q_EMIT statusChanged();
 }
 
 void McpServer::syncWithSettings()
 {
-    if (!m_settings) {
-        return;
-    }
-    if (m_settings->mcpEnabled()) {
-        if (!m_server.isListening()) {
-            start();
-        }
-    } else {
-        stop();
-    }
+    if (!m_settings) return;
+    if (m_settings->mcpEnabled()) start();
+    else stop();
 }
 
 bool McpServer::start()
@@ -292,13 +287,9 @@ void McpServer::rejectExtraClient(QLocalSocket *extra)
     const auto sendRejectionAndClose = [extra, timer](const QJsonValue &id) {
         timer->stop();
         disconnect(extra, &QLocalSocket::readyRead, nullptr, nullptr);
-        const QByteArray frame = McpProtocol::makeErrorFrame(
-            id,
-            -32000,
-            QStringLiteral("Another MCP client is already connected to SMaxPlus."));
-        extra->write(frame);
-        extra->write("\n");
-        extra->flush();
+        writeFrame(extra, McpProtocol::makeErrorFrame(
+                              id, -32000,
+                              QStringLiteral("Another MCP client is already connected to SMaxPlus.")));
         extra->disconnectFromServer();
     };
 
@@ -411,10 +402,7 @@ void McpServer::handleClientDisconnected()
 
 void McpServer::sendToClient(const QByteArray &jsonBytes)
 {
-    if (!m_client || m_client->state() != QLocalSocket::ConnectedState) {
-        return;
+    if (m_client && m_client->state() == QLocalSocket::ConnectedState) {
+        writeFrame(m_client, jsonBytes);
     }
-    m_client->write(jsonBytes);
-    m_client->write("\n");
-    m_client->flush();
 }

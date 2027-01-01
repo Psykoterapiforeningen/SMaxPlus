@@ -491,19 +491,55 @@ private Q_SLOTS:
 
         item.setLatex(QString());
         QCOMPARE(item.latex(), QString());
-        QVERIFY(item.implicitWidth() < fullWidth);
-        QVERIFY(item.implicitHeight() >= 0);
+        QCOMPARE(item.implicitWidth(), 0.0);
+        QCOMPARE(item.implicitHeight(), 0.0);
+        QVERIFY(!item.fallbackRecommended());
 
         item.setLatex(QStringLiteral("\\unknowncommand{x}"));
         QVERIFY(item.fallbackRecommended());
 
         item.setLatex(QStringLiteral("a+b"));
-        QImage canvas(240, 120, QImage::Format_ARGB32_Premultiplied);
-        canvas.fill(Qt::transparent);
+        QCOMPARE(item.fallbackRecommended(), false);
+        const qreal baseWidth = item.implicitWidth();
+        item.setFontSize(30.0);
+        QVERIFY(item.implicitWidth() > baseWidth);
+
+        item.setLatex(QStringLiteral("x+y+z+w+a+b+c+d+e+f"));
+        item.setWidth(80.0);
+        item.setHeight(60.0);
+        QSignalSpy viewportSpy(&item, &MathFormulaItem::viewportChanged);
+        QImage canvas0(80, 60, QImage::Format_ARGB32_Premultiplied);
+        canvas0.fill(Qt::transparent);
         {
-            QPainter painter(&canvas);
+            QPainter painter(&canvas0);
             item.paint(&painter);
         }
+        auto hasInk = [](const QImage &img) {
+            for (int y = 0; y < img.height(); ++y) {
+                const QRgb *row = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+                for (int x = 0; x < img.width(); ++x) {
+                    if (qAlpha(row[x]) > 0) return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(hasInk(canvas0));
+
+        const qreal scrollX = qMax(10.0, item.implicitWidth() * 0.4);
+        item.setViewportX(scrollX);
+        item.setViewportY(0.0);
+        QCOMPARE(viewportSpy.count(), 1);
+        item.setViewportX(scrollX);
+        QCOMPARE(viewportSpy.count(), 1);
+
+        QImage canvasScrolled(80, 60, QImage::Format_ARGB32_Premultiplied);
+        canvasScrolled.fill(Qt::transparent);
+        {
+            QPainter painter(&canvasScrolled);
+            item.paint(&painter);
+        }
+        QVERIFY(hasInk(canvasScrolled));
+        QVERIFY(canvasScrolled != canvas0);
     }
 
     void testAdditionalLatexConstructs()

@@ -957,6 +957,34 @@ private Q_SLOTS:
         QVERIFY(cleaned.contains(QStringLiteral("plot sin(x) title \"sine\"")));
         QVERIFY(cleaned.contains(QStringLiteral("0 0")));
 
+        // CRLF, indented unset output, and substring "unset output" inside a comment/data line
+        const QString crlfRaw = QStringLiteral(
+            "set term GNUTERM noenhanced\r\n"
+            "set title \"CRLF\"\r\n"
+            "plot '-' with lines\r\n"
+            "  1 2\r\n"
+            "# keep unset output substring\r\n"
+            "  unset output  \r\n"
+            "  3 4\r\n"
+            "e\r\n"
+            "unset output\r\n");
+        const QString crlfCleaned = GnuplotEngine::cleanMaximaRawScript(crlfRaw);
+        QVERIFY(!crlfCleaned.contains(u'\r'));
+        QVERIFY(crlfCleaned.contains(QStringLiteral("set title \"CRLF\"")));
+        QVERIFY(crlfCleaned.contains(QStringLiteral("# keep unset output substring")));
+        QVERIFY(crlfCleaned.contains(QStringLiteral("  1 2\n")));
+        QVERIFY(crlfCleaned.contains(QStringLiteral("  3 4\n")));
+        QVERIFY(!crlfCleaned.contains(QStringLiteral("\n  unset output")));
+        QVERIFY(!crlfCleaned.endsWith(QStringLiteral("unset output")));
+
+        const QString restyled = GnuplotEngine::restyleMaximaPlotScript(
+            crlfRaw, GnuplotTheme{}, QStringLiteral("/tmp/out.svg"));
+        QVERIFY(!restyled.contains(u'\r'));
+        QVERIFY(restyled.contains(QStringLiteral("# keep unset output substring")));
+        QVERIFY(restyled.contains(QStringLiteral("  1 2\n  3 4\n") ) == false); // comment line sits between 1 2 and 3 4
+        QVERIFY(restyled.contains(QStringLiteral("  1 2\n# keep unset output substring\n  3 4\ne\n")));
+        QVERIFY(restyled.endsWith(QStringLiteral("unset output\n")));
+
         GnuplotEngine engine;
         QSignalSpy spy(&engine, &GnuplotEngine::renderFinished);
         engine.cancelRender(QStringLiteral("does-not-exist"));

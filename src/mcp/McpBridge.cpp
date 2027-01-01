@@ -35,27 +35,24 @@ bool McpBridge::connectToServer(QLocalSocket *socket,
     }
     const QString target = socketName.isEmpty() ? McpServer::defaultSocketName() : socketName;
 
-    socket->connectToServer(target);
-    if (socket->waitForConnected(250)) {
-        return true;
-    }
-    socket->abort();
+    auto tryConnect = [&]() {
+        socket->connectToServer(target);
+        if (socket->waitForConnected(250)) return true;
+        socket->abort();
+        return false;
+    };
+    if (tryConnect()) return true;
 
     // The bridge runs before the GUI sets its KDE application name.
     const KConfig config(QStringLiteral("smaxplusrc"));
     const bool enabled = config.group(QStringLiteral("MCP")).readEntry(QStringLiteral("Enabled"), false);
     if (enabled && !guiExecutable.isEmpty() && launchTimeoutMs > 0
         && QProcess::startDetached(guiExecutable, QStringList())) {
-
         QElapsedTimer elapsed;
         elapsed.start();
         while (elapsed.elapsed() < launchTimeoutMs) {
             QThread::msleep(150);
-            socket->connectToServer(target);
-            if (socket->waitForConnected(250)) {
-                return true;
-            }
-            socket->abort();
+            if (tryConnect()) return true;
         }
     }
 
@@ -133,60 +130,55 @@ int McpBridge::runWithInput(std::istream &input,
         app->quit();
     });
 
-    // Read NDJSON lines from input on a worker thread (portable across Linux/macOS/Windows pipes).
-    std::thread reader([state, &input]() {
-        std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            QByteArray payload(line.data(), static_cast<qsizetype>(line.size()));
-            payload.append('\n');
-
+    auto postToApp = [state](auto getTarget, auto fn) {
+        QObject *target = nullptr;
+        {
             std::lock_guard<std::mutex> lock(state->mutex);
-            if (!state->alive || !state->socket) {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                state->socket,
-                [state, payload]() {
-                    std::lock_guard<std::mutex> innerLock(state->mutex);
-                    if (!state->alive || !state->socket) {
-                        return;
-                    }
-                    if (state->socket->state() == QLocalSocket::ConnectedState) {
-                        state->socket->write(payload);
-                        state->socket->flush();
-                    }
-                },
-                Qt::QueuedConnection);
+            target = state->alive ? getTarget() : nullptr;
         }
-
-        std::lock_guard<std::mutex> lock(state->mutex);
-        state->inputDone = true;
-        if (!state->alive || !state->app) {
-            return;
-        }
+        if (!target) return;
         QMetaObject::invokeMethod(
-            state->app,
-            [state]() {
-                QLocalSocket *sock = nullptr;
-                QCoreApplication *coreApp = nullptr;
+            target,
+            [state, getTarget, fn = std::move(fn)]() {
                 {
                     std::lock_guard<std::mutex> innerLock(state->mutex);
-                    if (!state->alive || !state->app) {
-                        return;
-                    }
-                    state->clientEof = true;
-                    sock = state->socket;
-                    coreApp = state->app;
+                    if (!state->alive || !getTarget()) return;
                 }
-                if (sock && sock->state() == QLocalSocket::ConnectedState) {
-                    sock->disconnectFromServer();
-                }
-                coreApp->quit();
+                // Run the action outside the lock: socket signals (for example
+                // disconnected emitted by disconnectFromServer) re-enter the handlers
+                // that take state->mutex on this thread.
+                fn();
             },
             Qt::QueuedConnection);
+    };
+
+    // Read NDJSON lines from input on a worker thread (portable across Linux/macOS/Windows pipes).
+    std::thread reader([state, postToApp, &input]() {
+        std::string line;
+        while (std::getline(input, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            QByteArray payload(line.data(), static_cast<qsizetype>(line.size()));
+            payload.append('\n');
+            postToApp([state]() -> QObject * { return state->socket; }, [state, payload]() {
+                if (state->socket->state() == QLocalSocket::ConnectedState) {
+                    state->socket->write(payload);
+                    state->socket->flush();
+                }
+            });
+        }
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->inputDone = true;
+        }
+        postToApp([state]() -> QObject * { return state->app; }, [state]() {
+            state->clientEof = true;
+            if (state->socket && state->socket->state() == QLocalSocket::ConnectedState) {
+                state->socket->disconnectFromServer();
+            }
+            if (state->app) {
+                state->app->quit();
+            }
+        });
     });
 
     app->exec();
