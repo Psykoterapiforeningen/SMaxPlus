@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -278,6 +279,19 @@ bool pathStaysInside(const QString &root, const QString &path)
 #endif
 }
 
+QString decodeTarOutput(const QByteArray &data)
+{
+    // Tar output is UTF-8 on Unix and in MSYS2/UCRT64, but Windows tar.exe can
+    // emit localized month names in the active code page. Prefer UTF-8 when the
+    // bytes are valid UTF-8 and fall back to the local 8-bit encoding otherwise.
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString decoded = decoder.decode(data);
+    if (decoder.hasError()) {
+        return QString::fromLocal8Bit(data);
+    }
+    return decoded;
+}
+
 bool parseVerboseDate(const QStringList &tokens, int index)
 {
     if (index < 0 || index >= tokens.size()) {
@@ -495,7 +509,7 @@ bool ToolPackageInstaller::parseVerboseListing(const QByteArray &listing, qint64
 {
     qint64 total = 0;
     int count = 0;
-    const QStringList lines = QString::fromLocal8Bit(listing).split(QLatin1Char('\n'));
+    const QStringList lines = decodeTarOutput(listing).split(QLatin1Char('\n'));
     static const QRegularExpression whitespace(QStringLiteral("\\s+"));
 
     auto fail = [error](const QString &message) {
@@ -625,7 +639,7 @@ bool ToolPackageInstaller::extractArchive(const QString &archive, const QString 
                 i18n("The download could not be read as an archive."), &namesOutput)) {
         return false;
     }
-    QStringList entries = QString::fromLocal8Bit(namesOutput).split(QLatin1Char('\n'));
+    QStringList entries = decodeTarOutput(namesOutput).split(QLatin1Char('\n'));
     for (QString &entry : entries) {
         if (entry.endsWith(QLatin1Char('\r'))) entry.chop(1);
     }
